@@ -14,3 +14,8 @@ integrity = "sha512-uaBb4xut69oI6UNqOKJtZ950UtyIc9qsrErCu8To6+JqQT36i+fy8eL6MJU5
 
 [env]
 HOSTINGER_API_TOKEN = { from = "MCP_HOSTINGER_API_TOKEN", secret = true }
+
+# TASK-050 B4: runs under core/sandbox. Owner-written egress allowlist (G050-17: replace the google wildcard after P-HOSTS).
+[sandbox]
+hosts = ["developers.hostinger.com"]
+write = ["{svc_data}"]

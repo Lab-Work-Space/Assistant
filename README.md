@@ -168,6 +168,7 @@ Approvals   APR-FIN-0007          APR-HQ-0001
 | `/overlay history` · `rollback` | Growth: list prompt-overlay versions, or activate an older one (`version` 0 = empty). AI-Admin only, in ⚙️ setting |
 | `/hire` · `/fire` · `/move` · `/dept add` | Growth: hire or disable a persona, move it (`head:true` makes it head), add a department. AI-Admin only, in ⚙️ setting |
 | `/mcp status` | Company tools: each service's state, tool counts, restarts and calls in 24 h. Approver role, in ⚙️ setting |
+| `/artifact list` · `show` · `enable` · `disable` · `delete` · `narrow` | Self-built skills, tools, MCP servers and plugins (Phase 2B). Approvers, in ⚙️ setting. `narrow` only tightens a pending card |
 | `/voice …` | Voice features. Off by default |
 
 > 💡 `.env.local` holds the fixed values. `/setting` holds the values you tune from Discord.
@@ -242,6 +243,7 @@ docs/        📖 PRD · specs · security reviews · guides
 | 🤖 | Creating the Discord apps | [discord-apps.md](docs/helper/discord-apps.md) |
 | 🚢 | VPS deploy & restore | [setup.md](docs/helper/setup.md) |
 | 📐 | Specs | [docs/specs/](docs/specs/_index.md) |
+| 🧩 | Self-built artifacts (Phase 2B) | [setup.md §11](docs/helper/setup.md#11-self-built-artifacts-phase-2b-v050) · [architecture §11](docs/development/architecture.md#11-self-built-artifacts-and-sandbox-phase-2b-v050) · [Phase 2B spec](docs/specs/2026-11-25-phase2b-self-built-spec.md) |
 | 🔐 | Security reviews | [docs/security/](docs/security/) |
 
 ---
@@ -254,7 +256,7 @@ docs/        📖 PRD · specs · security reviews · guides
   - 📈 **The team learns from its work.** Reviewed lessons go into a secondary prompt that is versioned and can be rolled back. AI **never** edits a main prompt.
   - 🏗️ **The company can grow.** Use `/hire`, `/fire`, `/move` and `/dept add` from ⚙️ setting.
 - 🔌 **v0.4, Company tools (Phase 2A).** Built in code (Gate 1 conditional approval; Gate 2 pending). Praw and heads use ClickUp, GitHub, Google Workspace and Hostinger through one policy gateway. Irreversible actions need a human. Owner setup: [setup.md §10](docs/helper/setup.md#10-company-tools-phase-2a-mcp).
-- 🔜 **Next, Phase 2B.** Agents build their own tools, MCP servers, skills and plugins. Each one stays off until a human approves it.
+- 🧩 **v0.5, Self-built artifacts (Phase 2B).** Agents build their own skills, tools, MCP servers and plugins in a macOS sandbox. Each build waits for a human's approval, and each one stays off until it is enabled. Owner setup and limits: [setup.md §11](docs/helper/setup.md#11-self-built-artifacts-phase-2b-v050). Status: Gates 1 and 2 done with conditions; live smoke through Discord still to run.
 
 ---
 

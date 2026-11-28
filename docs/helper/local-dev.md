@@ -17,6 +17,9 @@ Run the agents from a terminal (the CLI, no Discord), or run the Discord bot on 
   - [Run with MCP](#run-with-mcp)
   - [Proxy](#proxy)
   - [Fake server and tests](#fake-server-and-tests)
+- [Self-built artifacts on the Mac](#self-built-artifacts-on-the-mac)
+  - [Run a build](#run-a-build)
+  - [Tests](#tests)
 
 ## Prerequisites
 - `.venv` in the repo root with the project installed (`python3 -m venv .venv && .venv/bin/pip install -e .`).
@@ -98,3 +101,22 @@ no_proxy='*' PYTHONPATH=. .venv/bin/pytest -q tests/test_mcp_*.py tests/test_mig
 ```
 
 - The test files are `tests/test_mcp_policy.py`, `test_mcp_host.py`, `test_mcp_gateway.py`, `test_mcp_replay.py`, `test_mcp_commands.py`, `test_mcp_configs.py`, `test_mcp_masking.py` and `test_mcp_settings.py`.
+
+## Self-built artifacts on the Mac
+Owner setup (worker install, env names, settings, cost cap) is in [setup.md §11](setup.md#11-self-built-artifacts-phase-2b-v050). The build runs only on macOS, inside `sandbox-exec`. This section covers running it here.
+
+### Run a build
+- Install the worker once with `scripts/artifact-worker-install.sh`. Until then, builds are refused.
+- Start the bot with `scripts/dev-discord.sh`. Ask Praw or a head for an artifact, then check the card in the HQ approvals channel.
+- Use a small `artifact.build_cap_cents` (for example 50) on the dev bot. A live build spends real tokens, and a failed build is still charged.
+- Commands run in the settings channel as an approver: `/artifact list`, `show`, `enable`, `disable`, `delete` and `narrow`.
+
+### Tests
+- The sandbox and artifact tests use the real `sandbox-exec` on the Mac, and no network or model key. Run them with `no_proxy='*'`, as the test reports do:
+
+```sh
+no_proxy='*' PYTHONPATH=. .venv/bin/pytest -q tests/sandbox tests/artifacts tests/test_artifact_*.py tests/test_mcp_host_sandbox.py tests/test_migration_0006.py
+```
+
+- `tests/artifacts/test_task050_acceptance.py` marks the known defects with strict xfail. A test that starts passing fails the run until its marker is removed. The Gate 2 report §6 says the DEFECT-2 marker must be removed now. Defects are listed in `docs/test-reports/2026-11-25-task050-phase2b.md`.
+- Live smoke (skill, tool, MCP and plugin through Discord) is a separate manual run, plan §3.5. It needs the worker installed and a human to decide each card.

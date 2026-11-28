@@ -28,6 +28,12 @@ Up: [docs index](../_index.md)
   - [5. Release prerequisites (not defects)](2026-11-24-task040-phase2a.md#5-release-prerequisites-not-defects)
   - [6. Commands and output](2026-11-24-task040-phase2a.md#6-commands-and-output)
   - [Re-check addendum (2026-11-24)](2026-11-24-task040-phase2a.md#re-check-addendum-2026-11-24)
+- [TASK-050 Phase 2B test report (stage 6)](2026-11-25-task050-phase2b.md) — Command: `no_proxy='*' PYTHONPATH=. .venv/bin/pytest -q -p no:warnings -o faulthandler_timeout=60`
+  - [Result](2026-11-25-task050-phase2b.md#result)
+  - [Evidence](2026-11-25-task050-phase2b.md#evidence)
+  - [Defects](2026-11-25-task050-phase2b.md#defects)
+  - [Not run](2026-11-25-task050-phase2b.md#not-run)
+  - [Mutants (scratch copy, baseline green first)](2026-11-25-task050-phase2b.md#mutants-scratch-copy-baseline-green-first)
 - [Phase 1 Slice A acceptance report (TASK-021A)](phase1-sliceA.md) — TASK-021A acceptance via CLI script; DEFECT-1..2 | test, phase1
   - [Results (all rc=0 unless noted)](phase1-sliceA.md#results-all-rc0-unless-noted)
   - [AC-10 secret grep](phase1-sliceA.md#ac-10-secret-grep)

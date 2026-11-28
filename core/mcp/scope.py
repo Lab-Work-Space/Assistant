@@ -40,6 +40,7 @@ class Scope:
         self._cache: dict[tuple, tuple[float, str]] = {}
         # shortcut: Drive ancestry needs structuredContent (P-GPARENTS unprobed); no hook = existing ids are unverified
         self.drive_parents = drive_parents
+        self.artifact_services = lambda: {}  # set by Gateway; scope kind "artifact" is honoured only for these services
 
     # ---- ClickUp resolver
     def _fetch(self, path: str):
@@ -99,6 +100,8 @@ class Scope:
         sc = tp.scope
         if not sc:
             raise ScopeError("scope_unverified")
+        if sc.get("kind") == "artifact" and tp.service in self.artifact_services():
+            return  # the artifact allowlist in Gateway.role_ok is the department boundary (B3, G050-13)
         lists = self.access.scopes.get(dept)
         if lists is None:
             raise ScopeError("scope_denied")

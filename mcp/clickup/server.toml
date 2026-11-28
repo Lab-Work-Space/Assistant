@@ -17,3 +17,8 @@ integrity = "sha512-vrbUrsN/e9qm5hiS/A50gMm8iB6bmKH97Rw+jv/uebq0Eact8gU7g9T4C5Pi
 CLICKUP_API_KEY = { from = "MCP_CLICKUP_API_KEY", secret = true }
 CLICKUP_TEAM_ID = { from = "MCP_CLICKUP_TEAM_ID", secret = true }
 CLICKUP_MCP_MODE = "write"
+
+# TASK-050 B4: runs under core/sandbox. Owner-written egress allowlist (G050-17: replace the google wildcard after P-HOSTS).
+[sandbox]
+hosts = ["api.clickup.com"]
+write = ["{svc_data}"]

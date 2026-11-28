@@ -4,8 +4,10 @@ import sqlite3
 
 import pytest
 
-from core.db.sqlite import VERSIONS_DIR, connect
+from core.db.sqlite import VERSIONS_DIR, connect, head_version
 from core.migration.runner import migrate
+
+HEAD = head_version(VERSIONS_DIR)
 
 APR = "11111111-1111-4111-8111-111111111111"
 
@@ -36,7 +38,7 @@ def ins_approval(c, id_, code, kind):
 @pytest.fixture
 def db(tmp_path):
     p = v4_db(tmp_path)
-    assert migrate(p) == 5
+    assert migrate(p) == HEAD
     c = connect(p)
     yield c
     c.close()
@@ -53,7 +55,7 @@ def test_upgrade_keeps_rows_and_integrity(db):
 
 def test_idempotent(tmp_path):
     p = v4_db(tmp_path)
-    assert migrate(p) == 5 and migrate(p) == 5
+    assert migrate(p) == HEAD and migrate(p) == HEAD
 
 
 def test_new_values_accepted_bad_refused(db):

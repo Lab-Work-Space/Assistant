@@ -105,6 +105,9 @@ class Engine:
         if req.tools_override is None and self.ctx.mcp:  # R-CTX (G040-05): tctx.offered aliases `allowed`
             allowed += await self.ctx.mcp.initial(persona, req.text)
             tctx.offered = allowed
+        if req.tools_override is None and self.ctx.artifacts:  # TASK-050: artifact_request / skill_use
+            allowed += await self.ctx.artifacts.initial(persona, req.text)
+            tctx.offered = allowed
         model_chars = 0
         try:
             async with asyncio.timeout(c.agent_run_timeout_s):

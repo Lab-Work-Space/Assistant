@@ -7,6 +7,7 @@ core.mcp.policy at import time; the default hash function is policy.tool_sha256,
 Tool args and results are never logged; the child's stderr goes to /dev/null.
 """
 import asyncio
+import contextvars
 import hashlib
 import json
 import logging
@@ -25,9 +26,25 @@ from typing import Any, Callable, Mapping
 import jsonschema
 import mcp.types as mt
 from mcp import ClientSession, StdioServerParameters
+import mcp.client.stdio as _stdio
 from mcp.client.stdio import stdio_client
 
 from core.functions.logs.masking import add_exact
+
+# G2-01: the SDK spawns the child itself; hook its spawn function to learn the pid (pgid == pid under start_new_session)
+_PID_SINK: contextvars.ContextVar = contextvars.ContextVar("mcp_pid_sink", default=None)
+_spawn = _stdio._create_platform_compatible_process  # AttributeError at import if an SDK upgrade renames it: fail loud
+
+
+async def _spawn_hook(*a, **k):
+    proc = await _spawn(*a, **k)
+    sink = _PID_SINK.get()
+    if sink is not None and getattr(proc, "pid", None):
+        sink(proc.pid)
+    return proc
+
+
+_stdio._create_platform_compatible_process = _spawn_hook
 
 OUTPUT_CAP = 32_000
 ERROR_CAP = 2_000
@@ -45,7 +62,12 @@ LITERAL_ENV = {"github": {"GITHUB_TOOLSETS"}, "clickup": {"CLICKUP_MCP_MODE"},
 FORBIDDEN_ENV = re.compile(r"^(?:(?:NODE_|PYTHON|LD_|DYLD_)|(?:API_BASE_URL|API_HEADERS|OAUTH_ISSUER|DEBUG)$)")
 BASE_KEYS = {"PATH", "HOME", "SHELL", "USER", "LOGNAME", "LANG"}
 _TOP = {"name", "enabled", "command", "args", "call_timeout_s", "rate_per_min", "max_concurrency", "pin", "env",
-        "node_permission"}
+        "node_permission", "sandbox"}
+HOST_RE = re.compile(r"^(?:\*\.)?[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$")
+WRITE_RE = re.compile(r"^\{svc_data\}(?:/[a-z0-9_-]{1,32})?$")  # G050-17
+PYRUN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "sandbox", "pyrun.py")
+SSL_CERT = "/private/etc/ssl/cert.pem"
+UNAVAILABLE = object()  # McpHost(sandbox=UNAVAILABLE): no backend, every server is not_configured (D7)
 
 
 _SDK_DIR = os.path.dirname(mt.__file__) + os.sep
@@ -88,6 +110,8 @@ class ServerConfig:
     secrets: dict[str, str]      # destination key -> bot env var
     pin: dict[str, Any]
     root: Path                   # mcp/<svc>
+    sandbox: dict | None = None  # {"hosts": tuple, "write": tuple} from [sandbox]; owner file, so wildcards are allowed
+    content_sha256: str | None = None
 
 
 def load_server(path: Path | str) -> ServerConfig:
@@ -123,10 +147,18 @@ def load_server(path: Path | str) -> ServerConfig:
             raise ServerConfigError("env_shape")
     if d.get("node_permission", True) is not True:  # G2T040-01: the only fs restriction on the Node servers
         raise ServerConfigError("node_permission_required")
+    sb = d.get("sandbox")
+    if sb is not None:
+        hosts, write = sb.get("hosts", []) if isinstance(sb, dict) else None, sb.get("write", ["{svc_data}"]) if isinstance(sb, dict) else None
+        if (not isinstance(sb, dict) or set(sb) - {"hosts", "write"}
+                or not isinstance(hosts, list) or not all(isinstance(h, str) and HOST_RE.fullmatch(h) for h in hosts)
+                or not isinstance(write, list) or not write or not all(isinstance(w, str) and WRITE_RE.fullmatch(w) for w in write)):
+            raise ServerConfigError("bad_sandbox")
+        sb = {"hosts": tuple(hosts), "write": tuple(write)}
     return ServerConfig(name=name, enabled=bool(d.get("enabled", False)), command=cmd, args=tuple(args),
                         call_timeout_s=timeout, rate_per_min=int(d.get("rate_per_min", 60)), max_concurrency=conc,
                         literals=literals, secrets=secrets, pin=d.get("pin") or {},
-                        root=p.parent.resolve())
+                        root=p.parent.resolve(), sandbox=sb)
 
 
 def _platform_key() -> str:
@@ -172,6 +204,10 @@ def check_creds(creds: Path) -> None:
         raise NotConfigured("creds_perms")
 
 
+def artifact_run_dir(data_dir: Path, name: str) -> Path:
+    return Path(os.path.realpath(data_dir)) / "artifacts" / "run" / name
+
+
 def prepare(cfg: ServerConfig, data_dir: Path, environ: Mapping[str, str], *, bootstrap: bool = False):
     """Returns (command, args, env, cwd, secret_values). Raises NotConfigured. bootstrap skips the Google creds check."""
     secret_vals = {}
@@ -180,7 +216,25 @@ def prepare(cfg: ServerConfig, data_dir: Path, environ: Mapping[str, str], *, bo
         if not v:
             raise NotConfigured("missing_env")
         secret_vals[dest] = v
-    svc = ensure_dirs(data_dir, cfg.name)
+    art = cfg.content_sha256 is not None
+    if art:  # spec 3.11: the artifact's own dir is its run dir; its bytes must still be the approved ones
+        from core.artifacts.checks import reuse_set  # lazy: artifacts import this module
+        from core.artifacts.hashing import tree_sha256
+        # G050-12 (same rule as ToolHost._secret_state): own ART_ names only, never a core or MCP_* value
+        pat = re.compile(rf"^ART_{re.escape(cfg.name.upper())}_[A-Z0-9_]{{1,32}}$")
+        core = reuse_set(environ)
+        if any(not pat.fullmatch(src) for src in cfg.secrets.values()) or core & set(secret_vals.values()):
+            raise NotConfigured("secret_reuse")
+        try:
+            if tree_sha256(cfg.root) != cfg.content_sha256:  # shortcut: blocking hash on the loop, fine at artifact sizes
+                raise ValueError
+        except (ValueError, OSError):
+            raise NotConfigured("pin_mismatch") from None
+        svc = artifact_run_dir(data_dir, cfg.name)
+        for d in (svc, svc / "home", svc / "tmp"):
+            d.mkdir(mode=0o700, parents=True, exist_ok=True)
+    else:
+        svc = ensure_dirs(data_dir, cfg.name)
     if cfg.name == "google" and not bootstrap:
         check_creds(svc / "credentials")
     path = BASE_PATH
@@ -201,11 +255,14 @@ def prepare(cfg: ServerConfig, data_dir: Path, environ: Mapping[str, str], *, bo
     if cmd_dir not in path.split(":"):
         path += ":" + cmd_dir
     args = list(cfg.args)
-    if os.path.basename(cmd) == "node":  # G040-09: only mcp/<svc> and <data_dir>/mcp/<svc>
+    if os.path.basename(cmd) == "node" and not art:  # G040-09: only mcp/<svc> and <data_dir>/mcp/<svc>
         # G2T040-01: one flag per path; a comma list grants nothing on Node >= 20.7
         args = ["--permission", f"--allow-fs-read={cfg.root}", f"--allow-fs-read={svc}", f"--allow-fs-write={svc}"] + args
     env = {"PATH": path, "HOME": str(svc), "SHELL": "/bin/sh", "LANG": "C.UTF-8",
            "USER": environ.get("USER", ""), "LOGNAME": environ.get("LOGNAME", environ.get("USER", ""))}
+    if art:  # same minimal env as ToolHost; the command line was built by ArtifactService and is not rebuilt here
+        env = {"PATH": "/usr/bin:/bin", "HOME": f"{svc}/home", "TMPDIR": f"{svc}/tmp", "LANG": "C.UTF-8",
+               "PYTHONDONTWRITEBYTECODE": "1", "SSL_CERT_FILE": SSL_CERT}
     env.update({k: v.replace("{svc_data}", str(svc)) for k, v in cfg.literals.items()})
     env.update(secret_vals)
     return cmd, args, env, str(cfg.root), list(secret_vals.values())
@@ -232,7 +289,8 @@ class McpHost:
     def __init__(self, mcp_root: Path | str, data_dir: Path | str, log, policies: Mapping[str, Mapping[str, Any]] | None = None,
                  *, environ: Mapping[str, str] | None = None, on_change: Callable[[], Any] | None = None,
                  hash_fn: Callable[[dict], str] | None = None, ping_s: float = 60, ping_timeout_s: float = 10,
-                 init_timeout_s: float = 30, backoff_s: float = 1, backoff_cap_s: float = 300, healthy_reset_s: float = 600):
+                 init_timeout_s: float = 30, backoff_s: float = 1, backoff_cap_s: float = 300, healthy_reset_s: float = 600,
+                 sandbox: Any = None):
         self.mcp_root, self.data_dir, self.log = Path(mcp_root), Path(data_dir), log
         _pin_sdk_root_logger()
         self.policies = policies or {}
@@ -241,7 +299,10 @@ class McpHost:
         self._hash = hash_fn
         self.ping_s, self.ping_timeout_s, self.init_timeout_s = ping_s, ping_timeout_s, init_timeout_s
         self.backoff_s, self.backoff_cap_s, self.healthy_reset_s = backoff_s, backoff_cap_s, healthy_reset_s
+        self.sandbox = sandbox  # None = unwrapped (tests), a Backend, or UNAVAILABLE
+        self.on_pin_mismatch: Callable[[str], Any] | None = None  # artifact whose bytes changed: ArtifactService disables it
         self._svcs: dict[str, _Svc] = {}
+        self._artifacts: set[str] = set()
         self._stopping = False
 
     # ---- public API (spec 5.2)
@@ -263,6 +324,29 @@ class McpHost:
                 s.state = "disabled"
                 continue
             s.task = asyncio.create_task(self._supervise(s), name=f"mcp-{cfg.name}")
+
+    def add_artifact(self, cfg: ServerConfig) -> None:
+        """Run an approved artifact MCP server. Needs a running loop; replaces a previous instance of the same name."""
+        if cfg.sandbox is None or not cfg.content_sha256 or not NAME_RE.fullmatch(cfg.name) \
+                or (cfg.name in self._svcs and cfg.name not in self._artifacts):
+            raise ServerConfigError("artifact_refused")
+        self._cancel(cfg.name)
+        s = _Svc(cfg=cfg, sem=asyncio.Semaphore(cfg.max_concurrency))
+        self._svcs[cfg.name] = s
+        self._artifacts.add(cfg.name)
+        s.task = asyncio.create_task(self._supervise(s), name=f"mcp-{cfg.name}")
+
+    def _cancel(self, name: str):
+        s = self._svcs.pop(name, None) if name in self._artifacts else None
+        self._artifacts.discard(name)
+        if s and s.task:
+            s.task.cancel()
+            return s.task
+
+    async def remove_artifact(self, name: str) -> None:
+        t = self._cancel(name)
+        if t:
+            await asyncio.gather(t, return_exceptions=True)
 
     async def stop(self) -> None:
         self._stopping = True
@@ -474,12 +558,50 @@ class McpHost:
                 pass
 
     async def _session(self, s: _Svc) -> None:
-        cmd, args, env, cwd, secrets = prepare(s.cfg, self.data_dir, self.environ)
+        try:
+            cmd, args, env, cwd, secrets = await asyncio.to_thread(prepare, s.cfg, self.data_dir, self.environ)  # G2-06: pin hash off the loop
+        except NotConfigured as e:
+            if str(e) == "pin_mismatch" and s.cfg.name in self._artifacts and self.on_pin_mismatch:
+                self.on_pin_mismatch(s.cfg.name)
+            raise
         for v in secrets:
             add_exact(v)
-        if s.cfg.name == "google":  # G2T040-11: refreshed tokens must be written 0600; umask for the child only
-            cmd, args = "/bin/sh", ["-c", 'umask 077; exec "$0" "$@"', cmd, *args]
-        params = StdioServerParameters(command=cmd, args=args, env=env, cwd=cwd)
+        wrapped = await self._wrap(s.cfg, cmd, args, env) if self.sandbox is not None else None
+        try:
+            if wrapped:
+                cmd, args, env = wrapped.cmd, wrapped.args, wrapped.env  # launch.py sets umask 077
+            elif s.cfg.name == "google":  # G2T040-11: refreshed tokens must be written 0600; umask for the child only
+                cmd, args = "/bin/sh", ["-c", 'umask 077; exec "$0" "$@"', cmd, *args]
+            if wrapped:
+                _PID_SINK.set(wrapped.attach)  # G2-01: the SDK setsid's the child, so its pid is its pgid; close() then killpg's
+            await self._run(s, StdioServerParameters(command=cmd, args=args, env=env, cwd=cwd))
+        finally:
+            if wrapped:  # G2-01: killpg the whole tree (clean exit and cancel leave descendants), then stop the proxy
+                await wrapped.close()
+
+    async def _wrap(self, cfg: ServerConfig, cmd: str, args: list[str], env: dict[str, str]):
+        from core.sandbox import SandboxSpec, runtime_reads
+        if self.sandbox is UNAVAILABLE:
+            raise NotConfigured("sandbox_unavailable")
+        if cfg.sandbox is None:
+            raise NotConfigured("sandbox_hosts_missing")
+        art = cfg.name in self._artifacts
+        svc = artifact_run_dir(self.data_dir, cfg.name) if art else svc_data_dir(self.data_dir, cfg.name)
+        write = (str(svc),) if art else tuple(w.replace("{svc_data}", str(svc)) for w in cfg.sandbox["write"])
+        extra = ([PYRUN] if PYRUN in args else []) + ([SSL_CERT] if art and cfg.sandbox["hosts"] else [])
+        for w in write:
+            os.makedirs(w, mode=0o700, exist_ok=True)
+        try:
+            reads = await asyncio.to_thread(runtime_reads, cmd)  # G2-06: cached, and never on the loop
+            spec = SandboxSpec(label=f"mcp.{cfg.name}", read=(str(cfg.root), *reads, *extra), write=write,
+                               hosts=tuple(cfg.sandbox["hosts"]), wildcard_ok=not art)
+            return await self.sandbox.wrap(spec, cmd, args, env)
+        except RuntimeError:  # otool failed
+            raise NotConfigured("sandbox_unavailable") from None
+        except ValueError as e:  # sandbox_path_* / host refused
+            raise NotConfigured(str(e)[:40]) from None
+
+    async def _run(self, s: _Svc, params: StdioServerParameters) -> None:
         with open(os.devnull, "w") as errlog:
             async with stdio_client(params, errlog=errlog) as (r, w):
                 # no sampling_callback / list_roots_callback / logging_callback: SDK defaults refuse or discard

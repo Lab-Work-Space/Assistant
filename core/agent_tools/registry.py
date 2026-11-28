@@ -37,6 +37,11 @@ class Registry:
         self._tools[spec.name] = spec
         self._validators[spec.name] = jsonschema.Draft202012Validator(spec.parameters)
 
+    def unregister(self, name: str) -> None:
+        """Idempotent. In-flight runs holding the old spec get tool_not_allowed via the `is spec` check."""
+        self._tools.pop(name, None)
+        self._validators.pop(name, None)
+
     def for_agent(self, persona: Persona, override: tuple[str, ...] | None = None) -> list[ToolSpec]:
         entries = persona.tools if override is None else override
         # override-only tools (approval_decide/escalate) match an exact name in the override, never a wildcard

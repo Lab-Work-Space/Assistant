@@ -180,3 +180,32 @@ async def test_cli_policy_gated_by_cli_dev_allowed(monkeypatch):
     assert await p.is_approver(ADMIN) and not await p.is_approver(OTHER)
     monkeypatch.setenv("DISCORD_BOT_TOKEN", "x")
     assert not await p.is_approver(ADMIN)
+
+
+# ---- TASK-050 G050-03: artifact_enable decisions carry the card's grant_rev ----------------------------------------
+async def _art(s, rev=0):
+    return await s.request(kind="artifact_enable", title="Enable tool calc v1", summary="s", access=["class:art_calc=read"],
+                           requested_by="praw", origin="cli", human_user_id=None, origin_channel_id=5, origin_thread_id=None,
+                           payload={"artifact": {"grant_rev": rev}}, rate_exempt=True)
+
+
+async def test_artifact_enable_stale_rev_refused_current_rev_approves(svc, pool):  # AT-A1, AT-A2
+    seen = []
+
+    async def h(row): seen.append(row)
+    svc.register_handler("artifact_enable", h)
+    i = await _art(svc)
+    await pool.execute("UPDATE approvals SET payload=json_set(payload,'$.artifact.grant_rev',1) WHERE id=?1", i)  # a narrow landed
+    assert (await svc.decide(i, "approve", ADMIN, 0)).outcome == "stale"
+    assert (await svc.decide(i, "approve", ADMIN)).outcome == "stale"  # no rev at all
+    assert await status(pool, i) == "pending" and seen == []
+    d = await svc.decide(i, "approve", ADMIN, 1)
+    assert d.outcome == "approved" and d.approval["payload"]["artifact"]["grant_rev"] == 1
+    await asyncio.sleep(0.05)
+    assert len(seen) == 1
+    assert (await svc.decide(i, "reject", ADMIN, 1)).outcome == "already_decided"
+
+
+async def test_expect_is_ignored_for_other_kinds(svc, pool):
+    i = await req(svc)
+    assert (await svc.decide(i, "approve", ADMIN, 99)).outcome == "approved"

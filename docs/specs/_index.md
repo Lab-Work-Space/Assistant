@@ -181,3 +181,7 @@ Up: [docs index](../_index.md)
   - [6. Constraints](2026-11-24-phase2b-self-built-design.md#6-constraints)
   - [7. Calls made by the main thread (owner may change)](2026-11-24-phase2b-self-built-design.md#7-calls-made-by-the-main-thread-owner-may-change)
   - [8. Left to the builder (sa/spec)](2026-11-24-phase2b-self-built-design.md#8-left-to-the-builder-saspec)
+- [Phase 2B spec — self-built tools, MCP servers, skills, plugins (TASK-050)](2026-11-25-phase2b-self-built-spec.md) — **Probe P-SBX1, run by the main thread on 2026-11-25 on the dev Mac (macOS 27.3, `/usr/bin/sandbox-exec` present):**
+  - [Main-thread probe results and answers](2026-11-25-phase2b-self-built-spec.md#main-thread-probe-results-and-answers)
+  - [Specification handoff brief](2026-11-25-phase2b-self-built-spec.md#specification-handoff-brief)
+  - [Gate 1 conditions (binding; override the brief where they conflict)](2026-11-25-phase2b-self-built-spec.md#gate-1-conditions-binding-override-the-brief-where-they-conflict)

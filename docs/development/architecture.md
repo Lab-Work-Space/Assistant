@@ -1,9 +1,9 @@
 ---
 title: "Architecture — AI Team on Discord (Phase 1)"
 doc_id: "DOC-ARCH-001"
-version: 1.2.0
+version: 1.3.0
 status: "Draft"
-last_updated: 2026-11-24
+last_updated: 2026-11-28
 author: Document Writer Agent
 referenced_plan: "docs/plans/2026-11-23-phase1-plan.md"
 ---
@@ -12,29 +12,39 @@ referenced_plan: "docs/plans/2026-11-23-phase1-plan.md"
 
 ## Contents
 
-- 1. Summary — L39
-- 2. Delivery in two slices — L50
-- 3. Components and flow — L63
-- 4. Interfaces — L106
-- 5. Security posture (summary) — L119
-- 6. Phase 2 and out of scope — L136
-- 7. Open items — L142
-- 8. Decisions — L152
-- 9. Growth module (v0.3.0) — L170
-- 10. MCP gateway (Phase 2A, v0.4.0) — L226
-  - 10.1 Components — L230
-  - 10.2 Decision order — L245
-  - 10.3 Tool classes — L260
-  - 10.4 Approvals for irreversible calls — L268
-  - 10.5 Tool exposure (R-CTX) — L277
-  - 10.6 Audit and logs — L284
-  - 10.7 Attribution and results — L292
-  - 10.8 Host lifecycle — L300
-  - 10.9 Known limits — L310
-- 11. Folder map — L317
-- 12. Related documents — L337
+- 1. Summary — L49
+- 2. Delivery in two slices — L60
+- 3. Components and flow — L73
+- 4. Interfaces — L116
+- 5. Security posture (summary) — L129
+- 6. Phase 2 and out of scope — L146
+- 7. Open items — L152
+- 8. Decisions — L162
+- 9. Growth module (v0.3.0) — L180
+  - 9.1 Lesson flow — L184
+  - 9.2 Overlay and prompt order — L191
+  - 9.3 Settings and departments — L216
+  - 9.4 Runtime personas and startup — L221
+  - 9.5 Commands and audit — L228
+  - 9.6 Migration 0004 — L232
+- 10. MCP gateway (Phase 2A, v0.4.0) — L236
+  - 10.1 Components — L240
+  - 10.2 Decision order — L255
+  - 10.3 Tool classes — L270
+  - 10.4 Approvals for irreversible calls — L278
+  - 10.5 Tool exposure (R-CTX) — L287
+  - 10.6 Audit and logs — L294
+  - 10.7 Attribution and results — L302
+  - 10.8 Host lifecycle — L310
+  - 10.9 Known limits — L320
+- 11. Self-built artifacts and sandbox (Phase 2B, v0.5.0) — L327
+  - 11.1 Components — L331
+  - 11.2 Build flow — L345
+  - 11.3 Known limits — L362
+- 12. Folder map — L369
+- 13. Related documents — L390
 
-> Status (2026-11-24, v0.2.0 release candidate): Slice A is built on the owner pivot (spec §11): one **SQLite** file at `DATABASE_PATH`, **native systemd** units on a Hostinger VPS, **no Docker, no Compose, no Postgres**. Slice B (Discord clients, reply gate, approvals routing, System log bot, `core/__main__.py`) is built in code; it is not enabled on the VPS until B1-ENABLE. Growth (v0.3.0, section 9) is built in code, with Gate 1 conditional approval. Phase 2A (MCP gateway, v0.4.0, section 10) is built in code; Gate 2 is pending. Section 11 lists what exists.
+> Status (2026-11-24, v0.2.0 release candidate): Slice A is built on the owner pivot (spec §11): one **SQLite** file at `DATABASE_PATH`, **native systemd** units on a Hostinger VPS, **no Docker, no Compose, no Postgres**. Slice B (Discord clients, reply gate, approvals routing, System log bot, `core/__main__.py`) is built in code; it is not enabled on the VPS until B1-ENABLE. Growth (v0.3.0, section 9) is built in code, with Gate 1 conditional approval. Phase 2A (MCP gateway, v0.4.0, section 10) is built in code; Gate 2 is pending. Phase 2B (self-built artifacts and the macOS sandbox, v0.5.0, section 11) is built in code. Section 12 lists what exists.
 
 ## 1. Summary
 
@@ -312,9 +322,51 @@ Source: `docs/specs/2026-11-24-phase2a-integrations-spec.md` (owner answers OQ-1
 - Gate 2 is pending. It must check the 14 conditions and verify the GitHub attestation. The installer only prints that it did not verify it when `gh` is missing.
 - The Hostinger token may not exclude billing. The gateway's `payment` class is then the only control (design §7).
 - Owner tokens and department scopes are not set (OWN-01 to OWN-06). Every scope list is empty, so heads have no writes.
-- Phase 2B is not started.
+- Phase 2B: see section 11.
 
-## 11. Folder map
+## 11. Self-built artifacts and sandbox (Phase 2B, v0.5.0)
+
+Source: `docs/specs/2026-11-25-phase2b-self-built-spec.md` and `docs/specs/2026-11-25-phase2b-self-built-design.md`. Gate 1: `docs/security/2026-11-25-gate1-task050.md` (CONDITIONAL_APPROVE). Gate 2: `docs/security/2026-11-25-gate2-task050.md` (PASS_WITH_CONDITIONS). Agents ask for an artifact, a worker builds it in a sandbox, and a human approves the exact build before anything runs.
+
+### 11.1 Components
+
+| Module | Role |
+| :--- | :--- |
+| `core/jobs/kinds/artifact_build.py` | The build job: checks the worker pin, starts the SDK worker, runs the checks (static rules, OSV) and returns the candidate |
+| `core/artifacts/service.py`, `store.py` | Requests, versions, the approval card, enable, disable, narrow and archive. `store.py` owns the files and the hash |
+| `core/artifacts/checks.py`, `manifest.py`, `hashing.py` | Static checks, manifest parsing, and the tree hash the approval binds to |
+| `core/artifacts/toolhost.py`, `core/mcp/host.py` | Run enabled tools and MCP parts inside the sandbox, with a fresh env and only granted `ART_<NAME>_` secrets |
+| `core/artifacts/tools.py`, `ext.py` | Agent tools `artifact_request` and `skill_use`, and wiring at start |
+| `core/sandbox/` | `macos.py` (generated deny-default SBPL profile, `sandbox-exec`), `proxy.py` (CONNECT allowlist and model key forwarder, one listener per child), `launch.py`, `pyrun.py`. `linux.py` is a stub that reports unavailable |
+| `core/discord/artifact_commands.py` | `/artifact` commands |
+| `core/migration/versions/0006_artifacts.sql` | Tables `artifacts` and `artifact_versions` |
+| `constraints/artifact-worker.{in,lock,toml}`, `scripts/artifact-worker-install.sh` | Worker pins: SDK 0.2.188, hashed lock, bundled CLI sha256 |
+
+### 11.2 Build flow
+
+```mermaid
+flowchart TD
+  Req["Agent calls artifact_request"] --> Job["artifact_build job"]
+  Job --> Worker["SDK worker in sandbox-exec"]
+  Worker -->|model calls| Fwd["Key forwarder: key added outside the sandbox"]
+  Worker -->|other hosts| Egress["Egress proxy: CONNECT allowlist"]
+  Job --> Checks["Checks: static rules and OSV advisory lookup"]
+  Checks --> Card["HQ card artifact_enable: hash, hosts, secrets, allow-list"]
+  Card --> Human["Human approves the exact hash"]
+  Human --> Enabled["Enabled: tools, MCP parts and skill_use"]
+```
+
+- Nothing runs before approval. `artifact.enabled`, `artifact.builds_per_day`, `artifact.build_cap_cents`, `artifact.build_timeout_s` and `artifact.worker_max_turns` bound the build (setup.md §11.3).
+- Narrowing a pending card never widens access (`/artifact narrow`). A stale approval is refused.
+
+### 11.3 Known limits
+
+- macOS only. Linux has no sandbox backend, so builds are refused there.
+- The bundled CLI is pinned for `darwin_arm64` only. The other platforms fail closed.
+- Open Gate 2 findings are listed in the Gate 2 report §5 (G2-04 is fixed). G2-01 is a sandboxed MCP child that can outlive close or disable.
+- Self-built tool descriptions are a prompt-injection path into personas (G050-07, Gate 1 §4). Gate 2 G2-03 notes that the card does not yet show per-tool MCP descriptions.
+
+## 12. Folder map
 
 | Folder | Status |
 | :--- | :--- |
@@ -323,6 +375,7 @@ Source: `docs/specs/2026-11-24-phase2a-integrations-spec.md` (owner answers OQ-1
 | `core/migration/` | exists: `runner.py`, `__main__.py` (`python -m core.migration`), `versions/0001_phase1.sql` (schema 0001), `0002_approvals_routing.sql`, `0003_audit_decide.sql`, `0004_growth.sql`, `0005_mcp.sql`, `retention.py`, `retention_main.py`, tests |
 | `core/growth/` | exists (v0.3.0): `ext.py`, `lessons.py`, `overlays.py`, `personas.py`, `g1.py`, `__init__.py`. Section 9 |
 | `core/mcp/`, `core/discord/mcp_commands.py`, `mcp/`, `scripts/mcp-install.sh` | exist (v0.4.0, Phase 2A): the gateway (`core/mcp/`), `/mcp status`, per-service configs `mcp/<svc>/` (`server.toml`, `policy.toml`), `mcp/access.toml` and the installer. Section 10 |
+| `core/artifacts/`, `core/sandbox/`, `core/jobs/kinds/artifact_build.py`, `core/discord/artifact_commands.py`, `constraints/artifact-worker.*`, `scripts/artifact-worker-install.sh` | exist (v0.5.0, Phase 2B): build, approval, sandbox and worker pins. Section 11 |
 | `core/cli/` | exists: `python -m core.cli` (harness, script mode) |
 | `core/functions/logs/` | exists: `logsystem.py` (JSON logger, `install_logging`) and `masking.py` |
 | `core/agents/`, `core/provider/`, `core/agent_tools/` | exist: persona loader, providers, built-in tools |
@@ -334,9 +387,11 @@ Source: `docs/specs/2026-11-24-phase2a-integrations-spec.md` (owner answers OQ-1
 | `knowledge/` | exists: 14 department areas plus `memory`, `notes`, `drafts`, `rules`, `meetings` and `_template/`, mostly empty. On the VPS `install.sh` seeds `/var/lib/employee/knowledge` from it |
 | `docs/` | exists; PRD, plan, specs, security reports, test reports, spike and index |
 
-## 12. Related documents
+## 13. Related documents
 
 - Setup, env names and VPS deploy: `docs/helper/setup.md`
+- Phase 2B spec and design: `docs/specs/2026-11-25-phase2b-self-built-spec.md`, `docs/specs/2026-11-25-phase2b-self-built-design.md`
+- Security Gate 2, Phase 2B: `docs/security/2026-11-25-gate2-task050.md`
 - Knowledge store format: `docs/development/knowledge-format.md`
 - Persona file format: `docs/development/persona-format.md`
 - Current stack and data rules: `docs/specs/2026-11-23-phase1-spec-s11-sqlite-vps.md`

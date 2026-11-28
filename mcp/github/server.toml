@@ -22,3 +22,8 @@ binary_sha256 = { darwin_arm64 = "PENDING", darwin_x86_64 = "PENDING", linux_x86
 [env]
 GITHUB_PERSONAL_ACCESS_TOKEN = { from = "MCP_GITHUB_TOKEN", secret = true }
 GITHUB_TOOLSETS = "context,repos,issues,pull_requests,labels,actions"
+
+# TASK-050 B4: runs under core/sandbox. Owner-written egress allowlist (G050-17: replace the google wildcard after P-HOSTS).
+[sandbox]
+hosts = ["api.github.com"]
+write = ["{svc_data}"]

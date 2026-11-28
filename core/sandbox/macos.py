@@ -1,0 +1,308 @@
+"""macOS backend: sandbox-exec with a generated deny-default SBPL profile (spec 3.10; G050-01, 06, 10, 15)."""
+import asyncio
+import fnmatch
+import glob
+import logging
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path
+
+from core.sandbox import ApiForwardCfg, SandboxSpec, SandboxUnavailable, Wrapped  # noqa: F401
+from core.sandbox.proxy import ApiForward, EgressProxy
+
+log = logging.getLogger(__name__)
+SANDBOX_EXEC = "/usr/bin/sandbox-exec"
+LAUNCH = str(Path(__file__).with_name("launch.py"))
+LABEL_RE = re.compile(r"^[a-z0-9_.-]{1,40}$")
+BAD_CHARS = re.compile(r'["\\\x00-\x1f\x7f]')
+
+MACH_ALLOW = ("com.apple.system.opendirectoryd.libinfo", "com.apple.system.logger", "com.apple.trustd", "com.apple.trustd.agent")
+# G050-06c: services that break the sandbox (keychain, pasteboard, LaunchServices, TCC, window server, launchd)
+MACH_DENY = ("com.apple.SecurityServer", "com.apple.securityd*", "com.apple.pasteboard*", "com.apple.coreservices.launchservicesd",
+             "com.apple.lsd*", "com.apple.tccd*", "com.apple.windowserver*", "com.apple.FSEvents", "com.apple.xpc.launchd*")
+_UNFILTERED_OK = {"process-fork", "process-exec", "sysctl-read", "file-read-metadata"}
+
+
+def check_mach(names) -> None:
+    for n in names:
+        if any(fnmatch.fnmatchcase(n, p) or fnmatch.fnmatchcase(p, n) for p in MACH_DENY):
+            raise ValueError(f"sandbox_mach_forbidden:{n}")
+
+
+check_mach(MACH_ALLOW)
+
+_TEMPLATE = """(version 1)
+(deny default)
+(allow process-fork)
+(allow process-exec)
+(allow signal (target same-sandbox))
+(allow process-info* (target same-sandbox))
+(allow sysctl-read)
+(allow file-read-metadata)
+(allow mach-lookup
+{MACH})
+(allow file-read*
+  (literal "/") (subpath "/System") (subpath "/usr/lib") (subpath "/usr/share")
+  (subpath "/bin") (subpath "/usr/bin") (subpath "/private/etc/ssl")
+  (subpath "/private/var/db/timezone") (literal "/private/etc/localtime")
+  (literal "/dev/null") (literal "/dev/zero") (literal "/dev/random") (literal "/dev/urandom")
+  (literal "/dev/dtracehelper") (subpath "/dev/fd")
+{READ})
+(allow file-write-data (literal "/dev/null") (literal "/dev/dtracehelper") (subpath "/dev/fd"))
+{WRITE_RULE}
+{NET}
+(deny file-read* file-write*
+{DENY})
+"""
+
+
+def _under(a: str, b: str) -> bool:
+    """a equals b or is below b."""
+    return a == b or a.startswith(b.rstrip("/") + "/")
+
+
+@dataclass(frozen=True)
+class SandboxPaths:
+    home: str
+    project_root: str
+    data_dir: str
+    db_path: str
+    knowledge_dir: str
+    log_dir: str
+
+    @classmethod
+    def from_config(cls, cfg=None) -> "SandboxPaths":
+        if cfg is None:
+            from core.config import Config
+            cfg = Config.load(os.environ)
+        from core.config import PROJECT_ROOT
+        rp = os.path.realpath
+        return cls(rp(os.path.expanduser("~")), rp(str(PROJECT_ROOT)), rp(os.path.dirname(cfg.database_path)),
+                   rp(cfg.database_path), rp(cfg.knowledge_dir), rp(cfg.log_dir))
+
+    def forbidden(self) -> tuple[str, ...]:
+        """Refused when a read/write path equals or is an ancestor of one of these."""
+        return ("/", self.home, self.project_root, self.data_dir, self.db_path, self.data_dir + "/backups", self.knowledge_dir,
+                self.log_dir, self.home + "/.ssh", "/opt/homebrew", "/usr/local", "/opt", "/Library", "/Applications")
+
+    def forbidden_tree(self) -> tuple[str, ...]:
+        """Refused when equal, ancestor or descendant."""
+        h = self.home
+        return (h + "/Library", h + "/.ssh", h + "/.config", h + "/.aws", h + "/.netrc", self.knowledge_dir, self.log_dir,
+                self.data_dir + "/backups")
+
+
+def _lit(kind: str, p: str) -> str:
+    return f'({kind} "{p}")'
+
+
+def build_profile(read, write, ports, deny, *, mach=MACH_ALLOW) -> str:
+    """read: [(kind, path)], write: [path], ports: [int], deny: [(kind, path)] or ("regex", pattern). Pure; validates its output."""
+    check_mach(mach)
+    for _, p in list(read) + [("subpath", w) for w in write] + list(deny):
+        if (BAD_CHARS.search(p) and not p.startswith("^")) or (p.startswith("^") and re.search(r'["\x00-\x1f\x7f]', p)):
+            raise ValueError("sandbox_path_invalid")
+    rd = "\n".join("  " + _lit(k, p) for k, p in read)
+    wr = ("(allow file-read* file-write*\n" + "\n".join("  " + _lit("subpath", p) for p in write) + ")") if write else ""
+    net = "\n".join(f'(allow network-outbound (remote ip "localhost:{int(p)}"))' for p in ports)
+    dn = "\n".join("  " + (f'(regex #"{p}")' if k == "regex" else _lit(k, p)) for k, p in deny)
+    out = _TEMPLATE.format(MACH="\n".join(f'  (global-name "{m}")' for m in mach), READ=rd, WRITE_RULE=wr, NET=net, DENY=dn)
+    # G050-06d: no unfiltered allow beyond the fixed safe ones, no appleevent or iokit
+    for m in re.finditer(r"\(allow\s+([^()\s]+)[^()]*\)", out):
+        if m.group(1) not in _UNFILTERED_OK:
+            raise ValueError(f"sandbox_profile_unfiltered:{m.group(1)}")
+    if "appleevent-send" in out or "iokit-open" in out:
+        raise ValueError("sandbox_profile_forbidden_op")
+    return out
+
+
+# ------------------------------------------------------------------ runtime reads (G050-06a)
+
+def _otool(path: str) -> list[str]:
+    try:
+        r = subprocess.run(["/usr/bin/otool", "-L", path], capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise RuntimeError("sandbox_unavailable: otool failed") from e
+    if r.returncode != 0:
+        raise RuntimeError("sandbox_unavailable: otool failed")
+    return [ln.split(" (", 1)[0].strip() for ln in r.stdout.splitlines()[1:] if ln.startswith("\t")]
+
+
+def _narrow(p: str) -> str:
+    parts = p.split("/")
+    if "Cellar" in parts:
+        i = parts.index("Cellar")
+        if len(parts) > i + 3:
+            return "/".join(parts[: i + 3])
+    return os.path.dirname(p)
+
+
+_SHARED_PREFIXES = ("/usr/local", "/opt/homebrew", "/opt", "/usr")
+
+
+def runtime_reads(cmd: str) -> tuple[str, ...]:
+    exe = cmd if os.path.isabs(cmd) else (shutil.which(cmd) or cmd)
+    name = os.path.basename(exe)
+    root = os.path.dirname(os.path.dirname(exe))
+    cfg = os.path.join(root, "pyvenv.cfg")
+    roots: list[str]
+    if os.path.isfile(cfg):
+        home = next((ln.split("=", 1)[1].strip() for ln in open(cfg) if ln.split("=", 1)[0].strip() == "home"), "")
+        if not home:
+            raise RuntimeError("sandbox_unavailable: pyvenv.cfg")
+        roots = [os.path.realpath(root), os.path.realpath(os.path.join(home, ".."))]
+    elif name.startswith("python") or name == "node":
+        roots = [os.path.dirname(os.path.dirname(os.path.realpath(exe)))]
+        if name == "node" and roots[0] in _SHARED_PREFIXES:
+            # official pkg installs node straight into /usr/local (or /opt/homebrew for bottles linked flat): never read the
+            # whole shared prefix (G050-06), only the binary and node's own module tree
+            nm = os.path.join(roots[0], "lib", "node_modules")
+            roots = [os.path.realpath(exe)] + ([nm] if os.path.isdir(nm) else [])
+    else:
+        return ()
+    bins = [os.path.realpath(exe)]
+    if not name == "node":
+        bins += glob.glob(os.path.join(roots[-1], "**", "lib-dynload", "*.so"), recursive=True)
+    found: list[str] = []
+    seen: set[str] = set()
+    todo = bins
+    for _ in range(3):  # one level of dependencies of dependencies is enough for openssl
+        nxt = []
+        for b in todo:
+            if b in seen:
+                continue
+            seen.add(b)
+            for d in _otool(b):
+                if d.startswith(("@", "/usr/lib", "/System")):
+                    continue
+                d = os.path.realpath(d)
+                if any(_under(d, r) for r in roots + found):
+                    continue
+                found.append(_narrow(d))
+                nxt.append(d)
+        todo = nxt
+    return tuple(dict.fromkeys(roots + found))
+
+
+# ------------------------------------------------------------------ backend
+
+class MacosBackend:
+    name = "macos"
+
+    def __init__(self, paths: SandboxPaths, _proxy_kw: dict | None = None):
+        self.paths = paths
+        self._proxy_kw = _proxy_kw or {}  # test hooks for EgressProxy (resolver, _allow_private, _port)
+
+    def available(self) -> bool:
+        try:
+            if sys.platform != "darwin" or not os.access(SANDBOX_EXEC, os.X_OK):
+                raise SandboxUnavailable("no sandbox-exec")
+            if subprocess.run([SANDBOX_EXEC, "-p", "(version 1)(allow default)", "/usr/bin/true"], timeout=20).returncode != 0:
+                raise SandboxUnavailable("sandbox-exec refused")
+            with tempfile.TemporaryDirectory() as d:
+                d = os.path.realpath(d)
+                s = os.path.join(d, "sentinel")
+                Path(s).write_text("x")
+                prof = build_profile([], [], [], [])
+                if subprocess.run([SANDBOX_EXEC, "-p", prof, "/usr/bin/true"], timeout=20).returncode != 0:
+                    raise SandboxUnavailable("deny-default profile does not run")
+                if subprocess.run([SANDBOX_EXEC, "-p", prof, "/bin/cat", s], capture_output=True, timeout=20).returncode == 0:
+                    raise SandboxUnavailable("denial self-probe read a forbidden file")
+            runtime_reads(sys.executable)  # otool must work (G050-06a)
+            return True
+        except Exception as e:  # any failure fails closed
+            log.error("sandbox.unavailable reason=%s", e)
+            return False
+
+    def _check_paths(self, kind: str, paths) -> list[str]:
+        P = self.paths
+        out = []
+        for p in paths:
+            if not isinstance(p, str) or not os.path.isabs(p) or BAD_CHARS.search(p):
+                raise ValueError("sandbox_path_invalid")
+            rp = os.path.realpath(p)
+            if BAD_CHARS.search(rp):
+                raise ValueError("sandbox_path_invalid")
+            if any(_under(f, rp) for f in P.forbidden()):  # equal or ancestor
+                raise ValueError("sandbox_path_forbidden")
+            if any(_under(rp, t) or _under(t, rp) for t in P.forbidden_tree()):
+                raise ValueError("sandbox_path_forbidden")
+            out.append(rp)
+        return out
+
+    def _deny(self, label: str) -> list[tuple[str, str]]:
+        P = self.paths
+        d = [("literal", P.db_path + s) for s in ("", "-wal", "-shm", "-journal")]
+        d += [("subpath", P.data_dir + "/backups"), ("subpath", P.knowledge_dir), ("subpath", P.log_dir),
+              ("subpath", P.home + "/.ssh"), ("subpath", P.home + "/Library")]
+        mcp = P.data_dir + "/mcp"
+        label = label.removeprefix("mcp.")  # host labels are mcp.<name>; the dir is <name>
+        if os.path.isdir(mcp):
+            d += [("subpath", os.path.join(mcp, n)) for n in sorted(os.listdir(mcp)) if n != label and not BAD_CHARS.search(n)]
+        d.append(("regex", "^" + re.escape(P.project_root) + r"/\.env"))
+        return d
+
+    async def wrap(self, spec: SandboxSpec, cmd: str, args: list[str], env: dict[str, str]) -> Wrapped:
+        if not LABEL_RE.match(spec.label):
+            raise ValueError("sandbox_label_invalid")
+        if BAD_CHARS.search(cmd):
+            raise ValueError("sandbox_path_invalid")
+        rd = self._check_paths("read", spec.read)
+        wr = self._check_paths("write", spec.write)
+        read = [("subpath" if os.path.isdir(p) else "literal", p) for p in rd]
+        deny = self._deny(spec.label)
+        build_profile(read, wr, [], deny)  # validate before opening any listener
+        proxy = api = None
+        ports: list[int] = []
+        env = {k: v for k, v in env.items() if not k.upper().endswith("_PROXY")}
+        try:
+            if spec.hosts:
+                proxy = EgressProxy(spec.label, spec.hosts, spec.wildcard_ok, **self._proxy_kw)
+                p = await proxy.start()
+                ports.append(p)
+                u = f"http://127.0.0.1:{p}"
+                env.update(HTTPS_PROXY=u, HTTP_PROXY=u, https_proxy=u, http_proxy=u, NO_PROXY="127.0.0.1", no_proxy="127.0.0.1")
+                if os.path.basename(cmd) == "node":
+                    env["NODE_USE_ENV_PROXY"] = "1"
+            if spec.api:
+                api = ApiForward(spec.api, spec.label)
+                p = await api.start()
+                ports.append(p)
+                env["ANTHROPIC_BASE_URL"] = f"http://127.0.0.1:{p}"
+                env["ANTHROPIC_API_KEY"] = "sk-ant-sandbox-placeholder"
+            profile = build_profile(read, wr, ports, deny)
+        except BaseException:
+            for x in (proxy, api):
+                if x:
+                    await x.close()
+            raise
+        argv = ["-I", "-S", LAUNCH, str(int(spec.cpu_s)), str(int(spec.fsize_mb)), str(int(spec.nofile)), "--",
+                SANDBOX_EXEC, "-p", profile, cmd, *args]
+        w = Wrapped(cmd=sys.executable, args=argv, env=env, close=None, meter=api.meter if api else None)  # type: ignore[arg-type]
+        closed = False
+
+        async def close() -> None:
+            nonlocal closed
+            if closed:
+                return
+            closed = True
+            if w.pgid > 1:  # G050-01b: kill the whole group, then stop listeners
+                try:
+                    os.killpg(w.pgid, signal.SIGKILL)
+                except (ProcessLookupError, PermissionError):
+                    try:
+                        os.kill(w.pgid, signal.SIGKILL)
+                    except (ProcessLookupError, PermissionError):
+                        pass
+            for x in (proxy, api):
+                if x:
+                    await x.close()
+
+        w.close = close
+        return w

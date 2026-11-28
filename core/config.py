@@ -14,7 +14,7 @@ from core.functions.logs import masking
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 # Secrets: never in repr (spec 5.7).
-SECRETS = ("DISCORD_BOT_TOKEN", "ANTHROPIC_API_KEY", "GOOGLE_API_TOKEN", "GOOGLE_STT_API_KEY")
+SECRETS = ("DISCORD_BOT_TOKEN", "ANTHROPIC_API_KEY", "GOOGLE_API_TOKEN", "GOOGLE_STT_API_KEY", "ARTIFACT_WORKER_ANTHROPIC_KEY")
 _REQ = object()  # required marker
 _OPT = None      # optional, default None
 
@@ -22,6 +22,8 @@ _OPT = None      # optional, default None
 _SPEC: dict[str, tuple[type, object]] = {
     "DISCORD_BOT_TOKEN": (str, _OPT), "DATABASE_PATH": (str, _REQ),
     "ANTHROPIC_API_KEY": (str, _OPT), "GOOGLE_API_TOKEN": (str, _OPT), "GOOGLE_STT_API_KEY": (str, _OPT),
+    "ARTIFACT_WORKER_ANTHROPIC_KEY": (str, _OPT), "ARTIFACT_WORKER_MODEL": (str, "claude-opus-5-5"),  # bare Anthropic id in budget prices; build spend capped by artifact.build_cap_cents
+    "ARTIFACT_WORKER_VENV": (str, str(PROJECT_ROOT / ".venv-artifact-worker")),
     "DISCORD_GUILD_ID": (int, _REQ), "APPROVAL_CHANNEL_ID": (int, _REQ),
     "ADMIN_NOTIFY_CHANNEL_ID": (int, _REQ), "TASKS_CHANNEL_ID": (int, _REQ),
     "SETTINGS_CHANNEL_ID": (int, _OPT), "APPROVER_ROLE_ID": (int, _OPT), "APPROVER_ROLE_NAME": (str, "AI-Admin"),
@@ -37,7 +39,7 @@ _SPEC: dict[str, tuple[type, object]] = {
     "AGENT_RUN_TIMEOUT_S": (float, 180), "PROVIDER_IDLE_TIMEOUT_S": (float, 30),
     "BRAINSTORM_TURN_LIMIT": (int, 10), "BRAINSTORM_TOKEN_BUDGET": (int, 20000),
     "BRAINSTORM_TURN_MAX_OUTPUT_TOKENS": (int, 800), "BRAINSTORM_AGENT_DAILY_MAX": (int, 10),
-    "JOB_MAX_CONCURRENCY": (int, 1), "JOB_DEFAULT_TIMEOUT_S": (int, 300), "JOB_OUTPUT_CAP_BYTES": (int, 1048576),
+    "JOB_MAX_CONCURRENCY": (int, 2), "JOB_DEFAULT_TIMEOUT_S": (int, 300), "JOB_OUTPUT_CAP_BYTES": (int, 1048576),
     "JOB_POLL_INTERVAL_S": (float, 2), "JOB_MEMORY_LIMIT_MB": (int, 1024), "JOBS_ENABLE_SELFTEST": (bool, False),
     "VOICE_TMP_DIR": (str, "/tmp/employee-voice"), "VOICE_NOTICE_DELAY_S": (int, 10), "VOICE_CHUNK_S": (int, 30),
     "VOICE_ENABLED": (bool, False), "GEMINI_PAID_TIER_CONFIRMED": (bool, False), "VOICE_LIVE_CAPTURE": (bool, False), "VOICE_SILENCE_FLUSH_MS": (int, 1500),
@@ -140,11 +142,11 @@ class Config:
 
 def _secret_values(vals) -> list[str]:
     return [vals["discord_bot_token"], vals["anthropic_api_key"], vals["google_api_token"], vals["google_stt_api_key"],
-            *vals["persona_tokens"].values(), vals["system_token"]]
+            vals["artifact_worker_anthropic_key"], *vals["persona_tokens"].values(), vals["system_token"]]
 
 
 def _check_secrets(vals, env) -> None:
-    for name in ("DISCORD_BOT_TOKEN", "ANTHROPIC_API_KEY", "GOOGLE_API_TOKEN", "GOOGLE_STT_API_KEY"):
+    for name in ("DISCORD_BOT_TOKEN", "ANTHROPIC_API_KEY", "GOOGLE_API_TOKEN", "GOOGLE_STT_API_KEY", "ARTIFACT_WORKER_ANTHROPIC_KEY"):
         s = vals[name.lower()]
         if s is not None and len(s) < masking.MIN_SECRET_LEN:
             raise ConfigError(f"secret_too_short:{name}")

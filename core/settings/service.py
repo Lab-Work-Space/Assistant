@@ -10,10 +10,14 @@ THRESHOLD_DEFAULT = 10_000
 _INTS = {"approval.hq_threshold_thb": (1, 100_000_000), "approval.ttl_h": (1, 168),
          "approval.rate_per_day": (1, 100), "approval.ai_daily_max": (0, 200),
          "growth.lessons_per_day": (0, 50), "growth.overlay_max_chars": (500, 6000),
-         "mcp.calls_per_min": (1, 120), "mcp.writes_per_min": (1, 60), "mcp.calls_per_day": (10, 5000)}
+         "mcp.calls_per_min": (1, 120), "mcp.writes_per_min": (1, 60), "mcp.calls_per_day": (10, 5000),
+         "artifact.builds_per_day": (0, 50), "artifact.build_cap_cents": (10, 5000),
+         "artifact.build_timeout_s": (600, 3600), "artifact.worker_max_turns": (5, 200)}
+_ART_SEEDS = {"artifact.enabled": "on", "artifact.builds_per_day": "3", "artifact.build_cap_cents": "200",
+              "artifact.build_timeout_s": "1800", "artifact.worker_max_turns": "60"}
 _CODES = tuple(DEPT_CODES[s].lower() for s in DEPT_SLUGS)
 # a list: register_dept extends it in place, so every importer sees new departments (TASK-033 R21)
-KEYS = [*_INTS, "approval.ai_enabled", "mcp.enabled", *(f"approval.channel.{c}" for c in _CODES), *(f"approval.head.{c}" for c in _CODES)]
+KEYS = [*_INTS, "approval.ai_enabled", "mcp.enabled", "artifact.enabled", *(f"approval.channel.{c}" for c in _CODES), *(f"approval.head.{c}" for c in _CODES)]
 
 
 def register_dept(slug: str, code: str) -> None:
@@ -60,6 +64,8 @@ class SettingsService:
             return "6"
         if key == "mcp.calls_per_day":
             return "500"
+        if key in _ART_SEEDS:
+            return _ART_SEEDS[key]
         if key == "growth.lessons_per_day":
             return "3"
         if key == "growth.overlay_max_chars":
@@ -90,6 +96,8 @@ class SettingsService:
     async def overlay_max_chars(self) -> int: return await self._int("growth.overlay_max_chars")
     async def ai_enabled(self) -> bool: return await self.get("approval.ai_enabled") == "on"
     async def mcp_enabled(self) -> bool: return await self.get("mcp.enabled") == "on"
+    async def artifact_enabled(self) -> bool: return await self.get("artifact.enabled") == "on"
+    async def artifact_int(self, key: str) -> int: return await self._int(key)
 
     async def approval_channel(self, code: str) -> str:
         """'hq' or a snowflake text. Unknown code -> hq."""
@@ -126,7 +134,7 @@ class SettingsService:
             if not _INT.fullmatch(s) or not lo <= int(s) <= hi:
                 raise bad
             return str(int(s))
-        if key in ("approval.ai_enabled", "mcp.enabled"):
+        if key in ("approval.ai_enabled", "mcp.enabled", "artifact.enabled"):
             if raw.lower() not in ("on", "off"):
                 raise bad
             return raw.lower()

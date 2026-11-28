@@ -17,7 +17,7 @@ GateRule = Literal["dm", "mention", "reply_to_agent", "active_conversation", "na
 
 Surface = Literal["discord", "cli"]
 ApprovalAction = Literal["approve", "reject"]
-DecisionOutcome = Literal["approved", "rejected", "not_approver", "already_decided", "expired", "not_found"]
+DecisionOutcome = Literal["approved", "rejected", "not_approver", "already_decided", "expired", "not_found", "stale"]
 SetLimitOutcome = Literal["ok", "not_approver", "invalid_agent", "out_of_range"]
 
 import re as _re
@@ -248,6 +248,7 @@ class JobKind:
     name: str
     timeout_s: int
     env_secrets: tuple[str, ...] = ()
+    env_pick: tuple[str, ...] = ()  # exactly the first of these that is set (and non-empty) reaches the job (G050-12)
     on_done: Callable[[dict[str, Any]], Awaitable[None]] | None = None
 
 
@@ -337,6 +338,7 @@ class AppContext:
     settings: Any | None = None              # SettingsService, set by core.settings.ext
     growth: Any | None = None                # GrowthService, set by core.growth.ext (TASK-033)
     mcp: Any | None = None                   # Gateway, set by core.mcp.ext (TASK-040)
+    artifacts: Any | None = None             # ArtifactService, set by core.artifacts.ext (TASK-050)
 
 
 def require_real_budget(ctx: AppContext) -> None:

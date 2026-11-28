@@ -3,6 +3,7 @@ import discord
 
 from core.discord import strings
 from core.discord.buttons import CUSTOM_ID  # noqa: F401  (re-exported for 018B)
+from core.discord.embeds import split_action
 from core.interfaces import Actor
 
 
@@ -44,12 +45,14 @@ def actor_from_interaction(app, interaction) -> Actor | None:
 
 
 _OUTCOME = {"approved": strings.APPROVED, "rejected": strings.REJECTED, "not_approver": strings.NOT_APPROVER,
-            "expired": strings.EXPIRED, "already_decided": strings.ALREADY_DECIDED, "not_found": strings.BUTTON_INACTIVE}
+            "expired": strings.EXPIRED, "already_decided": strings.ALREADY_DECIDED, "not_found": strings.BUTTON_INACTIVE,
+            "stale": "Card changed; re-read and click again. / การ์ดเปลี่ยนแล้ว โปรดอ่านใหม่แล้วกดอีกครั้ง"}
 
 
 def make_approval_button_handler(app):
     async def handler(interaction, action: str, approval_id: str) -> None:
         actor = actor_from_interaction(app, interaction)
-        out = "not_approver" if actor is None else (await app.ctx.approvals.decide(approval_id, action, actor)).outcome
+        action, rev = split_action(action)  # artifact cards carry the grant rev in the action (G050-03)
+        out = "not_approver" if actor is None else (await app.ctx.approvals.decide(approval_id, action, actor, rev)).outcome
         await interaction.followup.send(_OUTCOME.get(out, strings.INTERNAL_ERROR), ephemeral=True)
     return handler

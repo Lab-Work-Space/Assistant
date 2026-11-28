@@ -11,29 +11,29 @@ date: 2026-11-23
 > Line numbers refreshed 2026-11-23; regenerate after edits.
 
 - 1. Intent — L38
-- 2. Goals — L52
-- 3. Non-goals — L67
-- 4. Anti-goals (failure even if it "works") — L74
-- 5. Approaches (decided) — L83
-  - 5.1 Agent engine — chosen: C (hybrid) — L85
-  - 5.2 Discord identity — chosen: A (one bot + webhooks) — L95
-- 6. Requirements (phase 1 unless stated) — L104
-  - 6.1 Discord layer — L106
-  - 6.2 Agents and prompts — L113
-  - 6.3 When to reply (read-all, answer-when-addressed) — L119
-  - 6.4 Agent-to-agent brainstorming and delegation — L129
-  - 6.5 Tools, MCP, plugins, skills — L135
-  - 6.6 Subprocess model — L140
-  - 6.6a Brainstorm triggers (my call) — L148
-  - 6.7 Knowledge (index-first) — L152
-  - 6.8 Image generation — L158
-  - 6.9 Voice — L161
-  - 6.10 Security — L171
-  - 6.11 Cost control — L178
-- 7. Constraints — L183
-- 8. Phase 1 acceptance — L192
-- 9. Left to the builder — L205
-- 10. Open items — L209
+- 2. Goals — L53
+- 3. Non-goals — L68
+- 4. Anti-goals (failure even if it "works") — L75
+- 5. Approaches (decided) — L84
+  - 5.1 Agent engine — chosen: C (hybrid) — L86
+  - 5.2 Discord identity — chosen: A (one bot + webhooks) — L96
+- 6. Requirements (phase 1 unless stated) — L105
+  - 6.1 Discord layer — L107
+  - 6.2 Agents and prompts — L114
+  - 6.3 When to reply (read-all, answer-when-addressed) — L120
+  - 6.4 Agent-to-agent brainstorming and delegation — L130
+  - 6.5 Tools, MCP, plugins, skills — L136
+  - 6.6 Subprocess model — L141
+  - 6.6a Brainstorm triggers (my call) — L149
+  - 6.7 Knowledge (index-first) — L153
+  - 6.8 Image generation — L159
+  - 6.9 Voice — L162
+  - 6.10 Security — L172
+  - 6.11 Cost control — L179
+- 7. Constraints — L184
+- 8. Phase 1 acceptance — L193
+- 9. Left to the builder — L206
+- 10. Open items — L210
 
 ## 1. Intent
 
@@ -47,7 +47,8 @@ Delivery is phased (decided by the owner):
 | 1 | Core system + prompts (Discord bot, agent engine, personas, reply rules, knowledge index, voice, image, DM) |
 | 2 | Self-management: agents create tools, MCP servers, plugins and skills |
 | 3 | File read/write and code writing |
-| 4 | Other (backlog) |
+| 4 | Other (backlog, send files, compression) |
+| n+1 | Run on VPS |
 
 ## 2. Goals
 

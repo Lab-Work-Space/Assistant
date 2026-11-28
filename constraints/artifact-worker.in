@@ -1,0 +1,2 @@
+# Worker venv inputs (TASK-050 T4). Only the Agent SDK; its bundled `claude` CLI is the worker. Exact pin, never a range.
+claude-agent-sdk==0.2.188

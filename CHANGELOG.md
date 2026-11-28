@@ -3,6 +3,7 @@
 All notable changes. Versions are git tags; full release notes are on the GitHub Releases page of the repository.
 
 ## Contents
+- [0.5.0](#050) — self-built artifacts (Phase 2B)
 - [0.4.1](#041) — MCP audit fixes
 - [0.4.0](#040) — company tools via MCP (Phase 2A)
 - [0.3.2](#032) — real model prices, tier2 failure test
@@ -10,6 +11,30 @@ All notable changes. Versions are git tags; full release notes are on the GitHub
 - [0.3.0](#030) — growth system
 - [0.2.0](#020) — AI team on Discord
 - [0.1.0](#010) — core engine
+
+## 0.5.0
+- **Self-built artifacts (Phase 2B).** Agents can ask for a skill, a tool, an MCP server or a plugin (a bundle of those parts). An Agent SDK worker builds it inside a sandbox. Nothing runs until a human approves the exact build on an HQ card.
+- **Build sandbox (macOS).** The worker and each sandboxed child run under `sandbox-exec` with a deny-default profile. Egress goes through a CONNECT allowlist proxy. The model key stays outside the sandbox: a forwarder swaps in the key on the way out. The bundled Agent SDK CLI is sha256-pinned, and the worker venv is hash-pinned (`scripts/artifact-worker-install.sh`).
+- **Linux is not supported yet.** Builds are refused there (`sandbox_unavailable`) until the Linux unit is built.
+- **Checks and approval card.** Static checks and an OSV advisory lookup run before the card. The `artifact_enable` card shows the hash, hosts, secret names and allow-list. Approval enables only that hash; a changed file is disabled.
+- **`/artifact` commands.** `list`, `show`, `enable`, `disable`, `delete` and `narrow`. `narrow` changes a pending card only, and it never widens access.
+- **Agent tools.** `artifact_request` asks for a build. `skill_use` reads an approved skill as advisory text and grants no tools. Praw and department heads can use both.
+- **Phase 2A servers under the sandbox.** The four company MCP servers now start inside the same sandbox, without `.env.local`.
+- **New settings.**
+  - `artifact.enabled` (default `on`).
+  - `artifact.builds_per_day` (default 3 per department; failed builds count).
+  - `artifact.build_cap_cents` (default 200, the cost cap per build).
+  - `artifact.build_timeout_s` (default 1800).
+  - `artifact.worker_max_turns` (default 60).
+- **Worker env.** `ARTIFACT_WORKER_MODEL` (default `claude-opus-5-5`), `ARTIFACT_WORKER_ANTHROPIC_KEY` (a separate key; it falls back to `ANTHROPIC_API_KEY` when unset) and `ARTIFACT_WORKER_VENV`.
+- **Migration 0006.** Adds the `artifacts` and `artifact_versions` tables and the `artifact` code kind.
+- **Status.**
+  - Security Gate 1 was a CONDITIONAL_APPROVE with conditions G050-01 to G050-17. Gate 2 was PASS_WITH_CONDITIONS. G2-01 to G2-07 are fixed (closure in `docs/security/2026-11-25-gate2-task050.md` §9); G2-08 and G2-09 (Info) stay open.
+  - Full suite: 1828 passed, 1 skipped, no xfails.
+  - ClickUp stays off: its npm dependencies have 3 high advisories (Phase 2A Gate 2 decision).
+  - Live smoke through Discord: a skill, a tool and an MCP server were built on the real API in the real sandbox, approved on HQ cards, enabled, and called by Praw (`skill_use`, the tool and the MCP tool through the gateway).
+  - Worker prompt fixes from the live run: a Python MCP server must ship `requirements.lock` (empty when it uses only the standard library), and the plugin prompt now carries each part's layout and keeps tests inside the parts.
+  - Docs: `docs/helper/setup.md` §11, `docs/helper/local-dev.md` and `docs/development/architecture.md` §11.
 
 ## 0.4.1
 - **Audit for cut-off writes.** A write that runs past its time budget is now audited as `tool_timeout` instead of being lost.

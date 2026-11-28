@@ -19,3 +19,4 @@ __pycache__/
 /mcp/*/node_modules/
 /mcp/*/.venv/
 /mcp/*/.dl.*
+/.venv-artifact-worker/

@@ -1,0 +1,80 @@
+"""OS sandbox layer (spec 3.10). Interface is pasted verbatim from the spec so T2/T4/T5 can code against it."""
+import functools
+import logging
+import sys
+from dataclasses import dataclass
+from typing import Any, Awaitable, Callable, Protocol
+
+log = logging.getLogger(__name__)
+
+
+class SandboxUnavailable(RuntimeError):
+    pass
+
+
+@dataclass(frozen=True)
+class ApiForwardCfg:
+    key: str; model: str; cap_micro_usd: int; usage_path: str   # usage_path is outside every sandbox write set
+
+    def __repr__(self) -> str:  # never show the key
+        return f"ApiForwardCfg(model={self.model!r}, cap_micro_usd={self.cap_micro_usd})"
+
+
+@dataclass(frozen=True)
+class SandboxSpec:
+    label: str                          # ^[a-z0-9_.-]{1,40}$, logs only
+    read: tuple[str, ...]               # absolute; dir -> subpath, file -> literal
+    write: tuple[str, ...]              # absolute dirs, caller creates them 0700
+    hosts: tuple[str, ...] = ()         # CONNECT allowlist; () and api None -> no network rule at all
+    wildcard_ok: bool = False           # True only for PROJECT_ROOT/mcp owner configs
+    api: ApiForwardCfg | None = None    # build worker only
+    cpu_s: int = 0                      # 0 = unlimited (long-running servers)
+    fsize_mb: int = 256
+    nofile: int = 256
+
+
+@dataclass
+class Wrapped:
+    cmd: str; args: list[str]; env: dict[str, str]
+    close: Callable[[], Awaitable[None]]   # stops this spec's listeners and killpg(SIGKILL) the child group; idempotent
+    meter: Any | None = None               # ApiForward meter (cost_micro_usd, input, output, cache_creation, cache_read)
+    pgid: int = 0                          # G050-01: launch.py makes the child a group leader; the caller sets it with attach(pid)
+
+    def attach(self, pid: int) -> None:
+        """Call right after spawning cmd/args (pgid == pid because launch.py runs setpgid(0, 0))."""
+        self.pgid = pid
+
+
+class Backend(Protocol):
+    name: str
+    def available(self) -> bool: ...
+    async def wrap(self, spec: SandboxSpec, cmd: str, args: list[str], env: dict[str, str]) -> Wrapped: ...
+
+
+_backend: Backend | None = None
+_resolved = False
+
+
+def get_backend(cfg=None) -> Backend | None:
+    """Cached per process. None means unavailable (fail closed, D7)."""
+    global _backend, _resolved
+    if _resolved:
+        return _backend
+    _resolved = True
+    if sys.platform == "darwin":
+        from core.sandbox.macos import MacosBackend, SandboxPaths
+        b = MacosBackend(SandboxPaths.from_config(cfg))
+    else:
+        from core.sandbox.linux import LinuxBackend
+        b = LinuxBackend()
+    _backend = b if b.available() else None
+    return _backend
+
+
+@functools.lru_cache(maxsize=32)  # G2-06: otool takes ~1 s; exceptions are not cached
+def runtime_reads(cmd: str) -> tuple[str, ...]:
+    """Node prefix / venv + pyvenv.cfg home prefix (+ otool dylib dirs) / nothing for a binary. Raises when otool fails."""
+    if sys.platform != "darwin":
+        raise SandboxUnavailable("sandbox_unavailable")
+    from core.sandbox.macos import runtime_reads as _rr
+    return _rr(cmd)

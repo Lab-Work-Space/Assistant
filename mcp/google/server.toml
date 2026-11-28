@@ -22,3 +22,8 @@ WORKSPACE_MCP_CREDENTIALS_DIR = "{svc_data}/credentials"
 WORKSPACE_ATTACHMENT_DIR = "{svc_data}/attachments"
 WORKSPACE_MCP_DISABLE_LOCAL_FILES = "1"
 ALLOWED_FILE_DIRS = "{svc_data}/attachments"
+
+# TASK-050 B4: runs under core/sandbox. Owner-written egress allowlist (G050-17: replace the google wildcard after P-HOSTS).
+[sandbox]
+hosts = ["*.googleapis.com"]
+write = ["{svc_data}"]

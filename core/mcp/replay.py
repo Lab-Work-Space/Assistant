@@ -56,6 +56,8 @@ async def _checks(gw, row, m) -> str | None:
     tp = gw.host.active(svc).get(tool)
     if tp is None or gw.policies.get(svc, {}).get(tool) is not tp or tp.tool_sha256 != m.get("tool_sha256"):
         return "tool_sha256"
+    if gw._art(svc) and m.get("content_sha256") != gw.artifacts.content_sha(svc):  # G050-09: new code, same schema
+        return "content_sha256"
     try:
         cls, norm = P.classify(tp, args)
     except P.PolicyError:
@@ -99,6 +101,8 @@ async def replay(gw, row) -> None:
         except HostError as e:
             state = f"failed:{e.code}" if e.code == "service_unavailable" else "unknown"
     await _set_state(gw, aid, state)
+    if bad and gw.artifacts is not None and m.get("content_sha256"):
+        await gw.artifacts.audit_refuse(svc, state)  # G050-16
     persona = gw.ctx.personas.get(claimed["requested_by"])
     if persona is not None:
         await gw._audit(persona, svc, tool, "replay", "irreversible", state, args=m.get("args"),

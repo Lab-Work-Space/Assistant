@@ -1,7 +1,7 @@
 ---
 title: "Phase 2B — agents build their own tools, MCP servers, skills and plugins (design)"
 date: 2026-11-24
-status: draft for owner approval (builder check done)
+status: approved by owner 2026-11-25
 prd: docs/prd/2026-11-23-ai-team-prd.md (§1 phase table, §5.1 approach C, §6.5, §6.6, §6.10)
 ---
 

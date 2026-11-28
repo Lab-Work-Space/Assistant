@@ -31,7 +31,14 @@ def _init(ctx) -> None:
         pols[sp.service] = sp.tools
     access = load_access(root / "access.toml")
     data_dir = Path(ctx.config.database_path).parent
-    host = McpHost(root, data_dir, ctx.log, pols)
+    from core.mcp.host import UNAVAILABLE
+    from core.sandbox import get_backend
+    try:
+        backend = get_backend(ctx.config)
+    except Exception as e:  # fail closed (D7): every server becomes not_configured: sandbox_unavailable
+        log.warning("mcp.sandbox_probe_failed %s", type(e).__name__)
+        backend = None
+    host = McpHost(root, data_dir, ctx.log, pols, sandbox=backend or UNAVAILABLE)
     import os
     gw = Gateway(ctx, host, pols, access, environ=os.environ)
     gw.generic = make_generic_handler(ctx)

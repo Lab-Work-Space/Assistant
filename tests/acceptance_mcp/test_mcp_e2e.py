@@ -199,6 +199,7 @@ async def _wired(tmp_path, db, monkeypatch):
 
     async def s1(self):
         started.append(1)
+        self.sandbox = None  # this test is about lazy start; the fake config has no [sandbox] table (T2)
         await real_start(self)
 
     async def s2(self):

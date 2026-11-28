@@ -440,7 +440,7 @@ async def test_mcp_use_needs_offered_and_enabled(env):
     r = await env.ctx.tools.invoke(ctx, ToolCall("1", "mcp_use", {"service": "github"}), allowed)
     assert r.error == "mcp_refused:mcp_disabled"
     bad = await env.ctx.tools.invoke(ctx, ToolCall("1", "mcp_use", {"service": "bogus"}), allowed)
-    assert bad.error.startswith("invalid_arguments")
+    assert bad.error == "mcp_refused:not_allowed"  # TASK-050: USE_SCHEMA is a pattern; use() checks gw.services()
 
 
 async def test_override_registry_never_offers_mcp(env):

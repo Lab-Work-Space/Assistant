@@ -128,3 +128,10 @@ def test_owner_answers_and_google_blocks():
     assert cls("google", "read_sheet_values", {"file_path": "/etc/passwd"}) == "blocked"
     assert set(POL["hostinger"].tools) == {"search", "execute", "multi-execute"}
     assert cls("clickup", "createTask") == "write" and not any(t.cls in ("irreversible", "settings", "payment") for t in POL["clickup"].tools.values())
+
+
+@pytest.mark.parametrize("svc,hosts", [("github", ("api.github.com",)), ("clickup", ("api.clickup.com",)),
+                                       ("google", ("*.googleapis.com",)), ("hostinger", ("developers.hostinger.com",))])
+def test_task050_sandbox_tables(svc, hosts):
+    """B4: every 2A server ships an owner-written egress allowlist and one write dir (G050-17)."""
+    assert load_server(MCP / svc / "server.toml").sandbox == {"hosts": hosts, "write": ("{svc_data}",)}

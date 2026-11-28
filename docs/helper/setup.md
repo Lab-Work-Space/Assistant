@@ -12,35 +12,41 @@ referenced_plan: "docs/plans/2026-11-23-phase1-plan.md"
 
 ## Contents
 
-- 1. Before you start — L49
-- 2. Secrets (environment only) — L55
-- 3. Process-only flag (CLI dev mode) — L67
-- 4. Required configuration (spec §5.7) — L80
-- 4.1 Runtime settings (TASK-031) — L109
-- 4.2 Reply streaming (STREAM_MODE) — L130
-- 5. Retention settings (spec §10.0) — L133
-- 6. Startup checks you will hit — L140
-  - 6.1 Live-test fixes you may hit (TASK-033 era) — L151
-- 7. Local run (CLI) — L154
-- 8. Native VPS deploy (spec §11.11, §11.18) — L170
-  - 8.1 Accounts (owner checklist, spec §11.18.2) — L174
-  - 8.2 Deploy or upgrade — L196
-  - 8.3 Editing the env file — L211
-  - 8.4 Weekly dependency scan (dev account) — L227
-  - 8.5 Restore a backup (spec §11.18.3) — L239
-  - 8.6 Restore the knowledge directory (spec §11.19.9) — L257
-  - 8.7 Restoring a Hostinger backup (spec §11.19.10) — L273
-- 9. Checks for a new environment — L283
-- 10. Company tools (Phase 2A, MCP) — L289
-  - 10.1 Install the pinned servers — L293
-  - 10.2 Env names (names only) — L307
-  - 10.3 Least privilege per service — L320
-  - 10.4 Google login (one time) — L327
-  - 10.5 Fill tool hashes into policy.toml — L336
-  - 10.6 Department scopes (`mcp/access.toml`, OWN-05) — L347
-  - 10.7 Status and kill switch — L356
-  - 10.8 Rate limits — L361
-- 11. Related documents — L374
+- 1. Before you start — L55
+- 2. Secrets (environment only) — L61
+- 3. Process-only flag (CLI dev mode) — L73
+- 4. Required configuration (spec §5.7) — L86
+- 4.1 Runtime settings (TASK-031) — L115
+- 4.2 Reply streaming (STREAM_MODE) — L136
+- 5. Retention settings (spec §10.0) — L139
+- 6. Startup checks you will hit — L146
+  - 6.1 Live-test fixes you may hit (TASK-033 era) — L157
+- 7. Local run (CLI) — L160
+- 8. Native VPS deploy (spec §11.11, §11.18) — L176
+  - 8.1 Accounts (owner checklist, spec §11.18.2) — L180
+  - 8.2 Deploy or upgrade — L202
+  - 8.3 Editing the env file — L217
+  - 8.4 Weekly dependency scan (dev account) — L233
+  - 8.5 Restore a backup (spec §11.18.3) — L245
+  - 8.6 Restore the knowledge directory (spec §11.19.9) — L263
+  - 8.7 Restoring a Hostinger backup (spec §11.19.10) — L279
+- 9. Checks for a new environment — L289
+- 10. Company tools (Phase 2A, MCP) — L295
+  - 10.1 Install the pinned servers — L299
+  - 10.2 Env names (names only) — L313
+  - 10.3 Least privilege per service — L326
+  - 10.4 Google login (one time) — L333
+  - 10.5 Fill tool hashes into policy.toml — L342
+  - 10.6 Department scopes (`mcp/access.toml`, OWN-05) — L353
+  - 10.7 Status and kill switch — L362
+  - 10.8 Rate limits — L367
+- 11. Self-built artifacts (Phase 2B, v0.5.0) — L380
+  - 11.1 Install the worker — L384
+  - 11.2 Env names (names only) — L397
+  - 11.3 Settings and cost cap — L408
+  - 11.4 Approve and manage artifacts — L421
+  - 11.5 Known limits — L431
+- 12. Related documents — L437
 
 > Status (v0.2.0 release candidate): the owner pivoted to SQLite and a native systemd service on the Hostinger VPS (spec §11, `docs/specs/2026-11-23-phase1-spec-s11-sqlite-vps.md`). There is no Docker, Compose or Postgres. Deploy files live in `deploy/`. The Discord layer (one client per persona, System log bot, approvals routing) is built in code. It is not live on the VPS; the service is enabled only at B1-ENABLE.
 
@@ -371,9 +377,67 @@ A tool whose schema or description changes after a server update becomes `change
 - Fixed in code, not a setting: 40 calls per agent run. Refused attempts count toward every limit.
 - After a `rate_limited` refusal, further refusals for that persona within the same minute are logged but not audited.
 
-## 11. Related documents
+## 11. Self-built artifacts (Phase 2B, v0.5.0)
+
+Agents can ask for a skill, a tool, an MCP server or a plugin. An Agent SDK worker builds it inside the macOS sandbox, and a human approves it on an HQ card before anything runs. This section names env variables and settings only. Owner tasks and the test plan are in `docs/plans/2026-11-25-phase2b-plan.md`. The Gate 1 and Gate 2 reports are in `docs/security/2026-11-25-gate1-task050.md` and `docs/security/2026-11-25-gate2-task050.md`.
+
+### 11.1 Install the worker
+
+Run from the repo root:
+
+```sh
+scripts/artifact-worker-install.sh
+```
+
+- Needs Python 3.11 or newer (set `PYTHON=/path/to/python3.11` to choose one). It creates the worker venv and installs `constraints/artifact-worker.lock` with `--require-hashes`.
+- The venv must hold `claude-agent-sdk` 0.2.188, and its bundled CLI must match the sha256 pinned in `constraints/artifact-worker.toml`.
+- Only `darwin_arm64` has a pin today. The other platforms have empty pins, so they fail closed (`worker_pin_mismatch`). When a platform has no pin, the script prints the computed value and stops. Review the CLI, then commit that value to the TOML file.
+- The build job refuses to start on anything but macOS (`sandbox_unavailable`).
+
+### 11.2 Env names (names only)
+
+| Name | Default | Note |
+| :--- | :--- | :--- |
+| `ARTIFACT_WORKER_ANTHROPIC_KEY` | falls back to `ANTHROPIC_API_KEY` | Use a separate workspace key for builds, so build spend stays apart (OWN-01) |
+| `ARTIFACT_WORKER_MODEL` | `claude-opus-5-5` | Model id for the worker. Its price comes from the budget table |
+| `ARTIFACT_WORKER_VENV` | `<repo>/.venv-artifact-worker` | Path of the worker venv |
+
+- An artifact that needs a secret reads it through a name of the form `ART_<NAME>_<KEY>` in `.env.local`. The card shows the name only. A value equal to a core secret (`MCP_*`, `DISCORD_BOT_TOKEN*`, `ANTHROPIC_API_KEY`, `ARTIFACT_WORKER_ANTHROPIC_KEY`) is refused (`secret_reuse`).
+- The sandboxed worker never sees the model key. A local forwarder adds it to each model request.
+
+### 11.3 Settings and cost cap
+
+| Setting | Default | Range | Meaning |
+| :--- | :--- | :--- | :--- |
+| `artifact.enabled` | `on` | `on` or `off` | Switch for the artifact feature |
+| `artifact.builds_per_day` | 3 | 0 to 50 | Builds per department per day. Failed builds count |
+| `artifact.build_cap_cents` | 200 | 10 to 5000 | Cost cap for one build, in cents |
+| `artifact.build_timeout_s` | 1800 | 600 to 3600 | Wall-clock limit for one build |
+| `artifact.worker_max_turns` | 60 | 5 to 200 | Agent turns for one build |
+
+- Set them in the settings channel, for example `/setting set artifact.build_cap_cents 300`.
+- Spend is metered under the purpose `artifact_build`, and a failed build is still metered. The model proxy rejects a request with `max_tokens` above 128000 and more than 60 requests per minute.
+
+### 11.4 Approve and manage artifacts
+
+- Each finished build posts an `artifact_enable` card to HQ approvals. The card shows the hash, the hosts, the secret names and the allow-list. Only humans decide. An agent cannot.
+- `/artifact narrow` changes a pending card only, one change per call. It can remove a host, a secret, or a role from the allow-list, or move a tool to a more gated class. It never widens access. A stale card is refused.
+- Run the `/artifact` commands in the settings channel as an approver:
+  - `/artifact list` and `/artifact show` read the state.
+  - `/artifact enable` and `/artifact disable` change an approved artifact.
+  - `/artifact delete` archives it and keeps the files.
+- An artifact that changes on disk is disabled (`artifact.changed`).
+
+### 11.5 Known limits
+
+- Linux has no sandbox backend yet (`core/sandbox/linux.py` reports unavailable). Builds and code artifacts are refused there.
+- ClickUp stays off until its npm dependencies have no high advisories (Phase 2A Gate 2 decision).
+- Open Gate 2 finding G2-01: a sandboxed MCP child can outlive close or disable. Read the Gate 2 report §5 before you enable an MCP artifact.
+
+## 12. Related documents
 
 - Architecture: `docs/development/architecture.md`
+- Phase 2B spec and plan: `docs/specs/2026-11-25-phase2b-self-built-spec.md`, `docs/plans/2026-11-25-phase2b-plan.md`
 - Persona format: `docs/development/persona-format.md`
 - Knowledge format: `docs/development/knowledge-format.md`
 - Full spec: `docs/specs/2026-11-23-phase1-spec.md` (§5.7 defaults, §10 overrides)

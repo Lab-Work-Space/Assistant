@@ -1,0 +1,11 @@
+# Pin the build kind verifies before every worker start (core/jobs/kinds/artifact_build.verify_pin). Unfilled values fail closed.
+[pin]
+sdk = "0.2.188"
+
+# sha256 of claude_agent_sdk/_bundled/claude per platform. Fill after the first reviewed install:
+#   scripts/artifact-worker-install.sh prints the value it computed and stops until it is committed here.
+[pin.sha256]
+darwin_arm64 = "4874591dc39bff1188921b82cbeb8a44e3a33b0f92c888b3d43639b9344101f7"  # CLI 2.1.331, codesign Anthropic PBC (Q6L2SF6YDW) verified 2026-11-25
+darwin_x86_64 = ""
+linux_x86_64 = ""
+linux_aarch64 = ""

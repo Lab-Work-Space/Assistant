@@ -58,7 +58,7 @@ class PgJobRunner:
     def register_kind(self, kind: JobKind) -> None:
         if not KIND_RE.match(kind.name):
             raise ValueError("kind_invalid")
-        if {"DATABASE_PATH", "DISCORD_BOT_TOKEN"} & set(kind.env_secrets):
+        if {"DATABASE_PATH", "DISCORD_BOT_TOKEN"} & (set(kind.env_secrets) | set(kind.env_pick)):
             raise ValueError("kind_invalid")
         self._kinds[kind.name] = kind
 
@@ -173,6 +173,10 @@ class PgJobRunner:
         for k in (kind.env_secrets if kind else ()):
             if k in os.environ:
                 env[k] = os.environ[k]
+        for k in (kind.env_pick if kind else ()):
+            if os.environ.get(k):
+                env[k] = os.environ[k]
+                break
         return env
 
     async def _kill(self, proc) -> None:
