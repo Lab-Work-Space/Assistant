@@ -14,7 +14,7 @@ server_version = "2.2.0"
 
 [tools.get_me]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump github`
+tool_sha256 = "349b924f8f4c79fe3e2a41eda731985d729774f07c70984f7e9ce7d39d52314d"
 strip = []
 force = {}
 ids = { owner = "gh_owner", repo = "gh_repo" }
@@ -35,21 +35,21 @@ ids = { owner = "gh_owner", repo = "gh_repo" }
 
 [tools.ui_get]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump github`
+tool_sha256 = "94900dfe39179eef5bd9251c954f53fd321ea7d9936d44e28c99582fbbc0dd32"
 strip = []
 force = {}
 ids = { owner = "gh_owner", repo = "gh_repo" }
 
 [tools.get_commit]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump github`
+tool_sha256 = "e6c50d585fbd31ddf537233eb68956f618c683403b1909ab22e4d13aef0c452c"
 strip = []
 force = {}
 ids = { owner = "gh_owner", repo = "gh_repo" }
 
 [tools.get_file_contents]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump github`
+tool_sha256 = "23f4637f0196c2b1e21012cd7151227a3b7ece026af9665a232b4b0e92a76757"
 strip = []
 force = {}
 ids = { owner = "gh_owner", repo = "gh_repo" }
@@ -70,91 +70,91 @@ ids = { owner = "gh_owner", repo = "gh_repo" }
 
 [tools.get_latest_release]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump github`
+tool_sha256 = "9a3c8318ef211465b773b063087c91eeafb31c9ffee5b8eba4cefcc848217c6a"
 strip = []
 force = {}
 ids = { owner = "gh_owner", repo = "gh_repo" }
 
 [tools.get_release_by_tag]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump github`
+tool_sha256 = "4260d79cc5de8d84a4c1c9c6975daec83625ac2653ea101df2f44ad78a29e641"
 strip = []
 force = {}
 ids = { owner = "gh_owner", repo = "gh_repo" }
 
 [tools.get_tag]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump github`
+tool_sha256 = "e59f914d34cb814e71e3e906a46c508e2aa2c1197a622474d0cd11e9aca29d63"
 strip = []
 force = {}
 ids = { owner = "gh_owner", repo = "gh_repo" }
 
 [tools.list_branches]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump github`
+tool_sha256 = "4b3ad826a115320e12d0e0401b6512312ffe37bd6b8f11ee78921bfc3fc4d4ce"
 strip = []
 force = {}
 ids = { owner = "gh_owner", repo = "gh_repo" }
 
 [tools.list_commits]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump github`
+tool_sha256 = "47d15360917402432336f589786b285c42d407d79d23bf6dc797e8c125f7dbee"
 strip = []
 force = {}
 ids = { owner = "gh_owner", repo = "gh_repo" }
 
 [tools.list_releases]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump github`
+tool_sha256 = "d708b9c0e27184a234593747a2d3c6e3189c03dbc918463da8935f24f9167c60"
 strip = []
 force = {}
 ids = { owner = "gh_owner", repo = "gh_repo" }
 
 [tools.list_tags]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump github`
+tool_sha256 = "dff5ad378e4ecde03171f9f54c73d1ef1518c40a6f3dc485f54ae44a7db8f022"
 strip = []
 force = {}
 ids = { owner = "gh_owner", repo = "gh_repo" }
 
 [tools.list_repository_collaborators]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump github`
+tool_sha256 = "c253e02ac32d08d48c5156c9566e10c973133b9ae87b678ed8194df11e76213c"
 strip = []
 force = {}
 ids = { owner = "gh_owner", repo = "gh_repo" }
 
 [tools.search_code]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump github`
+tool_sha256 = "2fadf2dd9bef4a2cf48a5fce2ef703a9298f6091fb83198096483de40bb5076d"
 strip = []
 force = {}
 ids = { owner = "gh_owner", repo = "gh_repo" }
 
 [tools.search_commits]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump github`
+tool_sha256 = "2372b8fba6553dfe516e9a6dca08d8a9d1f5ddedde091bad4b0931afcd859b3c"
 strip = []
 force = {}
 ids = { owner = "gh_owner", repo = "gh_repo" }
 
 [tools.search_repositories]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump github`
+tool_sha256 = "26b9c4a746df1ee25a33c2c33559c6331f9a3fbf953ff2b2dd41ae101d07f0f7"
 strip = []
 force = {}
 ids = { owner = "gh_owner", repo = "gh_repo" }
 
 [tools.search_issues]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump github`
+tool_sha256 = "443421e063c9330d4504a88b57def74d1f1e3d0793479068073630a1846eaeb0"
 strip = []
 force = {}
 ids = { owner = "gh_owner", repo = "gh_repo" }
 
 [tools.search_pull_requests]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump github`
+tool_sha256 = "c21d215ffc3378f3c20144fad0fc76338b6ebdb31af955b5c2df441a58227918"
 strip = []
 force = {}
 ids = { owner = "gh_owner", repo = "gh_repo" }
@@ -175,77 +175,77 @@ ids = { owner = "gh_owner", repo = "gh_repo" }
 
 [tools.issue_read]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump github`
+tool_sha256 = "380e96f3d78b5c893668ab48a2d72191a3906bdc4e5e5c89f9e92c3e9de6c392"
 strip = []
 force = {}
 ids = { owner = "gh_owner", repo = "gh_repo" }
 
 [tools.list_issues]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump github`
+tool_sha256 = "c076ac587a72f77f37e7baecef52f24837131ddc511debaf1a02a91c8df0c8c1"
 strip = []
 force = {}
 ids = { owner = "gh_owner", repo = "gh_repo" }
 
 [tools.list_issue_fields]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump github`
+tool_sha256 = "9a6f060cd8807f3ee7800334059cfed588fe85ccb763021876707dfe845575a9"
 strip = []
 force = {}
 ids = { owner = "gh_owner", repo = "gh_repo" }
 
 [tools.list_issue_types]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump github`
+tool_sha256 = "dd77726a750b5e9beea0f9eea6425d316930cb5acb2d02275bbceb5da05618b2"
 strip = []
 force = {}
 ids = { owner = "gh_owner", repo = "gh_repo" }
 
 [tools.get_label]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump github`
+tool_sha256 = "e5b8892fe37c9a6902ad46d9001e16ad6c1be6b2d00932b97e0f01083a02a45a"
 strip = []
 force = {}
 ids = { owner = "gh_owner", repo = "gh_repo" }
 
 [tools.list_label]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump github`
+tool_sha256 = "0482df8526e6443b3a0b5631815c5fd88ef48954e49b16bc17cc2bf4947d2e5c"
 strip = []
 force = {}
 ids = { owner = "gh_owner", repo = "gh_repo" }
 
 [tools.pull_request_read]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump github`
+tool_sha256 = "854ddc4ae76ffe2e2f0b66836d1645adf7beb53bf6d0826998257e22cbc7717e"
 strip = []
 force = {}
 ids = { owner = "gh_owner", repo = "gh_repo" }
 
 [tools.list_pull_requests]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump github`
+tool_sha256 = "9b347c93426ebd77e56b602bc7d18d31f6a8622497ef95cc5c1b86d5faa95439"
 strip = []
 force = {}
 ids = { owner = "gh_owner", repo = "gh_repo" }
 
 [tools.actions_get]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump github`
+tool_sha256 = "76d3c858f5d7d2fc2ea11462ac6dd3cd0b03294cd63be2cc1ba6e9af9ac7aa5f"
 strip = []
 force = {}
 ids = { owner = "gh_owner", repo = "gh_repo" }
 
 [tools.actions_list]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump github`
+tool_sha256 = "8f6371df8d26d1794967ceeb3f14e4dd0b01c8e556dc7fe487361a1e30d21239"
 strip = []
 force = {}
 ids = { owner = "gh_owner", repo = "gh_repo" }
 
 [tools.get_job_logs]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump github`
+tool_sha256 = "c3491e15d5698127db3bd681294df490177268f7053b6bacc76822a31a617d5c"
 strip = []
 force = {}
 ids = { owner = "gh_owner", repo = "gh_repo" }
@@ -462,7 +462,7 @@ ids = { owner = "gh_owner", repo = "gh_repo" }
 
 [tools.add_issue_comment]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump github`
+tool_sha256 = "e22c82f99c523b1447b602b21028caebb8756b5ad8fd7648a5d9f2bc9682a970"
 scope = { kind = "github_repo", arg = ["owner", "repo"] }
 attribution = [{ field = "body", style = "bold_prefix", set_if_absent = false }]
 strip = []
@@ -471,7 +471,7 @@ ids = { owner = "gh_owner", repo = "gh_repo" }
 
 [tools.update_issue_comment]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump github`
+tool_sha256 = "deae62bac892d0acb107a7f36770761e49a9619786050e69d04d46b00d02fc95"
 scope = { kind = "github_repo", arg = ["owner", "repo"] }
 attribution = [{ field = "body", style = "bold_prefix", set_if_absent = false }]
 strip = []
@@ -489,7 +489,7 @@ ids = { owner = "gh_owner", repo = "gh_repo" }
 
 [tools.issue_write]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump github`
+tool_sha256 = "38b7307590a6f1058d0b2ac6acdbbdad6991f44643ca8c1f01bc7addef8c60a5"
 scope = { kind = "github_repo", arg = ["owner", "repo"] }
 attribution = [{ field = "body", style = "bold_prefix", set_if_absent = false }]
 strip = []
@@ -569,7 +569,7 @@ ids = { owner = "gh_owner", repo = "gh_repo" }
 
 [tools.sub_issue_write]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump github`
+tool_sha256 = "c79a3059451b53a810c2f117a8775c294e05875639926154cf9bfeab8bb14228"
 scope = { kind = "github_repo", arg = ["owner", "repo"] }
 strip = []
 force = {}
@@ -649,7 +649,7 @@ ids = { owner = "gh_owner", repo = "gh_repo" }
 
 [tools.create_branch]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump github`
+tool_sha256 = "8f73a18bb9e454b768be53ff0e7c62e9c86744aced1db5b06f7e753af2b9885b"
 scope = { kind = "github_repo", arg = ["owner", "repo"] }
 strip = []
 force = {}
@@ -657,7 +657,7 @@ ids = { owner = "gh_owner", repo = "gh_repo" }
 
 [tools.create_or_update_file]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump github`
+tool_sha256 = "3fc407a6192ef7ea0b2b8e983b95b7ba3518597752367c4d8f9abf85a9bd9cbd"
 scope = { kind = "github_repo", arg = ["owner", "repo"] }
 attribution = [{ field = "message", style = "commit_prefix", set_if_absent = false }]
 strip = []
@@ -681,7 +681,7 @@ class = "settings"
 
 [tools.push_files]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump github`
+tool_sha256 = "999144138dea853ceb80ca58bc4c9780ba8480be5c37ecaaa7829cdb4a11604b"
 scope = { kind = "github_repo", arg = ["owner", "repo"] }
 attribution = [{ field = "message", style = "commit_prefix", set_if_absent = false }]
 strip = []
@@ -705,7 +705,7 @@ class = "settings"
 
 [tools.create_pull_request]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump github`
+tool_sha256 = "ad8a8cff969219c115a2d3c630adb5f77a73c1779bdabc3e0f478ecb4cbc951e"
 scope = { kind = "github_repo", arg = ["owner", "repo"] }
 attribution = [{ field = "body", style = "bold_prefix", set_if_absent = true }]
 strip = []
@@ -714,7 +714,7 @@ ids = { owner = "gh_owner", repo = "gh_repo" }
 
 [tools.update_pull_request]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump github`
+tool_sha256 = "398cd7f967cfa515812f2af9d9434e39e5d07a8abee1e5071fbd968e31c9b065"
 scope = { kind = "github_repo", arg = ["owner", "repo"] }
 attribution = [{ field = "body", style = "bold_prefix", set_if_absent = false }]
 strip = []
@@ -762,7 +762,7 @@ ids = { owner = "gh_owner", repo = "gh_repo" }
 
 [tools.update_pull_request_branch]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump github`
+tool_sha256 = "9bee92d7fc3131e7698cea67abd13ad4400023ec7b42c113ba0d8d7c119b780b"
 scope = { kind = "github_repo", arg = ["owner", "repo"] }
 strip = []
 force = {}
@@ -770,7 +770,7 @@ ids = { owner = "gh_owner", repo = "gh_repo" }
 
 [tools.merge_pull_request]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump github`
+tool_sha256 = "49103aa5a7e21311936dfcc4280cd62795109e71fc5d65bf15e1603684ac1b3d"
 scope = { kind = "github_repo", arg = ["owner", "repo"] }
 attribution = [{ field = "commit_title", style = "commit_prefix", set_if_absent = false }]
 strip = []
@@ -796,7 +796,7 @@ ids = { owner = "gh_owner", repo = "gh_repo" }
 
 [tools.pull_request_review_write]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump github`
+tool_sha256 = "3ca83f61b6afab2b4177f28a6647cfef59106784f60b009fa1a133a49af31ef4"
 scope = { kind = "github_repo", arg = ["owner", "repo"] }
 attribution = [{ field = "body", style = "bold_prefix", set_if_absent = false }]
 strip = []
@@ -817,7 +817,7 @@ ids = { owner = "gh_owner", repo = "gh_repo" }
 
 [tools.add_comment_to_pending_review]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump github`
+tool_sha256 = "37cfea60f83fd1642d050b36cb0731b95cd5b0a3671057ccbdc8f439b32c3472"
 scope = { kind = "github_repo", arg = ["owner", "repo"] }
 attribution = [{ field = "body", style = "bold_prefix", set_if_absent = false }]
 strip = []
@@ -835,7 +835,7 @@ ids = { owner = "gh_owner", repo = "gh_repo" }
 
 [tools.add_reply_to_pull_request_comment]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump github`
+tool_sha256 = "ab7d96278ddd516198138ad92a3c4017da33b82240e350e8aa029bd11198d7fe"
 scope = { kind = "github_repo", arg = ["owner", "repo"] }
 attribution = [{ field = "body", style = "bold_prefix", set_if_absent = false }]
 strip = []
@@ -908,7 +908,7 @@ ids = { owner = "gh_owner", repo = "gh_repo" }
 
 [tools.label_write]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump github`
+tool_sha256 = "97de7bc9e9571f7d46bb9e0f74d76a7fbb82d238d653e940b062c138f7c4cca6"
 scope = { kind = "github_repo", arg = ["owner", "repo"] }
 strip = []
 force = {}
@@ -958,7 +958,7 @@ ids = { owner = "gh_owner", repo = "gh_repo" }
 
 [tools.fork_repository]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump github`
+tool_sha256 = "2db7862ca7c4a4e3c9b3ff0c985f318a6e98c92113fd64d948e01fbba6dead12"
 scope = { kind = "github_repo", arg = ["organization", "repo"] }
 strip = []
 force = { organization = "$access:github_default_owner" }
@@ -966,7 +966,7 @@ ids = { owner = "gh_owner", repo = "gh_repo", organization = "gh_owner" }
 
 [tools.create_repository]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump github`
+tool_sha256 = "3b3b227cdf39d65377361f564d2d8ad4b395db98dca2e5757e586059a6613b33"
 scope = { kind = "github_repo", arg = ["organization", "name"] }
 strip = []
 force = { private = true, organization = "$access:github_default_owner" }  # G2T040-07: call owner == scope-checked owner
@@ -998,7 +998,7 @@ force = {}
 
 [tools.delete_file]
 class = "delete_recoverable"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump github`
+tool_sha256 = "687b24c3afdd64bc6026baa0cf70a328249115d4fcf1de44e65636b47b861fc9"
 scope = { kind = "github_repo", arg = ["owner", "repo"] }
 attribution = [{ field = "message", style = "commit_prefix", set_if_absent = false }]
 strip = []
@@ -1088,7 +1088,7 @@ ids = { owner = "gh_owner", repo = "gh_repo" }
 
 [tools.actions_run_trigger]
 class = "payment"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump github`
+tool_sha256 = "96d0f69461885002e3fb703ce41810eece089bb7411dccc56a9e95c38ad691d2"
 strip = []
 force = {}
 ids = { owner = "gh_owner", repo = "gh_repo" }

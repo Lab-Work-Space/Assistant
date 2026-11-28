@@ -34,7 +34,7 @@ install_github() {
   base="https://github.com/github/github-mcp-server/releases/download/v${ver}"
   mkdir -p "$dir"
   tmp="$(mktemp -d "$dir/.dl.XXXXXX")"
-  trap 'rm -rf "$tmp"' EXIT
+  trap "rm -rf '$tmp'" EXIT  # expand now: tmp is local and gone by EXIT
   curl --proto '=https' --tlsv1.2 -fsSL -o "$tmp/$asset" "$base/$asset"
   curl --proto '=https' --tlsv1.2 -fsSL -o "$tmp/checksums.txt" "$base/github-mcp-server_${ver}_checksums.txt"
   actual="$(sha256_of "$tmp/$asset")"

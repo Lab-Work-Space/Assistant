@@ -17,7 +17,7 @@ version = "2.2.0"
 sha256 = { darwin_arm64 = "5e46b05b87989d23267f0a69ee60a3acd1de51a72512ee5fcc2786ca60c54a6a", darwin_x86_64 = "a42e667b99915cf368b92aa419fd2f753549ea7133cb3572a3e7f3e2d4a8675b", linux_x86_64 = "157c5664b273e5070126d414f88cbab765630acde588f75dafdf9998c2235c51", linux_arm64 = "d21e4fca8603b59d99380f1c332aaea36d73033d52b389867adf2124ee150983" }
 # Extracted-binary sha256 (what the host re-hashes at every start). PENDING until `scripts/mcp-install.sh github`
 # prints it on a trusted install; fill it per platform. PENDING fails closed (not_configured: pin_mismatch).
-binary_sha256 = { darwin_arm64 = "PENDING", darwin_x86_64 = "PENDING", linux_x86_64 = "PENDING", linux_arm64 = "PENDING" }
+binary_sha256 = { darwin_arm64 = "116084337980e1dfbaccbd45d899e84b87d706b40db6402c2dda07617b5776fb", darwin_x86_64 = "PENDING", linux_x86_64 = "PENDING", linux_arm64 = "PENDING" }
 
 [env]
 GITHUB_PERSONAL_ACCESS_TOKEN = { from = "MCP_GITHUB_TOKEN", secret = true }
