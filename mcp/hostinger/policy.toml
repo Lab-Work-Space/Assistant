@@ -13,19 +13,19 @@ server_version = "4.20.1"
 
 [tools.search]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump hostinger`
+tool_sha256 = "bb7c2d29a097e908a5db13a8fdb131be8cf7484ff39033527067133b1ec9816a"
 strip = []
 force = {}
 
 [tools.multi-execute]
 class = "blocked"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump hostinger`
+tool_sha256 = "3619d930f556dd097238ab0ec3119024bc4f01b2de139d68f69b1a3d1d3653a4"
 strip = []
 force = {}
 
 [tools.execute]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump hostinger`
+tool_sha256 = "013656b55478a00d5144c67f6b8ea0fdeb0bcca271bf36b0c98af548916ea6b3"
 scope = { kind = "hostinger_vm", arg = "params.virtualMachineId" }
 strip = []
 force = {}

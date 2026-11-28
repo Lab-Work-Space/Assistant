@@ -32,7 +32,7 @@ def test_policy_and_server_load(svc):
     assert srv.name == svc
     assert all(re.fullmatch(rf"MCP_{svc.upper()}_[A-Z0-9_]+", v) for v in srv.secrets.values())
     for t in p.tools.values():
-        assert t.cls in CLASSES and t.tool_sha256 == ""  # hashes pending: fail closed
+        assert t.cls in CLASSES and re.fullmatch(r"([0-9a-f]{64})?", t.tool_sha256)  # pending ("" = fail closed) or a pinned sha256
         assert all(SEV[r["cls"]] >= SEV[t.cls] for r in t.rules)  # rules only raise
         if t.dispatch:
             assert t.cls == min(t.dispatch["map"].values(), key=SEV.get)
