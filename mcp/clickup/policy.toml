@@ -13,42 +13,42 @@ server_version = "1.10.0"
 
 [tools.getTaskById]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump clickup`
+tool_sha256 = "c1a7744fcdca5159a11294d4d7b3c8e2eaa3b6bdf596be1de2c24857432232e9"
 strip = []
 force = {}
 ids = { task_id = "clickup_id", list_id = "clickup_id", doc_id = "clickup_id", space_id = "clickup_id" }
 
 [tools.searchTasks]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump clickup`
+tool_sha256 = "450772833921d0836da8977cc827ab2883c10148e33adb53bee1a4986e52a4b9"
 strip = []
 force = {}
 ids = { task_id = "clickup_id", list_id = "clickup_id", doc_id = "clickup_id", space_id = "clickup_id" }
 
 [tools.searchSpaces]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump clickup`
+tool_sha256 = "bc5f05ad86550c4589d5ae7688fc0022ea170e51e743fd0372bfee98050d193e"
 strip = []
 force = {}
 ids = { task_id = "clickup_id", list_id = "clickup_id", doc_id = "clickup_id", space_id = "clickup_id" }
 
 [tools.getListInfo]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump clickup`
+tool_sha256 = "c8a62a7e96a856ee0f4f5c9b1a16a71a58c9a945c9889a728d6d1f03e0e44e0e"
 strip = []
 force = {}
 ids = { task_id = "clickup_id", list_id = "clickup_id", doc_id = "clickup_id", space_id = "clickup_id" }
 
 [tools.getTimeEntries]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump clickup`
+tool_sha256 = "5e66af503dbaf23890ae740881dd3a338a281c2bf33d7ebb99e0b63aea0a3304"
 strip = []
 force = {}
 ids = { task_id = "clickup_id", list_id = "clickup_id", doc_id = "clickup_id", space_id = "clickup_id" }
 
 [tools.readDocument]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump clickup`
+tool_sha256 = "3193f3b38fa94beddc7666bfe3c42a20147fc719da249de39be978581b4b959a"
 strip = []
 force = {}
 ids = { task_id = "clickup_id", list_id = "clickup_id", doc_id = "clickup_id", space_id = "clickup_id" }
@@ -62,7 +62,7 @@ ids = { task_id = "clickup_id", list_id = "clickup_id", doc_id = "clickup_id", s
 
 [tools.addComment]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump clickup`
+tool_sha256 = "c9842fe89d5e6e97154387458c775d48350b61c2d402f88a5fc7eba223b74801"
 scope = { kind = "clickup_space", arg = "task_id" }
 attribution = [{ field = "comment", style = "bold_prefix", set_if_absent = false }]
 strip = []
@@ -71,7 +71,7 @@ ids = { task_id = "clickup_id", list_id = "clickup_id", doc_id = "clickup_id", s
 
 [tools.editComment]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump clickup`
+tool_sha256 = "b90a6584d0abefee3644a21e29efa5bfdddbb02efe3d7ac5015df1699b6dcedd"
 scope = { kind = "clickup_space", arg = "task_id" }
 attribution = [{ field = "comment", style = "bold_prefix", set_if_absent = false }]
 strip = []
@@ -80,7 +80,7 @@ ids = { task_id = "clickup_id", list_id = "clickup_id", doc_id = "clickup_id", s
 
 [tools.createTask]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump clickup`
+tool_sha256 = "3725d811a17281aac7bbe3cd6be167091279badeb4d7896a059d80bb6b8e97bf"
 scope = { kind = "clickup_space", arg = "list_id" }
 attribution = [{ field = "description", style = "bold_prefix", set_if_absent = true }]
 strip = []
@@ -89,7 +89,7 @@ ids = { task_id = "clickup_id", list_id = "clickup_id", doc_id = "clickup_id", s
 
 [tools.updateTask]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump clickup`
+tool_sha256 = "1d472b0dda9d18f45e6475d1b35ea5baf816de7645ab99afed80d82868c966b1"
 scope = { kind = "clickup_space", arg = "task_id" }
 attribution = [{ field = "description", style = "bold_prefix", set_if_absent = false }, { field = "append_description", style = "bold_prefix", set_if_absent = false }]
 strip = []
@@ -98,7 +98,7 @@ ids = { task_id = "clickup_id", list_id = "clickup_id", doc_id = "clickup_id", s
 
 [tools.updateListInfo]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump clickup`
+tool_sha256 = "c15a7859bb49f31b448ef65b43c1da75e59fa9d88638413426fb1ef944075a12"
 scope = { kind = "clickup_space", arg = "list_id" }
 attribution = [{ field = "append_description", style = "bold_prefix", set_if_absent = false }]
 strip = []
@@ -107,7 +107,7 @@ ids = { task_id = "clickup_id", list_id = "clickup_id", doc_id = "clickup_id", s
 
 [tools.createTimeEntry]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump clickup`
+tool_sha256 = "9edfbf10fbcf075248ac8fb8b7e2827c616c6eb983a3fc9e6e9ce72b882ea1fc"
 scope = { kind = "clickup_space", arg = "task_id" }
 attribution = [{ field = "description", style = "bold_prefix", set_if_absent = true }]
 strip = []
@@ -116,7 +116,7 @@ ids = { task_id = "clickup_id", list_id = "clickup_id", doc_id = "clickup_id", s
 
 [tools.updateDocumentPage]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump clickup`
+tool_sha256 = "671d8065a29316c3ccf2f72396c13893ba7af99eb1ea3de6cf661d5b9c6c2f96"
 scope = { kind = "clickup_space", arg = "doc_id" }
 attribution = [{ field = "content", style = "bold_prefix", set_if_absent = false }]
 strip = []
@@ -125,7 +125,7 @@ ids = { task_id = "clickup_id", list_id = "clickup_id", doc_id = "clickup_id", s
 
 [tools.createDocumentOrPage]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump clickup`
+tool_sha256 = "3dfe5f2599894d35c732cf88296320436242e1da107cc75b0ef6cd708a3bfe71"
 scope = { kind = "clickup_space", arg = ["space_id", "list_id", "doc_id"] }
 attribution = [{ field = "content", style = "bold_prefix", set_if_absent = true }]
 strip = []

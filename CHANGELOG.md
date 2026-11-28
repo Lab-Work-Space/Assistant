@@ -31,7 +31,7 @@ All notable changes. Versions are git tags; full release notes are on the GitHub
 - **Status.**
   - Security Gate 1 was a CONDITIONAL_APPROVE with conditions G050-01 to G050-17. Gate 2 was PASS_WITH_CONDITIONS. G2-01 to G2-07 are fixed (closure in `docs/security/2026-11-25-gate2-task050.md` §9); G2-08 and G2-09 (Info) stay open.
   - Full suite: 1828 passed, 1 skipped, no xfails.
-  - ClickUp stays off: its npm dependencies have 3 high advisories (Phase 2A Gate 2 decision).
+  - Phase 2A live: Hostinger, GitHub and ClickUp are installed, tool hashes pinned and read calls tested through Praw. ClickUp overrides `@modelcontextprotocol/sdk` to 1.32.2; one high remains (zod 3.x memory exhaustion, no 3.x fix), contained by the sandbox. Google waits on the owner's one-time `python -m core.mcp google-auth`.
   - Live smoke through Discord: a skill, a tool and an MCP server were built on the real API in the real sandbox, approved on HQ cards, enabled, and called by Praw (`skill_use`, the tool and the MCP tool through the gateway).
   - Worker prompt fixes from the live run: a Python MCP server must ship `requirements.lock` (empty when it uses only the standard library), and the plugin prompt now carries each part's layout and keeps tests inside the parts.
   - Docs: `docs/helper/setup.md` §11, `docs/helper/local-dev.md` and `docs/development/architecture.md` §11.
