@@ -1,8 +1,10 @@
 """python -m core.mcp dump <svc> | google-auth  (spec 3.7, 3.2, 3.14). Output has no secrets: names, hashes only."""
 import asyncio
+import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from core.config import PROJECT_ROOT, parse_env_file
@@ -48,8 +50,40 @@ async def dump(svc: str) -> int:
     return 0
 
 
-def google_auth() -> int:
-    """Owner's one-time login: same env as the host, stdio inherited, creds dir 0700 and files 0600 afterwards."""
+def _creds_saved(creds: Path) -> bool:
+    return any(f.suffix == ".json" and f.name != "oauth_states.json" for f in creds.iterdir())
+
+
+def _drive_login(proc, creds: Path, wait_s: float) -> None:
+    """workspace-mcp only starts OAuth from a tool call: ask for calendars, print its reply (the sign-in URL), wait for creds."""
+    def send(m):
+        proc.stdin.write(json.dumps(m) + "\n"); proc.stdin.flush()
+
+    def recv(want):
+        for line in proc.stdout:
+            try:
+                m = json.loads(line)
+            except ValueError:
+                continue
+            if m.get("id") == want:
+                return m
+        return {}
+
+    send({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+        "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "owner-login", "version": "1"}}})
+    recv(1)
+    send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+    send({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "list_calendars", "arguments": {}}})
+    for c in recv(2).get("result", {}).get("content", []):
+        print(c.get("text", ""), file=sys.stderr)
+    deadline = time.monotonic() + wait_s
+    while time.monotonic() < deadline and not _creds_saved(creds):
+        time.sleep(2)
+
+
+def google_auth(wait_s: float = 900) -> int:
+    """Owner's one-time login: same env as the host, creds dir 0700 and files 0600 afterwards.
+    The server opens the sign-in page in the browser; this waits (up to wait_s) for the saved credentials."""
     cfg = _cfg("google")
     env = _env()
     data = _data_dir(env)
@@ -62,7 +96,12 @@ def google_auth() -> int:
     os.umask(0o077)
     creds.mkdir(mode=0o700, exist_ok=True)
     os.chmod(creds, 0o700)
-    rc = subprocess.run([cmd, *args], env=child_env, cwd=cwd).returncode
+    with subprocess.Popen([cmd, *args], env=child_env, cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          text=True) as proc:
+        if not _creds_saved(creds):
+            _drive_login(proc, creds, wait_s)
+        proc.stdin.close()
+        rc = proc.wait(timeout=30)
     for f in creds.iterdir():
         if f.is_file() and not f.is_symlink():
             os.chmod(f, 0o600)
@@ -70,6 +109,9 @@ def google_auth() -> int:
         H.check_creds(creds)
     except H.NotConfigured:
         print("google: credentials directory permissions are wrong (need 0700 dir, 0600 files)", file=sys.stderr)
+        return 1
+    if not _creds_saved(creds):
+        print("google: no credentials saved (sign-in not finished)", file=sys.stderr)
         return 1
     return rc
 

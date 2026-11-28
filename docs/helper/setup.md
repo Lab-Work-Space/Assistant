@@ -36,17 +36,17 @@ referenced_plan: "docs/plans/2026-11-23-phase1-plan.md"
   - 10.2 Env names (names only) — L313
   - 10.3 Least privilege per service — L326
   - 10.4 Google login (one time) — L333
-  - 10.5 Fill tool hashes into policy.toml — L342
-  - 10.6 Department scopes (`mcp/access.toml`, OWN-05) — L353
-  - 10.7 Status and kill switch — L362
-  - 10.8 Rate limits — L367
-- 11. Self-built artifacts (Phase 2B, v0.5.0) — L380
-  - 11.1 Install the worker — L384
-  - 11.2 Env names (names only) — L397
-  - 11.3 Settings and cost cap — L408
-  - 11.4 Approve and manage artifacts — L421
-  - 11.5 Known limits — L431
-- 12. Related documents — L437
+  - 10.5 Fill tool hashes into policy.toml — L344
+  - 10.6 Department scopes (`mcp/access.toml`, OWN-05) — L355
+  - 10.7 Status and kill switch — L364
+  - 10.8 Rate limits — L369
+- 11. Self-built artifacts (Phase 2B, v0.5.0) — L382
+  - 11.1 Install the worker — L386
+  - 11.2 Env names (names only) — L399
+  - 11.3 Settings and cost cap — L410
+  - 11.4 Approve and manage artifacts — L423
+  - 11.5 Known limits — L433
+- 12. Related documents — L439
 
 > Status (v0.2.0 release candidate): the owner pivoted to SQLite and a native systemd service on the Hostinger VPS (spec §11, `docs/specs/2026-11-23-phase1-spec-s11-sqlite-vps.md`). There is no Docker, Compose or Postgres. Deploy files live in `deploy/`. The Discord layer (one client per persona, System log bot, approvals routing) is built in code. It is not live on the VPS; the service is enabled only at B1-ENABLE.
 
@@ -337,6 +337,8 @@ scripts/mcp-install.sh github clickup  # or any of: github clickup google hostin
 ```
 
 - The command runs the Google server's login with the same environment the host uses. Sign in with the dedicated AI account and approve the consent screen.
+- The server opens the Google sign-in page in your browser and the command waits up to 15 minutes for the saved credentials (callback on `localhost:8000`).
+- While the OAuth app is in Testing mode, add the AI account under Google Auth Platform → Audience → Test users first, or Google answers `403 access_denied`. Testing-mode tokens expire after 7 days, so the login repeats weekly until the app is published.
 - Tokens are stored in `<data_dir>/mcp/google/credentials`. `<data_dir>` is the folder that holds `DATABASE_PATH`, or `data/` in the repo when it is unset. The command sets the directory to 0700 and each file to 0600. The host refuses to start Google when the owner or the permissions are wrong (`creds_perms`).
 
 ### 10.5 Fill tool hashes into policy.toml

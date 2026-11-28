@@ -429,6 +429,9 @@ def test_cli_dump_and_google_auth(tmp_path, monkeypatch, capsys):
     os.chmod(creds / "t.json", 0o644)
     assert M.main(["google-auth"]) == 0          # fake server exits on stdin EOF; modes are fixed afterwards
     assert stat.S_IMODE((creds / "t.json").stat().st_mode) == 0o600 and stat.S_IMODE(creds.stat().st_mode) == 0o700
+    (creds / "t.json").unlink()
+    (creds / "oauth_states.json").write_text("{}")  # written before sign-in: not credentials
+    assert M.google_auth(wait_s=0.2) == 1        # drives the login call, then reports no credentials
     assert M.main([]) == 2
 
 

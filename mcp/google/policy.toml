@@ -14,7 +14,7 @@ server_version = "2.6.0"
 
 [tools.list_calendars]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump google`
+tool_sha256 = "51b4a89f59d502e2a74aa957987744c79b9a9c0ea33835d004587e3bc3269327"
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
 ids = { file_id = "google_file_id", folder_id = "google_file_id", parent_folder_id = "google_file_id", document_id = "google_file_id", spreadsheet_id = "google_file_id", calendar_id = "google_calendar_id", destination_calendar_id = "google_calendar_id" }
@@ -31,7 +31,7 @@ class = "blocked"
 
 [tools.get_events]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump google`
+tool_sha256 = "e4a842c57ad358b301f07bcbd45391fca8b6518056842f04e4928157897bab23"
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
 ids = { file_id = "google_file_id", folder_id = "google_file_id", parent_folder_id = "google_file_id", document_id = "google_file_id", spreadsheet_id = "google_file_id", calendar_id = "google_calendar_id", destination_calendar_id = "google_calendar_id" }
@@ -48,7 +48,7 @@ class = "blocked"
 
 [tools.query_freebusy]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump google`
+tool_sha256 = "616821661b7b38b237dca4003900ef837468ce733c8cf20af18aebc736331b95"
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
 ids = { file_id = "google_file_id", folder_id = "google_file_id", parent_folder_id = "google_file_id", document_id = "google_file_id", spreadsheet_id = "google_file_id", calendar_id = "google_calendar_id", destination_calendar_id = "google_calendar_id" }
@@ -65,7 +65,7 @@ class = "blocked"
 
 [tools.manage_event]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump google`
+tool_sha256 = "2c8e7d1c5db9235044e7c3ccc3b0b1c8ae017a9b1a75636e4a78c2c0ca4c2681"
 scope = { kind = "google_calendar", arg = ["calendar_id", "destination_calendar_id"] }
 attribution = [{ field = "description", style = "bold_prefix", set_if_absent = true }]
 strip = ["user_google_email", "file_path", "file_url", "fileUrl", "guests_can_modify", "guests_can_invite_others", "guests_can_see_other_guests"]
@@ -99,7 +99,7 @@ map = { create = "write", update = "write", move = "write", rsvp = "write", dele
 
 [tools.manage_calendar]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump google`
+tool_sha256 = "3607792655b059728216ec0e6bd82f38cae68cba9b56c30130b3c6a75cf56dd1"
 scope = { kind = "google_calendar", arg = ["calendar_id", "destination_calendar_id"] }
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
@@ -154,7 +154,7 @@ class = "blocked"
 
 [tools.search_drive_files]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump google`
+tool_sha256 = "b6aff6a8ee7da37f544fdaf07485eb0f82b116a5938aac7adc645fccb2dca73f"
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
 ids = { file_id = "google_file_id", folder_id = "google_file_id", parent_folder_id = "google_file_id", document_id = "google_file_id", spreadsheet_id = "google_file_id", calendar_id = "google_calendar_id", destination_calendar_id = "google_calendar_id" }
@@ -171,7 +171,7 @@ class = "blocked"
 
 [tools.get_drive_file_content]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump google`
+tool_sha256 = "e8afbf599bddda01408b9d3814da08101291635271acfa6743fa9041c6feebe3"
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
 ids = { file_id = "google_file_id", folder_id = "google_file_id", parent_folder_id = "google_file_id", document_id = "google_file_id", spreadsheet_id = "google_file_id", calendar_id = "google_calendar_id", destination_calendar_id = "google_calendar_id" }
@@ -188,7 +188,7 @@ class = "blocked"
 
 [tools.get_drive_shareable_link]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump google`
+tool_sha256 = "22cee191666d066d521bfd4538081c9af5608cc2c258e0c42c49051651256a91"
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
 ids = { file_id = "google_file_id", folder_id = "google_file_id", parent_folder_id = "google_file_id", document_id = "google_file_id", spreadsheet_id = "google_file_id", calendar_id = "google_calendar_id", destination_calendar_id = "google_calendar_id" }
@@ -205,7 +205,7 @@ class = "blocked"
 
 [tools.list_drive_items]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump google`
+tool_sha256 = "aee07c71f53d06a57c784b58082ceefa84f755c5e38a4d6a87e312ce44759628"
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
 ids = { file_id = "google_file_id", folder_id = "google_file_id", parent_folder_id = "google_file_id", document_id = "google_file_id", spreadsheet_id = "google_file_id", calendar_id = "google_calendar_id", destination_calendar_id = "google_calendar_id" }
@@ -222,7 +222,7 @@ class = "blocked"
 
 [tools.get_drive_file_permissions]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump google`
+tool_sha256 = "f1d7c0c672c6c7fb6976835e052ad620cb24aa96f3d2cee253c6627b917a7ade"
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
 ids = { file_id = "google_file_id", folder_id = "google_file_id", parent_folder_id = "google_file_id", document_id = "google_file_id", spreadsheet_id = "google_file_id", calendar_id = "google_calendar_id", destination_calendar_id = "google_calendar_id" }
@@ -239,7 +239,7 @@ class = "blocked"
 
 [tools.check_drive_file_public_access]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump google`
+tool_sha256 = "4e83b0066d3b06d13274d6e1c79e25ded0c64f1a7e3d1f66e60ef31a1f2edab6"
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
 ids = { file_id = "google_file_id", folder_id = "google_file_id", parent_folder_id = "google_file_id", document_id = "google_file_id", spreadsheet_id = "google_file_id", calendar_id = "google_calendar_id", destination_calendar_id = "google_calendar_id" }
@@ -256,7 +256,7 @@ class = "blocked"
 
 [tools.get_drive_file_download_url]
 class = "blocked"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump google`
+tool_sha256 = "6ecfb9d9bdd8307555b8482ef1459ebc3eb71deb350294d7ac803c100bd7f0f6"
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
 ids = { file_id = "google_file_id", folder_id = "google_file_id", parent_folder_id = "google_file_id", document_id = "google_file_id", spreadsheet_id = "google_file_id", calendar_id = "google_calendar_id", destination_calendar_id = "google_calendar_id" }
@@ -273,7 +273,7 @@ class = "blocked"
 
 [tools.create_drive_file]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump google`
+tool_sha256 = "8fbcf112435cf98aae06201dadeb87c2f95b5d472e96711b85c6096a058a6e88"
 scope = { kind = "google_drive", arg = "folder_id" }
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
@@ -291,7 +291,7 @@ class = "blocked"
 
 [tools.create_drive_folder]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump google`
+tool_sha256 = "b5381eb51e2d7587570fca3e5398753cd730b256949d9d07713a74b0b37f5eb3"
 scope = { kind = "google_drive", arg = "parent_folder_id" }
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
@@ -309,7 +309,7 @@ class = "blocked"
 
 [tools.import_to_google_doc]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump google`
+tool_sha256 = "890374937c6b7913283730448153b7483fd7487fb08794a4539956215aef3f46"
 scope = { kind = "google_drive", arg = "folder_id" }
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
@@ -327,7 +327,7 @@ class = "blocked"
 
 [tools.import_to_google_sheets]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump google`
+tool_sha256 = "43abd875aa52aaca0bc58f20baa2a7991f9b9a722ea99fcb02e81c1ea50410c7"
 scope = { kind = "google_drive", arg = "folder_id" }
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
@@ -345,7 +345,7 @@ class = "blocked"
 
 [tools.import_to_google_slides]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump google`
+tool_sha256 = "3302a6452d8f292a79103a458245fe3e5c20dd370b1a58ecefef9575b2ac989b"
 scope = { kind = "google_drive", arg = "folder_id" }
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
@@ -363,7 +363,7 @@ class = "blocked"
 
 [tools.copy_drive_file]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump google`
+tool_sha256 = "8975da9f326582c6e6c7f37fe090c304bd7248d59fc614321e94e07dff52f4e1"
 scope = { kind = "google_drive", arg = "parent_folder_id" }
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
@@ -381,7 +381,7 @@ class = "blocked"
 
 [tools.update_drive_file]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump google`
+tool_sha256 = "6a06b1409d3a766af983bd2d62abba8cffb12bd4371ec7df4ce8d1aa3a9cdac6"
 scope = { kind = "google_drive", arg = "file_id" }
 strip = ["user_google_email", "file_path", "file_url", "fileUrl", "writers_can_share", "copy_requires_writer_permission"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
@@ -442,7 +442,7 @@ class = "blocked"
 
 [tools.get_doc_content]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump google`
+tool_sha256 = "0dbae78374a5dedac49cefc95873255478e992e0e5622eb8878f5ea249ffc1d8"
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
 ids = { file_id = "google_file_id", folder_id = "google_file_id", parent_folder_id = "google_file_id", document_id = "google_file_id", spreadsheet_id = "google_file_id", calendar_id = "google_calendar_id", destination_calendar_id = "google_calendar_id" }
@@ -459,7 +459,7 @@ class = "blocked"
 
 [tools.search_docs]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump google`
+tool_sha256 = "f4e28396e4b7cefd4f40cc886260ec78515c05c70e825b6feeb632a996a62c85"
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
 ids = { file_id = "google_file_id", folder_id = "google_file_id", parent_folder_id = "google_file_id", document_id = "google_file_id", spreadsheet_id = "google_file_id", calendar_id = "google_calendar_id", destination_calendar_id = "google_calendar_id" }
@@ -476,7 +476,7 @@ class = "blocked"
 
 [tools.list_docs_in_folder]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump google`
+tool_sha256 = "d626d16b4e1799d2b2fbd0e2c9aef9a19f4e3133f903d35925364175dc349069"
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
 ids = { file_id = "google_file_id", folder_id = "google_file_id", parent_folder_id = "google_file_id", document_id = "google_file_id", spreadsheet_id = "google_file_id", calendar_id = "google_calendar_id", destination_calendar_id = "google_calendar_id" }
@@ -493,7 +493,7 @@ class = "blocked"
 
 [tools.get_doc_as_markdown]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump google`
+tool_sha256 = "e91606e5fcaef52d86b9122a750c6fd0fd483ce213a0d4ae3597f730ff07f33e"
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
 ids = { file_id = "google_file_id", folder_id = "google_file_id", parent_folder_id = "google_file_id", document_id = "google_file_id", spreadsheet_id = "google_file_id", calendar_id = "google_calendar_id", destination_calendar_id = "google_calendar_id" }
@@ -510,7 +510,7 @@ class = "blocked"
 
 [tools.list_document_comments]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump google`
+tool_sha256 = "4eec55aed242306650db2a346c1766f77c11339d815c2b27b1e542e3e06a863e"
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
 ids = { file_id = "google_file_id", folder_id = "google_file_id", parent_folder_id = "google_file_id", document_id = "google_file_id", spreadsheet_id = "google_file_id", calendar_id = "google_calendar_id", destination_calendar_id = "google_calendar_id" }
@@ -527,7 +527,7 @@ class = "blocked"
 
 [tools.inspect_doc_structure]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump google`
+tool_sha256 = "bddbc5c79b2a9358aacb4c14973e83d7c54e8885fa3b2fe76b91d8926f99d38e"
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
 ids = { file_id = "google_file_id", folder_id = "google_file_id", parent_folder_id = "google_file_id", document_id = "google_file_id", spreadsheet_id = "google_file_id", calendar_id = "google_calendar_id", destination_calendar_id = "google_calendar_id" }
@@ -544,7 +544,7 @@ class = "blocked"
 
 [tools.debug_table_structure]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump google`
+tool_sha256 = "2ef47481eb579c34bddd3f76094989080072469d8de91f0c0adf828c36b27d60"
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
 ids = { file_id = "google_file_id", folder_id = "google_file_id", parent_folder_id = "google_file_id", document_id = "google_file_id", spreadsheet_id = "google_file_id", calendar_id = "google_calendar_id", destination_calendar_id = "google_calendar_id" }
@@ -561,7 +561,7 @@ class = "blocked"
 
 [tools.create_doc]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump google`
+tool_sha256 = "96cf2f8b9793fa56a02b4105977348329294b27713d73ce0dfa1b651dd812228"
 scope = { kind = "google_drive", arg = "folder_id" }
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
@@ -579,7 +579,7 @@ class = "blocked"
 
 [tools.modify_doc_text]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump google`
+tool_sha256 = "bef7feca44abef467c15b47851bc556650b5a716aa229443791243cd7157751d"
 scope = { kind = "google_drive", arg = "document_id" }
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
@@ -597,7 +597,7 @@ class = "blocked"
 
 [tools.find_and_replace_doc]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump google`
+tool_sha256 = "a84251eb0757b6af4098ebc8f8afcf1319386147bfd5f86dd4435da8db3a8b7e"
 scope = { kind = "google_drive", arg = "document_id" }
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
@@ -615,7 +615,7 @@ class = "blocked"
 
 [tools.insert_doc_elements]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump google`
+tool_sha256 = "cdf40fdbbd3186f6016600934b588af0ff7c9e984d8f57768b5ee1729a711107"
 scope = { kind = "google_drive", arg = "document_id" }
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
@@ -633,7 +633,7 @@ class = "blocked"
 
 [tools.update_paragraph_style]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump google`
+tool_sha256 = "6f79299c591718be5445e60572016dd5e3a5ad0a715fa954010712c80ad1f2dc"
 scope = { kind = "google_drive", arg = "document_id" }
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
@@ -651,7 +651,7 @@ class = "blocked"
 
 [tools.export_doc_to_pdf]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump google`
+tool_sha256 = "30acc2edcb7c5f8aa576973e629e604961bf2b42a1b96d304d45e6e808a7c1a2"
 scope = { kind = "google_drive", arg = "document_id" }
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
@@ -669,7 +669,7 @@ class = "blocked"
 
 [tools.insert_doc_image]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump google`
+tool_sha256 = "22effa204ab3ec211cd8e2da7769bc629dbc8b3b51bdebe1dc9a528f04953b6f"
 scope = { kind = "google_drive", arg = "document_id" }
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
@@ -687,7 +687,7 @@ class = "blocked"
 
 [tools.update_doc_headers_footers]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump google`
+tool_sha256 = "3448a4a4b8446762b1602ffe5aa20c5fbee722b5eec23801cbd6ce6ef289f573"
 scope = { kind = "google_drive", arg = "document_id" }
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
@@ -705,7 +705,7 @@ class = "blocked"
 
 [tools.create_table_with_data]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump google`
+tool_sha256 = "dd503a255a8d71357b8841d827a27064748051ed845a124744608e928bad2e9b"
 scope = { kind = "google_drive", arg = "document_id" }
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
@@ -723,7 +723,7 @@ class = "blocked"
 
 [tools.manage_document_comment]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump google`
+tool_sha256 = "90d441c54bb2fbc4d2e9b453ca206a83b82619dc2623c42a63e410df58e71c78"
 scope = { kind = "google_drive", arg = "document_id" }
 attribution = [{ field = "content", style = "bold_prefix", set_if_absent = false }]
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
@@ -745,7 +745,7 @@ map = { create = "write", reply = "write", resolve = "write", update = "write", 
 
 [tools.manage_doc_tab]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump google`
+tool_sha256 = "c03c5a87e8e93ae9c2c65cd134fdcc180010582d743139c3e63364b0ddce32c0"
 scope = { kind = "google_drive", arg = "document_id" }
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
@@ -783,7 +783,7 @@ class = "blocked"
 
 [tools.read_sheet_values]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump google`
+tool_sha256 = "bbcaf13d2a41654be5e54ca68f28b67bc485631d2576d0e332bd5e78a7e81945"
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
 ids = { file_id = "google_file_id", folder_id = "google_file_id", parent_folder_id = "google_file_id", document_id = "google_file_id", spreadsheet_id = "google_file_id", calendar_id = "google_calendar_id", destination_calendar_id = "google_calendar_id" }
@@ -800,7 +800,7 @@ class = "blocked"
 
 [tools.list_spreadsheets]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump google`
+tool_sha256 = "1048f964da6d970e543a29e1b215beffb1088aa3372892ffa612edb845e3dfeb"
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
 ids = { file_id = "google_file_id", folder_id = "google_file_id", parent_folder_id = "google_file_id", document_id = "google_file_id", spreadsheet_id = "google_file_id", calendar_id = "google_calendar_id", destination_calendar_id = "google_calendar_id" }
@@ -817,7 +817,7 @@ class = "blocked"
 
 [tools.get_spreadsheet_info]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump google`
+tool_sha256 = "82faa6825eee100246e262782531bf7151f345d58f313204564d86cbeff21c89"
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
 ids = { file_id = "google_file_id", folder_id = "google_file_id", parent_folder_id = "google_file_id", document_id = "google_file_id", spreadsheet_id = "google_file_id", calendar_id = "google_calendar_id", destination_calendar_id = "google_calendar_id" }
@@ -834,7 +834,7 @@ class = "blocked"
 
 [tools.list_sheet_tables]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump google`
+tool_sha256 = "180a7e8a5d4943c2c5d37eab46b3a8d131bf74c7b4c30bfb18f4fe0fcd3b3006"
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
 ids = { file_id = "google_file_id", folder_id = "google_file_id", parent_folder_id = "google_file_id", document_id = "google_file_id", spreadsheet_id = "google_file_id", calendar_id = "google_calendar_id", destination_calendar_id = "google_calendar_id" }
@@ -851,7 +851,7 @@ class = "blocked"
 
 [tools.list_spreadsheet_comments]
 class = "read"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump google`
+tool_sha256 = "103e8c3a6934b1d195d1d3e79bd8b146881ac5976d05ad8625f08c5f4e82e31c"
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
 ids = { file_id = "google_file_id", folder_id = "google_file_id", parent_folder_id = "google_file_id", document_id = "google_file_id", spreadsheet_id = "google_file_id", calendar_id = "google_calendar_id", destination_calendar_id = "google_calendar_id" }
@@ -868,7 +868,7 @@ class = "blocked"
 
 [tools.create_spreadsheet]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump google`
+tool_sha256 = "c155f331d3e6b45914dbbb333677cda1ff98345643906e21d4a8372bc9dee7c2"
 scope = { kind = "google_drive", arg = "folder_id" }
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
@@ -886,7 +886,7 @@ class = "blocked"
 
 [tools.modify_sheet_values]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump google`
+tool_sha256 = "507a3e6b8d2b2672e9fe394ba44d8c3f72bdef7bf178157b2d244a3432cfe0f6"
 scope = { kind = "google_drive", arg = "spreadsheet_id" }
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
@@ -904,7 +904,7 @@ class = "blocked"
 
 [tools.format_sheet_range]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump google`
+tool_sha256 = "6bc29ce655bb9d0fd57885eb72035fa8bffb29edd55baa2d235d772780f6872e"
 scope = { kind = "google_drive", arg = "spreadsheet_id" }
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
@@ -922,7 +922,7 @@ class = "blocked"
 
 [tools.create_sheet]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump google`
+tool_sha256 = "aa2dcc1929d7c455deefdff12337e68cc49ff9d19965a4aff50761ca6cd14e95"
 scope = { kind = "google_drive", arg = "spreadsheet_id" }
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
@@ -940,7 +940,7 @@ class = "blocked"
 
 [tools.append_table_rows]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump google`
+tool_sha256 = "b8fd2bb7620f9ed96494a3c7be3e44bff13d3a88d4dad487dab2a366a985f912"
 scope = { kind = "google_drive", arg = "spreadsheet_id" }
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
@@ -958,7 +958,7 @@ class = "blocked"
 
 [tools.move_sheet_rows]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump google`
+tool_sha256 = "4a65cc50212375751951015840b84af865a7da1b38d325189ac5e62218b7ec96"
 scope = { kind = "google_drive", arg = "spreadsheet_id" }
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
@@ -976,7 +976,7 @@ class = "blocked"
 
 [tools.resize_sheet_dimensions]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump google`
+tool_sha256 = "d9f1b05e418fa091330164af3ec71d01ecb182479e0efab5c020242b986618a9"
 scope = { kind = "google_drive", arg = "spreadsheet_id" }
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
@@ -994,7 +994,7 @@ class = "blocked"
 
 [tools.manage_conditional_formatting]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump google`
+tool_sha256 = "03c625694a500ad6626edb287ec12ca9aa3749fe8a3ae9dbeb59617895a6ba8a"
 scope = { kind = "google_drive", arg = "spreadsheet_id" }
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
@@ -1012,7 +1012,7 @@ class = "blocked"
 
 [tools.manage_named_range]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump google`
+tool_sha256 = "789ea46620dc7aa6e47eef23a04a28ea3cf66463723e2d3110b9bec4022e000c"
 scope = { kind = "google_drive", arg = "spreadsheet_id" }
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
@@ -1030,7 +1030,7 @@ class = "blocked"
 
 [tools.manage_sheet_tab]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump google`
+tool_sha256 = "ef575858e89737f92ad84304c2217d01625c4ef716ec9985079d2042d55180fd"
 scope = { kind = "google_drive", arg = "spreadsheet_id" }
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
@@ -1051,7 +1051,7 @@ map = { create = "write", rename = "write", update = "write", duplicate = "write
 
 [tools.manage_spreadsheet_comment]
 class = "write"
-tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump google`
+tool_sha256 = "e9ee9c8300262f6e3fd54ae3aac79036d3abaee0fb146874693cea58cd854da9"
 scope = { kind = "google_drive", arg = "spreadsheet_id" }
 attribution = [{ field = "content", style = "bold_prefix", set_if_absent = false }]
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
