@@ -35,7 +35,7 @@ tool_sha256 = "e4a842c57ad358b301f07bcbd45391fca8b6518056842f04e4928157897bab23"
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
 ids = { file_id = "google_file_id", folder_id = "google_file_id", parent_folder_id = "google_file_id", document_id = "google_file_id", spreadsheet_id = "google_file_id", calendar_id = "google_calendar_id", destination_calendar_id = "google_calendar_id" }
-allow_args = []
+allow_args = ["include_attachments"]
 [[tools.get_events.rules]]
 when = { arg = "file_path", present = true }
 class = "blocked"
@@ -68,7 +68,7 @@ class = "write"
 tool_sha256 = "2c8e7d1c5db9235044e7c3ccc3b0b1c8ae017a9b1a75636e4a78c2c0ca4c2681"
 scope = { kind = "google_calendar", arg = ["calendar_id", "destination_calendar_id"] }
 attribution = [{ field = "description", style = "bold_prefix", set_if_absent = true }]
-strip = ["user_google_email", "file_path", "file_url", "fileUrl", "guests_can_modify", "guests_can_invite_others", "guests_can_see_other_guests"]
+strip = ["user_google_email", "attachments", "conference_uri", "file_path", "file_url", "fileUrl", "guests_can_modify", "guests_can_invite_others", "guests_can_see_other_guests"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
 ids = { file_id = "google_file_id", folder_id = "google_file_id", parent_folder_id = "google_file_id", document_id = "google_file_id", spreadsheet_id = "google_file_id", calendar_id = "google_calendar_id", destination_calendar_id = "google_calendar_id" }
 allow_args = []
@@ -158,7 +158,7 @@ tool_sha256 = "b6aff6a8ee7da37f544fdaf07485eb0f82b116a5938aac7adc645fccb2dca73f"
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
 ids = { file_id = "google_file_id", folder_id = "google_file_id", parent_folder_id = "google_file_id", document_id = "google_file_id", spreadsheet_id = "google_file_id", calendar_id = "google_calendar_id", destination_calendar_id = "google_calendar_id" }
-allow_args = []
+allow_args = ["file_type"]
 [[tools.search_drive_files.rules]]
 when = { arg = "file_path", present = true }
 class = "blocked"
@@ -209,7 +209,7 @@ tool_sha256 = "aee07c71f53d06a57c784b58082ceefa84f755c5e38a4d6a87e312ce44759628"
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
 ids = { file_id = "google_file_id", folder_id = "google_file_id", parent_folder_id = "google_file_id", document_id = "google_file_id", spreadsheet_id = "google_file_id", calendar_id = "google_calendar_id", destination_calendar_id = "google_calendar_id" }
-allow_args = []
+allow_args = ["file_type", "resource_type"]
 [[tools.list_drive_items.rules]]
 when = { arg = "file_path", present = true }
 class = "blocked"
@@ -243,7 +243,7 @@ tool_sha256 = "4e83b0066d3b06d13274d6e1c79e25ded0c64f1a7e3d1f66e60ef31a1f2edab6"
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
 ids = { file_id = "google_file_id", folder_id = "google_file_id", parent_folder_id = "google_file_id", document_id = "google_file_id", spreadsheet_id = "google_file_id", calendar_id = "google_calendar_id", destination_calendar_id = "google_calendar_id" }
-allow_args = []
+allow_args = ["file_name"]
 [[tools.check_drive_file_public_access.rules]]
 when = { arg = "file_path", present = true }
 class = "blocked"
@@ -278,7 +278,7 @@ scope = { kind = "google_drive", arg = "folder_id" }
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
 ids = { file_id = "google_file_id", folder_id = "google_file_id", parent_folder_id = "google_file_id", document_id = "google_file_id", spreadsheet_id = "google_file_id", calendar_id = "google_calendar_id", destination_calendar_id = "google_calendar_id" }
-allow_args = []
+allow_args = ["file_name"]
 [[tools.create_drive_file.rules]]
 when = { arg = "file_path", present = true }
 class = "blocked"
@@ -314,7 +314,7 @@ scope = { kind = "google_drive", arg = "folder_id" }
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
 ids = { file_id = "google_file_id", folder_id = "google_file_id", parent_folder_id = "google_file_id", document_id = "google_file_id", spreadsheet_id = "google_file_id", calendar_id = "google_calendar_id", destination_calendar_id = "google_calendar_id" }
-allow_args = []
+allow_args = ["file_name", "source_format"]
 [[tools.import_to_google_doc.rules]]
 when = { arg = "file_path", present = true }
 class = "blocked"
@@ -332,7 +332,7 @@ scope = { kind = "google_drive", arg = "folder_id" }
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
 ids = { file_id = "google_file_id", folder_id = "google_file_id", parent_folder_id = "google_file_id", document_id = "google_file_id", spreadsheet_id = "google_file_id", calendar_id = "google_calendar_id", destination_calendar_id = "google_calendar_id" }
-allow_args = []
+allow_args = ["file_name", "source_format"]
 [[tools.import_to_google_sheets.rules]]
 when = { arg = "file_path", present = true }
 class = "blocked"
@@ -350,7 +350,7 @@ scope = { kind = "google_drive", arg = "folder_id" }
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
 ids = { file_id = "google_file_id", folder_id = "google_file_id", parent_folder_id = "google_file_id", document_id = "google_file_id", spreadsheet_id = "google_file_id", calendar_id = "google_calendar_id", destination_calendar_id = "google_calendar_id" }
-allow_args = []
+allow_args = ["file_name", "source_format"]
 [[tools.import_to_google_slides.rules]]
 when = { arg = "file_path", present = true }
 class = "blocked"
@@ -386,7 +386,7 @@ scope = { kind = "google_drive", arg = "file_id" }
 strip = ["user_google_email", "file_path", "file_url", "fileUrl", "writers_can_share", "copy_requires_writer_permission"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
 ids = { file_id = "google_file_id", folder_id = "google_file_id", parent_folder_id = "google_file_id", document_id = "google_file_id", spreadsheet_id = "google_file_id", calendar_id = "google_calendar_id", destination_calendar_id = "google_calendar_id" }
-allow_args = []
+allow_args = ["source_format"]
 [[tools.update_drive_file.rules]]
 when = { arg = "trashed", equals = true }
 class = "delete_recoverable"
@@ -584,7 +584,7 @@ scope = { kind = "google_drive", arg = "document_id" }
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
 ids = { file_id = "google_file_id", folder_id = "google_file_id", parent_folder_id = "google_file_id", document_id = "google_file_id", spreadsheet_id = "google_file_id", calendar_id = "google_calendar_id", destination_calendar_id = "google_calendar_id" }
-allow_args = []
+allow_args = ["link_url"]
 [[tools.modify_doc_text.rules]]
 when = { arg = "file_path", present = true }
 class = "blocked"
@@ -638,7 +638,7 @@ scope = { kind = "google_drive", arg = "document_id" }
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
 ids = { file_id = "google_file_id", folder_id = "google_file_id", parent_folder_id = "google_file_id", document_id = "google_file_id", spreadsheet_id = "google_file_id", calendar_id = "google_calendar_id", destination_calendar_id = "google_calendar_id" }
-allow_args = []
+allow_args = ["direction"]
 [[tools.update_paragraph_style.rules]]
 when = { arg = "file_path", present = true }
 class = "blocked"
@@ -656,7 +656,7 @@ scope = { kind = "google_drive", arg = "document_id" }
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
 ids = { file_id = "google_file_id", folder_id = "google_file_id", parent_folder_id = "google_file_id", document_id = "google_file_id", spreadsheet_id = "google_file_id", calendar_id = "google_calendar_id", destination_calendar_id = "google_calendar_id" }
-allow_args = []
+allow_args = ["pdf_filename"]
 [[tools.export_doc_to_pdf.rules]]
 when = { arg = "file_path", present = true }
 class = "blocked"
@@ -891,7 +891,7 @@ scope = { kind = "google_drive", arg = "spreadsheet_id" }
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
 ids = { file_id = "google_file_id", folder_id = "google_file_id", parent_folder_id = "google_file_id", document_id = "google_file_id", spreadsheet_id = "google_file_id", calendar_id = "google_calendar_id", destination_calendar_id = "google_calendar_id" }
-allow_args = []
+allow_args = ["source_range"]
 [[tools.modify_sheet_values.rules]]
 when = { arg = "file_path", present = true }
 class = "blocked"
@@ -927,7 +927,7 @@ scope = { kind = "google_drive", arg = "spreadsheet_id" }
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
 ids = { file_id = "google_file_id", folder_id = "google_file_id", parent_folder_id = "google_file_id", document_id = "google_file_id", spreadsheet_id = "google_file_id", calendar_id = "google_calendar_id", destination_calendar_id = "google_calendar_id" }
-allow_args = []
+allow_args = ["source_sheet_name"]
 [[tools.create_sheet.rules]]
 when = { arg = "file_path", present = true }
 class = "blocked"
@@ -963,7 +963,7 @@ scope = { kind = "google_drive", arg = "spreadsheet_id" }
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
 ids = { file_id = "google_file_id", folder_id = "google_file_id", parent_folder_id = "google_file_id", document_id = "google_file_id", spreadsheet_id = "google_file_id", calendar_id = "google_calendar_id", destination_calendar_id = "google_calendar_id" }
-allow_args = []
+allow_args = ["source_sheet"]
 [[tools.move_sheet_rows.rules]]
 when = { arg = "file_path", present = true }
 class = "blocked"

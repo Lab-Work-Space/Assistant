@@ -140,6 +140,16 @@ async def test_allowlist_enforced():
     assert (res.ok, res.error) == (False, "tool_not_allowed")
 
 
+async def test_max_tool_rounds_still_answers():  # every round calls a tool: one extra round without tools writes the answer
+    async def h(ctx, a): return ToolResult(True, "x")
+    loop = [[C("knowledge_read", {}, id=f"c{i}"), U()] for i in range(3)]
+    eng, ctx, ad, log = make([*loop, [T("done"), U()]], tools=[tool("knowledge_read", h)])
+    s = Sink()
+    r = await eng.run(req(s))
+    assert (r.ok, r.error) == (False, "max_tool_rounds") and s.out == "done"
+    assert len(ad.calls) == 4 and ad.calls[3]["tools"] == []
+
+
 # ---- acceptance 2 + 4: failure reported as failed; no free text
 async def test_tool_failure_not_success_and_no_free_text():
     async def boom(ctx, a): raise RuntimeError(f"{FREE} {SECRET}")
