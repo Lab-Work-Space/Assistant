@@ -1,6 +1,6 @@
 ---
 title: "Phase 2A Plan: company tool integrations (MCP behind a policy gateway)"
-status: Draft
+status: Completed
 date: 2026-11-24
 task: TASK-040
 spec_design: docs/specs/2026-11-24-phase2a-integrations-design.md

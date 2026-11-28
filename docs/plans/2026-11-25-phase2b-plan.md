@@ -1,6 +1,6 @@
 ---
 title: "Phase 2B Plan: self-built skills, tools, MCP servers and plugins"
-status: Draft
+status: Completed
 date: 2026-11-25
 task: TASK-050
 spec_design: docs/specs/2026-11-24-phase2b-self-built-design.md

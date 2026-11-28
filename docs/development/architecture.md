@@ -326,7 +326,7 @@ Source: `docs/specs/2026-11-24-phase2a-integrations-spec.md` (owner answers OQ-1
 
 ## 11. Self-built artifacts and sandbox (Phase 2B, v0.5.0)
 
-Source: `docs/specs/2026-11-25-phase2b-self-built-spec.md` and `docs/specs/2026-11-25-phase2b-self-built-design.md`. Gate 1: `docs/security/2026-11-25-gate1-task050.md` (CONDITIONAL_APPROVE). Gate 2: `docs/security/2026-11-25-gate2-task050.md` (PASS_WITH_CONDITIONS). Agents ask for an artifact, a worker builds it in a sandbox, and a human approves the exact build before anything runs.
+Source: `docs/specs/2026-11-25-phase2b-self-built-spec.md` and `docs/specs/2026-11-24-phase2b-self-built-design.md`. Gate 1: `docs/security/2026-11-25-gate1-task050.md` (CONDITIONAL_APPROVE). Gate 2: `docs/security/2026-11-25-gate2-task050.md` (PASS_WITH_CONDITIONS). Agents ask for an artifact, a worker builds it in a sandbox, and a human approves the exact build before anything runs.
 
 ### 11.1 Components
 
@@ -390,7 +390,7 @@ flowchart TD
 ## 13. Related documents
 
 - Setup, env names and VPS deploy: `docs/helper/setup.md`
-- Phase 2B spec and design: `docs/specs/2026-11-25-phase2b-self-built-spec.md`, `docs/specs/2026-11-25-phase2b-self-built-design.md`
+- Phase 2B spec and design: `docs/specs/2026-11-25-phase2b-self-built-spec.md`, `docs/specs/2026-11-24-phase2b-self-built-design.md`
 - Security Gate 2, Phase 2B: `docs/security/2026-11-25-gate2-task050.md`
 - Knowledge store format: `docs/development/knowledge-format.md`
 - Persona file format: `docs/development/persona-format.md`

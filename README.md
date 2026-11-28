@@ -255,8 +255,8 @@ docs/        📖 PRD · specs · security reviews · guides
 - 🏗️ **v0.3, Growth.** Released v0.3.0–v0.3.2 (Gate 2 PASS; spec `docs/specs/2026-11-24-growth-spec.md`). Two parts:
   - 📈 **The team learns from its work.** Reviewed lessons go into a secondary prompt that is versioned and can be rolled back. AI **never** edits a main prompt.
   - 🏗️ **The company can grow.** Use `/hire`, `/fire`, `/move` and `/dept add` from ⚙️ setting.
-- 🔌 **v0.4, Company tools (Phase 2A).** Built in code (Gate 1 conditional approval; Gate 2 pending). Praw and heads use ClickUp, GitHub, Google Workspace and Hostinger through one policy gateway. Irreversible actions need a human. Owner setup: [setup.md §10](docs/helper/setup.md#10-company-tools-phase-2a-mcp).
-- 🧩 **v0.5, Self-built artifacts (Phase 2B).** Agents build their own skills, tools, MCP servers and plugins in a macOS sandbox. Each build waits for a human's approval, and each one stays off until it is enabled. Owner setup and limits: [setup.md §11](docs/helper/setup.md#11-self-built-artifacts-phase-2b-v050). Status: Gates 1 and 2 done with conditions; live smoke through Discord still to run.
+- 🔌 **v0.4, Company tools (Phase 2A).** Released v0.4.0–v0.4.1; live since v0.5.0 (Gates 1 and 2 done with conditions; reads, writes and the approval card tested live). Praw and heads use ClickUp, GitHub, Google Workspace and Hostinger through one policy gateway. Irreversible actions need a human. Owner setup: [setup.md §10](docs/helper/setup.md#10-company-tools-phase-2a-mcp).
+- 🧩 **v0.5, Self-built artifacts (Phase 2B).** Agents build their own skills, tools, MCP servers and plugins in a macOS sandbox. Each build waits for a human's approval, and each one stays off until it is enabled. Owner setup and limits: [setup.md §11](docs/helper/setup.md#11-self-built-artifacts-phase-2b-v050). Status: released v0.5.0–v0.5.1; Gates 1 and 2 done with conditions; all four artifact types built, approved and used live.
 
 ---
 

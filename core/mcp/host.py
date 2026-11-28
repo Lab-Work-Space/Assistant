@@ -289,7 +289,7 @@ class McpHost:
     def __init__(self, mcp_root: Path | str, data_dir: Path | str, log, policies: Mapping[str, Mapping[str, Any]] | None = None,
                  *, environ: Mapping[str, str] | None = None, on_change: Callable[[], Any] | None = None,
                  hash_fn: Callable[[dict], str] | None = None, ping_s: float = 60, ping_timeout_s: float = 10,
-                 init_timeout_s: float = 30, backoff_s: float = 1, backoff_cap_s: float = 300, healthy_reset_s: float = 600,
+                 init_timeout_s: float = 60, backoff_s: float = 1, backoff_cap_s: float = 300, healthy_reset_s: float = 600,
                  sandbox: Any = None):
         self.mcp_root, self.data_dir, self.log = Path(mcp_root), Path(data_dir), log
         _pin_sdk_root_logger()
@@ -297,7 +297,7 @@ class McpHost:
         self.environ = os.environ if environ is None else environ
         self.on_change = on_change
         self._hash = hash_fn
-        self.ping_s, self.ping_timeout_s, self.init_timeout_s = ping_s, ping_timeout_s, init_timeout_s
+        self.ping_s, self.ping_timeout_s, self.init_timeout_s = ping_s, ping_timeout_s, init_timeout_s  # 60 s: ClickUp (node) took >30 s on its first sandboxed start
         self.backoff_s, self.backoff_cap_s, self.healthy_reset_s = backoff_s, backoff_cap_s, healthy_reset_s
         self.sandbox = sandbox  # None = unwrapped (tests), a Backend, or UNAVAILABLE
         self.on_pin_mismatch: Callable[[str], Any] | None = None  # artifact whose bytes changed: ArtifactService disables it

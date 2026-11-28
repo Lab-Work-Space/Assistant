@@ -44,8 +44,8 @@ Delivery is phased (decided by the owner):
 | Phase | Scope |
 | :--- | :--- |
 | 0 | This PRD |
-| 1 | Core system + prompts (Discord bot, agent engine, personas, reply rules, knowledge index, voice, image, DM) |
-| 2 | Self-management: agents create tools, MCP servers, plugins and skills |
+| 1 ✅ | Core system + prompts (Discord bot, agent engine, personas, reply rules, knowledge index, voice, image, DM) |
+| 2 ✅ | Self-management: agents create tools, MCP servers, plugins and skills (2A company tools via MCP, v0.4–v0.5; 2B self-built artifacts, v0.5) |
 | 3 | File read/write and code writing |
 | 4 | Other (backlog, send files, compression) |
 | n+1 | Run on VPS |

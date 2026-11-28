@@ -3,6 +3,7 @@
 All notable changes. Versions are git tags; full release notes are on the GitHub Releases page of the repository.
 
 ## Contents
+- [0.5.1](#051) — live smoke fixes
 - [0.5.0](#050) — self-built artifacts (Phase 2B)
 - [0.4.1](#041) — MCP audit fixes
 - [0.4.0](#040) — company tools via MCP (Phase 2A)
@@ -11,6 +12,13 @@ All notable changes. Versions are git tags; full release notes are on the GitHub
 - [0.3.0](#030) — growth system
 - [0.2.0](#020) — AI team on Discord
 - [0.1.0](#010) — core engine
+
+## 0.5.1
+- **Agents always answer.** When every round calls a tool, the agent gets one more round without tools to write its reply. Before, a run that hit the limit did the work but sent nothing. `AGENT_MAX_TOOL_ROUNDS` now defaults to 8 (was 5).
+- **More Google tools.** 16 Google tools that were refused at registration are now offered: names such as `file_name`, `source_format` and `direction` are allowed, and `manage_event` drops `attachments` and `conference_uri`. `insert_doc_image` stays off (it fetches an outside URL).
+- **MCP start-up.** A server now gets 60 s to initialise (was 30 s); ClickUp needed more on its first sandboxed start.
+- **Live smoke, all of Phase 2.** Reads and writes on ClickUp, Google, GitHub and Hostinger (a VPS restart), the irreversible card's approve and reject paths, and refusal of the settings and payment classes, all through Praw on Discord.
+- **Cleanup.** Removed the empty `mcp/calender` and `mcp/discord` folders.
 
 ## 0.5.0
 - **Self-built artifacts (Phase 2B).** Agents can ask for a skill, a tool, an MCP server or a plugin (a bundle of those parts). An Agent SDK worker builds it inside a sandbox. Nothing runs until a human approves the exact build on an HQ card.

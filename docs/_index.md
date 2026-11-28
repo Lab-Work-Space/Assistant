@@ -202,6 +202,12 @@ Folder index: [plans/_index.md](plans/_index.md)
   - [5. Parallelism](plans/2026-11-25-phase2b-plan.md#5-parallelism)
   - [6. Risks](plans/2026-11-25-phase2b-plan.md#6-risks)
   - [7. Out of scope](plans/2026-11-25-phase2b-plan.md#7-out-of-scope)
+- [Phase 2 DoD sign-off (TASK-040 + TASK-050)](plans/2026-11-28-phase2-dod.md) — **CONDITIONAL SIGN-OFF.** The delivered work meets the Phase 2 DoD: gates passed, tests green, all live smokes done, v0.4.0, v0.4.1 and v0.5
+  - [1. Verdict](plans/2026-11-28-phase2-dod.md#1-verdict)
+  - [2. DoD items](plans/2026-11-28-phase2-dod.md#2-dod-items)
+  - [3. Open items](plans/2026-11-28-phase2-dod.md#3-open-items)
+  - [4. Evidence index](plans/2026-11-28-phase2-dod.md#4-evidence-index)
+  - [5. Follow-up (main thread, 2026-11-28)](plans/2026-11-28-phase2-dod.md#5-follow-up-main-thread-2026-11-28)
 
 ## plans/briefs
 
