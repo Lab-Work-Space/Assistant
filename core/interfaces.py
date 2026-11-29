@@ -125,6 +125,15 @@ class ReplySink(Protocol):
     async def send_file(self, filename: str, data: bytes, content: str = "") -> int: ...
 
 
+@dataclass(frozen=True)
+class AttachmentRef:
+    id: str            # "a1".."a20", server-assigned
+    filename: str      # untrusted, display only
+    content_type: str  # untrusted, display only
+    size: int
+    url: str           # Discord CDN https URL captured by the host; never model-supplied
+
+
 @dataclass
 class ToolContext:
     agent: Persona
@@ -139,6 +148,9 @@ class ToolContext:
     human_actor: Actor | None = None
     thread_record_id: str | None = None
     approval_id: str | None = None  # server-set, only on approval_review runs
+    attachments: tuple = ()
+    urls: set = field(default_factory=set)
+    tainted: bool = False
     offered: list | None = None  # server-set: the run's live `allowed` list (R-CTX); None when tools_override is used
 
 
@@ -192,6 +204,7 @@ class AgentRequest:
     thread_record_id: str | None = None
     max_output_tokens: int | None = None
     tools_override: tuple[str, ...] | None = None
+    attachments: tuple = ()
     system_extra: str = ""
     approval_id: str | None = None
 
@@ -340,6 +353,7 @@ class AppContext:
     mcp: Any | None = None                   # Gateway, set by core.mcp.ext (TASK-040)
     artifacts: Any | None = None             # ArtifactService, set by core.artifacts.ext (TASK-050)
     code: Any | None = None                  # CodeService, set by core.code.ext (TASK-060)
+    tools_builtin: Any | None = None  # BuiltinTools, set by core.tools_builtin.ext (TASK-061)
 
 
 def require_real_budget(ctx: AppContext) -> None:

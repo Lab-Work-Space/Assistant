@@ -10,6 +10,7 @@ import subprocess
 import discord
 
 from core.config import PROJECT_ROOT
+from core.discord.attachments import refs
 from core.discord import strings
 from core.discord.allowlist import Gate, refuse
 from core.discord.approver import DiscordRoleApproverPolicy, make_approval_button_handler
@@ -320,7 +321,8 @@ async def default_message_handler(app: DiscordApp, message) -> None:
         agent_id=persona.id, trigger="human_message", guild_id=message.guild.id if message.guild else None,
         channel_id=ch.id, thread_id=ch.id if is_thread else None, human_user_id=message.author.id, text=message.content,
         origin="discord", human_actor=Actor("discord", str(message.author.id), message.author.display_name),
-        author_name=message.author.display_name, sink=app.ctx.sinks.for_channel(ch, persona)))
+        author_name=message.author.display_name, sink=app.ctx.sinks.for_channel(ch, persona),
+        attachments=refs(message)))
 
 
 def setup_discord(ctx, bots: dict[str, object], system=None) -> DiscordApp:

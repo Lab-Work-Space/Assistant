@@ -8,7 +8,7 @@ github_default_owner = "Lab-Work-Space"
 
 # First access map (design 5.2, owner may change).
 [services.github]
-depts = ["DEV", "PRD"]
+depts = ["DEV", "PRD", "IT", "DAT"]
 [services.clickup]
 depts = ["FIN", "HR", "MKT", "SAL", "OPS", "IT", "LEG", "PRC", "SUP", "DAT", "DSN", "PRD", "DEV"]
 [services.google]

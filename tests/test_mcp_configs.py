@@ -44,7 +44,7 @@ def test_policy_and_server_load(svc):
 def test_access_loads_with_secure_defaults():
     a = load_access(MCP / "access.toml")
     assert set(a.services) == set(SVCS) and a.github_default_owner == "Lab-Work-Space"  # owner 2026-11-29
-    assert a.services["github"].depts == ("DEV", "PRD") and a.services["hostinger"].depts == ("IT",)
+    assert a.services["github"].depts == ("DEV", "PRD", "IT", "DAT") and a.services["hostinger"].depts == ("IT",)
     granted = {(d, k) for d, sc in a.scopes.items() for k, v in sc.items() if v}
     assert granted == {("DEV", "github_repos")} and tuple(a.scopes["DEV"]["github_repos"]) == ("ai-sandbox",)  # only the owner's grant
     assert "HQ" not in a.services["clickup"].depts

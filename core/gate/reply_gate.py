@@ -8,6 +8,7 @@ from collections import deque
 from pathlib import Path
 
 from core.agents.persona import normalise
+from core.discord.attachments import refs
 from core.agents.untrusted import wrap_untrusted
 from core.config import PROJECT_ROOT
 from core.gate.context_buffer import ContextBuffer
@@ -209,7 +210,8 @@ class ReplyGate:
                     agent_id=pid, trigger="human_message", guild_id=m.guild.id if m.guild else None, channel_id=ch.id,
                     thread_id=ch.id if getattr(ch, "parent_id", None) is not None else None, human_user_id=m.author.id,
                     text=m.content, origin="discord", human_actor=Actor("discord", str(m.author.id), m.author.display_name),
-                    author_name=m.author.display_name, context=context, sink=sink))
+                    author_name=m.author.display_name, context=context, sink=sink,
+                    attachments=refs(m)))
         finally:
             if queued:  # cancelled while waiting for the lock
                 self.waiting[key] -= 1

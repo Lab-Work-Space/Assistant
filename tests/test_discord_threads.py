@@ -278,3 +278,16 @@ def test_fakes_match_pycord_thread_api():
     import discord
     assert not hasattr(discord.PartialMessage, "create_thread")
     assert "message" in __import__("inspect").signature(discord.TextChannel.create_thread).parameters
+
+
+async def test_followup_passes_attachment_refs(w):
+    from core.gate.ext import init as gate_init
+    r = await delegate(w)
+    th = THREADS[r["thread_id"]]
+    gate_init(w.ctx)
+    w.ctx.config = w.cfg
+    a = types.SimpleNamespace(filename="a.txt", url="https://cdn.discordapp.com/attachments/1/2/a.txt", size=3, content_type="text/plain")
+    m = types.SimpleNamespace(channel=th, guild=types.SimpleNamespace(id=G), webhook_id=None, mentions=[], content="see file",
+                              type=None, reference=None, attachments=[a], author=types.SimpleNamespace(id=HUMAN, bot=False, display_name="h"))
+    await w.ctx.discord_message_handler(w.app, m)
+    assert [x.id for x in w.ctx.engine.reqs[-1].attachments] == ["a1"]
