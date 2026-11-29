@@ -54,6 +54,7 @@ class Channel:
     async def send(self, content=None, embed=None, view=None, file=None, allowed_mentions=None, suppress_embeds=None):
         m = Msg(self, content, embed)
         m.file, m.view, m.mentions = file, view, allowed_mentions
+        m.suppress_embeds = suppress_embeds
         self.sent.append(m)
         return m
 

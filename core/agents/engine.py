@@ -109,7 +109,8 @@ class Engine:
                            sink=sink, origin=req.origin, human_actor=req.human_actor,
                            thread_record_id=req.thread_record_id, approval_id=req.approval_id,
                            attachments=req.attachments, tainted=req.start_tainted)
-        tctx.urls = urls_in(req.text, *req.human_context)  # G061-04: human-authored text only, never persona lines
+        # G061-04 / G2T061-01: human-authored text only. Other triggers carry persona or MCP text (approval title, task, replay output)
+        tctx.urls = urls_in(req.text, *req.human_context) if req.trigger == "human_message" else set()
         src = _SOURCE.get(req.trigger, "chat")
         body = [wrap_untrusted(t, "chat", author_name=n) for n, t in req.context]
         text = req.text

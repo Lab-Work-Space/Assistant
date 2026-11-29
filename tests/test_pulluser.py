@@ -46,6 +46,7 @@ async def test_thread_single_allowed_mention(tmp_path):
     t = w.ch["allowed"].threads[0]
     m = t.sent[0]
     assert m.mentions.users[0].id == HUMAN + 1 and len(m.mentions.users) == 1 and not m.mentions.everyone and not m.mentions.roles
+    assert m.suppress_embeds is True  # G2T061-02: a model-written reason URL must not unfurl
 
 
 async def test_dm_to_approver_in_coexist(tmp_path):

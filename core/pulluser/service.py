@@ -77,5 +77,6 @@ class PullUserService:
         # the one allowed mention: the target only (G1-11)
         url = f" https://discord.com/channels/{app.cfg.discord_guild_id}/{link}" if voice else ""
         await thread.send(content=mask_secrets(f"<@{uid}> {tc.agent.name} asks you to join: {reason}")[:1900] + url,
-                          allowed_mentions=discord.AllowedMentions(users=[discord.Object(id=uid)], everyone=False, roles=False))
+                          allowed_mentions=discord.AllowedMentions(users=[discord.Object(id=uid)], everyone=False, roles=False),
+                          suppress_embeds=True)  # G2T061-02 (G061-05 sibling): reason is model-written; no unfurl
         return ("voice_invite_thread" if voice else "thread_mention"), None
