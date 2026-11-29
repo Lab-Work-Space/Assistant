@@ -326,3 +326,23 @@ Owner items (before enabling the named tool):
 
 ## 14. Book
 modules/tools-and-extensions.md, modules/core.md (voice music, proxy Basic, SandboxSpec fields), operations.md (tools-install.sh, pins, six settings, enable order, update policy), architecture.md (Phase 3B status). data.md unchanged.
+
+## 15. Owner answers and Gate 1 response (2026-11-29)
+
+Owner:
+- **OQ-M3:** the main thread picks a trustworthy static ffmpeg build that meets G062-05 (independent hash source, codesign/TeamIdentifier where available, `otool -L` shows only /usr/lib and /System), pinned in `constraints/tools.toml`.
+- **OQ-S2:** online OSV is allowed (package names and versions only).
+- **R-B1 / R-M1:** browser_chrome and discord_music are **built but stay off** until the worker uid split (VPS phase), like cmd.
+
+Gate 1 (`docs/security/2026-11-29-gate1-task062.md`, CONDITIONAL_APPROVE). Binding conditions, applied over the sections above:
+- **G062-01 (High):** `SandboxSpec.rules` / EXTRA is typed only — `mach` literals (check_mach), `register` anchored exact regexes, `reads` (checked by _check_paths), optional `shm` prefix — rendered only in the MACH and READ slots before the deny block; assert no `(allow` after DENY; refuse network-, file-write, process-info, signal, user-preference, iokit, nvram and system- operations. Add dnssd, mDNSResponder, `com.apple.audio.*`, `com.apple.cmio*` to MACH_DENY. The 13 P1 candidates are refusal tests. `wrap` validates the same extra in both build_profile calls; `run.child` passes proxy_token, tunnels and rules through. EXTRA chromium/deno contents and P-BR1/P-MU1 denial logs return to security as a Gate 1 addendum before merge.
+- **G062-02:** tar via seek mode `tarfile.open(fileobj=Counted(...), mode="r:")`, never `r|`; total cap by position in read and seek; ratio at stream level; zip entries pre-counted from EOCD; same code in the analysis_security child with one shared fixture test (pax and GNU longname header bombs, RSS asserted).
+- **G062-03:** escape C0, C1, DEL and Cf characters in names and flag `unsafe_name`; duplicates compared after NFC + casefold, extract of a duplicate gives `bad_member`; applies to compression listings, security_code and bandit relpaths, list_files.
+- **G062-04:** compression `create` is limited to attachments (no workspace source), so unmasked `.env`/keys cannot be posted.
+- **G062-05:** supply chain as in the OQ-M3 answer, plus the chromium revision must match the browsers.json of the pinned Playwright wheel, Playwright's bundled Node is in the update policy and SBOM, and `.tools`/`.venv-tools` are never in a write set.
+- **G062-06:** cert read after an explicit `connect()` (getresponse may close the socket); net.fetch `cap=8192`; new fields type/length-checked and masked; `any_status` returns a 3xx at `max_redirects=0`; out regex `^[a-z0-9_][a-z0-9_.]{0,31}$`; chain hosts never enter tctx.urls; security_site uses urls=None.
+- **G062-07:** RDAP JSON parsed in a child; security_site allowlist matches at a label boundary only; domains.toml refuses single-label and public-suffix entries.
+- **G062-08:** bandit with a fixed `--ini` and `--ignore-nosec`, never emit issue_text; OSV `allow_redirects=False`, streamed 4 MiB cap, name/version regexes, drop entries matching a secret rule, OSV text wrapped untrusted, references never added to tctx.urls, regex check on `repo`.
+- **G062-09:** dl_child output shape-checked, host finds `src.*` itself, fixed tokens, stderr dropped; yt-dlp `cachedir=False`, `DENO_NO_UPDATE_CHECK=1`; `file` source opened O_NOFOLLOW with realpath, regular, nlink 1, read set holds the file literal only; worker re-checks `recording` and `vc.is_playing()` before every play; TTS checks `music.playing` before synthesis and again before play; grep test forbids FFmpeg*Audio.
+- **G062-10:** proxy compares exactly `Bearer <token>` or `Basic base64("tool:" + token)` as bytes; `Proxy-Authenticate` only in public mode; INFO `auth_challenge` only when the header is absent, WARNING when present but wrong; never log the header value or host; tests for non-ASCII values and a lowercase scheme.
+- Residuals: R-M2 extended (exploited ffmpeg controls Opus packets to listeners); R-C1 accept; R-S1 accept; new **R-062-1**: SBPL `sysctl-name` deny does not block KERN_PROCARGS2, so R-0 cannot be narrowed in the profile — only the uid split fixes it.

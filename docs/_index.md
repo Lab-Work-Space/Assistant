@@ -877,6 +877,7 @@ Folder index: [specs/_index.md](specs/_index.md)
   - [12. Tests and invalidated assertions](specs/2026-11-29-phase3b-tools-spec-r2.md#12-tests-and-invalidated-assertions)
   - [13. Open questions](specs/2026-11-29-phase3b-tools-spec-r2.md#13-open-questions)
   - [14. Book](specs/2026-11-29-phase3b-tools-spec-r2.md#14-book)
+  - [15. Owner answers and Gate 1 response (2026-11-29)](specs/2026-11-29-phase3b-tools-spec-r2.md#15-owner-answers-and-gate-1-response-2026-11-29)
 - [Phase 3B — built-in tools, round 1 (spec, TASK-061)](specs/2026-11-29-phase3b-tools-spec.md) — Decisions applied by the main thread (owner: "use the recommendation"; link/browser open to everyone for links sent in chat): every open que
   - [0.1 Gate 1 response](specs/2026-11-29-phase3b-tools-spec.md#01-gate-1-response)
   - [0. Facts from code that override the design wording](specs/2026-11-29-phase3b-tools-spec.md#0-facts-from-code-that-override-the-design-wording)
