@@ -20,3 +20,7 @@ __pycache__/
 /mcp/*/.venv/
 /mcp/*/.dl.*
 /.venv-artifact-worker/
+/.venv-tools/
+/.tools/
+/music/*
+!/music/.gitkeep

@@ -12,48 +12,49 @@ referenced_plan: "docs/plans/2026-11-23-phase1-plan.md"
 
 ## Contents
 
-- 1. Before you start — L62
-- 2. Secrets (environment only) — L68
-- 3. Process-only flag (CLI dev mode) — L80
-- 4. Required configuration (spec §5.7) — L93
-- 4.1 Runtime settings (TASK-031) — L122
-- 4.2 Reply streaming (STREAM_MODE) — L143
-- 5. Retention settings (spec §10.0) — L146
-- 6. Startup checks you will hit — L153
-  - 6.1 Live-test fixes you may hit (TASK-033 era) — L164
-- 7. Local run (CLI) — L167
-- 8. Native VPS deploy (spec §11.11, §11.18) — L183
-  - 8.1 Accounts (owner checklist, spec §11.18.2) — L187
-  - 8.2 Deploy or upgrade — L209
-  - 8.3 Editing the env file — L224
-  - 8.4 Weekly dependency scan (dev account) — L240
-  - 8.5 Restore a backup (spec §11.18.3) — L252
-  - 8.6 Restore the knowledge directory (spec §11.19.9) — L270
-  - 8.7 Restoring a Hostinger backup (spec §11.19.10) — L286
-- 9. Checks for a new environment — L296
-- 10. Company tools (Phase 2A, MCP) — L302
-  - 10.1 Install the pinned servers — L306
-  - 10.2 Env names (names only) — L320
-  - 10.3 Least privilege per service — L333
-  - 10.4 Google login (one time) — L340
-  - 10.5 Fill tool hashes into policy.toml — L351
-  - 10.6 Department scopes (`mcp/access.toml`, OWN-05) — L362
-  - 10.7 Status and kill switch — L371
-  - 10.8 Rate limits — L376
-- 11. Self-built artifacts (Phase 2B, v0.5.0) — L389
-  - 11.1 Install the worker — L393
-  - 11.2 Env names (names only) — L406
-  - 11.3 Settings and cost cap — L417
-  - 11.4 Approve and manage artifacts — L430
-  - 11.5 Known limits — L440
-- 12. Code tasks (Phase 3) — L446
-  - 12.1 Pre-enable checklist — L450
-  - 12.2 Env names (names only) — L474
-  - 12.3 Settings and limits — L485
-  - 12.4 Usage: who starts a task, the pull request and merge — L500
-  - 12.5 Turn it off — L513
-  - 12.6 Accepted residuals — L519
-- 13. Related documents — L532
+- 1. Before you start — L63
+- 2. Secrets (environment only) — L69
+- 3. Process-only flag (CLI dev mode) — L81
+- 4. Required configuration (spec §5.7) — L94
+- 4.1 Runtime settings (TASK-031) — L123
+- 4.2 Reply streaming (STREAM_MODE) — L144
+- 5. Retention settings (spec §10.0) — L147
+- 6. Startup checks you will hit — L154
+  - 6.1 Live-test fixes you may hit (TASK-033 era) — L165
+- 7. Local run (CLI) — L168
+- 8. Native VPS deploy (spec §11.11, §11.18) — L184
+  - 8.1 Accounts (owner checklist, spec §11.18.2) — L188
+  - 8.2 Deploy or upgrade — L210
+  - 8.3 Editing the env file — L225
+  - 8.4 Weekly dependency scan (dev account) — L241
+  - 8.5 Restore a backup (spec §11.18.3) — L253
+  - 8.6 Restore the knowledge directory (spec §11.19.9) — L271
+  - 8.7 Restoring a Hostinger backup (spec §11.19.10) — L287
+- 9. Checks for a new environment — L297
+- 10. Company tools (Phase 2A, MCP) — L303
+  - 10.1 Install the pinned servers — L307
+  - 10.2 Env names (names only) — L321
+  - 10.3 Least privilege per service — L334
+  - 10.4 Google login (one time) — L341
+  - 10.5 Fill tool hashes into policy.toml — L352
+  - 10.6 Department scopes (`mcp/access.toml`, OWN-05) — L363
+  - 10.7 Status and kill switch — L372
+  - 10.8 Rate limits — L377
+- 11. Self-built artifacts (Phase 2B, v0.5.0) — L390
+  - 11.1 Install the worker — L394
+  - 11.2 Env names (names only) — L407
+  - 11.3 Settings and cost cap — L418
+  - 11.4 Approve and manage artifacts — L431
+  - 11.5 Known limits — L441
+- 12. Code tasks (Phase 3) — L447
+  - 12.1 Pre-enable checklist — L451
+  - 12.2 Env names (names only) — L475
+  - 12.3 Settings and limits — L486
+  - 12.4 Usage: who starts a task, the pull request and merge — L501
+  - 12.5 Turn it off — L514
+  - 12.6 Accepted residuals — L520
+- 13. Round 2-3 tools (Phase 3B) — L533
+- 14. Related documents — L547
 
 > Status (v0.2.0 release candidate): the owner pivoted to SQLite and a native systemd service on the Hostinger VPS (spec §11, `docs/specs/2026-11-23-phase1-spec-s11-sqlite-vps.md`). There is no Docker, Compose or Postgres. Deploy files live in `deploy/`. The Discord layer (one client per persona, System log bot, approvals routing) is built in code. It is not live on the VPS; the service is enabled only at B1-ENABLE.
 
@@ -529,7 +530,21 @@ Owner-accepted or carried, from spec §6 and the Gate 1 report §7.5.
 - **R-6:** until an org ruleset exists (§12.1 line 5), the host refspec rules and the four irreversible GitHub tools are the only default-branch protection.
 - **G060-11**: accepted for `["*"]`, then narrowed by the owner to `["ai-sandbox"]` (§12.1 line 4). Widening it again re-opens org-wide DEV writes.
 
-## 13. Related documents
+## 13. Round 2-3 tools (Phase 3B)
+
+Browser, music and security tools need pinned downloads that are not in the main venv. Run from the repo root (macOS arm64 only):
+
+```sh
+scripts/tools-install.sh   # idempotent; PYTHON=/path/to/python3.11+ to choose one
+```
+
+- Creates `.venv-tools/` (`pip install --require-hashes --only-binary=:all: --no-cache-dir` from `constraints/tools.lock`: playwright, yt-dlp, yt-dlp-ejs, bandit) and `.tools/` (chrome-headless-shell revision from `constraints/tools.toml`, static ffmpeg, deno). Both are git-ignored and chmod go-w; no sandbox write set may include them.
+- Each archive's sha256 is checked before unpacking; an empty pin prints the computed hash and exits non-zero. ffmpeg and deno must pass `codesign --verify --strict` with the pinned TeamIdentifier; ffmpeg may link only `/usr/lib` and `/System` and must list `libopus`.
+- The chromium revision must equal `browsers.json` inside the pinned Playwright wheel; the script aborts otherwise. Bumps (Playwright, yt-dlp, deno, ffmpeg) are reviewed commits plus a pip-audit or OSV run; never `yt-dlp -U`.
+- Music files for `discord_music file` go in `music/` (git-ignored).
+- Probe results: `docs/test-reports/2026-11-29-task062-probes.md`.
+
+## 14. Related documents
 
 - Architecture: `docs/development/architecture.md`
 - Phase 2B spec and plan: `docs/specs/2026-11-25-phase2b-self-built-spec.md`, `docs/plans/2026-11-25-phase2b-plan.md`

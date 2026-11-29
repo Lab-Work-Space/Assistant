@@ -151,7 +151,8 @@ Folder index: [helper/_index.md](helper/_index.md)
     - [12.4 Usage: who starts a task, the pull request and merge](helper/setup.md#124-usage-who-starts-a-task-the-pull-request-and-merge)
     - [12.5 Turn it off](helper/setup.md#125-turn-it-off)
     - [12.6 Accepted residuals](helper/setup.md#126-accepted-residuals)
-  - [13. Related documents](helper/setup.md#13-related-documents)
+  - [13. Round 2-3 tools (Phase 3B)](helper/setup.md#13-round-2-3-tools-phase-3b)
+  - [14. Related documents](helper/setup.md#14-related-documents)
 
 ## plans
 
@@ -978,6 +979,17 @@ Folder index: [test-reports/_index.md](test-reports/_index.md)
   - [Not run](test-reports/2026-11-29-task061-phase3b.md#not-run)
   - [Files and commands](test-reports/2026-11-29-task061-phase3b.md#files-and-commands)
     - [Final runs (literal)](test-reports/2026-11-29-task061-phase3b.md#final-runs-literal)
+- [TASK-062 install and gating probes (P-BR1, P-BR2, P-MU1, P-MU2)](test-reports/2026-11-29-task062-probes.md) — macOS arm64 (Darwin 27.3.0), Python 3.14.6. Probes ran through the real `core.sandbox.macos.MacosBackend.wrap` with the real egress proxy (`
+  - [Environment](test-reports/2026-11-29-task062-probes.md#environment)
+  - [Install and pins](test-reports/2026-11-29-task062-probes.md#install-and-pins)
+  - [ffmpeg source decision (OQ-M3)](test-reports/2026-11-29-task062-probes.md#ffmpeg-source-decision-oq-m3)
+  - [P-BR1 browser under the sandbox](test-reports/2026-11-29-task062-probes.md#p-br1-browser-under-the-sandbox)
+  - [P-BR2 chromium_sandbox=True](test-reports/2026-11-29-task062-probes.md#p-br2-chromium_sandboxtrue)
+  - [P-MU1 yt-dlp plus deno](test-reports/2026-11-29-task062-probes.md#p-mu1-yt-dlp-plus-deno)
+  - [P-MU2 ffmpeg](test-reports/2026-11-29-task062-probes.md#p-mu2-ffmpeg)
+  - [Proposed typed sets for the Gate 1 addendum](test-reports/2026-11-29-task062-probes.md#proposed-typed-sets-for-the-gate-1-addendum)
+  - [Ship or no-ship](test-reports/2026-11-29-task062-probes.md#ship-or-no-ship)
+  - [Spec deviations found](test-reports/2026-11-29-task062-probes.md#spec-deviations-found)
 - [Phase 1 Slice A acceptance report (TASK-021A)](test-reports/phase1-sliceA.md) — TASK-021A acceptance via CLI script; DEFECT-1..2 | test, phase1
   - [Results (all rc=0 unless noted)](test-reports/phase1-sliceA.md#results-all-rc0-unless-noted)
   - [AC-10 secret grep](test-reports/phase1-sliceA.md#ac-10-secret-grep)

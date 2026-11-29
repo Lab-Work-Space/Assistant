@@ -1,0 +1,42 @@
+# Pins for the round 2-3 tool binaries (TASK-062, spec 3.5, G062-05). Keys are what core/tools_builtin/pins.py reads:
+# [<section>] exe_sha256.<sys.platform>-<machine> and [chromium] revision. Empty pin = not installed; scripts/tools-install.sh
+# prints the computed hash and exits non-zero until it is committed here. Platform key below: darwin-arm64 only.
+
+[playwright]
+version = "1.65.2"   # must equal constraints/tools.in; chromium revision below comes from its driver/package/browsers.json
+
+[chromium]
+# chrome-headless-shell 159.0.8154.6 = browsers.json "chromium-headless-shell" revision 1255 inside playwright-1.65.2 (checked at install).
+revision = "1255"
+browser_version = "159.0.8154.6"
+[chromium.url]
+darwin-arm64 = "https://cdn.playwright.dev/builds/cft/159.0.8154.6/mac-arm64/chrome-headless-shell-mac-arm64.zip"
+[chromium.sha256]
+# independent source: identical bytes from Google's own bucket https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.6/mac-arm64/chrome-headless-shell-mac-arm64.zip (2026-11-29)
+darwin-arm64 = "b08e7beaf02a19e2ee5ed6955f9c3853ab9176cd5bb57ba87afbb82e9f81cc29"
+[chromium.exe_sha256]
+# sha256 of chrome-headless-shell-mac-arm64/chrome-headless-shell after unzip (computed locally 2026-11-29; ad-hoc signed, no TeamIdentifier)
+darwin-arm64 = "605805a90bbf1ed37d35929c086a829a7b4e67d4324032e813853de61d0b7170"
+
+[ffmpeg]
+# Martin Riedl static build 9.1 (listed on ffmpeg.org/download.html). Independent trust root: Developer ID Application "Martin Riedl",
+# TeamIdentifier KU3N25YGLU, notarized (spctl accepted 2026-11-29); the publisher's .sha256 file matches the pin below.
+version = "9.1"
+signer_team = "KU3N25YGLU"
+[ffmpeg.url]
+darwin-arm64 = "https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1/ffmpeg.zip"
+[ffmpeg.sha256]
+darwin-arm64 = "1f66e9a690a7f1c9e60b012379f8869c11818d1797f45b21dbb2f2564ba61ae1"
+[ffmpeg.exe_sha256]
+darwin-arm64 = "bc18dd239c4e699e080f0d92d3707004a160da54e12f8d4946e4145080143d40"
+
+[deno]
+# deno 2.9.8; sha256 = publisher .sha256sum file on the GitHub release = GitHub asset digest (two channels); Developer ID TeamIdentifier 2H4KBF436B.
+version = "2.9.8"
+signer_team = "2H4KBF436B"
+[deno.url]
+darwin-arm64 = "https://github.com/denoland/deno/releases/download/v2.9.8/deno-aarch64-apple-darwin.zip"
+[deno.sha256]
+darwin-arm64 = "9f0bf660393da2eaff044cdc7444cb08c73f235849b61d224d825a194ce7c98e"
+[deno.exe_sha256]
+darwin-arm64 = "d1e99265e5e6ee096c5780d88ff7d3e6cfdf33b1953a118b4889cab8ca6980ba"
