@@ -339,6 +339,7 @@ class AppContext:
     growth: Any | None = None                # GrowthService, set by core.growth.ext (TASK-033)
     mcp: Any | None = None                   # Gateway, set by core.mcp.ext (TASK-040)
     artifacts: Any | None = None             # ArtifactService, set by core.artifacts.ext (TASK-050)
+    code: Any | None = None                  # CodeService, set by core.code.ext (TASK-060)
 
 
 def require_real_budget(ctx: AppContext) -> None:

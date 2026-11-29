@@ -645,27 +645,33 @@ async def test_invalid_tool_spec_cached_as_none(env):
     assert env.gw._spec("github", bad) is None and len(env.log.rows) == n   # not rebuilt, not logged again
 
 
-# ---------------- TASK-060-05: call_for / code_role_ok / _host
+# ---------------- TASK-060-05: call_for / code_role_ok / _host (the fake server's tools stand in for the three PR tools; G060-08 narrowing: test_code_call_for.py)
+@pytest.fixture(autouse=True)
+def _pr_tools(monkeypatch):
+    from core.mcp import gateway
+    monkeypatch.setattr(gateway, "CODE_TOOLS", ("read_echo", "delete_forever", "execute"))
+
+
 async def test_call_for_dev_member_not_head(env):
-    r = await env.gw.call_for(PS["qin"], "github", "read_echo", {"msg": "hi"}, run_id="code:CT-DEV-0001:1")
+    r = await env.gw.call_for(PS["qin"], "github", "read_echo", {"msg": "hi"}, run_id="code:CT-DEV-0001:1", repo="app")
     assert r.ok and len(gh_calls(env)) == 1          # qin is not the DEV head; role_ok would refuse
     assert (await handle(env, "qin", "github", "read_echo", {"msg": "hi"})).error == "mcp_refused:not_allowed"
 
 
 async def test_call_for_denies_other_dept_other_service_and_disabled(env):
     run = "code:CT-DEV-0001:1"
-    assert (await env.gw.call_for(PS["mali"], "github", "read_echo", {}, run_id=run)).error == "mcp_refused:not_allowed"
-    assert (await env.gw.call_for(PS["tek"], "hostinger", "execute", {}, run_id=run)).error == "mcp_refused:not_allowed"
+    assert (await env.gw.call_for(PS["mali"], "github", "read_echo", {}, run_id=run, repo="app")).error == "mcp_refused:not_allowed"
+    assert (await env.gw.call_for(PS["tek"], "hostinger", "execute", {}, run_id=run, repo="app")).error == "mcp_refused:not_allowed"
     env.disabled.add("qin")
-    assert (await env.gw.call_for(PS["qin"], "github", "read_echo", {}, run_id=run)).error == "mcp_refused:not_allowed"
+    assert (await env.gw.call_for(PS["qin"], "github", "read_echo", {}, run_id=run, repo="app")).error == "mcp_refused:not_allowed"
 
 
 async def test_call_for_praw_allowed(env):
-    assert (await env.gw.call_for(PS["praw"], "github", "read_echo", {"msg": "x"}, run_id="code:CT-DEV-0001:1")).ok
+    assert (await env.gw.call_for(PS["praw"], "github", "read_echo", {"msg": "x"}, run_id="code:CT-DEV-0001:1", repo="app")).ok
 
 
 async def test_host_irreversible_refused_no_card(env):
-    r = await env.gw.call_for(PS["praw"], "github", "delete_forever", {"id": "a"}, run_id="code:CT-DEV-0001:1")
+    r = await env.gw.call_for(PS["praw"], "github", "delete_forever", {"id": "a"}, run_id="code:CT-DEV-0001:1", repo="app")
     assert r.error == "mcp_refused:not_allowed"
     assert await env.db.fetch("SELECT * FROM approvals") == [] and gh_calls(env) == []
 

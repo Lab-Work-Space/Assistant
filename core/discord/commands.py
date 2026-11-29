@@ -226,3 +226,5 @@ def register_commands(app) -> None:
     register_mcp_commands(app)
     from core.discord.artifact_commands import register_artifact_commands
     register_artifact_commands(app)
+    from core.discord.code_commands import register_code_commands
+    register_code_commands(app)

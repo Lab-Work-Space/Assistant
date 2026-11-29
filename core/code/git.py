@@ -248,7 +248,8 @@ async def switch_new(code, branch) -> None:
 async def fetch_branch(code, owner, repo, branch, token) -> str | None:
     """Tip of the remote branch as a sha (kept in FETCH_HEAD), None if the remote branch is gone."""
     p = W.paths(code)
-    sub = ["fetch", "--depth=1", "--no-tags", "--no-recurse-submodules", url(owner, repo), "refs/heads/" + _ref(branch)]
+    sub = ["fetch", "--no-tags",  # no --depth: a depth-1 fetch would graft the tip and break `is-ancestor pushed_sha`
+            "--no-recurse-submodules", url(owner, repo), "refs/heads/" + _ref(branch)]
     rc, _, err = await _net(code, owner, repo, token, sub, "fetch", cwd=p.src)
     if rc != 0:
         if b"find remote ref" in err:
