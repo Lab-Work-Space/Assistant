@@ -26,6 +26,7 @@ import re
 import shutil
 import signal
 import stat
+import subprocess
 import sys
 import threading
 import tomllib
@@ -52,6 +53,19 @@ INSTALL_T, TEST_T, MCP_T, COPY_T = 180, 120, 30, 60
 CODE_RE = re.compile(r"^ART-[A-Z]{2,4}-[0-9]{4,}$")
 OSV = "https://api.osv.dev/v1"
 COPY_TOKENS = {"symlink_escape", "special_file", "too_large:total"}
+@functools.lru_cache(maxsize=16)
+def py_reads(py: str) -> tuple[str, ...]:
+    """Files a venv python reads at startup outside its own tree (Homebrew .pth dirs on sys.path, mimetypes.knownfiles): asked of the interpreter."""
+    code = "import sys,json,mimetypes;print(json.dumps([sys.path,mimetypes.knownfiles]))"
+    try:
+        r = subprocess.run([py, "-c", code], capture_output=True, text=True, timeout=20, cwd="/", env={"PATH": "/usr/bin:/bin"})
+        paths = [p for l in json.loads(r.stdout) for p in l]
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return ()
+    out = [q for p in paths if isinstance(p, str) and os.path.isabs(p) and os.path.exists(p) for q in (p, os.path.realpath(p))]
+    return tuple(dict.fromkeys(out))
+
+
 runtime_reads = functools.lru_cache(maxsize=16)(_runtime_reads)  # otool over every dylib takes ~1 s: once per process
 ZERO = {"input_tokens": 0, "output_tokens": 0, "cost_micro_usd": 0, "calls": 0}
 
@@ -366,7 +380,7 @@ def install_job(unit: str, run: str, venv: str, nd) -> tuple | None:
         py = os.path.join(venv, "bin", "python")
         vendor = os.path.join(unit, "vendor")
         _mk(vendor)
-        spec = SandboxSpec("artifact-install", read=tuple(dict.fromkeys([*runtime_reads(py), unit])), write=(vendor, run),
+        spec = SandboxSpec("artifact-install", read=tuple(dict.fromkeys([*runtime_reads(py), *py_reads(py), unit])), write=(vendor, run),
                            hosts=PY_HOSTS, cpu_s=INSTALL_T + 30)
         env = {"PATH": f"{venv}/bin:/usr/bin:/bin", "HOME": f"{run}/home", "TMPDIR": f"{run}/tmp", "PIP_CONFIG_FILE": "/dev/null",
                "PIP_NO_INPUT": "1"}

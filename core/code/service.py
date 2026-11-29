@@ -350,6 +350,11 @@ class CodeService:
         if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
             await self._fail(code, "commit_failed")
             return
+        keep = {"summary": {k: str(v)[:1200] for k, v in (res.get("summary") or {}).items()}, "test_tail": str(res.get("test_tail") or "")[-1200:],
+                "flags": [str(f)[:40] for f in (res.get("flags") or [])][:10]}
+        blob = json.dumps(keep, ensure_ascii=False)
+        # audit_log is the only free-form store (no migration): what _ship needs after a restart in `shipping`
+        await self._audit(code, "build", "ship", None, blob if len(blob) <= 4000 else json.dumps({**keep, "test_tail": ""}, ensure_ascii=False))
         row = await self.ctx.db.fetchrow(
             "UPDATE code_tasks SET status='shipping', head_sha=?2, error=NULL, updated_at=" + _NOW +
             " WHERE code=?1 AND status IN ('cloning','running') RETURNING *", code, sha)
@@ -511,7 +516,9 @@ class CodeService:
         for r in await db.fetch("SELECT * FROM code_tasks WHERE status IN ('cloning','running','shipping')"):
             code = r["code"]
             if r["status"] == "shipping":
-                self._spawn(self._ship(code, None), code)
+                a = await db.fetchrow("SELECT new_value FROM audit_log WHERE scope='code' AND ref=?1 AND action='build' AND field='ship' "
+                                      "ORDER BY id DESC LIMIT 1", code)
+                self._spawn(self._ship(code, _j(a["new_value"]) if a else None), code)
             elif r["status"] == "cloning":
                 await self._fail(code, "interrupted", note=False)
                 if r["head_sha"] is None:

@@ -183,7 +183,7 @@ def test_real_worker_request_spec_and_env(ws, tmp_path, monkeypatch):
     r = asyncio.run(CT.acode(payload(tmp_path, review="please rename x", followup=True), lambda m: None, backend=be))
     assert r["status"] == "committed"
     sp, kw, env = seen["spec"], seen["kw"], seen["env"]
-    assert sp.label == "code-task" and sp.write == (ws.ws,) and sp.api.key == KEY
+    assert sp.label == "code-task" and sp.write == (ws.src, ws.home, ws.tmp) and sp.api.key == KEY
     assert sp.api.usage_path == ws.usage and sp.api.cap_micro_usd == 3_000_000 and sp.nofile == 1024 and sp.fsize_mb == 256
     assert set(sp.hosts) == {"pypi.org", "files.pythonhosted.org", "registry.npmjs.org"}
     assert kw["cwd"] == ws.src and kw["watch"] == ws.ws and kw["limit"] == 500 << 20 and kw["timeout"] == 2100

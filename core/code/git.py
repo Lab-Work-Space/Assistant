@@ -188,6 +188,8 @@ async def _net(code, owner, repo, token, sub, kind, *, tree=True, cwd="/", **kw)
 
 async def _local(code, sub, *, stdin=None, cap=CAP, ok=(0,), token="git_failed", pre=()):
     p = W.paths(code)
+    if os.path.realpath(p.src) != os.path.join(os.path.realpath(p.ws), "src"):  # DEFECT-1 (c): src (or <CODE>) is a link out of the workspace
+        raise GitError("src_replaced")
     argv = _argv(code, sub)
     if pre:
         i = argv.index(sub[0])
@@ -309,6 +311,12 @@ async def rev_parse_head(code) -> str:
 async def add_all_except_ai(code) -> None:
     # `.ai/` is in info/exclude (an explicit exclude pathspec makes add fail on the ignored dir); a tracked `.ai` is caught by the ai_dir_committed check
     await _local(code, ["add", "-A"], token="commit_failed")
+
+
+async def restore_tracked_ai(code) -> None:
+    """A tracked `.ai/` is repo content: undo whatever the worker did to it so it never shows up in the index (DEFECT-2)."""
+    if await _local(code, ["ls-files", "-z", "--", ".ai"]):
+        await _local(code, ["checkout", "HEAD", "--", ".ai"], token="commit_failed")
 
 
 async def diff_raw(code) -> list[tuple]:

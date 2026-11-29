@@ -61,7 +61,7 @@ def thread_text(code, pr_number, url, branch, summary, tail, flags) -> str:
              f"`{clean(summary.get('test_command', 'none'), 100).replace('`', '')}`",
              f"Summary ({MARKER}): {clean(summary.get('body', ''), 800)}"]
     if tail:
-        lines.append(f"Test tail: {clean(tail, 600)}")
+        lines.append(f"Test tail ({MARKER}): {clean(tail, 600)}")
     if flags:
         lines.append(f"Needs human attention: {_flags(flags)}")
     return "\n".join(lines)[:1900]

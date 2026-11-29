@@ -10,13 +10,14 @@ import contextlib
 import json
 import os
 import re
+import stat
 import sys
 from types import SimpleNamespace
 
 from core.code import checks as K, git as G, prompts, workspace as W
 from core.jobs.kinds import SECRETS, JobError
 from core.jobs.kinds.artifact_build import (NPM_HOSTS, PIN_FILE, PY_HOSTS, WORKER_MAIN, ZERO, _backend, _node, _sh, _term_cleanup,
-                                            runtime_reads, verify_pin, worker_env)
+                                            py_reads, runtime_reads, verify_pin, worker_env)
 from core.sandbox import ApiForwardCfg, SandboxSpec
 _CODE = re.compile(r"^CT-[A-Z]{2,4}-[0-9]{4,}$")
 
@@ -49,10 +50,10 @@ async def _real_worker(x) -> dict:
     py = os.path.join(x.venv, "bin", "python")
     nd = _node()
     try:
-        reads = list(runtime_reads(py)) + ([*runtime_reads("node")] if nd else []) + [WORKER_MAIN]
+        reads = list(runtime_reads(py)) + list(py_reads(py)) + ([*runtime_reads("node")] if nd else []) + [WORKER_MAIN]
     except (RuntimeError, ValueError):
         return {"ok": False, "error": "sandbox_unavailable"}
-    spec = SandboxSpec(label="code-task", read=tuple(dict.fromkeys(reads)), write=(x.ws,), hosts=PY_HOSTS + NPM_HOSTS,
+    spec = SandboxSpec(label="code-task", read=tuple(dict.fromkeys(reads)), write=(x.src, x.ws + "/home", x.ws + "/tmp"), hosts=PY_HOSTS + NPM_HOSTS,
                        api=ApiForwardCfg(x.key, x.model, x.cap_cents * 10_000, x.usage_path),
                        cpu_s=max(60, x.deadline), nofile=1024, fsize_mb=256)
     review = x.review
@@ -96,11 +97,22 @@ async def acode(p: dict, progress, *, worker=None, env=None, backend=None, pin_f
         verify_pin(v.venv, pin_file)
     try:
         W._rm_child(pth.usage, root, v.code)
-        with contextlib.suppress(FileNotFoundError):
-            W._rm_child(os.path.join(pth.src, ".ai"), pth.src, ".ai")
-    except (OSError, ValueError, RuntimeError):
+        ai = os.path.join(pth.src, ".ai")
+        if os.path.lexists(ai):  # stale worker output from an earlier run; a TRACKED .ai/ is repo content and stays (DEFECT-2)
+            tracked = set((await G._local(v.code, ["ls-files", "-z", "--", ".ai"])).decode(errors="replace").split("\0")) - {""}
+            if not tracked:
+                W._rm_child(ai, pth.src, ".ai")
+            else:
+                for n in ("summary.md", "test-output.txt"):
+                    if ".ai/" + n not in tracked:
+                        with contextlib.suppress(FileNotFoundError):
+                            W._rm_child(os.path.join(ai, n), ai, n)
+    except (OSError, ValueError, RuntimeError, G.GitError):
         raise JobError("rm_refused")
-    x = SimpleNamespace(be=be, key=key, model=v.model, venv=v.venv, ws=pth.ws, src=pth.src, usage_path=pth.usage, cap_cents=v.cap_cents,
+    st = os.lstat(pth.src)
+    if not stat.S_ISDIR(st.st_mode):
+        raise JobError("payload_invalid")
+    x = SimpleNamespace(src_id=(st.st_dev, st.st_ino), be=be, key=key, model=v.model, venv=v.venv, ws=pth.ws, src=pth.src, usage_path=pth.usage, cap_cents=v.cap_cents,
                         max_turns=v.max_turns, ws_max_mb=v.ws_max_mb, meter=None, deadline=max(60, v.timeout_s - 300), pin_file=pin_file,
                         goal=v.goal, repo=v.repo, base=v.base, branch=v.branch, followup=v.followup, review=v.review,
                         conventions=K.read_conventions(pth.src))
@@ -133,6 +145,15 @@ async def _after(x, v, wr, progress, env) -> dict:
     progress("checking")
     code, src = v.code, x.src
     try:
+        st = os.lstat(src)  # DEFECT-1 (b): still the directory the bot made, before any host git
+        if not stat.S_ISDIR(st.st_mode) or (st.st_dev, st.st_ino) != x.src_id or os.path.realpath(src) != os.path.join(os.path.realpath(x.ws), "src"):
+            return _result(x, "failed", error="src_replaced")
+    except OSError:
+        return _result(x, "failed", error="src_replaced")
+    summary = K.parse_summary(K.read_nofollow(src, "summary.md", 8192))  # before restore_tracked_ai: a tracked .ai may be overwritten
+    tail = K.output_tail(K.read_nofollow(src, "test-output.txt", 16384))
+    try:
+        await G.restore_tracked_ai(code)
         st = await G._local(code, ["status", "--porcelain=v1", "-z", "--untracked-files=all"], cap=8 << 20)
         paths = K.parse_status(st)
         K.prefilter(paths, _lstat(src), lambda p: os.readlink(os.path.join(src, p)))
@@ -159,8 +180,6 @@ async def _after(x, v, wr, progress, env) -> dict:
         return _result(x, "no_changes" if e.args[0] == "no_changes" else "checks_failed", error=e.args[0])
     except G.GitError as e:
         return _result(x, "failed", error=e.token)
-    summary = K.parse_summary(K.read_nofollow(src, "summary.md", 8192))
-    tail = K.output_tail(K.read_nofollow(src, "test-output.txt", 16384))
     title = summary["title"] or K.clean_title(v.goal.split("\n")[0]) or "Code task"
     progress("committing")
     try:

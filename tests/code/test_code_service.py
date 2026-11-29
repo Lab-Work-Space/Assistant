@@ -194,7 +194,7 @@ async def test_new_task_to_open_with_pr(e, remote):
     assert who == "tek" and PR_URL in text and "pytest" in text and "1 passed" in text
     (a, k), = e.budget.recs
     assert a[0] == "tek" and a[4] == "code_task" and k["ref"] == "CT-DEV-0001"
-    assert [x["action"] for x in await e.db.fetch("SELECT action FROM audit_log WHERE scope='code' ORDER BY id")] == ["request", "build", "push"]
+    assert [x["action"] for x in await e.db.fetch("SELECT action FROM audit_log WHERE scope='code' ORDER BY id")] == ["request", "build", "build", "push"]
     msg = sh("--git-dir=" + remote, "log", "-1", "--format=%an <%ae>%n%B", row["branch"])
     assert "Tek (AI) <bot@users.noreply.github.com>" in msg and "Code-Task: CT-DEV-0001" in msg and "Requested-By: tek" in msg
     assert not os.path.exists(sh("--git-dir=" + remote, "ls-tree", "-r", "--name-only", row["branch"]).replace("\n", "") + "x/.ai")
