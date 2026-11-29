@@ -25,7 +25,7 @@ PARTICLES = {"ครับ", "ค่ะ", "คะ", "จ้า", "จ๊ะ", "�
 #   "พราวช่วยดูหน่อย" (ช่วย+ดู+หน่อย) -> call;  text BEFORE the name is irrelevant ("หวัดดีพราว", "ถามพราวหน่อย").
 THAI_NEXT = tuple(sorted({"ว่า", "ว่าไง", "ไง", "ช่วย", "หน่อย", "ครับ", "คับ", "ค่ะ", "คะ", "ค่า", "จ้า", "จ๋า", "จ้ะ", "นะ", "น้า",
                           "ล่ะ", "เอ๊ย", "เอ้ย", "ๆ", "สิ", "ซิ", "อ่ะ", "อะ", "ไหม", "มั้ย", "มั๊ย", "ได้ไหม", "ทำ", "ตอบ", "ดู",
-                          "บอก", "คิด", "ว่าง", "อยู่ไหม", "มา", "ไป", "ที"}, key=len, reverse=True))
+                          "บอก", "คิด", "ว่าง", "อยู่ไหม", "มา", "ไป", "ที", "ตอนนี้"}, key=len, reverse=True))
 GATE_AGENT, MAX_WAITING, TIER2_CAP = "_gate", 3, 500
 _OUT = re.compile(r"(yes:[a-z][a-z0-9_-]{1,31}|no)")
 
@@ -79,15 +79,20 @@ class ReplyGate:
         if ref is not None and getattr(getattr(ref, "author", None), "id", None) in pmap:
             return pmap[ref.author.id], "reply_to_agent"
         other_user = any(not getattr(u, "bot", False) for u in m.mentions)
+        hits = self.tier1(m.content)
+        called = hits[0][0] if len(hits) == 1 and hits[0][1] else None  # one persona called clearly by name
         if getattr(ch, "parent_id", None) is not None and not other_user and self.ctx.db is not None:
             row = await Repo(self.ctx.db).by_thread(ch.id)
             if row and row["kind"] == "task" and row["status"] == "open":
+                if called and called != row["owner_agent"]:  # naming another persona beats the task owner
+                    return called, "name_tier1"
                 return row["owner_agent"], "active_conversation"
         if not other_user:
             a = await self.ctx.conversation.active_agent(ch.id, m.author.id, c.reply_active_window_s)
             if a and self.ctx.personas.get(a):
+                if called and called != a:  # live chat: "พราว ช่วยดู" while talking to Phupha goes to Praw
+                    return called, "name_tier1"
                 return a, "active_conversation"
-        hits = self.tier1(m.content)
         if not hits:
             return None, "silent"
         if len(hits) == 1 and hits[0][1]:

@@ -195,3 +195,25 @@ async def test_tier2_adapter_error_or_timeout_is_silent(tmp_path, db, fail):
     t[3].complete = broken
     assert await who(t, "the praw project deadline is friday") == []
     assert any(r[0] == "gate.tier2_failed" for r in t[2].log.rows)
+
+
+async def test_name_call_beats_active_conversation(tmp_path, db):
+    # live chat 2026-11-25: talking to Phupha, "พราว ช่วยพี่ดูหน่อยสิ" (no @) was answered by Phupha
+    t = make(tmp_path, db)
+    ch = Channel(ALLOWED)
+    assert await who(t, "tek", ch=ch) == ["tek"]
+    assert await who(t, "แล้วยังไงต่อ", ch=ch) == ["tek", "tek"]                       # follow-up stays with Tek
+    assert await who(t, "พราว ช่วยพี่ดูหน่อยสิ", ch=ch) == ["tek", "tek", "praw"]          # a clear call to Praw wins
+    assert t[2].log.events("gate.decision")[-1]["rule"] == "name_tier1"
+    assert (await who(t, "พราวตอนนี้เข้าถึง VPS ได้ไหม", ch=ch))[-1:] == ["praw"]          # "ตอนนี้" is a call word
+    assert (await who(t, "เทคว่าไง", ch=ch))[-1:] == ["tek"]
+    assert (await who(t, "พราวมากเลยวันนี้", ch=ch))[-1:] == ["tek"]                       # glued word: not a call, stays
+
+
+async def test_name_call_beats_task_owner_in_thread(tmp_path, db):
+    t = make(tmp_path, db)
+    await db.execute("INSERT INTO brainstorm_threads (kind, guild_id, parent_channel_id, thread_id, topic, owner_agent,"
+                     " participants, token_budget, initiated_by_kind, initiated_by_id) VALUES ('task',?1,?2,5002,'t','tek','[\"tek\"]',100,'human','1')", G, ALLOWED)
+    th = Channel(5002, parent=Channel(ALLOWED))
+    assert await who(t, "พราว ช่วยดูหน่อย", ch=th) == ["praw"]
+    assert await who(t, "any update?", ch=th) == ["praw", "tek"]
