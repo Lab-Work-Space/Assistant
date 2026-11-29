@@ -97,3 +97,10 @@ Anti-goals:
 - The access table in §5 except the owner's `link`/`browser` = everyone decision.
 - The SSRF guard stays even though link/browser are open to everyone: it blocks only internal addresses, never public sites.
 - Music deferred to round 3 with its own design.
+
+## 10. Rounds 2–3 decisions (owner, 2026-11-29)
+
+- **browser.chrome:** install headless Chromium (Playwright, pinned and hash-checked like the worker venv). Open a URL sent in chat, read the rendered text, take a screenshot; no login, no form submit. Everyone may use it (owner decision in §1). It runs in the sandbox behind the public-web proxy with the per-proxy token and the same SSRF guard as `analysis_link`.
+- **compression:** zip, unzip and tar inside a per-call run dir or a code-task tree copy, with zip-slip, symlink, member-count and size-bomb guards. Everyone.
+- **discord.music:** play audio in a voice channel from every source the owner listed: files the company owns (a `music/` folder), files attached in chat, and links including YouTube and other sites that yt-dlp supports. Owner: "ใช้ฟังกันเอง ไม่ได้นำไปขายหรือโปรโมท" — the owner accepts the third-party terms-of-service and copyright risk for internal listening. Everyone in the voice channel may queue, skip and stop. Download and transcode run in the sandbox (public-web proxy, size and duration caps); the bot streams Opus to voice.
+- **Quality bar:** the owner asked for no errors and no warnings: the test suite and the bot's startup log must be clean (warnings fixed at the source, not hidden), and the new tools ship with the same rule.
