@@ -31,6 +31,10 @@ _V = {
     "ok_record_start": ("notice posted; recording starts after the delay", "โพสต์ประกาศแล้ว จะเริ่มบันทึกหลังหน่วงเวลา"),
     "ok_record_stop": ("stopping, the note will be posted", "กำลังหยุดและสรุปบันทึก"),
     "ok_optout": ("you are opted out of voice recording", "ยกเลิกการบันทึกเสียงของคุณแล้ว"),
+    "music_off": ("music is disabled", "ระบบเพลงถูกปิดอยู่"),
+    "nothing_playing": ("nothing is playing", "ไม่มีเพลงที่เล่นอยู่"),
+    "ok_music_skip": ("skipped", "ข้ามแล้ว"),
+    "ok_music_stop": ("stopped and the queue is cleared", "หยุดและล้างคิวแล้ว"),
     "ok_optin": ("you are opted in to voice recording", "อนุญาตการบันทึกเสียงของคุณแล้ว"),
 }
 LIVE_UNAVAILABLE = "live transcription unavailable / ถอดเสียงสดไม่พร้อมใช้งาน"

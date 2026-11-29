@@ -86,6 +86,9 @@ class Speaker:
         c, s = self.ctx.config, self.mgr.session
         if s is None or not s.connected():
             return
+        if self.mgr.music.playing:  # G062-09: first check, before any synthesis cost
+            self._log("tts.skipped", reason="music")
+            return
         if await self.ctx.budget.level(pid) == "stop":
             self._log("tts.skipped", reason="budget")
             return
@@ -106,5 +109,8 @@ class Speaker:
             return
         if len(pcm) > max_pcm_bytes(c.tts_max_chars, rate):
             self._log("tts.too_large", "WARNING", size=len(pcm))
+            return
+        if self.mgr.music.playing:  # second check, right before play (music may have started during synthesis)
+            self._log("tts.skipped", reason="music")
             return
         await s.play(TtsSource(pcm, rate))

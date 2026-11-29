@@ -140,6 +140,9 @@ async def test_no_file_created_during_session(w):
 
 
 # -- ffmpeg / process / move grep -------------------------------------------------------------------------------
+ALLOWED_FFMPEG = {"core/tools_builtin/pins.py", "scripts/tools-install.sh", "tools/discord/music/ffmpeg_args.py", "tools/discord/music/tool.py"}
+
+
 def test_repo_code_has_no_ffmpeg_subprocess_or_move():
     hits, moves = [], []
     for base in ("core", "deploy", "scripts", "tools", "pyproject.toml", "requirements.txt", "requirements.lock"):
@@ -149,8 +152,8 @@ def test_repo_code_has_no_ffmpeg_subprocess_or_move():
             if "__pycache__" in f.parts or "/tests/" in str(f) or f.name.startswith("test_"):
                 continue
             t = f.read_text(errors="ignore")
-            if f.relative_to(ROOT).as_posix() == "core/tools_builtin/pins.py":
-                continue  # TASK-062: hash-pin verifier for the sandboxed static ffmpeg (no subprocess; the voice grep below still holds)
+            if f.relative_to(ROOT).as_posix() in ALLOWED_FFMPEG:
+                continue  # TASK-062: installer, pins verifier and the sandboxed ffmpeg child argv builder (not core runtime code)
             for ln in t.splitlines():   # a mention is fine only as a negation ("no ffmpeg", "without ffmpeg")
                 if re.search(r"ffmpeg|libav|pydub|ffprobe", ln, re.I) and not re.search(r"\b(no|without)\s+ffmpeg", ln, re.I):
                     hits.append(f"{f.relative_to(ROOT)}: {ln.strip()[:80]}")
@@ -159,6 +162,8 @@ def test_repo_code_has_no_ffmpeg_subprocess_or_move():
     assert hits == [], hits
     assert not [m for m in moves if "pulluser" in m or "voice" in m], moves
     voice_src = "".join(f.read_text() for f in (ROOT / "core" / "voice").glob("*.py"))
+    assert not any(  # G062-09: py-cord's FFmpeg*Audio players are forbidden everywhere
+        re.search(r"FFmpeg\w*Audio", f.read_text(errors="ignore")) for b in ("core", "tools") for f in (ROOT / b).rglob("*.py"))
     assert "subprocess" not in voice_src and "os.system" not in voice_src and "tempfile" not in voice_src
 
 

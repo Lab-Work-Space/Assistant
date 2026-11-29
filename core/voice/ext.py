@@ -76,6 +76,34 @@ class Commands:
             self.mgr.request_stop("command", leave=True)
         await self._guard(i, run)
 
+    async def _music(self, i, fn) -> None:
+        """/music skip|stop|queue: same in-channel rule as the tool, plus tools.music.enabled. Ephemeral, no model."""
+        async def run():
+            s = self.mgr.session
+            if s is None:
+                return await self._say(i, "no_session")
+            if not await self.app.ctx.settings.tool_enabled("tools.music.enabled"):
+                return await self._say(i, "music_off")
+            if getattr(getattr(getattr(i.user, "voice", None), "channel", None), "id", None) != s.voice_channel.id:
+                return await self._say(i, "not_allowed")
+            await fn(i)
+        await self._guard(i, run)
+
+    async def music_skip(self, i) -> None:
+        async def fn(i):
+            await self._say(i, "ok_music_skip" if self.mgr.music.skip() else "nothing_playing")
+        await self._music(i, fn)
+
+    async def music_stop(self, i) -> None:
+        async def fn(i):
+            await self._say(i, "ok_music_stop" if self.mgr.music.stop() else "nothing_playing")
+        await self._music(i, fn)
+
+    async def music_queue(self, i) -> None:
+        async def fn(i):  # titles are already safe_title()d; no mentions can fire from an ephemeral reply
+            await i.response.send_message(self.mgr.music.listing(), ephemeral=True)
+        await self._music(i, fn)
+
     async def record_start(self, i) -> None:
         async def run():
             await self._say(i, await self.mgr.record_start(i.user) or "ok_record_start")
@@ -157,7 +185,22 @@ def register(app, mgr) -> Commands:
     async def optin(ctx):
         await cmds.optin(ctx.interaction)
 
+    m = discord.SlashCommandGroup("music", "Music in the voice channel")
+
+    @m.command(name="skip", description="Skip the current track")
+    async def mskip(ctx):
+        await cmds.music_skip(ctx.interaction)
+
+    @m.command(name="stop", description="Stop and clear the queue")
+    async def mstop(ctx):
+        await cmds.music_stop(ctx.interaction)
+
+    @m.command(name="queue", description="Show the queue")
+    async def mqueue(ctx):
+        await cmds.music_queue(ctx.interaction)
+
     app.intake.add_application_command(g)
+    app.intake.add_application_command(m)
     return cmds
 
 

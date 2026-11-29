@@ -55,7 +55,7 @@ async def test_setup_discord_wires_listener_gate_first_and_router(w, monkeypatch
     ext.setup_discord(app)
     assert w.mgr.opus_ok is False and w.mgr.app is app
     assert "rec" in app.router._h and "on_voice_state_update@praw" in app.listeners
-    assert [c.name for c in bot.commands] == ["voice"]
+    assert [c.name for c in bot.commands] == ["voice", "music"]
     names = {c.name for c in bot.commands[0].walk_commands()}
     assert {"join", "leave", "optout", "optin", "start", "stop"} <= names
     real = app.gate.allowed_channel

@@ -239,7 +239,7 @@ class BuiltinTools:
         return wt
 
     async def parse(self, rd, tool_dir, kind: str, inp: str, extra: dict | None = None, read=None, timeout: float = 30,
-                    cpu_s: int = 25) -> dict:
+                    cpu_s: int = 25, fsize_mb: int | None = None, nofile: int | None = None) -> dict:
         from core.artifacts.toolhost import base_python
         from core.sandbox import runtime_reads
         be, t0, tool_dir = get_backend(), time.monotonic(), str(tool_dir)
@@ -251,6 +251,7 @@ class BuiltinTools:
             st = await run.child(be, rd, "tool.parse", py, ["-I", "-S", "-B", os.path.join(tool_dir, "child.py")], env,
                                  read=runtime_reads(py) + (tool_dir,) + tuple(read if read is not None else (rd.dl,)),
                                  timeout=timeout, cpu_s=cpu_s, cwd=rd.tmp, cap=1 << 20,
+                                 **{k: v for k, v in (("fsize_mb", fsize_mb), ("nofile", nofile)) if v is not None},
                                  stdin=(json.dumps({"kind": kind, "input": inp, "extra": extra or {}}) + "\n").encode())
         except ToolErr:
             raise

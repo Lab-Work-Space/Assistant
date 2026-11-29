@@ -19,6 +19,7 @@ from core.discord import strings
 from core.discord.embeds import build_embed, mask_embed
 from core.interfaces import AgentRequest, ProviderError, Usage
 from core.voice import notice
+from core.voice.music import MusicPlayer
 from core.voice.sink import ConsentSink
 from core.voice.stt import BYTES_PER_S, make_stt, seconds_of
 
@@ -274,6 +275,7 @@ class VoiceManager:
         self._stt = None
         self.reask = notice.Reask(ctx, clock)
         self.bg: list[asyncio.Task] = []
+        self.music = MusicPlayer(self)
 
     @property
     def stt(self):
@@ -497,6 +499,10 @@ class VoiceManager:
 
     # -- stop ------------------------------------------------------------------------------------------
     async def stop(self, reason: str, leave: bool = False) -> None:
+        was = self.music.playing
+        self.music.clear()  # queue, prepares and the idle timer die with any stop or leave
+        if was and getattr(self.session, "vc", None) is not None:
+            self.session.vc.stop()
         s = self.session
         if s is None or s.stopping:
             return

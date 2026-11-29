@@ -28,7 +28,7 @@ class Svc:
     async def workspace_tree(self, tctx, code):
         return self.ws
 
-    async def parse(self, rd, tool_dir, kind, inp, extra=None, read=None, timeout=30, cpu_s=25):
+    async def parse(self, rd, tool_dir, kind, inp, extra=None, read=None, timeout=30, cpu_s=25, **kw):
         return child(tool_dir, kind, extra)
 
 

@@ -1,5 +1,30 @@
-"""discord_music: STUB (TASK-062-F). The real body lands with its own task; no heavy imports at module level (F-R2)."""
+"""discord_music (TASK-062-M, spec r2 6, G062-09): play / skip / stop / queue / list_files in the requester's voice channel.
+Built but OFF until the uid split (R-M1). The handler only validates and queues; download and transcode run later in MusicPlayer's
+worker through `_prepare`. No heavy imports at module level (F-R2): yt_dlp lives only in dl_child.py, ffmpeg only runs as a sandboxed child."""
+import functools
+import importlib.util
+import json
+import os
+import re
+import secrets
+import stat
+import unicodedata
+
+from core.agents.untrusted import wrap_untrusted
+from core.config import PROJECT_ROOT
 from core.interfaces import ToolResult
+from core.tools_builtin import net, pins, run as trun, service
+from core.tools_builtin.service import ToolErr
+from core.voice.music import MusicError, OggOpusSource, safe_title
+
+DIR = os.path.dirname(os.path.abspath(__file__))
+DL_CHILD = os.path.join(DIR, "dl_child.py")
+MUSIC_DIR = str(PROJECT_ROOT / "music")
+EXTS = (".mp3", ".m4a", ".aac", ".ogg", ".opus", ".flac", ".wav", ".webm")
+MAX_ATT, MAX_DL, MAX_S, MAX_OUT = 25 << 20, 100 << 20, 900, 32 << 20
+_SRC = re.compile(r"^src\.[a-z0-9]{1,10}$")
+_SRC_ERR = re.compile(r"^music_source_failed:(extractor|unavailable|too_long|too_large|live|playlist|geo)$")
+_UNSAFE = ("Cc", "Cf", "Cs", "Co", "Cn")
 
 SPEC = {
     "name": 'discord_music',
@@ -12,5 +37,234 @@ SPEC = {
 }
 
 
+def _log(env, **f) -> None:
+    try:
+        env.app.log.write_log("tools", "tools.music", "ERROR" if f.get("error") else "INFO", **f)
+    except Exception:  # logging never breaks a call
+        pass
+
+
+def _esc(n: str) -> tuple[str, bool]:
+    """G062-03: control and format characters are escaped; the bool says the name was unsafe."""
+    out = "".join(f"\\u{ord(c):04x}" if unicodedata.category(c) in _UNSAFE else c for c in n)
+    return out, out != n
+
+
+def _key(n: str) -> str:
+    return unicodedata.normalize("NFC", n).casefold()
+
+
+def _music_file(rel) -> str:
+    """Validated realpath of a music file. Raises ToolErr(bad_music_file). Used at queue time and again at prepare time."""
+    if (not isinstance(rel, str) or not 0 < len(rel) <= 256 or "\\" in rel or rel.startswith("/") or _esc(rel)[1]
+            or any(x in ("", ".", "..") for x in rel.split("/")) or not rel.lower().endswith(EXTS)):
+        raise ToolErr("bad_music_file")
+    root = os.path.realpath(MUSIC_DIR)
+    real = os.path.realpath(os.path.join(root, rel))
+    if os.path.commonpath([root, real]) != root or real == root:
+        raise ToolErr("bad_music_file")
+    try:
+        fd = os.open(real, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        raise ToolErr("bad_music_file") from None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+            raise ToolErr("bad_music_file")
+    finally:
+        os.close(fd)
+    try:  # a sibling whose name folds to the same key makes the name ambiguous
+        base = os.path.basename(real)
+        if sum(_key(n) == _key(base) for n in os.listdir(os.path.dirname(real))) != 1:
+            raise ToolErr("bad_music_file")
+    except OSError:
+        raise ToolErr("bad_music_file") from None
+    return real
+
+
+def _list_files() -> str:
+    root, names = os.path.realpath(MUSIC_DIR), []
+    seen = 0
+    for dp, dns, fns in os.walk(root, followlinks=False):
+        dns.sort()
+        for fn in sorted(fns):
+            seen += 1
+            p = os.path.join(dp, fn)
+            if seen <= 5000 and len(names) < 200 and fn.lower().endswith(EXTS):
+                try:
+                    if stat.S_ISREG(os.lstat(p).st_mode):
+                        names.append(os.path.relpath(p, root))
+                except OSError:
+                    pass
+    dup = {k for k in (_key(n) for n in names) if sum(_key(n) == k for n in names) > 1}
+    rows = []
+    for n in names:
+        e, unsafe = _esc(n)
+        flags = [f for f, on in (("unsafe_name", unsafe), ("duplicate", _key(n) in dup)) if on]
+        rows.append(e + (f" [{' '.join(flags)}]" if flags else ""))
+    return "\n".join(rows) or "no files"
+
+
+@functools.cache
+def _ffargs():  # tools/ is not a package: load the sibling by path, like the loader does
+    sp = importlib.util.spec_from_file_location("music_ffmpeg_args", os.path.join(DIR, "ffmpeg_args.py"))
+    m = importlib.util.module_from_spec(sp)
+    sp.loader.exec_module(m)
+    return m
+
+
+# ---- prepare (runs in MusicPlayer's worker, after the handler returned)
+def _env(rd, **x) -> dict:
+    return {"PATH": "/usr/bin:/bin", "HOME": rd.home, "TMPDIR": rd.tmp, "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1", **x}
+
+
+async def _download(be, rd, url: str) -> tuple[str, str]:
+    """-> (title, path of the downloaded file). The host finds src.* itself and shape-checks the child's line (G062-09)."""
+    from core.artifacts.toolhost import CA_BUNDLE
+    from core.sandbox import runtime_reads
+    deno = pins.require("deno")
+    pins.require("ytdlp")
+    py = os.path.join(str(PROJECT_ROOT), ".venv-tools", "bin", "python")
+    token = secrets.token_urlsafe(24)  # stdin only
+    cfg = {"url": url, "token": token, "out_dir": rd.dl, "max_s": MAX_S, "max_bytes": MAX_DL, "deno": deno}
+    env = _env(rd, DENO_DIR=os.path.join(rd.tmp, "deno"), DENO_NO_UPDATE_CHECK="1", SSL_CERT_FILE=CA_BUNDLE)
+    st = await trun.child(be, rd, "tool.music.dl", py, ["-I", "-B", DL_CHILD], env, read=runtime_reads(py) + (DL_CHILD, deno, CA_BUNDLE),
+                          timeout=120, cpu_s=90, cwd=rd.tmp, cap=8192, stdin=(json.dumps(cfg) + "\n").encode(), public_web=True,
+                          proxy_token=token, rules="deno", fsize_mb=110, nofile=256)
+    if st.memory:
+        raise ToolErr("music_source_failed:too_large")
+    if st.timed_out:
+        raise ToolErr("music_source_failed:unavailable")
+    try:
+        o = json.loads(st.out.decode("utf-8", "replace").strip().splitlines()[-1])
+        if not isinstance(o, dict) or not isinstance(o.get("ok"), bool):
+            raise ValueError
+        if not o["ok"]:
+            e = o.get("error")
+            raise ToolErr(e if isinstance(e, str) and _SRC_ERR.fullmatch(e) else "music_source_failed:extractor")
+        if not isinstance(o.get("title"), str) or not isinstance(o.get("duration"), (int, float)) or not isinstance(o.get("extractor"), str):
+            raise ValueError
+    except (ValueError, IndexError):
+        raise ToolErr("music_source_failed:extractor") from None
+    names = [n for n in os.listdir(rd.dl) if _SRC.fullmatch(n)]
+    p = os.path.join(rd.dl, names[0]) if len(names) == 1 else ""
+    if not p or not (s := os.lstat(p)) or not stat.S_ISREG(s.st_mode) or s.st_nlink != 1:
+        raise ToolErr("music_source_failed:extractor")
+    return o["title"][:200], p
+
+
+async def _prepare(svc, item) -> tuple[bytes, str]:
+    """-> (Ogg Opus bytes, title). Raises ToolErr with a fixed token."""
+    from core.code.checks import read_under
+    ffmpeg_args = _ffargs()
+    be = service.get_backend()
+    if be is None:
+        raise ToolErr("sandbox_unavailable")
+    ff = pins.require("ffmpeg")
+    with svc.rundir() as rd:
+        if item.kind == "url":
+            title, src = await _download(be, rd, item.ref)
+            ff_read = (ff, rd.dl)
+        elif item.kind == "attachment":
+            r = await net.fetch(item.ref.url, rd.root, max_bytes=MAX_ATT, max_redirects=0, accept="*/*", allow_hosts=net.DISCORD_CDN, out_name="src")
+            if not r.get("ok"):
+                raise ToolErr(str(r.get("error") or "fetch_failed"))
+            title, src, ff_read = item.ref.filename, os.path.join(rd.dl, "src"), (ff, rd.dl)
+        else:
+            src = _music_file(item.ref)
+            title, ff_read = item.ref, (ff, src)
+        out = os.path.join(rd.dl, "out.ogg")
+        st = await trun.child(be, rd, "tool.music.ff", ff, ffmpeg_args.argv(ff, src, out)[1:], _env(rd), read=ff_read, timeout=100, cpu_s=120,
+                              cwd=rd.tmp, fsize_mb=34, rules="")
+        data = None if st.timed_out or st.memory or st.rc != 0 else read_under(rd.dl, ("out.ogg",), MAX_OUT + 1, binary=True)
+    if not data or len(data) > MAX_OUT or not data.startswith(b"OggS") or b"OpusHead" not in data[:64]:
+        raise ToolErr("music_transcode_failed")
+    try:
+        long = OggOpusSource(data).duration >= ffmpeg_args.MAX_S - 1
+    except Exception:
+        raise ToolErr("music_transcode_failed") from None
+    return data, title + (" (truncated to 15 min)" if long and item.kind != "url" else "")
+
+
+# ---- handler
+async def _gate(env, music_needs_join: bool):
+    """-> (mgr, session|None, member). Raises ToolErr with the spec 6.1 tokens."""
+    mgr, t = getattr(env.app, "voice_manager", None), env.tctx
+    if mgr is None:
+        raise ToolErr("voice_disabled")
+    if not mgr.opus_ok:
+        raise ToolErr("opus_not_loaded")
+    if t.trigger != "human_message" or not t.human_user_id:
+        raise ToolErr("not_in_voice")
+    guild = mgr.app.intake.get_guild(t.guild_id) if mgr.app is not None and t.guild_id else None
+    member = guild.get_member(t.human_user_id) if guild is not None else None
+    vch = getattr(getattr(member, "voice", None), "channel", None)
+    if vch is None:
+        raise ToolErr("not_in_voice")
+    s = mgr.session
+    if s is None and music_needs_join:
+        err = await mgr.join(member)  # reuses the allowlist and channel checks
+        if err:
+            raise ToolErr(err if err in ("not_in_voice", "voice_busy", "opus_not_loaded") else "not_in_voice")
+        mgr.music.joined = True
+        s = mgr.session
+    if s is not None and s.voice_channel.id != vch.id:
+        raise ToolErr("voice_busy")
+    return mgr, s, member
+
+
+async def _play(args, env) -> ToolResult:
+    srcs = [k for k in ("url", "attachment", "file") if args.get(k) is not None]
+    if len(srcs) != 1:
+        raise ToolErr("invalid_source")
+    kind, v, host = srcs[0], args[srcs[0]], None
+    if kind == "url":
+        v = env.svc.url_ok(env.tctx, v)
+        host, ref, title = net.check_url(v)[1], v, "link"
+        pins.require("ytdlp"), pins.require("deno")
+    elif kind == "attachment":
+        ref = next((a for a in env.tctx.attachments if a.id == v), None)
+        if ref is None:
+            raise ToolErr("attachment_not_found")
+        if ref.size > MAX_ATT:
+            raise ToolErr("too_large")
+        title = ref.filename
+    else:
+        _music_file(v)
+        ref, title = v, v
+    pins.require("ffmpeg")
+    mgr, s, _ = await _gate(env, True)
+    if s.recording:
+        raise ToolErr("recording_active")
+    m = mgr.music
+    if m.prepare is None:
+        m.prepare = functools.partial(_prepare, env.svc)
+    try:
+        n = m.add(kind, ref, env.tctx.human_user_id, title)
+    except MusicError as e:
+        raise ToolErr(e.token) from None
+    _log(env, action="play", source_kind=kind, host=host, requester_id=env.tctx.human_user_id, queue_len=len(m.queue), error=None)
+    return ToolResult(ok=True, content=f"queued #{n}")
+
+
 async def run(args: dict, env) -> ToolResult:
-    return ToolResult(ok=False, error="not_built")
+    action = args["action"]
+    try:
+        if action == "play":
+            return await _play(args, env)
+        if action == "list_files":
+            r = ToolResult(ok=True, content=wrap_untrusted(_list_files(), "file_text"))
+        else:
+            mgr, s, _ = await _gate(env, False)
+            m = mgr.music
+            if action == "queue":
+                r = ToolResult(ok=True, content=wrap_untrusted(m.listing() if s is not None else "queue is empty", "file_text"))
+            elif not (s is not None and (m.skip() if action == "skip" else m.stop())):
+                raise ToolErr("nothing_playing")
+            else:
+                r = ToolResult(ok=True, content="skipped" if action == "skip" else "stopped")
+        _log(env, action=action, source_kind=None, host=None, requester_id=env.tctx.human_user_id, queue_len=None, error=None)
+        return r
+    except ToolErr as e:
+        _log(env, action=action, source_kind=None, host=None, requester_id=getattr(env.tctx, "human_user_id", None), queue_len=None, error=e.token)
+        raise

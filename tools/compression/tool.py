@@ -70,7 +70,7 @@ async def _create(args, env, rd) -> ToolResult:
         raise ToolErr("invalid_source")  # G062-04: attachments only
     names = await _fetch_attachments(env.tctx, rd, ids)
     out = await env.svc.parse(rd, DIR, "create", "", {"root": rd.dl, "rels": list(ids), "format": args.get("format", "zip"),
-                                                       "names": names, "work": rd.work}, read=(rd.dl,), timeout=60, cpu_s=40)
+                                                       "names": names, "work": rd.work}, read=(rd.dl,), timeout=60, cpu_s=40, fsize_mb=72, nofile=64)
     name = str(out.get("file") or "")
     if name not in ("archive.zip", "archive.tar.gz"):
         raise ToolErr("parse_failed")
@@ -96,7 +96,7 @@ async def _read(args, env, rd, action) -> ToolResult:
     x = {"root": root, "rel": rel, "work": rd.work}
     if action == "extract":
         x["member"] = args["member"]
-    out = await svc.parse(rd, DIR, action, "", x, read=(root,), timeout=60, cpu_s=40)
+    out = await svc.parse(rd, DIR, action, "", x, read=(root,), timeout=60, cpu_s=40, fsize_mb=72, nofile=64)
     if "file" in out:  # binary member: posted, never shown
         if out["file"] != "member.bin":
             raise ToolErr("parse_failed")
