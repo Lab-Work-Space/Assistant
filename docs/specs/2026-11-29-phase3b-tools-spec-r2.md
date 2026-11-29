@@ -100,7 +100,7 @@ Append to `_TOOL_SEEDS`, all `"off"`: `tools.browser.enabled`, `tools.compressio
 1. Common pre-conditions; `url_ok` (D8, human_message only).
 2. `http://` upgraded to `https://` (provenance checked on the original). If https fails: `https_only` with the hint "try analysis_link".
 3. `pins.verify("browser")`. 4. `rundir(work=True)`.
-5. Child: venv python `-I -B child.py`, stdin `{url, action, wait_ms, full_page, offset, max_chars, token, out_dir}`.
+5. Child: venv python `-I -B child.py`, stdin `{url, action, wait_ms, full_page, offset, max_chars, token, out_dir}`. Correction (2026-11-30): the proxy port comes from `HTTPS_PROXY` (set by the sandbox wrapper), not stdin; stdin `port` is only a fallback (`child.py:58`).
 6. SandboxSpec: `label="tool.browser"`, `public_web=True`, `proxy_token=token`, `tunnels=32`, `rules="chromium"`, `cpu_s=60`, `fsize_mb=64`, `nofile=2048`; read = `runtime_reads(venv python)` + tool_dir + `.tools/ms-playwright/<rev>` + `/Library/Fonts`; write = rd.writes.
 7. Env exactly: `PATH=/usr/bin:/bin`, `HOME=R/home`, `TMPDIR=R/tmp`, `LANG=C.UTF-8`, `PYTHONDONTWRITEBYTECODE=1`, `PLAYWRIGHT_BROWSERS_PATH=<.tools/ms-playwright>`, `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1`. No proxy vars; the child passes the proxy explicitly.
 8. Wall timeout 85 s; RSS watchdog `rss_mb=1536` on the process group.
@@ -164,7 +164,7 @@ Read: zip, tar, tar.gz/tgz, tar.bz2, tar.xz by magic (`PK\x03\x04`, gzip `1f8b`,
 - Leave after 5 min idle when music made the join and nothing records; stop when no human remains. `VoiceManager.stop()` and leave clear music state. TTS: `Speaker._speak` returns early with INFO `tts.skipped reason=music` while `mgr.music.playing`.
 
 ### 6.4 Download child (`dl_child.py`)
-- venv python `-I -B`; stdin `{url, token, port, out_dir, max_s, max_bytes}`.
+- venv python `-I -B`; stdin `{url, token, out_dir, max_s, max_bytes}` (correction 2026-11-30: no `port` on stdin; the port comes from `HTTPS_PROXY`, set by the sandbox wrapper, `dl_child.py:31`).
 - `YoutubeDL({"format":"bestaudio/best", "noplaylist":True, "max_filesize":100 MiB, "match_filter": duration ≤ max_s and not is_live, "outtmpl":"R/dl/src.%(ext)s", "restrictfilenames":True, "proxy":f"http://tool:{token}@127.0.0.1:{port}", "ignoreconfig":True, "cookiefile":None, "noprogress":True, "quiet":True, "socket_timeout":20, "retries":2, "postprocessors":[], "js_runtimes":{"deno":{"path":".tools/bin/deno"}}})` (option names `assumed`, P-MU1); the proxy URL with the token exists in-process only.
 - Stdout `{ok, title[:200], duration, extractor, ext}` or `{ok:false, error}`; tokens `music_source_failed:extractor|unavailable|too_long|too_large|live|playlist|geo`.
 - `label="tool.music.dl"`, `public_web=True`, `proxy_token`, `rules="deno"`, `cpu_s=90`, `fsize_mb=110`, `nofile=256`, wall 120 s, RSS 1 GiB.

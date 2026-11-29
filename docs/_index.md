@@ -619,6 +619,7 @@ Folder index: [security/_index.md](security/_index.md)
   - [7. Enable conditions and residuals](security/2026-11-30-gate2-task062.md#7-enable-conditions-and-residuals)
   - [8. Missing context and notes](security/2026-11-30-gate2-task062.md#8-missing-context-and-notes)
   - [9. Audited files (md5 at end of review)](security/2026-11-30-gate2-task062.md#9-audited-files-md5-at-end-of-review)
+  - [Follow-up (2026-11-30)](security/2026-11-30-gate2-task062.md#follow-up-2026-11-30)
 
 ## specs
 

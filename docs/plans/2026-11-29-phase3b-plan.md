@@ -1,8 +1,9 @@
 ---
 title: "Phase 3B Plan: built-in tools, round 1 (analysis_link, analysis_pdf, analysis_docs, analysis_image, analysis_code, cmd)"
-status: Draft
+status: Completed
 date: 2026-11-29
 task: TASK-061
+followup: "TASK-062 (rounds 2-3 and security tools) was planned in docs/specs/2026-11-29-phase3b-tools-spec-r2.md; released with round 1 as v0.7.0"
 spec_design: docs/specs/2026-11-29-phase3b-tools-design.md
 spec: docs/specs/2026-11-29-phase3b-tools-spec.md
 ---
