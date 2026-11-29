@@ -282,6 +282,7 @@ Up: [docs index](../_index.md)
   - [13. Open questions](2026-11-29-phase3b-tools-spec-r2.md#13-open-questions)
   - [14. Book](2026-11-29-phase3b-tools-spec-r2.md#14-book)
   - [15. Owner answers and Gate 1 response (2026-11-29)](2026-11-29-phase3b-tools-spec-r2.md#15-owner-answers-and-gate-1-response-2026-11-29)
+  - [16. Probe results applied (2026-11-29, docs/test-reports/2026-11-29-task062-probes.md)](2026-11-29-phase3b-tools-spec-r2.md#16-probe-results-applied-2026-11-29-docstest-reports2026-11-29-task062-probesmd)
 - [Phase 3B — built-in tools, round 1 (spec, TASK-061)](2026-11-29-phase3b-tools-spec.md) — Decisions applied by the main thread (owner: "use the recommendation"; link/browser open to everyone for links sent in chat): every open que
   - [0.1 Gate 1 response](2026-11-29-phase3b-tools-spec.md#01-gate-1-response)
   - [0. Facts from code that override the design wording](2026-11-29-phase3b-tools-spec.md#0-facts-from-code-that-override-the-design-wording)
