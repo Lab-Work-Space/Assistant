@@ -22,6 +22,8 @@ FETCH_ERRORS = frozenset({"fetch_blocked", "fetch_failed", "fetch_timeout", "tls
                           "bad_redirect", "unsupported_encoding", "bad_url", "ip_literal_refused", "host_refused", "bad_port"})
 OUT_RE = re.compile(r"^[a-z0-9_][a-z0-9_.]{0,31}$")
 EXTRA_OK = frozenset({"chain", "headers", "cert", "any_status"})
+# G062-06(2): stdout cap; covers 64 header pairs of \xff-escaped JSON plus chain and cert. Bigger output fails closed (fetch_failed)
+OUT_CAP = 512 << 10
 FETCH_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fetch_child.py")
 
 
@@ -108,7 +110,7 @@ async def fetch(url: str, root: str, *, max_bytes: int, max_redirects: int, acce
                "accept": accept, "out": os.path.join(root, "dl", out_name), "token": token,
                "extra": sorted(k for k, v in (extra or {}).items() if v)}
         st = await _sh(be, spec, base_python(), ["-I", "-S", "-B", FETCH_SCRIPT], env, cwd=root, timeout=25,
-                       stdin=(json.dumps(cfg) + "\n").encode(), cap=8192)
+                       stdin=(json.dumps(cfg) + "\n").encode(), cap=OUT_CAP)
         if st.timed_out:
             r = {"ok": False, "error": "fetch_timeout"}
         else:

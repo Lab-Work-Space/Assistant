@@ -465,3 +465,30 @@ def test_slash_group_registered(mw):
     ext.register(mw.app, mw.mgr)
     g = {c.name: c for c in cmds}
     assert {x.name for x in g["music"].subcommands} == {"skip", "stop", "queue"}
+
+
+def test_dl_child_options_never_verbose_and_errors_fixed(monkeypatch, capsys, tmp_path):  # G062-11
+    import io
+    import json
+    import sys
+    import types
+    sp = importlib.util.spec_from_file_location("music_dl_child", PROJECT_ROOT / "tools/discord/music/dl_child.py")
+    dl = importlib.util.module_from_spec(sp)
+    sp.loader.exec_module(dl)
+    got = {}
+
+    class YDL:
+        def __init__(self, o): got.update(o)
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def extract_info(self, url, download): raise RuntimeError(f"Unable to connect to proxy {got['proxy']}")
+    monkeypatch.setitem(sys.modules, "yt_dlp", types.SimpleNamespace(YoutubeDL=YDL))
+    monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:4321")
+    tok = "TOKENsecret123"
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({"url": "https://x.test/v", "token": tok, "out_dir": str(tmp_path),
+                                                                "max_s": 900, "max_bytes": 1, "deno": "/d"}) + "\n"))
+    dl.main()
+    out = capsys.readouterr()
+    assert got["verbose"] is False and got["quiet"] and got["no_warnings"] and got["ignoreconfig"] and got["cachedir"] is False
+    assert isinstance(got["logger"], dl._Mute) and got["proxy"] == f"http://tool:{tok}@127.0.0.1:4321"
+    assert json.loads(out.out) == {"ok": False, "error": "music_source_failed:extractor"} and tok not in out.out + out.err

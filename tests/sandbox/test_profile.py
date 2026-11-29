@@ -27,6 +27,15 @@ async def test_refuses_forbidden_paths(backend, paths, tmp_path):
                 await backend.wrap(spec(paths, **{kind: (bad,)}), "/usr/bin/true", [], {})
 
 
+async def test_tool_trees_never_writable(backend, paths):  # G062-05(5); reads stay allowed
+    for d in (".tools", ".tools/bin", ".venv-tools", ".venv-tools/lib"):
+        os.makedirs(os.path.join(paths.project_root, d), exist_ok=True)
+        with pytest.raises(ValueError):
+            await backend.wrap(spec(paths, write=(os.path.join(paths.project_root, d),)), "/usr/bin/true", [], {})
+    w = await backend.wrap(spec(paths, read=(os.path.join(paths.project_root, ".tools/bin"),)), "/usr/bin/true", [], {})
+    await w.close()
+
+
 async def test_refuses_tree_descendants(backend, paths):
     for bad in (paths.home + "/Library/Keychains", paths.home + "/.ssh/x", paths.home + "/.config/a", paths.home + "/.aws",
                 paths.knowledge_dir + "/notes", paths.log_dir + "/x", paths.data_dir + "/backups/b1", paths.data_dir + "/backups"):

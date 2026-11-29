@@ -146,6 +146,14 @@ async def test_deps_osv(S, osv):
     assert osv.queries[0] == {"package": {"name": "requests", "ecosystem": "PyPI"}, "version": "2.0.0"}
 
 
+async def test_deps_unknown_ecosystem_never_sent(S, osv):  # G062-08: ecosystem enum on the host
+    async def parse(rd, tool_dir, kind, inp, extra=None, read=None, timeout=30, cpu_s=25):
+        return {"ok": True, "deps": [[AWS, "requests", "2.0.0"], ["PyPI", "idna", "3.7"]], "unsupported": []}
+    S.svc.parse = parse
+    t = text(await S.code.run({"check": "deps", "workspace": "CT-DEV-0001"}, env(S)))
+    assert "1 packages checked" in t and [q["package"]["ecosystem"] for q in osv.queries] == ["PyPI"]
+
+
 @pytest.mark.parametrize("mode", ["redirect", "big"])
 async def test_osv_refusals(S, osv, mode):
     osv.mode = mode

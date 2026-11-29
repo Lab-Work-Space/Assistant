@@ -33,6 +33,7 @@ OSV_CAP, OSV_BATCH, OSV_DETAILS = 4 << 20, 1000, 50
 OSV_ID = re.compile(r"^[A-Za-z0-9-]{3,40}$")  # spec says [A-Z0-9-]; GHSA ids are lower case
 NAME_RE = re.compile(r"^[A-Za-z0-9@][A-Za-z0-9._/@-]{0,213}$")
 VER_RE = re.compile(r"^[0-9A-Za-z][0-9A-Za-z.+!_~-]{0,63}$")
+ECOSYSTEMS = ("PyPI", "npm")  # the only ones the lock parsers emit (G062-08 enum)
 GH_FILES = ("requirements.txt", "poetry.lock", "uv.lock", "Pipfile.lock", "package-lock.json")
 MAX_LINES = 200
 _RULES = None
@@ -122,7 +123,7 @@ async def _deps(env, wt, path, repo):
             out = await env.svc.parse(rd, TOOL_DIR, "locks", "", {"root": wt, "rel": path or ""}, read=(wt,), timeout=30)
     rules, deps = _rules(), []
     for e, n, v in out.get("deps", [])[:2000]:
-        if NAME_RE.match(str(n)) and VER_RE.match(str(v)) and not rules.hits(f"{n}=={v}"):  # G062-08: nothing secret-like goes out
+        if e in ECOSYSTEMS and NAME_RE.match(str(n)) and VER_RE.match(str(v)) and not rules.hits(f"{n}=={v}"):  # G062-08: nothing secret-like goes out
             deps.append((e, n, v))
     unsup = [_esc(str(u)) for u in out.get("unsupported", [])[:20]]
     if not deps:

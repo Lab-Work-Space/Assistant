@@ -172,3 +172,13 @@ async def test_run_child_passes_spec_fields(tmp_path, monkeypatch):
     await run.child(be, rd, "tool.t", "/bin/x", [], {}, read=(), timeout=1, cpu_s=1, public_web=True, proxy_token="T", tunnels=32, rules="chromium")
     s = seen["spec"]
     assert (s.public_web, s.proxy_token, s.tunnels, s.rules) == (True, "T", 32, "chromium")
+
+
+def test_out_cap_covers_the_largest_legal_child_line():  # G062-06(2): a full header set must not truncate to fetch_failed
+    import json
+    x = "\xff"  # http.client decodes headers as latin-1; ensure_ascii makes each char 6 bytes
+    r = {"ok": True, "status": 308, "final_url": "https://" + "a" * 2040, "content_type": x * 64, "charset": x * 64, "bytes": 0, "redirects": 16,
+         "chain": [{"status": 308, "scheme": "https", "host": x * 253}] * 17,
+         "headers": [[x * 64, x * 512]] * 64,
+         "cert": {**{k: x * 253 for k in ("subject_cn", "issuer_o", "issuer_cn", "not_before", "not_after", "version", "cipher")}, "san": [x * 253] * 20}}
+    assert len(json.dumps(r)) + 1 < net.OUT_CAP

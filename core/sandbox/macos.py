@@ -284,6 +284,9 @@ class MacosBackend:
                 raise ValueError("sandbox_path_forbidden")
             if any(_under(rp, t) or _under(t, rp) for t in P.forbidden_tree()):
                 raise ValueError("sandbox_path_forbidden")
+            # G062-05(5): the pinned tool trees are never writable (a child could swap a pinned binary or the venv)
+            if kind == "write" and any(_under(rp, t) or _under(t, rp) for t in (P.project_root + "/.tools", P.project_root + "/.venv-tools")):
+                raise ValueError("sandbox_path_forbidden")
             out.append(rp)
         return out
 
