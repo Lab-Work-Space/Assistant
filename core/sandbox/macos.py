@@ -261,6 +261,8 @@ class MacosBackend:
             raise ValueError("sandbox_label_invalid")
         if BAD_CHARS.search(cmd):
             raise ValueError("sandbox_path_invalid")
+        if spec.hosts and spec.public_web:
+            raise ValueError("sandbox_spec_invalid")
         rd = self._check_paths("read", spec.read)
         wr = self._check_paths("write", spec.write)
         read = [("subpath" if os.path.isdir(p) else "literal", p) for p in rd]
@@ -270,8 +272,9 @@ class MacosBackend:
         ports: list[int] = []
         env = {k: v for k, v in env.items() if not k.upper().endswith("_PROXY")}
         try:
-            if spec.hosts:
-                proxy = EgressProxy(spec.label, spec.hosts, spec.wildcard_ok, **self._proxy_kw)
+            if spec.hosts or spec.public_web:
+                proxy = EgressProxy(spec.label, spec.hosts, spec.wildcard_ok, public=spec.public_web,
+                                    token=spec.proxy_token or None, **self._proxy_kw)
                 p = await proxy.start()
                 ports.append(p)
                 u = f"http://127.0.0.1:{p}"

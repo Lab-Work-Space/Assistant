@@ -142,6 +142,17 @@ class GoogleAdapter:
             raise map_error(e) from None
         return r.text or "", _usage(r.usage_metadata)
 
+    async def describe_image(self, *, model: str, image: bytes, mime: str, prompt: str, timeout_s: float) -> tuple[str, Usage]:
+        """Additive (TASK-061, F5): inline image bytes (no Files API, nothing stored by us). Returns (text, usage); empty text = blocked."""
+        cfg = types.GenerateContentConfig(thinking_config=types.ThinkingConfig(thinking_budget=0),
+                                          http_options=types.HttpOptions(timeout=int(max(timeout_s, 10) * 1000)))
+        try:
+            r = await self._c.aio.models.generate_content(
+                model=model, contents=[prompt, types.Part.from_bytes(data=image, mime_type=mime)], config=cfg)
+        except Exception as e:
+            raise map_error(e) from None
+        return r.text or "", _usage(r.usage_metadata)
+
     async def synthesize_speech(self, *, model: str, text: str, voice: str, timeout_s: float) -> tuple[bytes, str] | None:
         """Additive (TASK-016). Returns (pcm bytes, inline_data.mime_type), or None when nothing was returned."""
         cfg = types.GenerateContentConfig(

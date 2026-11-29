@@ -186,7 +186,8 @@ def read_nofollow(src: str, name: str, cap: int) -> str | None:
     return read_under(src, (".ai", name), cap)
 
 
-def read_under(src: str, parts, cap: int) -> str | None:
+def read_under(src: str, parts, cap: int, binary: bool = False) -> str | bytes | None:
+    """fd-safe read of one regular file, O_NOFOLLOW at every step. Refuses non-regular files and hardlinked ones (6.6)."""
     fds = []
     try:
         fds.append(os.open(src, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW))
@@ -194,9 +195,13 @@ def read_under(src: str, parts, cap: int) -> str | None:
             fds.append(os.open(d, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fds[-1]))
         fd = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fds[-1])
         fds.append(fd)
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
             return None
-        return os.read(fd, cap).decode("utf-8", "replace")
+        data = b""
+        while len(data) < cap and (c := os.read(fd, min(cap - len(data), 1 << 20))):
+            data += c
+        return data if binary else data.decode("utf-8", "replace")
     except OSError:
         return None
     finally:

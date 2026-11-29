@@ -1,0 +1,105 @@
+"""URL guard and the host side of the sandboxed fetch (spec 3.4.1, 3.4.3). The proxy stays authoritative."""
+import asyncio
+import json
+import logging
+import os
+import re
+import secrets
+import time
+from urllib.parse import urlsplit
+
+from core.artifacts.toolhost import SSL_CERT, base_python
+from core.discord.attachments import DISCORD_CDN  # noqa: F401  (spec 1 names it here; one definition)
+from core.functions.logs.masking import mask_secrets
+from core.sandbox import SandboxSpec, get_backend, runtime_reads
+from core.sandbox.proxy import is_ip_literal
+
+log = logging.getLogger(__name__)
+BAD_SUFFIX = ("localhost", ".local", ".internal", ".arpa", ".home", ".lan")
+_URL_RE = re.compile(r"https?://[^\s<>\"'`]+")
+_PORTS = {"https": 443, "http": 80}
+FETCH_ERRORS = frozenset({"fetch_blocked", "fetch_failed", "fetch_timeout", "tls_error", "too_large", "too_many_redirects",
+                          "bad_redirect", "unsupported_encoding", "bad_url", "ip_literal_refused", "host_refused", "bad_port"})
+FETCH_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fetch_child.py")
+
+
+def check_url(u: str) -> tuple[str, str, int, str]:
+    """-> (normalized, host, port, scheme). Raises ValueError(<error token>)."""
+    if not isinstance(u, str) or len(u) > 2048:
+        raise ValueError("bad_url")
+    try:
+        s = urlsplit(u)
+        port = s.port
+        scheme = s.scheme.lower()
+        host = s.hostname
+    except ValueError:
+        raise ValueError("bad_url") from None
+    if scheme not in _PORTS or s.username is not None or s.password is not None or not host:
+        raise ValueError("bad_url")
+    try:
+        host = host.encode("idna").decode().lower().rstrip(".")
+    except UnicodeError:
+        raise ValueError("bad_url") from None
+    if not host or is_ip_literal(host):
+        raise ValueError("ip_literal_refused" if host else "bad_url")
+    if "." not in host or any(host.endswith(x) for x in BAD_SUFFIX):
+        raise ValueError("host_refused")
+    if port is not None and port != _PORTS[scheme]:
+        raise ValueError("bad_port")
+    path = s.path or "/"
+    return f"{scheme}://{host}{path}{'?' + s.query if s.query else ''}", host, _PORTS[scheme], scheme
+
+
+def urls_in(*texts: str) -> set[str]:
+    out = set()
+    for t in texts:
+        for m in _URL_RE.findall(t or ""):
+            try:
+                out.add(check_url(m.rstrip(".,;:!?)]}'\""))[0])
+            except ValueError:
+                pass
+    return out
+
+
+async def fetch(url: str, root: str, *, max_bytes: int, max_redirects: int, accept: str = "*/*",
+                allow_hosts: tuple[str, ...] | None = None, urls: set | None = None) -> dict:
+    """Run fetch_child. `root` (R) holds dl/, home/, tmp/ already created 0700; the body lands in R/dl/body.
+    Returns {"ok": True, ...child fields} or {"ok": False, "error": token}."""
+    from core.jobs.kinds.artifact_build import _sh  # late: artifact_build imports the sandbox stack
+    t0 = time.monotonic()
+    try:
+        norm, host0, _, _ = check_url(url)
+        be = get_backend()
+        if be is None:
+            return {"ok": False, "error": "sandbox_unavailable"}
+        token = secrets.token_urlsafe(24)  # G061-02: stdin only, never env or argv
+        spec = SandboxSpec(label="tool.fetch", read=runtime_reads(base_python()) + (FETCH_SCRIPT,),
+                           write=tuple(os.path.join(root, d) for d in ("dl", "home", "tmp")), public_web=True,
+                           proxy_token=token, cpu_s=15, fsize_mb=max_bytes // (1 << 20) + 1, nofile=64)
+        env = {"PATH": "/usr/bin:/bin", "HOME": os.path.join(root, "home"), "TMPDIR": os.path.join(root, "tmp"),
+               "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1", "SSL_CERT_FILE": SSL_CERT}
+        cfg = {"url": norm, "max_bytes": max_bytes, "max_redirects": max_redirects, "allow_hosts": list(allow_hosts) if allow_hosts else None,
+               "accept": accept, "out": os.path.join(root, "dl", "body"), "token": token}
+        st = await _sh(be, spec, base_python(), ["-I", "-S", "-B", FETCH_SCRIPT], env, cwd=root, timeout=25,
+                       stdin=(json.dumps(cfg) + "\n").encode(), cap=8192)
+        if st.timed_out:
+            r = {"ok": False, "error": "fetch_timeout"}
+        else:
+            try:
+                r = json.loads(st.out.decode().strip().splitlines()[-1])
+                if not isinstance(r, dict) or not isinstance(r.get("ok"), bool):
+                    raise ValueError
+                if not r["ok"] and r.get("error") not in FETCH_ERRORS and not str(r.get("error")).startswith("http_error:"):
+                    r = {"ok": False, "error": "fetch_failed"}
+            except (ValueError, IndexError, UnicodeDecodeError):
+                r = {"ok": False, "error": "fetch_failed"}
+    except ValueError as e:
+        r, host0 = {"ok": False, "error": str(e) if str(e) in FETCH_ERRORS else "fetch_failed"}, ""
+    if r["ok"] and urls is not None:
+        try:
+            urls.add(check_url(r.get("final_url", ""))[0])
+        except ValueError:
+            pass
+    log.info("tools.fetch host=%s status=%s bytes=%s ms=%d redirects=%s error=%s", mask_secrets(host0)[:253], r.get("status"),
+             r.get("bytes"), (time.monotonic() - t0) * 1000, r.get("redirects"), r.get("error"))
+    return r

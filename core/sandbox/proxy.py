@@ -1,11 +1,13 @@
 """Egress proxy (CONNECT allowlist, one listener per sandboxed child) and the model key forwarder (spec 3.10; G050-02, 10, 15)."""
 import asyncio
+import hmac
 import ipaddress
 import json
 import logging
 import math
 import os
 import re
+import secrets
 import socket
 import time
 from dataclasses import dataclass
@@ -21,7 +23,9 @@ from core.sandbox import ApiForwardCfg
 log = logging.getLogger(__name__)
 
 _HOST_RE = re.compile(r"^[a-z0-9.-]{1,253}$")
-_BAD_V6 = tuple(ipaddress.ip_network(n) for n in ("::/96", "64:ff9b::/96", "64:ff9b:1::/48", "2002::/16"))
+_BAD_V6 = tuple(ipaddress.ip_network(n) for n in ("::/96", "64:ff9b::/96", "64:ff9b:1::/48", "2002::/16",
+                                                                                 "::ffff:0:0:0/96", "fec0::/10", "5f00::/16"))
+_BAD_SUFFIX = ("localhost", ".local", ".internal", ".arpa", ".home", ".lan")  # public mode, spec 3.4.1
 MAX_TUNNELS, HDR_MAX, HDR_TIMEOUT, CONNECT_TIMEOUT, IDLE_S = 16, 8192, 10, 10, 300
 
 
@@ -30,6 +34,8 @@ def addr_ok(a: str) -> bool:
     try:
         ip = ipaddress.ip_address(a)
     except ValueError:
+        return False
+    if ip.is_multicast:  # is_global is True for some multicast ranges
         return False
     if ip.version == 6:
         if any(ip in n for n in _BAD_V6):
@@ -70,18 +76,23 @@ def host_allowed(host: str, hosts: tuple[str, ...], wildcard_ok: bool) -> bool:
     return False
 
 
-async def _default_resolver(host: str) -> list[str]:
-    infos = await asyncio.get_running_loop().getaddrinfo(host, None, type=socket.SOCK_STREAM)
+async def _default_resolver(host: str, family: int = 0) -> list[str]:
+    infos = await asyncio.get_running_loop().getaddrinfo(host, None, family=family, type=socket.SOCK_STREAM)
     return list(dict.fromkeys(i[4][0] for i in infos))
 
 
 class EgressProxy:
-    """_resolver/_allow_private/_port/_open are test hooks only."""
+    """_resolver/_allow_private/_port/_open are test hooks only.
 
-    def __init__(self, label: str, hosts: tuple[str, ...], wildcard_ok: bool = False, *, _resolver=None,
-                 _allow_private: bool = False, _port: int = 443, _open=None):
-        self.label, self.hosts, self.wildcard_ok = label, tuple(hosts), wildcard_ok
-        self._resolver = _resolver or _default_resolver
+    public=True (spec 3.4.2): any public hostname on 443/80, IPv4 only, and every CONNECT must carry
+    `Proxy-Authorization: Bearer <token>` (G061-02: a leftover child cannot reuse a later proxy on the same port)."""
+
+    def __init__(self, label: str, hosts: tuple[str, ...], wildcard_ok: bool = False, *, public: bool = False,
+                 token: str | None = None, _resolver=None, _allow_private: bool = False, _port: int | None = None,
+                 _open=None):
+        self.label, self.hosts, self.wildcard_ok, self.public = label, tuple(hosts), wildcard_ok, public
+        self.token = (token or secrets.token_urlsafe(24)) if public else ""
+        self._resolver = _resolver or ((lambda h: _default_resolver(h, socket.AF_INET)) if public else _default_resolver)
         self._allow_private, self._port, self._open = _allow_private, _port, _open or asyncio.open_connection
         self._server: asyncio.base_events.Server | None = None
         self._tunnels = 0
@@ -110,7 +121,7 @@ class EgressProxy:
 
     @staticmethod
     async def _reply(w: asyncio.StreamWriter, code: int, reason: str) -> None:
-        text = {200: "Connection Established", 403: "Forbidden", 405: "Method Not Allowed", 431: "Header Too Large",
+        text = {200: "Connection Established", 403: "Forbidden", 405: "Method Not Allowed", 407: "Proxy Authentication Required", 431: "Header Too Large",
                 400: "Bad Request", 502: "Bad Gateway", 503: "Service Unavailable", 504: "Gateway Timeout"}[code]
         w.write(f"HTTP/1.1 {code} {text}\r\nX-Reason: {reason}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".encode()
                 if code != 200 else b"HTTP/1.1 200 Connection Established\r\n\r\n")
@@ -151,13 +162,22 @@ class EgressProxy:
             self._note(False, "method")
             await self._reply(w, 405, "method")
             return None
+        if self.public and not self._authed(head):
+            self._note(False, "auth")
+            await self._reply(w, 407, "auth")
+            return None
         host, _, port = parts[1].rpartition(":")
         host = host.lower().rstrip(".")
-        if port != "443":
+        if port not in (("443", "80") if self.public else ("443",)):
             self._note(False, "port", host)
             await self._reply(w, 403, "port_denied")
             return None
-        if not _HOST_RE.match(host) or is_ip_literal(host) or not host_allowed(host, self.hosts, self.wildcard_ok):
+        if self.public:
+            ok = (_HOST_RE.match(host) and not is_ip_literal(host) and "." in host
+                  and not any(host.endswith(x) for x in _BAD_SUFFIX))
+        else:
+            ok = _HOST_RE.match(host) and not is_ip_literal(host) and host_allowed(host, self.hosts, self.wildcard_ok)
+        if not ok:
             self._note(False, "host_denied", host)
             await self._reply(w, 403, "host_denied")
             return None
@@ -167,6 +187,8 @@ class EgressProxy:
             self._note(False, "resolve_failed", host)
             await self._reply(w, 502, "resolve_failed")
             return None
+        if self.public:  # G061-03: IPv4 only, so a LAN host cannot be reached through a global v6 address
+            addrs = [a for a in addrs if ":" not in a]
         if not addrs or (not self._allow_private and not all(addr_ok(a) for a in addrs)):
             self._note(False, "host_private", host)
             await self._reply(w, 403, "host_private")
@@ -178,7 +200,8 @@ class EgressProxy:
         self._tunnels += 1
         try:
             try:
-                ur, uw = await asyncio.wait_for(self._open(addrs[0], self._port), CONNECT_TIMEOUT)  # exact checked address
+                tport = self._port or (int(port) if self.public else 443)  # G061-09
+                ur, uw = await asyncio.wait_for(self._open(addrs[0], tport), CONNECT_TIMEOUT)  # exact checked address
             except asyncio.TimeoutError:
                 self._note(False, "connect_timeout", host)
                 await self._reply(w, 504, "connect_timeout")
@@ -186,6 +209,17 @@ class EgressProxy:
             except OSError:
                 self._note(False, "connect_failed", host)
                 await self._reply(w, 502, "connect_failed")
+                return None
+            peer = (uw.get_extra_info("peername") or ("",))[0]  # connected-peer re-check
+            try:
+                same = ipaddress.ip_address(peer) == ipaddress.ip_address(addrs[0])
+            except ValueError:
+                same = False
+            # an injected _open in normal mode is a test double whose peer is never addrs[0] (existing tests stay unchanged)
+            if (self.public or self._open is asyncio.open_connection) and (not same or not (self._allow_private or addr_ok(peer))):
+                uw.close()
+                self._note(False, "connect_mismatch", host)
+                await self._reply(w, 502, "connect_mismatch")
                 return None
             self._note(True, "allowed", host)
             await self._reply(w, 200, "")
@@ -196,6 +230,14 @@ class EgressProxy:
             return uw
         finally:
             self._tunnels -= 1
+
+    def _authed(self, head: bytes) -> bool:
+        want = f"Bearer {self.token}".encode()
+        for ln in head.split(b"\r\n")[1:]:
+            k, _, v = ln.partition(b":")
+            if k.strip().lower() == b"proxy-authorization" and hmac.compare_digest(v.strip(), want):
+                return True
+        return False
 
     @staticmethod
     async def _pipe(src, dst) -> None:

@@ -2,7 +2,7 @@
 import functools
 import logging
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Protocol
 
 log = logging.getLogger(__name__)
@@ -31,6 +31,8 @@ class SandboxSpec:
     cpu_s: int = 0                      # 0 = unlimited (long-running servers)
     fsize_mb: int = 256
     nofile: int = 256
+    public_web: bool = False            # any public host on 443/80 through a token-guarded proxy; excludes hosts
+    proxy_token: str = field(default="", repr=False)  # caller-made secret for public_web; pass to the child via stdin only
 
 
 @dataclass

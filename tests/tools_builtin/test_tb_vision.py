@@ -1,0 +1,94 @@
+from types import SimpleNamespace as NS
+
+import pytest
+
+from core.interfaces import ProviderError
+from core.provider.google.adapter import GoogleAdapter
+from core.tools_builtin import vision
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 20
+
+
+class Budget:
+    def __init__(self, level="ok"):
+        self.lv, self.rec = level, []
+
+    async def level(self, aid):
+        return self.lv
+
+    async def record(self, *a, **k):
+        self.rec.append((a, k))
+
+
+class Ad:
+    def __init__(self, text="a cat", err=None):
+        self.text, self.err, self.calls = text, err, []
+
+    async def describe_image(self, **kw):
+        self.calls.append(kw)
+        if self.err:
+            raise self.err
+        return self.text, NS(input_tokens=7, output_tokens=3)
+
+
+def env(ad=None, level="ok", paid=True, model="google/gm"):
+    cfg = NS(default_cheap_model=model, gemini_paid_tier_confirmed=paid)
+    return NS(budget=Budget(level), config=cfg, providers={"google": ad} if ad else {})
+
+
+def tctx():
+    return NS(agent=NS(id="p1"), run_id="r1", tainted=False)
+
+
+def test_sniff():
+    assert vision.sniff(PNG) == "image/png" and vision.sniff(b"\xff\xd8\xff\xe0") == "image/jpeg"
+    assert vision.sniff(b"RIFF\0\0\0\0WEBPx") == "image/webp" and vision.sniff(b"\0\0\0\x18ftypheic") == "image/heic"
+    assert vision.sniff(b"GIF89a") is None and vision.sniff(b"<svg") is None
+
+
+async def test_describe_ok_records_vision_and_taints():
+    ad, e, t = Ad(), None, tctx()
+    e = env(ad)
+    r = await vision.describe(e, t, PNG, "what?")
+    assert r.ok and "<untrusted" in r.content and 'source="image_text"' in r.content and t.tainted and r.data["tainted"]
+    assert ad.calls[0]["mime"] == "image/png" and ad.calls[0]["model"] == "gm"
+    assert ad.calls[0]["prompt"] == vision.PROMPT + "what?" and ad.calls[0]["timeout_s"] == 40.0
+    (a, k), = e.budget.rec
+    assert a[:2] == ("p1", "google") and a[4] == "vision" and k == {"ref": "r1"}
+
+
+async def test_paid_tier_refused_before_any_call():
+    ad = Ad()
+    r = await vision.describe(env(ad, paid=False), tctx(), PNG)
+    assert r.error == "paid_tier_not_confirmed" and not ad.calls
+
+
+@pytest.mark.parametrize("kw,tok", [(dict(level="stop"), "budget_exhausted"), (dict(level="fallback"), "budget_exhausted"),
+                                    (dict(model="nope/x"), "vision_unavailable"), (dict(ad=None), "vision_unavailable")])
+async def test_refusals(kw, tok):
+    a = dict(ad=Ad()); a.update(kw)
+    r = await vision.describe(env(**a), tctx(), PNG)
+    assert r.error == tok
+
+
+async def test_bad_type_failed_blocked():
+    e = env(Ad())
+    assert (await vision.describe(e, tctx(), b"GIF89a")).error == "image_type" and not e.budget.rec
+    e = env(Ad(err=ProviderError("timeout")))
+    assert (await vision.describe(e, tctx(), PNG)).error == "vision_failed" and not e.budget.rec  # nothing billed
+    e, t = env(Ad(text="  ")), tctx()
+    assert (await vision.describe(e, t, PNG)).error == "vision_blocked" and len(e.budget.rec) == 1 and not t.tainted
+
+
+async def test_google_adapter_describe_image_shape():
+    calls = []
+
+    class Models:
+        async def generate_content(self, model, contents, config):
+            calls.append((model, contents, config))
+            return NS(text="x", usage_metadata=NS(prompt_token_count=5, candidates_token_count=2, thoughts_token_count=0,
+                                                  response_token_count=None))
+    a = GoogleAdapter(client=NS(aio=NS(models=Models())))
+    text, u = await a.describe_image(model="m", image=PNG, mime="image/png", prompt="p", timeout_s=5)
+    assert text == "x" and u.input_tokens == 5 and calls[0][0] == "m" and calls[0][1][0] == "p"
+    assert calls[0][1][1].inline_data.mime_type == "image/png" and calls[0][1][1].inline_data.data == PNG
