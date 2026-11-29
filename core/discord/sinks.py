@@ -22,10 +22,10 @@ class _Bot:
         self.channel = channel
 
     async def send(self, content):
-        return await self.channel.send(content=content, allowed_mentions=NONE)
+        return await self.channel.send(content=content, allowed_mentions=NONE, suppress_embeds=True)  # G061-05: no unfurl of persona-written URLs
 
     async def edit(self, m, content):
-        await m.edit(content=content)
+        await m.edit(content=content, suppress_embeds=True)
 
     async def delete(self, m):
         await m.delete()
@@ -94,14 +94,14 @@ class DiscordReplySink:
 
     async def send_embed(self, embed, view=None) -> int:
         await self._ensure()
-        m = await self._chan.send(embed=mask_embed(embed), view=view, allowed_mentions=NONE)  # components: bot account only
+        m = await self._chan.send(embed=mask_embed(embed), view=view, allowed_mentions=NONE)  # suppress_embeds would hide this very embed; it carries no model-written content text; components: bot account only
         return m.id
 
     async def send_file(self, filename: str, data: bytes, content: str = "") -> int:
         await self._ensure()
         name = _FILE.sub("_", os.path.basename(filename))[:100] or "file.bin"
         m = await self._chan.send(content=mask_secrets(content)[:2000], file=discord.File(io.BytesIO(data), filename=name),
-                                  allowed_mentions=NONE)
+                                  allowed_mentions=NONE, suppress_embeds=True)
         return m.id
 
 

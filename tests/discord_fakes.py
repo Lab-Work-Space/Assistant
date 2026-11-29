@@ -51,7 +51,7 @@ class Channel:
         self.guild = types.SimpleNamespace(id=guild_id, me=types.SimpleNamespace(id=0))  # me: bot member for permissions_for
         self.sent, self.denied, self.hooks, self.created = [], set(), [], []
 
-    async def send(self, content=None, embed=None, view=None, file=None, allowed_mentions=None):
+    async def send(self, content=None, embed=None, view=None, file=None, allowed_mentions=None, suppress_embeds=None):
         m = Msg(self, content, embed)
         m.file, m.view, m.mentions = file, view, allowed_mentions
         self.sent.append(m)

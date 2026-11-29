@@ -20,6 +20,8 @@ def make_tools(svc) -> list[ToolSpec]:
     async def create(ctx: ToolContext, a: dict) -> ToolResult:
         if ctx.trigger in BLOCKED:
             return ToolResult(ok=False, error="not_allowed_here")
+        if ctx.tainted:  # G061-06d: an assignee never starts from tainted text
+            return ToolResult(ok=False, error="tainted_run")
         try:
             r = await svc.create(ctx, a)
         except ThreadError as e:

@@ -68,7 +68,7 @@ class Chan(Channel):
         super().__init__(cid, **kw)
         self.uid, self.world, self.edits = uid, world, []
 
-    async def send(self, content=None, embed=None, view=None, file=None, allowed_mentions=None):
+    async def send(self, content=None, embed=None, view=None, file=None, allowed_mentions=None, suppress_embeds=None):
         m = EMsg(self, content, embed)
         m.id, m.file, m.view, m.mentions = next(self.world.ids), file, view, allowed_mentions
         m.author = types.SimpleNamespace(id=self.uid)

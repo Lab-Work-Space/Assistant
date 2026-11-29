@@ -173,7 +173,8 @@ class ReplyGate:
             if await task_followup(app, m):
                 return
         pid, rule = await self.decide(app, m)
-        context = self.buffer.read(ch.id)
+        full = self.buffer.read_full(ch.id)
+        context = [(n, t) for _, n, t, _ in full]
         self.buffer.push(ch.id, m.author.id, m.author.display_name, m.content)
         if pid is None:
             self._note("gate.decision", rule=rule, channel=ch.id)
@@ -206,18 +207,20 @@ class ReplyGate:
                     queued = False
                 sink = (self.ctx.sinks.for_dm(m.author, persona) if m.guild is None
                         else self.ctx.sinks.for_channel(ch, persona))
+                att = refs(m)
                 res = await self.ctx.engine.run(AgentRequest(
                     agent_id=pid, trigger="human_message", guild_id=m.guild.id if m.guild else None, channel_id=ch.id,
                     thread_id=ch.id if getattr(ch, "parent_id", None) is not None else None, human_user_id=m.author.id,
                     text=m.content, origin="discord", human_actor=Actor("discord", str(m.author.id), m.author.display_name),
                     author_name=m.author.display_name, context=context, sink=sink,
-                    attachments=refs(m)))
+                    attachments=att, human_context=tuple(t for a, _, t, _ in full if a != 0 and a not in app.persona_by_user_id),
+                    start_tainted=bool(att) or any(t or (a != 0 and a != m.author.id) for a, _, _, t in full)))
         finally:
             if queued:  # cancelled while waiting for the lock
                 self.waiting[key] -= 1
         if res.ok:
             await self.ctx.conversation.touch(ch.id, m.author.id, pid)
-            self.buffer.push(ch.id, 0, persona.name, res.text)
+            self.buffer.push(ch.id, 0, persona.name, res.text, tainted=res.tainted)
             if self.ctx.voice is not None:
                 await self.ctx.voice.after_reply(m.guild.id if m.guild else None, m.author.id, persona, res.text, ch.id)
             self._note("reply.sent", agent=pid, rule=rule, channel=ch.id)

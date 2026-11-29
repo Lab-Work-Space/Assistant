@@ -1,0 +1,19 @@
+# Built-in tools by department (Phase 3B, TASK-061). Owner may change; restart the bot to apply.
+# A persona gets a tool when code_of(persona.dept) is listed (any member, not only heads). "*" = every department,
+# including HQ and departments added at runtime. Praw (id "praw", not disabled) gets every tool in code.
+# Unknown tool names, unknown keys or bad codes make the whole file invalid: then no built-in tool is offered to anyone.
+
+[tools.analysis_link]
+depts = ["*"]
+[tools.analysis_pdf]
+depts = ["*"]
+[tools.analysis_docs]
+depts = ["*"]
+[tools.analysis_image]
+depts = ["*"]
+[tools.analysis_code]
+depts = ["DEV", "IT", "DAT"]
+[tools.cmd]
+depts = ["DEV", "IT"]
+
+# Round 2 (add when built): browser_chrome = ["*"], compression = ["*"]. Round 3: discord_music = ["*"].

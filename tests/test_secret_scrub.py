@@ -39,8 +39,9 @@ def _calls(src: str):
 
 def test_every_spawn_in_core_passes_env_explicitly():
     bad = []
-    for p in (ROOT / "core").rglob("*.py"):
-        if "tests" in p.parts:
+    # spec 6.10: also the built-in tool folders (tools/smoke and tools/spikes are probes, not shipped tools)
+    for p in (*(ROOT / "core").rglob("*.py"), *(ROOT / "tools" / "analysis").rglob("*.py"), *(ROOT / "tools" / "CMD").rglob("*.py")):
+        if "tests" in p.parts or "vendor" in p.parts:
             continue
         for line, call in _calls(p.read_text()):
             if not re.search(r"\benv\s*=", call) and call not in _ALLOW:

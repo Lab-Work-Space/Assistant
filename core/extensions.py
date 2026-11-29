@@ -13,6 +13,7 @@ EXTENSIONS = [
     "core.mcp.ext",
     "core.artifacts.ext",
     "core.code.ext",
+    "core.tools_builtin.ext",
     "core.growth.ext",
     "core.tasks.ext",
     "core.voice.ext",

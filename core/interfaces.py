@@ -205,6 +205,8 @@ class AgentRequest:
     max_output_tokens: int | None = None
     tools_override: tuple[str, ...] | None = None
     attachments: tuple = ()
+    human_context: tuple = ()  # texts of context entries written by humans (G061-04); persona lines never
+    start_tainted: bool = False  # G061-06: attachments, other humans' lines or a tainted persona reply
     system_extra: str = ""
     approval_id: str | None = None
 
@@ -218,6 +220,7 @@ class AgentResult:
     tool_calls: list[str]
     run_id: str
     error: str | None = None
+    tainted: bool = False  # G061-06: the reply gate stores this bit with the persona reply
 
 
 class AgentEngine(Protocol):

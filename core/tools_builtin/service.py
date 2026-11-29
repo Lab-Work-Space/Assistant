@@ -1,0 +1,267 @@
+"""BuiltinTools: offer, access, handler wrapper and the helpers every built-in tool uses (TASK-061, spec 3, 5.1, 5.8).
+
+WAVE-4 TOOL CONTRACT (a tool is one file `tools/<cat>/tool.py`; the loader imports it by the explicit map in loader.py)
+  SPEC = {"name", "description", "parameters", "class": "read"|"write", "timeout_s": <=130, "setting": "tools.<x>.enabled",
+          optional "needs_human_trigger": True (cmd: required), optional "sandbox": False (skip the backend check: analysis_code)}
+  async def run(args: dict, env) -> ToolResult
+  `args` is already schema-validated by the registry. `env = SimpleNamespace(tctx, app, svc)`:
+    env.tctx  ToolContext: .agent (Persona), .run_id, .attachments (AttachmentRef tuple), .urls (set of normalized human-chat
+              URLs, add links you return), .tainted, .trigger, .human_actor
+    env.app   AppContext (db, settings, budget, providers, config, mcp, log)
+    env.svc   this object. Before `run` the wrapper already did: allowed -> tool_enabled -> backend -> approver (needs_human_trigger)
+              -> concurrency slot (4 read, 2 write; `busy` after 10 s). After `run` it sets tctx.tainted (cmd excepted). Return
+              ToolResult(ok, content=wrap_untrusted(text, "<source>"), error=<token>); or `raise ToolErr("<token>")` anywhere.
+              Never put exception text, URLs, file text or filenames in a token or log line (hash/len only, spec 5.8).
+  Helpers (all raise ToolErr(token) on refusal):
+    svc.pick_source(args, path_required=True) -> ("url", u) | ("attachment", "a3") | ("workspace", (code, rel_path))   [invalid_source]
+    with svc.rundir(work=False) as rd:   # rd.root/.dl/.home/.tmp[/.work]; deleted evict-first in finally
+    await svc.fetch(env.tctx, rd, source, max_bytes=, accept=) -> dict   # D8 provenance (url_not_in_chat), attachment lookup
+        # (attachment_not_found, too_large), fetch child + public proxy; body in rd.dl/body; dict has final_url, content_type, bytes
+    svc.read_body(rd, cap) -> bytes                 # fd-safe host read of rd.dl/body (fetch_failed when refused)
+    await svc.workspace_tree(env.tctx, code) -> str # <CODE>.wt; workspace_not_allowed|workspace_not_found|workspace_busy
+    svc.rel_path(p) -> str                          # bad_path rules of spec 3.3
+    await svc.parse(rd, tool_dir, kind, inp, extra=None, read=(rd.dl,), timeout=30, cpu_s=25) -> dict
+        # runs `<tool_dir>/child.py` as `python -I -S -B` in a no-network sandbox, stdin = one JSON line
+        # {"kind", "input", "extra"}, stdout = last line JSON {"ok": true, ...} | {"ok": false, "error": "<token>"}
+    await svc.audit(env.tctx, name, action, field=None, new=None)   # class write only; scope 'tool', plain execute, errors logged
+    svc.allowed(persona, name) -> bool;  await svc.is_approver(tctx) -> bool
+"""
+import asyncio
+import json
+import logging
+import os
+import re
+import stat
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+from core.agents.engine import untainted
+from core.approvals.depts import code_of
+from core.code import workspace
+from core.config import PROJECT_ROOT
+from core.interfaces import ToolResult, ToolSpec
+from core.sandbox import get_backend
+from core.tools_builtin import access, loader, net, run
+from core.tools_builtin.access import AccessError
+
+log = logging.getLogger(__name__)
+SLOT_WAIT_S = 10
+_TOKEN = re.compile(r"^[a-z_]{1,40}(:[a-z0-9_]{1,40})?$")
+_WS = re.compile(r"^CT-[A-Z]{2,4}-[0-9]{4,}$")
+_ATT = re.compile(r"^a([1-9]|1[0-9]|20)$")
+
+
+class ToolErr(Exception):
+    """Carries a fixed error token (spec 5.4); the wrapper turns it into ToolResult(ok=False, error=token)."""
+
+    def __init__(self, token: str):
+        super().__init__(token)
+        self.token = token
+
+
+class BuiltinTools:
+    def __init__(self, ctx, root=PROJECT_ROOT, access_path=None):
+        self.ctx = ctx
+        self.tools, failed = loader.load(Path(root))
+        for n, why in failed.items():
+            self._log("tools.load_failed", "ERROR", name=n, reason=why)
+        try:
+            self.access = access.load(access_path or Path(root) / "tools" / "access.toml", set(loader.MODULES))
+        except AccessError as e:
+            self.access = None  # fail closed: nothing is offered, Praw included
+            self._log("tools.access_invalid", "ERROR", code=e.code)
+        self._sem = {"read": asyncio.Semaphore(4), "write": asyncio.Semaphore(2)}
+        self._specs = {n: ToolSpec(n, sp["description"], sp["parameters"], self._handler(n), float(sp["timeout_s"]),
+                                   needs_human_trigger=bool(sp.get("needs_human_trigger")), override_only=True)
+                       for n, (sp, _) in self.tools.items()}
+        run.root(Path(ctx.config.database_path).parent)
+
+    def _log(self, event, level="INFO", **f):
+        self.ctx.log.write_log("tools", event, level, **f)
+
+    # ---- offer and access
+    def allowed(self, persona, name: str) -> bool:
+        if self.access is None or name not in self._specs or self.ctx.settings.is_disabled(persona.id):
+            return False
+        if persona.id == "praw":
+            return True
+        d = self.access.get(name)  # a tool missing from the file is Praw-only
+        return d is not None and ("*" in d or code_of(persona.dept) in d)
+
+    async def initial(self, persona, text: str) -> list:
+        out = []
+        for n, spec in self._specs.items():
+            try:
+                if self.allowed(persona, n) and await self.ctx.settings.tool_enabled(self.tools[n][0]["setting"]):
+                    out.append(spec)
+            except Exception as e:
+                self._log("tools.initial_failed", "ERROR", name=n, error=type(e).__name__)
+        return out
+
+    async def is_approver(self, tctx) -> bool:
+        """G061-01: a human approver at call time, never offer time. Any failure is False."""
+        try:
+            return (tctx.trigger == "human_message" and tctx.human_actor is not None
+                    and bool(await self.ctx.approver_policy.is_approver(tctx.human_actor)))
+        except Exception:
+            return False
+
+    # ---- audit (class write only)
+    async def audit(self, tctx, name, action, field=None, new=None) -> None:
+        try:
+            await self.ctx.db.execute(
+                "INSERT INTO audit_log (scope, ref, action, field, old_value, new_value, actor) VALUES ('tool', ?1, ?2, ?3, NULL, ?4, ?5)",
+                name[:64], action, field and field[:64], None if new is None else str(new)[:4000], f"agent:{tctx.agent.id}")
+        except Exception as e:
+            self._log("tools.audit_failed", "ERROR", name=name, error=type(e).__name__)
+
+    # ---- handler wrapper (spec 3.2)
+    def _handler(self, name: str):
+        sp, mod = self.tools[name]
+        write = sp["class"] == "write"
+
+        async def refuse(tctx, tok):
+            if write:
+                await self.audit(tctx, name, "refuse", "token", tok)
+            return ToolResult(ok=False, error=tok)
+
+        async def handler(tctx, args):
+            if not self.allowed(tctx.agent, name):
+                return await refuse(tctx, "not_allowed")
+            if not await self.ctx.settings.tool_enabled(sp["setting"]):
+                return await refuse(tctx, "tool_disabled")
+            if sp.get("sandbox", True) and get_backend() is None:
+                return await refuse(tctx, "sandbox_unavailable")
+            if sp.get("needs_human_trigger") and not await self.is_approver(tctx):
+                return await refuse(tctx, "not_approver")
+            sem = self._sem[sp["class"]]
+            try:
+                await asyncio.wait_for(sem.acquire(), SLOT_WAIT_S)
+            except asyncio.TimeoutError:
+                return await refuse(tctx, "busy")
+            try:
+                r = await mod.run(args, SimpleNamespace(tctx=tctx, app=self.ctx, svc=self))
+            except ToolErr as e:
+                r = ToolResult(ok=False, error=e.token)
+            finally:
+                sem.release()
+            if not untainted(name):
+                tctx.tainted = True  # G061-06a: every result taints except the named set
+            return r
+
+        return handler
+
+    # ---- helpers for tools
+    def rundir(self, work: bool = False):
+        return run.rundir(work)
+
+    def pick_source(self, args: dict, path_required: bool = True):
+        url, att, ws, path = (args.get(k) for k in ("url", "attachment", "workspace", "path"))
+        if (url is not None) + (att is not None) + (ws is not None) != 1 or (ws is None and path is not None) \
+                or (ws is not None and path is None and path_required):
+            raise ToolErr("invalid_source")
+        if url is not None:
+            return "url", url
+        if att is not None:
+            return "attachment", att
+        return "workspace", (ws, path)
+
+    def url_ok(self, tctx, url: str) -> str:
+        """D8 / G061-04: normalized form must be in tctx.urls (human-authored text plus earlier fetches)."""
+        try:
+            norm = net.check_url(url)[0]
+        except ValueError as e:
+            raise ToolErr(str(e)) from None
+        if norm not in tctx.urls:
+            raise ToolErr("url_not_in_chat")
+        return norm
+
+    async def fetch(self, tctx, rd, source, *, max_bytes: int, accept: str = "*/*") -> dict:
+        kind, v = source
+        if kind == "url":
+            r = await net.fetch(self.url_ok(tctx, v), rd.root, max_bytes=max_bytes, max_redirects=5, accept=accept, urls=tctx.urls)
+        elif kind == "attachment":
+            ref = next((a for a in tctx.attachments if a.id == v and _ATT.fullmatch(v)), None)
+            if ref is None:
+                raise ToolErr("attachment_not_found")
+            if ref.size > max_bytes:
+                raise ToolErr("too_large")
+            r = await net.fetch(ref.url, rd.root, max_bytes=max_bytes, max_redirects=0, accept="*/*", allow_hosts=net.DISCORD_CDN)
+        else:
+            raise ToolErr("invalid_source")
+        if not r.get("ok"):
+            raise ToolErr(str(r.get("error") or "fetch_failed"))
+        return r
+
+    def read_body(self, rd, cap: int) -> bytes:
+        b = run.read_dl(rd, "body", cap + 1)
+        if b is None or len(b) > cap:
+            raise ToolErr("fetch_failed")
+        return b
+
+    @staticmethod
+    def rel_path(p: str) -> str:
+        if (not isinstance(p, str) or not 0 < len(p) <= 512 or "\x00" in p or "\\" in p or p.startswith("/")
+                or any(x in ("", "..") for x in p.split("/"))):
+            raise ToolErr("bad_path")
+        return p
+
+    async def workspace_tree(self, tctx, code: str) -> str:
+        if not isinstance(code, str) or not _WS.fullmatch(code):
+            raise ToolErr("workspace_not_found")
+        if not self.allowed(tctx.agent, "analysis_code"):
+            raise ToolErr("workspace_not_allowed")
+        row = await self.ctx.db.fetchrow("SELECT status FROM code_tasks WHERE code=?1", code)
+        if row is None:
+            raise ToolErr("workspace_not_found")
+        if row["status"] not in ("open", "failed"):
+            raise ToolErr("workspace_busy")
+        wt = workspace.paths(code).wt
+        try:
+            ok = stat.S_ISDIR(os.lstat(wt).st_mode)
+        except OSError:
+            ok = False
+        if not ok:
+            raise ToolErr("workspace_not_found")
+        return wt
+
+    async def parse(self, rd, tool_dir, kind: str, inp: str, extra: dict | None = None, read=None, timeout: float = 30,
+                    cpu_s: int = 25) -> dict:
+        from core.artifacts.toolhost import base_python
+        from core.sandbox import runtime_reads
+        be, t0, tool_dir = get_backend(), time.monotonic(), str(tool_dir)
+        if be is None:
+            raise ToolErr("sandbox_unavailable")
+        py = base_python()
+        env = {"PATH": "/usr/bin:/bin", "HOME": rd.home, "TMPDIR": rd.tmp, "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1"}
+        try:
+            st = await run.child(be, rd, "tool.parse", py, ["-I", "-S", "-B", os.path.join(tool_dir, "child.py")], env,
+                                 read=runtime_reads(py) + (tool_dir,) + tuple(read if read is not None else (rd.dl,)),
+                                 timeout=timeout, cpu_s=cpu_s, cwd=rd.tmp, cap=1 << 20,
+                                 stdin=(json.dumps({"kind": kind, "input": inp, "extra": extra or {}}) + "\n").encode())
+        except ToolErr:
+            raise
+        except Exception as e:
+            self._log("tools.spawn_failed", "ERROR", name=os.path.basename(tool_dir), error=type(e).__name__)
+            raise ToolErr("sandbox_unavailable") from None
+        err, out = None, {}
+        if st.timed_out:
+            err = "parse_timeout"
+        elif st.memory:
+            err = "parse_failed:memory"
+        else:
+            try:
+                out = json.loads(st.out.decode("utf-8", "replace").strip().splitlines()[-1])
+                if not isinstance(out, dict) or not isinstance(out.get("ok"), bool):
+                    raise ValueError
+                if not out["ok"]:
+                    e = out.get("error")
+                    err = e if isinstance(e, str) and _TOKEN.fullmatch(e) else "parse_failed"
+            except (ValueError, IndexError):
+                err = "parse_failed"
+        self._log("tools.parse", name=os.path.basename(tool_dir), kind=kind, ms=int((time.monotonic() - t0) * 1000), error=err,
+                  chars=len(str(out.get("text", ""))) if not err else 0)
+        if err:
+            raise ToolErr(err)
+        return out

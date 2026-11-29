@@ -32,7 +32,7 @@ class Chan(Channel):
         THREADS[th.id] = th
         return th
 
-    async def send(self, content=None, embed=None, view=None, file=None, allowed_mentions=None):
+    async def send(self, content=None, embed=None, view=None, file=None, allowed_mentions=None, suppress_embeds=None):
         m = await super().send(content, embed, view, file, allowed_mentions)
         m.id = next(IDS)
         MSGS[m.id] = self.uid

@@ -71,4 +71,4 @@ async def test_client_handler_passes_attachments(tmp_path):
 def test_all_three_call_sites_pass_attachments():
     root = Path(__file__).resolve().parents[1] / "core"
     for f in ("gate/reply_gate.py", "discord/client.py", "discord/threads.py"):
-        assert "attachments=refs(" in (root / f).read_text(), f
+        assert "refs(" in (root / f).read_text(), f

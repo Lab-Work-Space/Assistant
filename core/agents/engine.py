@@ -13,11 +13,22 @@ from core.functions.logs.masking import mask_secrets
 from core.interfaces import (CLI_HUMAN_IDS, AgentRequest, AgentResult, AppContext, ChatMessage, ProviderError,
                              ToolContext, Usage)
 from core.provider.registry import parse_model
+from core.tools_builtin.net import urls_in
 
 _SOURCE = {"task_assigned": "task", "brainstorm_turn": "brainstorm", "brainstorm_summary": "brainstorm",
            "approval_decided": "approval", "voice_note": "voice", "approval_review": "approval"}
 _CUT = {"run_timeout", "provider_timeout", "provider_unavailable", "rate_limited", "auth", "model_not_found",
         "safety", "bad_request"}
+# G061-06 (D9): every tool result taints the run EXCEPT these. Default is tainted, so a new tool taints until listed here.
+# `cmd` is untainted because a cmd child can already run anything injected text could ask for, so its output adds no capability.
+UNTAINTED = frozenset({"respond", "knowledge_read_index", "knowledge_read", "knowledge_search", "task_update", "cmd"})
+UNTAINTED_PREFIX = ("approval_", "brainstorm_")
+
+
+def untainted(name: str) -> bool:
+    return name in UNTAINTED or name.startswith(UNTAINTED_PREFIX)
+
+
 _ERR = {"timeout": "provider_timeout", "unavailable": "provider_unavailable"}
 
 
@@ -96,10 +107,16 @@ class Engine:
         tctx = ToolContext(agent=persona, run_id=run_id, guild_id=req.guild_id, channel_id=req.channel_id,
                            thread_id=req.thread_id, trigger=req.trigger, human_user_id=req.human_user_id,
                            sink=sink, origin=req.origin, human_actor=req.human_actor,
-                           thread_record_id=req.thread_record_id, approval_id=req.approval_id)
+                           thread_record_id=req.thread_record_id, approval_id=req.approval_id,
+                           attachments=req.attachments, tainted=req.start_tainted)
+        tctx.urls = urls_in(req.text, *req.human_context)  # G061-04: human-authored text only, never persona lines
         src = _SOURCE.get(req.trigger, "chat")
         body = [wrap_untrusted(t, "chat", author_name=n) for n, t in req.context]
-        body.append(wrap_untrusted(req.text, src, str(req.human_user_id or ""), req.author_name))
+        text = req.text
+        if req.attachments:  # one wrapper: filenames are attacker-controlled
+            text += "\n\n[attachments]\n" + "\n".join(
+                f"{a.id}: {a.filename} ({a.content_type or 'unknown type'}, {a.size} bytes)" for a in req.attachments)
+        body.append(wrap_untrusted(text, src, str(req.human_user_id or ""), req.author_name))
         msgs = [ChatMessage("user", "\n".join(body))]
         allowed = self.ctx.tools.for_agent(persona, req.tools_override) if self.ctx.tools else []
         if req.tools_override is None and self.ctx.mcp:  # R-CTX (G040-05): tctx.offered aliases `allowed`
@@ -110,6 +127,9 @@ class Engine:
             tctx.offered = allowed
         if req.tools_override is None and self.ctx.code:  # TASK-060: code_task
             allowed += await self.ctx.code.initial(persona, req.text)
+            tctx.offered = allowed
+        if req.tools_override is None and self.ctx.tools_builtin:  # TASK-061: analysis_* / cmd
+            allowed += await self.ctx.tools_builtin.initial(persona, req.text)
             tctx.offered = allowed
         model_chars = 0
         try:
@@ -131,6 +151,8 @@ class Engine:
                     for call in calls:
                         r = await self.ctx.tools.invoke(tctx, call, allowed)
                         res.tool_calls.append(call.name)
+                        if not untainted(call.name):
+                            tctx.tainted = True
                         raw = r.content if r.ok else "\n".join(x for x in (r.error, r.content) if x)
                         name = call.name if _TOOL.fullmatch(call.name) else "invalid"
                         msgs.append(ChatMessage("tool", wrap_tool_result(name, r.ok, mask_secrets(raw or "")),
@@ -150,6 +172,7 @@ class Engine:
             res.ok, res.error = False, "run_timeout"
         except ProviderError as e:
             res.ok, res.error = False, _ERR.get(e.code, e.code)
+        res.tainted = tctx.tainted
         if res.error in _CUT:
             if sink.chars:
                 await sink.write(strings.CUT_OFF)

@@ -14,8 +14,10 @@ async def test_seeds_and_accessor(db):
     s = svc(db)
     keys = [f"tools.{t}.enabled" for t in TOOLS]
     assert all(k in KEYS for k in keys)
-    assert [await s.get(k) for k in keys] == ["on"] * 5 + ["off"]  # seed() must not raise StopIteration (F13)
-    assert not await s.tool_enabled("tools.cmd.enabled") and await s.tool_enabled("tools.link.enabled")
+    assert [await s.get(k) for k in keys] == ["off"] * 6  # Gate 1: all six seeds are off  # seed() must not raise StopIteration (F13)
+    assert not await s.tool_enabled("tools.cmd.enabled") and not await s.tool_enabled("tools.link.enabled")
+    await s.set("tools.link.enabled", "on", "cli:test")
+    assert await s.tool_enabled("tools.link.enabled")
     await s.set("tools.cmd.enabled", "on", "cli:test")
     assert await s.tool_enabled("tools.cmd.enabled")
 
