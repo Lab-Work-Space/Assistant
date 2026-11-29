@@ -8,6 +8,7 @@ version = "1.65.2"   # must equal constraints/tools.in; chromium revision below 
 [chromium]
 # chrome-headless-shell 159.0.8154.6 = browsers.json "chromium-headless-shell" revision 1255 inside playwright-1.65.2 (checked at install).
 revision = "1255"
+signer_team = "none"   # ad-hoc signed, no TeamIdentifier (owner-accepted; sha256 pins above are the primary control)
 browser_version = "159.0.8154.6"
 [chromium.url]
 darwin-arm64 = "https://cdn.playwright.dev/builds/cft/159.0.8154.6/mac-arm64/chrome-headless-shell-mac-arm64.zip"

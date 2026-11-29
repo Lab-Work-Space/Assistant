@@ -62,6 +62,20 @@ async def test_extract_binary_posts_file(S, sbx):
     assert r.ok and S[2].sink.files == [("b.bin", b"\xff\xfe\x00")] and "posted file b.bin" in r.content
 
 
+async def test_extract_binary_from_workspace_refused(S, sbx, tmp_path):
+    wt = tmp_path / "wt"
+    wt.mkdir()
+    (wt / "certs.zip").write_bytes(zipb([("k.p12", b"\xff\xfe\x00"), ("a.txt", b"hi\n")]))
+
+    async def tree(tctx, code):
+        return str(wt)
+
+    S[0].workspace_tree = tree
+    r = await go(S, action="extract", workspace="CT-DEV-0001", path="certs.zip", member="k.p12")
+    assert r.error == "binary_member" and S[2].sink.files == []
+    assert "hi" in (await go(S, action="extract", workspace="CT-DEV-0001", path="certs.zip", member="a.txt")).content
+
+
 async def test_extract_refusals(S, sbx):
     assert (await go(S, action="extract", url="https://x.example/a.zip", member="nope")).error == "member_not_found"
     assert (await go(S, action="extract", url="https://x.example/a.zip")).error == "invalid_arguments"

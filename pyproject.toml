@@ -27,4 +27,6 @@ filterwarnings = [
     "error",  # any new warning fails the suite
     # third-party: py-cord 2.8.1 discord/commands/core.py uses asyncio.iscoroutinefunction (removed in 3.16); drop on py-cord upgrade
     "ignore:'asyncio.iscoroutinefunction' is deprecated:DeprecationWarning:discord.commands.core",
+    # third-party: pytest's own cleanup_numbered_dir leaks a scandir iterator (retention settings do not skip that call); not our code
+    "ignore:.*unclosed scandir iterator:pytest.PytestUnraisableExceptionWarning",
 ]

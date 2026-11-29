@@ -100,6 +100,8 @@ async def _read(args, env, rd, action) -> ToolResult:
     if "file" in out:  # binary member: posted, never shown
         if out["file"] != "member.bin":
             raise ToolErr("parse_failed")
+        if kind == "workspace":  # G2T062-06: binary output is never masked; a committed .p12/.keystore must not reach the channel
+            raise ToolErr("binary_member")
         data = _read_work(rd, "member.bin")
         name = str(out.get("name") or "member.bin")[:100]
         await tctx.sink.send_file(name, data)

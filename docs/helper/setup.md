@@ -539,8 +539,8 @@ scripts/tools-install.sh   # idempotent; PYTHON=/path/to/python3.11+ to choose o
 ```
 
 - Creates `.venv-tools/` (`pip install --require-hashes --only-binary=:all: --no-cache-dir` from `constraints/tools.lock`: playwright, yt-dlp, yt-dlp-ejs, bandit) and `.tools/` (chrome-headless-shell revision from `constraints/tools.toml`, static ffmpeg, deno). Both are git-ignored and chmod go-w; no sandbox write set may include them.
-- Each archive's sha256 is checked before unpacking; an empty pin prints the computed hash and exits non-zero. ffmpeg and deno must pass `codesign --verify --strict` with the pinned TeamIdentifier; ffmpeg may link only `/usr/lib` and `/System` and must list `libopus`.
-- The chromium revision must equal `browsers.json` inside the pinned Playwright wheel; the script aborts otherwise. Bumps (Playwright, yt-dlp, deno, ffmpeg) are reviewed commits plus a pip-audit or OSV run; never `yt-dlp -U`.
+- Each archive's sha256 is checked before unpacking; an empty pin prints the computed hash and exits non-zero. chromium (pinned `none`, ad-hoc signed), ffmpeg and deno must pass `codesign --verify --strict` and an exact `TeamIdentifier=` match with the pinned `signer_team`; ffmpeg may link only `/usr/lib` and `/System` and must list `libopus`.
+- The chromium revision must equal `browsers.json` inside the pinned Playwright wheel; the script aborts otherwise. Bumps (Playwright, yt-dlp, deno, ffmpeg) are reviewed commits plus a pip-audit or OSV run. Playwright bundles its own Node driver (v26.13.1 at Playwright 1.65.2) with a separate CVE stream: check Node CVEs at every Playwright bump; never `yt-dlp -U`.
 - Music files for `discord_music file` go in `music/` (git-ignored).
 - Probe results: `docs/test-reports/2026-11-29-task062-probes.md`.
 

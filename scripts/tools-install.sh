@@ -70,11 +70,18 @@ fetch_unpack chromium chrome-headless-shell-mac-arm64/chrome-headless-shell \
 mkdir -p "$T/bin"
 fetch_unpack ffmpeg ffmpeg "$T/bin" ffmpeg
 fetch_unpack deno deno "$T/bin" deno
-for n in ffmpeg deno; do
-  team="$(pin "$n" signer_team)"
-  codesign --verify --strict "$T/bin/$n" || die "$n codesign verify failed"
-  [[ "$(codesign -dv "$T/bin/$n" 2>&1)" == *"TeamIdentifier=$team"* ]] || die "$n TeamIdentifier != $team"
-done
+# signer check: verify --strict, then exact TeamIdentifier= line (a substring match is spoofable); "none" = ad-hoc, reported as "not set"
+check_signer() {
+  local n="$1" exe="$2" team id
+  team="$(pin "$n" signer_team)"; [ -n "$team" ] || die "$n has no signer_team pin"
+  [ "$team" = none ] && team="not set"
+  codesign --verify --strict "$exe" || die "$n codesign verify failed"
+  id="$(codesign -dv "$exe" 2>&1 | sed -n 's/^TeamIdentifier=//p')"
+  [ "$id" = "$team" ] || die "$n TeamIdentifier '$id' != '$team'"
+}
+check_signer chromium "$T/ms-playwright/chromium_headless_shell-$REV/chrome-headless-shell-mac-arm64/chrome-headless-shell"
+check_signer ffmpeg "$T/bin/ffmpeg"
+check_signer deno "$T/bin/deno"
 bad="$(otool -L "$T/bin/ffmpeg" | tail -n +2 | awk '{print $1}' | grep -v -e '^/usr/lib/' -e '^/System/' || true)"
 [ -z "$bad" ] || die "ffmpeg links outside /usr/lib and /System: $bad"
 [[ "$("$T/bin/ffmpeg" -hide_banner -encoders 2>&1)" == *libopus* ]] || die "ffmpeg has no libopus"
