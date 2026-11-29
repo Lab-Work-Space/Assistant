@@ -76,3 +76,8 @@ Up: [docs index](../_index.md)
   - [4. Dependency graph](2026-11-29-phase3-plan.md#4-dependency-graph)
   - [5. Risks](2026-11-29-phase3-plan.md#5-risks)
   - [6. Out of scope](2026-11-29-phase3-plan.md#6-out-of-scope)
+- [Phase 3A DoD sign-off (code tasks, TASK-060-43)](2026-11-29-phase3a-dod.md) — **SIGNED OFF with accepted gaps.** Release v0.6.0 is tagged and published. Gate 1 is CONDITIONAL_APPROVE, Gate 2 is PASS_WITH_CONDITIONS (re
+  - [1. Verdict](2026-11-29-phase3a-dod.md#1-verdict)
+  - [2. DoD table](2026-11-29-phase3a-dod.md#2-dod-table)
+  - [3. Not met or partial](2026-11-29-phase3a-dod.md#3-not-met-or-partial)
+  - [4. Open items](2026-11-29-phase3a-dod.md#4-open-items)

@@ -192,7 +192,7 @@ Up: [docs index](../_index.md)
   - [7. Residuals and missing context](2026-11-25-gate2-task050.md#7-residuals-and-missing-context)
   - [8. md5 of audited files](2026-11-25-gate2-task050.md#8-md5-of-audited-files)
   - [9. Closure (2026-11-28)](2026-11-25-gate2-task050.md#9-closure-2026-11-28)
-- [Security Gate 1 — TASK-060 Phase 3 code tasks](2026-11-29-gate1-task060.md) — **REJECTED.** Fix G060-01 and submit again.
+- [Security Gate 1 — TASK-060 Phase 3 code tasks](2026-11-29-gate1-task060.md) — **CONDITIONAL_APPROVE** after re-check (first pass REJECTED on G060-01).
   - [1. Verdict](2026-11-29-gate1-task060.md#1-verdict)
   - [2. Probes](2026-11-29-gate1-task060.md#2-probes)
   - [3. Domain results](2026-11-29-gate1-task060.md#3-domain-results)
@@ -217,7 +217,7 @@ Up: [docs index](../_index.md)
     - [7.3 Conditions](2026-11-29-gate1-task060.md#73-conditions)
     - [7.4 G060-02 re-verified](2026-11-29-gate1-task060.md#74-g060-02-re-verified)
     - [7.5 Residuals after the re-check](2026-11-29-gate1-task060.md#75-residuals-after-the-re-check)
-- [Security Gate 2 — TASK-060 Phase 3 code tasks](2026-11-29-gate2-task060.md) — **FAIL.** Fix G2T060-01 and send it back for a narrow re-gate (G2T060-01 and G2T060-04 only).
+- [Security Gate 2 — TASK-060 Phase 3 code tasks](2026-11-29-gate2-task060.md) — **PASS_WITH_CONDITIONS** after re-check on 4530ccb (first pass FAIL on G2T060-01); G2T060-05 closed in b3faf32.
   - [1. Verdict](2026-11-29-gate2-task060.md#1-verdict)
   - [2. Findings](2026-11-29-gate2-task060.md#2-findings)
     - [G2T060-01 [High] Write roots include the root entry: `src` swap plus TOCTOU against host git (DEFECT-1 not closed)](2026-11-29-gate2-task060.md#g2t060-01-high-write-roots-include-the-root-entry-src-swap-plus-toctou-against-host-git-defect-1-not-closed)
