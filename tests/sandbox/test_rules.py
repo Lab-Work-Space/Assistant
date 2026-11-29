@@ -16,7 +16,7 @@ P1 = [
 
 
 @pytest.mark.parametrize("rule", P1)
-@pytest.mark.parametrize("field", ["mach", "register", "reads", "shm"])
+@pytest.mark.parametrize("field", ["mach", "register", "lookup_re", "reads", "shm"])
 def test_p1_candidates_refused(rule, field):
     v = rule if field == "shm" else (rule,)
     with pytest.raises(ValueError):
@@ -47,7 +47,34 @@ def test_typed_extra_renders_before_deny_and_never_after():
 
 
 def test_empty_placeholders_equal_base():
-    assert build_profile([], [], [], DENY) == build_profile([], [], [], DENY, extra=macos.EXTRA["chromium"])
+    assert build_profile([], [], [], DENY) == build_profile([], [], [], DENY, extra=macos.EXTRA["deno"])
+
+
+RDV = r"^org\.chromium\.Chromium\.MachPortRendezvousServer\.[0-9]+$"
+
+
+def test_chromium_set_is_exactly_the_probed_grant():
+    # Gate 1 addendum: P-BR1 minimal profile, nothing else
+    assert macos.EXTRA["chromium"] == {"mach": (), "register": (RDV,), "lookup_re": (RDV,), "reads": (), "shm": ""}
+    out = build_profile([], [], [], DENY, extra=macos.EXTRA["chromium"])
+    i = out.index("(deny file-read* file-write*")
+    assert f'(allow mach-lookup (global-name-regex #"{RDV}"))' in out[:i] and f'(allow mach-register (global-name-regex #"{RDV}"))' in out[:i]
+
+
+@pytest.mark.parametrize("field", ["register", "lookup_re"])
+@pytest.mark.parametrize("rx", [
+    r"^[0-9]+$", r"^org\.\.[0-9]+$", r"^org\.[0-9]+$", r"^org\.[0-9]+\.x$", r"^org\.chromium\.[0-9]+[0-9]+$", r"^org\.chromium\.[0-9]*$",
+    r"^org\.chromium\.[0-9]$", r"^org\.chromium[0-9]+$", r"^org\.chromium\..+$", r"^org\.chromium\.[0-9]+", r"org\.chromium\.[0-9]+$",
+    r"^org$", r"^org\.chromium\.[a-z]+$", r"^com\.apple\.windowserver\.[0-9]+$", r"^com\.apple\.audio\.[0-9]+$",
+    r"^com\.apple\.securityd\.[0-9]+$", r"^com\.apple\.xpc\.launchd\.[0-9]+$", r"^com\.apple\.windowserver\.active$"])
+def test_regex_fields_refused(field, rx):
+    with pytest.raises(ValueError):
+        check_extra({field: (rx,)})
+
+
+def test_lookup_re_must_be_a_sequence():
+    with pytest.raises(ValueError):
+        check_extra({"lookup_re": RDV})
 
 
 async def test_unknown_rules_refused_and_known_ok(backend, paths):

@@ -39,12 +39,14 @@ def check_mach(names) -> None:
 check_mach(MACH_ALLOW)
 
 # G062-01: typed extra rule sets, filled only from probe results (P-BR1 chromium, P-MU1 deno) after a Gate 1 addendum.
-# mach: literal lookup names (check_mach); register: anchored exact regexes `^a\.b$` for mach-register; reads: paths
-# (_check_paths); shm: optional POSIX shm name prefix.
-EXTRA: dict[str, dict] = {"chromium": {"mach": (), "register": (), "reads": (), "shm": ""},
-                          "deno": {"mach": (), "register": (), "reads": (), "shm": ""}}
+# mach: literal lookup names (check_mach); register / lookup_re: anchored regexes `^a\.b$` or `^a\.b\.[0-9]+$` (pid suffix) for
+# mach-register / mach-lookup; reads: paths (_check_paths); shm: optional POSIX shm name prefix.
+_RDV = r"^org\.chromium\.Chromium\.MachPortRendezvousServer\.[0-9]+$"  # P-BR1: the only grant chrome-headless-shell needs
+EXTRA: dict[str, dict] = {"chromium": {"mach": (), "register": (_RDV,), "lookup_re": (_RDV,), "reads": (), "shm": ""},
+                          "deno": {"mach": (), "register": (), "lookup_re": (), "reads": (), "shm": ""}}
 _NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,128}$")
-_REG_RE = re.compile(r"^\^(?:[A-Za-z0-9_-]|\\\.)+\$$")
+# two or more literal labels, optionally one final `\.[0-9]+` pid token; nothing else
+_REG_RE = re.compile(r"^\^[A-Za-z0-9_-]+(?:\\\.[A-Za-z0-9_-]+)+(?:\\\.\[0-9\]\+)?\$$")
 _SHM_RE = re.compile(r"^[A-Za-z0-9_.-]{1,40}$")
 _OPS_OK = {"process-fork", "process-exec", "signal", "process-info*", "sysctl-read", "file-read-metadata", "mach-lookup", "mach-register",
            "file-read*", "file-write-data", "file-write*", "network-outbound", "ipc-posix-shm*"}
@@ -54,16 +56,17 @@ _DENY_MARK = "(deny file-read* file-write*"
 def check_extra(extra: dict | None) -> dict:
     """Typed fields only; unknown key, wrong type or a refused value raises ValueError. Returns a normalised dict."""
     e = dict(extra or {})
-    if not set(e) <= {"mach", "register", "reads", "shm"} or not all(isinstance(e.get(k, ()), (tuple, list)) for k in ("mach", "register", "reads")):
+    if not set(e) <= {"mach", "register", "lookup_re", "reads", "shm"} or not all(isinstance(e.get(k, ()), (tuple, list)) for k in ("mach", "register", "lookup_re", "reads")):
         raise ValueError("sandbox_extra_invalid")
-    mach, reg, reads = (tuple(e.get(k, ())) for k in ("mach", "register", "reads"))
+    mach, reg, lre, reads = (tuple(e.get(k, ())) for k in ("mach", "register", "lookup_re", "reads"))
     shm = e.get("shm", "")
-    if (not all(isinstance(x, str) for x in mach + reg + reads) or not isinstance(shm, str)
-            or not all(x.startswith("/") and not BAD_CHARS.search(x) for x in reads) or not all(_NAME_RE.match(x) for x in mach) or not all(_REG_RE.match(x) for x in reg)
-            or (shm and not _SHM_RE.match(shm))):
+    if (not all(isinstance(x, str) for x in mach + reg + lre + reads) or not isinstance(shm, str)
+            or not all(x.startswith("/") and not BAD_CHARS.search(x) for x in reads) or not all(_NAME_RE.match(x) for x in mach)
+            or not all(_REG_RE.match(x) for x in reg + lre) or (shm and not _SHM_RE.match(shm))):
         raise ValueError("sandbox_extra_invalid")
-    check_mach(mach + tuple(x[1:-1].replace("\\.", ".") for x in reg))
-    return {"mach": mach, "register": reg, "reads": reads, "shm": shm}
+    # the pid token becomes `*` so the two-way fnmatch against MACH_DENY covers every name the regex can match
+    check_mach(mach + tuple(x[1:-1].replace("\\.[0-9]+", ".*").replace("\\.", ".") for x in reg + lre))
+    return {"mach": mach, "register": reg, "lookup_re": lre, "reads": reads, "shm": shm}
 
 _TEMPLATE = """(version 1)
 (deny default)
@@ -149,6 +152,7 @@ def build_profile(read, write, ports, deny, *, mach=MACH_ALLOW, extra: dict | No
     net = "\n".join(f'(allow network-outbound (remote ip "localhost:{int(p)}"))' for p in ports)
     dn = "\n".join("  " + (f'(regex #"{p}")' if k == "regex" else _lit(k, p)) for k, p in deny)
     xm = "".join(f'(allow mach-lookup (global-name "{m}"))\n' for m in x["mach"])
+    xm += "".join(f'(allow mach-lookup (global-name-regex #"{r}"))\n' for r in x["lookup_re"])
     xm += "".join(f'(allow mach-register (global-name-regex #"{r}"))\n' for r in x["register"])
     xm += f'(allow ipc-posix-shm* (ipc-posix-name-prefix "{x["shm"]}"))\n' if x["shm"] else ""
     out = _TEMPLATE.format(MACH="\n".join(f'  (global-name "{m}")' for m in mach), XMACH=xm, READ=rd, WRITE_RULE=wr, NET=net, DENY=dn)
