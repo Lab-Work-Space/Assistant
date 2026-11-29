@@ -1,0 +1,4 @@
+# Owner list of company domains (security_site allowlist; analysis_security lookalike checks). Empty = security_site refuses every call.
+# Unknown keys, single-label entries and public suffixes (co.th, co.uk, ...) are refused at load.
+domains = []
+dkim_selectors = ["google", "selector1", "selector2", "default", "k1", "mail"]
