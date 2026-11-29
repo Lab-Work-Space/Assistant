@@ -668,7 +668,8 @@ when = { arg = "fileUrl", present = true }
 class = "blocked"
 
 [tools.insert_doc_image]
-class = "write"
+# blocked: the live schema takes an image URL/path argument that cannot be stripped safely (fail-closed); never offered to agents
+class = "blocked"
 tool_sha256 = "22effa204ab3ec211cd8e2da7769bc629dbc8b3b51bdebe1dc9a528f04953b6f"
 scope = { kind = "google_drive", arg = "document_id" }
 strip = ["user_google_email", "file_path", "file_url", "fileUrl"]

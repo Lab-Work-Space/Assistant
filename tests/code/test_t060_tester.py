@@ -3,6 +3,7 @@
 Reuses the backend fixtures (real SQLite, real file:// git remote, fake gateway/jobs/sinks) but asserts on its own. Offline only.
 """
 import asyncio
+from pathlib import Path
 import json
 import logging
 import os
@@ -91,7 +92,7 @@ async def test_p20_tracked_ai_dir_in_repo_does_not_make_every_task_fail(e, remot
     seed = str(tmp_path / "seed2")
     sh("clone", "-q", remote, seed)
     os.makedirs(seed + "/.ai")
-    open(seed + "/.ai/notes.md", "w").write("team notes\n")
+    Path(seed + "/.ai/notes.md").write_text("team notes\n")
     sh("add", ".", cwd=seed)
     sh("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "ai dir", cwd=seed)
     sh("push", "-q", "origin", "main", cwd=seed)
@@ -114,7 +115,7 @@ def test_t1_injection_in_goal_conventions_review_stays_wrapped():
 
 
 def test_t1_worker_options_load_no_repo_settings():
-    src = open(CT.WORKER_MAIN).read()
+    src = Path(CT.WORKER_MAIN).read_text()
     assert "setting_sources=[]" in src and "strict_mcp_config=True" in src and "mcp_servers={}" in src and 'permission_mode="dontAsk"' in src
 
 
@@ -128,7 +129,7 @@ async def test_t2_token_never_in_argv_env_config_logs_db_pr_thread(e, remote, mo
         seen["env"].append(dict(kw.get("env") or {}))
         for a in argv:
             if isinstance(a, str) and "credential.helper=store --file=" in a:
-                seen["cred"].append(open(a.split("--file=")[1]).read())  # positive control: the token IS in the file while git runs
+                seen["cred"].append(Path(a.split("--file=")[1]).read_text())  # positive control: the token IS in the file while git runs
         return await real(*argv, **kw)
     monkeypatch.setattr(G.asyncio, "create_subprocess_exec", spy)
     caplog.set_level(logging.DEBUG)
@@ -144,10 +145,10 @@ async def test_t2_token_never_in_argv_env_config_logs_db_pr_thread(e, remote, mo
     for dp, _, fs in os.walk(p.git):
         for f in fs:
             if dp.endswith(".git") and f in ("config", "HEAD", "packed-refs", "FETCH_HEAD", "exclude") or "logs" in dp:
-                blob += open(os.path.join(dp, f), errors="replace").read()
+                blob += Path(os.path.join(dp, f)).read_text(errors="replace")
     for dp, _, fs in os.walk(p.wt):
         for f in fs:
-            blob += open(os.path.join(dp, f), errors="replace").read()
+            blob += Path(os.path.join(dp, f)).read_text(errors="replace")
     for t in ("code_tasks", "audit_log", "jobs"):
         blob += json.dumps([dict(x) for x in await e.db.fetch(f"SELECT * FROM {t}")], default=str)
     assert caplog.text, "log capture must not be empty (vacuous-pass guard)"
@@ -160,10 +161,10 @@ async def test_t2_token_never_in_argv_env_config_logs_db_pr_thread(e, remote, mo
 
 def test_t2_job_kind_env_has_no_github_token(e=None):
     import core.code.ext as X
-    src = open(X.__file__).read()
+    src = Path(X.__file__).read_text()
     assert 'env_pick=("ARTIFACT_WORKER_ANTHROPIC_KEY", "ANTHROPIC_API_KEY")' in src and "MCP_GITHUB_TOKEN" not in src
     assert "env_secrets" not in src
-    assert "MCP_GITHUB_TOKEN" not in open(CT.__file__).read()
+    assert "MCP_GITHUB_TOKEN" not in Path(CT.__file__).read_text()
 
 
 async def test_t2_clone_with_token_in_config_is_refused_and_removed(remote, tmp_path, monkeypatch):
@@ -265,7 +266,7 @@ def ws_noci(tmp_path, monkeypatch):
     bare, seed = str(tmp_path / "remote.git"), str(tmp_path / "seed")
     sh("init", "--bare", "-b", "main", bare)
     sh("init", "-b", "main", seed)
-    open(seed + "/a.txt", "w").write("one\n")
+    Path(seed + "/a.txt").write_text("one\n")
     sh("add", ".", cwd=seed)
     sh("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init", cwd=seed)
     sh("push", bare, "main", cwd=seed)
@@ -335,7 +336,7 @@ async def test_t7_hostile_remote_checkout_does_not_execute_or_write_git_dir(remo
         pass
     p = W.paths("CT-DEV-0001")
     if os.path.isdir(p.git):
-        assert "fsmonitor" not in open(p.git + "/config").read()
+        assert "fsmonitor" not in Path(p.git + "/config").read_text()
         await G.switch_new("CT-DEV-0001", "ai/ct-dev-0001-x")
         await G._local("CT-DEV-0001", ["status", "--porcelain=v1", "-z", "--untracked-files=all"])
     assert not sentinel.exists()
@@ -345,12 +346,12 @@ def test_t7_hostile_worker_output_does_not_execute(ws, tmp_path):
     sentinel = tmp_path / "PWNED2"
 
     def w(x):
-        open(x.src + "/.gitattributes", "w").write("* filter=evil diff=evil text=auto\n*.dat export-ignore\n")
-        open(x.src + "/f.dat", "w").write("x\n")
+        Path(x.src + "/.gitattributes").write_text("* filter=evil diff=evil text=auto\n*.dat export-ignore\n")
+        Path(x.src + "/f.dat").write_text("x\n")
         os.makedirs(x.src + "/sub/.git", exist_ok=True)
-        open(x.src + "/sub/.git/config", "w").write(f"[core]\n\tfsmonitor = touch {sentinel}\n[filter \"evil\"]\n\tclean = touch {sentinel}\n")
-        open(x.src + "/sub/.git/HEAD", "w").write("ref: refs/heads/x\n")
-        open(x.src + "/sub/g.txt", "w").write("y\n")
+        Path(x.src + "/sub/.git/config").write_text(f"[core]\n\tfsmonitor = touch {sentinel}\n[filter \"evil\"]\n\tclean = touch {sentinel}\n")
+        Path(x.src + "/sub/.git/HEAD").write_text("ref: refs/heads/x\n")
+        Path(x.src + "/sub/g.txt").write_text("y\n")
         os.makedirs(x.src + "/.git-hooks-like", exist_ok=True)
         return {"ok": True}
     r, _ = go(tmp_path, w)
@@ -418,7 +419,7 @@ async def test_p_ct9_depth1_clone_nondepth_fetch_is_ancestor_ff_and_negative_con
     p = W.paths(code)
     assert sh("--git-dir=" + p.git, "rev-parse", "--is-shallow-repository").strip() == "true"
     await G.switch_new(code, br)
-    open(p.wt + "/w.txt", "w").write("w\n")
+    Path(p.wt + "/w.txt").write_text("w\n")
     await G.add_all_except_ai(code)
     sha = await G.commit(code, "Tek (AI)", "b@users.noreply.github.com", "t\n")
     row = dict(code=code, owner="o", repo="r", branch=br, head_sha=sha, default_branch="main")
@@ -461,7 +462,7 @@ async def test_restart_in_shipping_keeps_the_needs_human_attention_flags_in_the_
     await e.req()
 
     def w(x):
-        open(x.src + "/package.json", "w").write('{"scripts":{"postinstall":"x"}}\n')
+        Path(x.src + "/package.json").write_text('{"scripts":{"postinstall":"x"}}\n')
         return writer("n.txt")(x)
     kind, pl, *_ = e.jobs.q[0]
     from core.jobs.kinds.code_task import acode
@@ -490,11 +491,11 @@ async def test_restart_in_shipping_with_large_summary_keeps_flags_and_a_bounded_
     await e.req()
 
     def w(x):
-        open(x.src + "/package.json", "w").write('{"scripts":{"postinstall":"x"}}\n')
-        open(x.src + "/n.txt", "w").write("n\n")
+        Path(x.src + "/package.json").write_text('{"scripts":{"postinstall":"x"}}\n')
+        Path(x.src + "/n.txt").write_text("n\n")
         os.makedirs(x.src + "/.ai", exist_ok=True)
-        open(x.src + "/.ai/summary.md", "w").write("title: Big one\ntest_command: pytest\ntest_result: passed\n\n" + ("\u00e9\"q" * big))
-        open(x.src + "/.ai/test-output.txt", "w").write("T" * 16000)
+        Path(x.src + "/.ai/summary.md").write_text("title: Big one\ntest_command: pytest\ntest_result: passed\n\n" + ("\u00e9\"q" * big))
+        Path(x.src + "/.ai/test-output.txt").write_text("T" * 16000)
         return {"ok": True}
     kind, pl, *_ = e.jobs.q[0]
     from core.jobs.kinds.code_task import acode

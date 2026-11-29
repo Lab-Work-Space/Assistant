@@ -67,6 +67,7 @@ def origin():
     threading.Thread(target=s.serve_forever, daemon=True).start()
     yield s.server_address[1]
     s.shutdown()
+    s.server_close()
 
 
 def go(origin, path, tmp_path, token="T", answers=("93.184.216.34",), **cfg):

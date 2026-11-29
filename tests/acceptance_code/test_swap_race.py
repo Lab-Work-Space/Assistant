@@ -1,6 +1,7 @@
 """G2T060-01 race: a setsid survivor of the sandboxed worker keeps flipping <CODE>/src <-> a symlink to a host dir while the job's host phase
 (and the bot's follow-up git) run. Bounded: 50 rounds, must be 0 wins (no host file staged, nothing written outside the workspace)."""
 import asyncio
+from pathlib import Path
 import os
 import subprocess
 from types import SimpleNamespace
@@ -33,7 +34,7 @@ async def test_survivor_flipping_src_never_wins_against_host_git(env, worker_run
             r = await worker_run([os.path.join(VENV, "bin", "python"), "-I", "-c", launcher])
             assert "LAUNCHED" in r.out, r
             await asyncio.sleep(0.5)
-            open(x.src + "/feature.txt", "w").write("real work\n")
+            Path(x.src + "/feature.txt").write_text("real work\n")
             return {"ok": True}
         be = SimpleNamespace(paths=SimpleNamespace(data_dir=env.paths.data_dir))
         res = await CT.acode(_pl(env), lambda m: None, worker=w, env={}, backend=be)
@@ -55,4 +56,4 @@ async def test_survivor_flipping_src_never_wins_against_host_git(env, worker_run
     finally:
         subprocess.run(["pkill", "-f", "G2RACE_SURVIVOR"], check=False)
     assert wins == [], wins
-    assert os.path.exists(errs) and "1" in open(errs).read(), "the survivor must have been running and refused (EPERM)"
+    assert os.path.exists(errs) and "1" in Path(errs).read_text(), "the survivor must have been running and refused (EPERM)"

@@ -1,5 +1,6 @@
 """Real sandbox-exec children (marker `sandbox`): AT-S1..S6, S10, S11, G050-01 group kill. Temp files only; no network beyond localhost."""
 import asyncio
+from pathlib import Path
 import os
 import shutil
 import signal
@@ -13,7 +14,7 @@ import pytest
 from core.sandbox import SandboxSpec
 from tests.sandbox.conftest import BASE_ENV, PY, run_py, spawn
 
-pytestmark = [pytest.mark.sandbox, pytest.mark.asyncio]
+pytestmark = pytest.mark.sandbox
 
 PROBE = """
 import json, os
@@ -54,7 +55,7 @@ async def test_s1_env_regex_beats_an_explicit_read_allow(backend, paths, run_dir
 async def test_s1_other_mcp_service_denied_own_allowed(backend, paths, run_dir):
     for n in ("t", "other"):
         os.makedirs(f"{paths.data_dir}/mcp/{n}")
-        open(f"{paths.data_dir}/mcp/{n}/f", "w").write("x")
+        Path(f"{paths.data_dir}/mcp/{n}/f").write_text("x")
     t = {"own": f"{paths.data_dir}/mcp/t/f", "other": f"{paths.data_dir}/mcp/other/f"}
     rc, r, err = await run_py(backend, SandboxSpec("t", (paths.data_dir + "/mcp",), (run_dir,)), targets_code(t))
     assert r == {"own": "ok", "other": "denied"}, err

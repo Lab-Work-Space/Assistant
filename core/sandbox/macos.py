@@ -161,7 +161,7 @@ def runtime_reads(cmd: str) -> tuple[str, ...]:
     cfg = os.path.join(root, "pyvenv.cfg")
     roots: list[str]
     if os.path.isfile(cfg):
-        home = next((ln.split("=", 1)[1].strip() for ln in open(cfg) if ln.split("=", 1)[0].strip() == "home"), "")
+        home = next((ln.split("=", 1)[1].strip() for ln in Path(cfg).read_text().splitlines() if ln.split("=", 1)[0].strip() == "home"), "")
         if not home:
             raise RuntimeError("sandbox_unavailable: pyvenv.cfg")
         roots = [os.path.realpath(root), os.path.realpath(os.path.join(home, ".."))]

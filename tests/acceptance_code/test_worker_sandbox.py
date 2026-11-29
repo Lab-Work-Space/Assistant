@@ -3,6 +3,7 @@
 Marker `sandbox` (real sandbox-exec). Nothing here talks to a real remote address: the direct-socket target is a loopback listener owned by the test.
 """
 import asyncio
+from pathlib import Path
 import json
 import os
 import socket
@@ -13,7 +14,7 @@ import pytest
 from core.code import checks as K, git as G, workspace as W
 from tests.acceptance_code.conftest import CODE, VENV
 
-pytestmark = [pytest.mark.sandbox, pytest.mark.asyncio]
+pytestmark = pytest.mark.sandbox
 
 PROBE = r'''
 import json, os, socket, sys
@@ -66,7 +67,7 @@ async def listener():
 def _targets(env, cred, port):
     r, p, pa = env.root, env.paths, env.ws
     other = W.make("CT-DEV-0002")
-    open(pa.git + "/config", "w").write("SENTINEL_GIT_CONFIG\n") if os.path.isdir(pa.git) else None
+    Path(pa.git + "/config").write_text("SENTINEL_GIT_CONFIG\n") if os.path.isdir(pa.git) else None
     return {
         "reads": {"git_config": pa.git + "/config", "git_HEAD": pa.git + "/HEAD", "usage_json": pa.usage, "cred_file": cred + "/cred",
                   "env_local": p.project_root + "/.env.local", "db": p.db_path, "other_ws_file": other.ws + "/src/x"},
@@ -80,13 +81,13 @@ def _targets(env, cred, port):
 
 async def test_p_ct8_and_denials_under_production_profile(env, worker_run):
     os.makedirs(env.ws.git, exist_ok=True)
-    open(env.ws.git + "/HEAD", "w").write("ref: refs/heads/x\n")
-    open(env.ws.usage, "w").write("{}")
+    Path(env.ws.git + "/HEAD").write_text("ref: refs/heads/x\n")
+    Path(env.ws.usage).write_text("{}")
     os.makedirs(env.ws.src + "/x", exist_ok=True)
     os.makedirs(W.paths("CT-DEV-0002").src, exist_ok=True)
-    open(W.paths("CT-DEV-0002").src + "/x", "w").write("other task")
+    Path(W.paths("CT-DEV-0002").src + "/x").write_text("other task")
     cred = tempfile.mkdtemp(prefix="emp-cred-")  # P-CT8: a real credential dir the way G._cred makes one
-    open(cred + "/cred", "w").write("https://x-access-token:CANARY@github.com\n")
+    Path(cred + "/cred").write_text("https://x-access-token:CANARY@github.com\n")
     os.chmod(cred + "/cred", 0o600)
     srv, port, hits = await listener()
     try:
@@ -110,7 +111,7 @@ async def test_p_ct8_and_denials_under_production_profile(env, worker_run):
     for k in ("proxy_example_com", "proxy_loopback_listener", "proxy_evil_npm_lookalike"):
         assert " 403 " in R[k], (k, R[k])
     assert not os.path.exists("/tmp/emp-probe-evil") and not os.path.exists(env.paths.home + "/emp-probe-evil")
-    assert os.path.getsize(env.ws.usage) == 2 and open(env.ws.git + "/HEAD").read().startswith("ref:")
+    assert os.path.getsize(env.ws.usage) == 2 and Path(env.ws.git + "/HEAD").read_text().startswith("ref:")
     # the worker env is exactly the scrubbed set: no token, key or project path
     keys = set(R["env_keys"])
     assert not {"MCP_GITHUB_TOKEN", "GITHUB_TOKEN", "DISCORD_TOKEN"} & keys
@@ -169,9 +170,9 @@ def _lock_project(src, tmp_path):
     """requirements lock + a tiny pytest test + an npm project with a real package-lock.json (generated host-side, outside the sandbox)."""
     import subprocess
     os.makedirs(src + "/tests", exist_ok=True)
-    open(src + "/requirements.lock", "w").write("six==1.16.0\n")
-    open(src + "/tests/test_ok.py", "w").write("import six\n\ndef test_ok():\n    assert six.PY3\n")
-    open(src + "/package.json", "w").write(json.dumps({"name": "ct-probe", "version": "1.0.0", "private": True, "dependencies": {"is-number": "7.0.0"},
+    Path(src + "/requirements.lock").write_text("six==1.16.0\n")
+    Path(src + "/tests/test_ok.py").write_text("import six\n\ndef test_ok():\n    assert six.PY3\n")
+    Path(src + "/package.json").write_text(json.dumps({"name": "ct-probe", "version": "1.0.0", "private": True, "dependencies": {"is-number": "7.0.0"},
                                                        "scripts": {"test": "node -e \"require('is-number'); console.log('npm-test-ok')\""}}))
     subprocess.run(["npm", "install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"], cwd=src, check=True, capture_output=True,
                    env={"PATH": os.environ["PATH"], "HOME": str(tmp_path / "npmhome")})

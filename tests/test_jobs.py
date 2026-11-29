@@ -1,5 +1,6 @@
 """Jobs repo + runner against a temp SQLite file (spec 11.14)."""
 import asyncio
+from pathlib import Path
 import os
 import types
 
@@ -86,7 +87,7 @@ async def test_cwd_not_project_root_and_env_scrubbed(runner, pool, tmp_path, mon
     assert "DATABASE_PATH" not in env and "DISCORD_BOT_TOKEN" not in env and env["PYTHONPATH"] == str(PROJECT_ROOT)
     import core.jobs.kinds as kinds_pkg
     mod = os.path.join(os.path.dirname(kinds_pkg.__file__), "selftest_probe.py")
-    open(mod, "w").write("import os\ndef run(p, progress):\n    return {'cwd': os.getcwd(), 'db': 'DATABASE_PATH' in os.environ, 'tok': 'DISCORD_BOT_TOKEN' in os.environ}\n")
+    Path(mod).write_text("import os\ndef run(p, progress):\n    return {'cwd': os.getcwd(), 'db': 'DATABASE_PATH' in os.environ, 'tok': 'DISCORD_BOT_TOKEN' in os.environ}\n")
     try:
         runner.register_kind(JobKind("selftest_probe", 30))
         row = await runner.wait(await runner.enqueue("selftest_probe", {}, "t"), 20)
@@ -101,7 +102,7 @@ async def test_cwd_not_project_root_and_env_scrubbed(runner, pool, tmp_path, mon
 async def test_no_stderr_or_free_text_persisted(runner, pool, caplog):
     import core.jobs.kinds as kinds_pkg
     mod = os.path.join(os.path.dirname(kinds_pkg.__file__), "selftest_leak.py")
-    open(mod, "w").write("import sys\ndef run(p, progress):\n    sys.stderr.write('SECRET-STDERR-TEXT')\n    raise ValueError('SECRET-MSG-TEXT')\n")
+    Path(mod).write_text("import sys\ndef run(p, progress):\n    sys.stderr.write('SECRET-STDERR-TEXT')\n    raise ValueError('SECRET-MSG-TEXT')\n")
     caplog.set_level("DEBUG")
     try:
         runner.register_kind(JobKind("selftest_leak", 30))
@@ -116,7 +117,7 @@ async def test_no_stderr_or_free_text_persisted(runner, pool, caplog):
 async def test_output_cap(pool):
     import core.jobs.kinds as kinds_pkg
     mod = os.path.join(os.path.dirname(kinds_pkg.__file__), "selftest_big.py")
-    open(mod, "w").write("def run(p, progress):\n    return {'x': 'a' * 100000}\n")
+    Path(mod).write_text("def run(p, progress):\n    return {'x': 'a' * 100000}\n")
     r = PgJobRunner(pool, cfg(job_output_cap_bytes=1000))
     r.register_kind(JobKind("selftest_big", 30))
     await r.start()

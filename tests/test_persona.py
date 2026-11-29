@@ -1,4 +1,5 @@
 import logging
+from pathlib import Path
 
 import pytest
 
@@ -50,7 +51,7 @@ def test_real_praw_fixture_loads_after_task020_edits(root, tmp_path):
     # Praw.md today lacks id/aliases (TASK-020); refused with ERROR, then default_agent_missing aborts
     d = root / "assistant"
     d.mkdir()
-    d.joinpath("Praw.md").write_text(open("prompts/assistant/Praw.md", encoding="utf-8").read(), encoding="utf-8")
+    d.joinpath("Praw.md").write_text(Path("prompts/assistant/Praw.md").read_text(encoding="utf-8"), encoding="utf-8")
     with pytest.raises(PersonaError, match="default_agent_missing"):
         load(root)
 

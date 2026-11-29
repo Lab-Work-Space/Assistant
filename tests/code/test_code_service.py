@@ -1,5 +1,6 @@
 """TASK-060-15/16: CodeService against real SQLite, settings and a real file:// git remote; fake gateway, backend, jobs, sinks."""
 import asyncio
+from pathlib import Path
 import json
 import os
 import subprocess
@@ -89,19 +90,19 @@ def sh(*a, cwd=None):
 
 
 def good_worker(x):
-    open(x.src + "/new.txt", "w").write("hello\n")
+    Path(x.src + "/new.txt").write_text("hello\n")
     os.makedirs(x.src + "/.ai", exist_ok=True)
-    open(x.src + "/.ai/summary.md", "w").write("title: Add new file\ntest_command: pytest\ntest_result: passed\n\n- added new.txt\n")
-    open(x.src + "/.ai/test-output.txt", "w").write("1 passed\n")
+    Path(x.src + "/.ai/summary.md").write_text("title: Add new file\ntest_command: pytest\ntest_result: passed\n\n- added new.txt\n")
+    Path(x.src + "/.ai/test-output.txt").write_text("1 passed\n")
     return {"ok": True}
 
 
 def writer(path, data="x\n", title="Change"):
     def w(x):
         os.makedirs(os.path.dirname(x.src + "/" + path), exist_ok=True)
-        open(x.src + "/" + path, "w").write(data)
+        Path(x.src + "/" + path).write_text(data)
         os.makedirs(x.src + "/.ai", exist_ok=True)
-        open(x.src + "/.ai/summary.md", "w").write(f"title: {title}\ntest_command: none\ntest_result: not_found\n\nbody\n")
+        Path(x.src + "/.ai/summary.md").write_text(f"title: {title}\ntest_command: none\ntest_result: not_found\n\nbody\n")
         return {"ok": True}
     return w
 
@@ -111,7 +112,7 @@ def remote(tmp_path, monkeypatch):
     bare, seed = str(tmp_path / "remote.git"), str(tmp_path / "seed")
     sh("init", "--bare", "-b", "main", bare)
     sh("init", "-b", "main", seed)
-    open(seed + "/a.txt", "w").write("one\n")
+    Path(seed + "/a.txt").write_text("one\n")
     sh("add", ".", cwd=seed)
     sh("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init", cwd=seed)
     sh("push", bare, "main", cwd=seed)
@@ -199,7 +200,7 @@ async def test_new_task_to_open_with_pr(e, remote):
     assert "Tek (AI) <bot@users.noreply.github.com>" in msg and "Code-Task: CT-DEV-0001" in msg and "Requested-By: tek" in msg
     assert not os.path.exists(sh("--git-dir=" + remote, "ls-tree", "-r", "--name-only", row["branch"]).replace("\n", "") + "x/.ai")
     assert ".ai" not in sh("--git-dir=" + remote, "ls-tree", "-r", "--name-only", row["branch"])
-    cfg = open(W.paths("CT-DEV-0001").git + "/config").read()
+    cfg = Path(W.paths("CT-DEV-0001").git + "/config").read_text()
     assert TOKEN not in cfg
 
 
@@ -287,7 +288,7 @@ def human_commit(remote, tmp_path, branch, name="h.txt", reset_to=None):
     sh("checkout", "-q", branch, cwd=d)
     if reset_to:
         sh("reset", "-q", "--hard", reset_to, cwd=d)
-    open(d + "/" + name, "w").write("human\n")
+    Path(d + "/" + name).write_text("human\n")
     sh("add", ".", cwd=d)
     sh("-c", "user.name=h", "-c", "user.email=h@h", "commit", "-qm", "human", cwd=d)
     sh("push", "-q", "-f", "origin", branch, cwd=d)
@@ -302,7 +303,7 @@ async def opened(e):
 async def test_follow_up_recreates_src_fast_forwards_and_filters_review(e, remote, tmp_path):
     row = await opened(e)
     ws = W.paths("CT-DEV-0001")
-    open(ws.wt + "/junk", "w").write("worker output")
+    Path(ws.wt + "/junk").write_text("worker output")
     human_commit(remote, tmp_path, row["branch"])
     c = lambda body, a=None, t="1": {"body": body, "created_at": t, **({"author_association": a} if a else {})}
     e.gw.resp[("pull_request_read", "get_review_comments")] = ToolResult(

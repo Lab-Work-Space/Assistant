@@ -1,5 +1,6 @@
 """TASK-061 wave 4: cmd (real macOS sandbox for the run paths)."""
 import hashlib
+from pathlib import Path
 import os
 
 import pytest
@@ -26,7 +27,7 @@ def S(tmp_path, monkeypatch):
     workspace.root(tmp_path / "data")
     wt = workspace.paths("CT-DEV-0001").wt
     os.makedirs(wt)
-    open(wt + "/f.txt", "w").write("tree-content")
+    Path(wt + "/f.txt").write_text("tree-content")
     return svc, ctx, wt
 
 

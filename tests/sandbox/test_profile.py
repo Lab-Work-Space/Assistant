@@ -11,7 +11,6 @@ from core.sandbox import macos
 from core.sandbox.linux import LinuxBackend
 from core.sandbox.macos import build_profile, check_mach, runtime_reads
 
-pytestmark = pytest.mark.asyncio
 
 
 def spec(paths, **kw):

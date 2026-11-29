@@ -1,4 +1,5 @@
 import asyncio
+from pathlib import Path
 import glob
 import os
 import re
@@ -150,7 +151,7 @@ async def test_every_listener_calls_gate_first(tmp_path):
 def test_only_one_add_listener_call_site():
     hits = []
     for f in glob.glob("core/discord/*.py"):
-        for ln in open(f):
+        for ln in Path(f).read_text().splitlines(True):
             if re.search(r"add_listener\(|\.listen\(|@\w+\.event|\.event\(", ln) and "app.listen" not in ln:
                 hits.append((f, ln.strip()))
     assert len(hits) == 2, hits  # client.listen() and client._ungated() only

@@ -1,6 +1,7 @@
 """artifact_build with a fake worker (spec 7 pipeline tests). Candidate copy, tests and the MCP listing run in the REAL macOS
 sandbox; the live pip/npm install and the live OSV query are replaced (no network)."""
 import asyncio
+from pathlib import Path
 import json
 import os
 import shutil
@@ -87,7 +88,7 @@ def test_ready_tool(P):
     assert r["content_sha256"] == tree_sha256(cand)
     assert [c["id"] for c in r["checks"]] == ["static", "C18", "C12", "C13"] and all(c["ok"] for c in r["checks"])
     assert r["manifest"]["name"] == "demo" and r["usage"] == B.ZERO
-    rv = open(r["review_path"]).read()
+    rv = Path(r["review_path"]).read_text()
     assert r["content_sha256"] in rv and "main.py" in rv and oct(os.stat(r["review_path"]).st_mode & 0o777) == "0o600"
     assert P.seen == ["preparing", "building", "checking", "installing", "testing", "done"]
     assert len(json.dumps(r)) < 64_000
@@ -159,7 +160,7 @@ def test_deps_listed_on_card_and_in_review(P, monkeypatch):
     monkeypatch.setattr(B, "install_job", lambda *a: None)
     r = go(P, lambda o: tool_tree(o, extra=LOCK))
     assert r["deps"] == {"python": 1, "npm": 0, "names": ["requests==2.0.0"], "more": 0} and "OSV checked 1" in r["osv"]
-    assert "requests==2.0.0" in open(r["review_path"]).read()
+    assert "requests==2.0.0" in Path(r["review_path"]).read_text()
 
 
 def test_install_failure_token(P, monkeypatch):
@@ -356,7 +357,7 @@ def test_plugin_parts(P):
     r = go(P, plugin_tree, "plugin")
     assert r["status"] == "ready", r
     assert set(r["part_manifests"]) == {"sk", "tl"}
-    assert "## Part hashes" in open(r["review_path"]).read()
+    assert "## Part hashes" in Path(r["review_path"]).read_text()
     r = go(P, lambda o: plugin_tree(o, True), "plugin")
     assert r["error"] == "part_failed:tl:tests_failed"
 
@@ -408,7 +409,7 @@ async def test_b1_race_never_copies_outside_bytes(P, tmp_path):
             outcomes.add(r.rc)
             for d, _, fs in os.walk(cand):
                 for f in fs:
-                    assert b"OUTSIDE-SENTINEL" not in open(os.path.join(d, f), "rb").read()
+                    assert b"OUTSIDE-SENTINEL" not in Path(os.path.join(d, f)).read_bytes()
             shutil.rmtree(cand)
     finally:
         flip.kill()

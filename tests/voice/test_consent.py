@@ -1,4 +1,5 @@
 import asyncio
+from pathlib import Path
 import os
 from types import SimpleNamespace as NS
 
@@ -140,7 +141,7 @@ async def test_notice_post_failure_means_capture_never_starts(w, db):
 
 
 async def test_consent_gap_refuses_and_posts_reask_with_binding_buttons(w, db, tmp_path):
-    open(tmp_path / "data" / "consent_gap", "w").close()
+    Path(tmp_path / "data" / "consent_gap").touch()
     assert await w.mgr.record_start(w.mem[U1]) == "consent_gap"
     assert w.vc.sink is None and w.mgr.session is None
     assert f"voice.consent_gap channel={w.vch.id}" in w.admin

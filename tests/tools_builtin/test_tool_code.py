@@ -1,5 +1,6 @@
 """TASK-061 wave 4: analysis_code (workspace via real child, GitHub via a fake gateway)."""
 import json
+from pathlib import Path
 import os
 import subprocess
 import sys
@@ -43,10 +44,10 @@ def setup(tmp_path):
     wt = workspace.paths("CT-DEV-0001").wt
     os.makedirs(wt + "/sub")
     os.makedirs(wt + "/.git")
-    open(wt + "/a.py", "w").write("x = 1\nHello World\nz\n")
-    open(wt + "/sub/b.txt", "w").write("hello again\n")
-    open(wt + "/bin.dat", "wb").write(b"\0\0hello")
-    open(wt + "/.git/cfg", "w").write("hello")
+    Path(wt + "/a.py").write_text("x = 1\nHello World\nz\n")
+    Path(wt + "/sub/b.txt").write_text("hello again\n")
+    Path(wt + "/bin.dat").write_bytes(b"\0\0hello")
+    Path(wt + "/.git/cfg").write_text("hello")
     os.symlink("/etc", wt + "/lnk")
     return svc, ctx, wt
 

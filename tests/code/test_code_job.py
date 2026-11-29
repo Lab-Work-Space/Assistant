@@ -1,5 +1,6 @@
 """TASK-060-14: job kind code_task against a real git workspace (file:// seam); fake worker and backend. No network, no token."""
 import asyncio
+from pathlib import Path
 import json
 import os
 import subprocess
@@ -31,7 +32,7 @@ def ws(tmp_path, monkeypatch):
     sh("init", "-b", "main", seed)
     for f, t in {"a.txt": "one\n", ".github/workflows/ci.yml": "on: push\n", "AGENTS.md": "run make test\n", "package.json": "{}\n"}.items():
         os.makedirs(os.path.dirname(f"{seed}/{f}"), exist_ok=True)
-        open(f"{seed}/{f}", "w").write(t)
+        Path(f"{seed}/{f}").write_text(t)
     sh("add", ".", cwd=seed)
     sh("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init", cwd=seed)
     sh("push", bare, "main", cwd=seed)
@@ -60,7 +61,7 @@ def go(tmp_path, worker, env=None, **kw):
 def put(rel, data="x\n"):
     def w(x):
         os.makedirs(os.path.dirname(x.src + "/" + rel), exist_ok=True)
-        open(x.src + "/" + rel, "w").write(data)
+        Path(x.src + "/" + rel).write_text(data)
         return {"ok": True}
     return w
 
@@ -69,13 +70,13 @@ def test_committed_result_shape_and_progress(ws, tmp_path):
     def worker(x):
         assert not os.path.exists(x.src + "/.ai") and not os.path.exists(ws.usage)  # stale state removed before the worker
         os.makedirs(x.src + "/.ai")
-        open(x.src + "/.ai/summary.md", "w").write("title: Fix the bug\ntest_command: make test\ntest_result: passed\n\n- fixed\n")
-        open(x.src + "/.ai/test-output.txt", "w").write("ok\n")
-        open(x.src + "/a.txt", "w").write("two\n")
+        Path(x.src + "/.ai/summary.md").write_text("title: Fix the bug\ntest_command: make test\ntest_result: passed\n\n- fixed\n")
+        Path(x.src + "/.ai/test-output.txt").write_text("ok\n")
+        Path(x.src + "/a.txt").write_text("two\n")
         return {"ok": True}
     os.makedirs(ws.src + "/.ai")
-    open(ws.src + "/.ai/old", "w").write("stale")
-    open(ws.usage, "w").write("{}")
+    Path(ws.src + "/.ai/old").write_text("stale")
+    Path(ws.usage).write_text("{}")
     r, seen = go(tmp_path, worker)
     assert seen == ["preparing", "working", "checking", "committing", "done"]
     assert r["status"] == "committed" and r["error"] is None and len(r["head_sha"]) == 40 and r["files"] == 1
@@ -88,9 +89,9 @@ def test_committed_result_shape_and_progress(ws, tmp_path):
 
 def test_title_falls_back_to_goal_and_flags(ws, tmp_path):
     def worker(x):
-        open(x.src + "/AGENTS.md", "w").write("changed\n")
-        open(x.src + "/package.json", "w").write('{"a":1}\n')
-        open(x.src + "/.npmrc", "w").write("registry=x\n")
+        Path(x.src + "/AGENTS.md").write_text("changed\n")
+        Path(x.src + "/package.json").write_text('{"a":1}\n')
+        Path(x.src + "/.npmrc").write_text("registry=x\n")
         return {"ok": True}
     r, _ = go(tmp_path, worker, goal="Fix the bug please\nsecond line")
     assert r["status"] == "committed" and r["summary"]["title"] == "Fix the bug please" and r["summary"]["test_result"] == "unknown"
@@ -104,12 +105,12 @@ def _del_ci(x):
 
 def _nested(x):
     sh("init", "-q", x.src + "/sub")  # an embedded repo: status lists `sub/`, walk_git finds the .git
-    open(x.src + "/sub/f", "w").write("x")
+    Path(x.src + "/sub/f").write_text("x")
     return {"ok": True}
 
 
 def _hard(x):
-    open(x.src + "/h1", "w").write("x")
+    Path(x.src + "/h1").write_text("x")
     os.link(x.src + "/h1", x.src + "/h2")
     return {"ok": True}
 
@@ -117,7 +118,7 @@ def _hard(x):
 def _many(x):
     os.makedirs(x.src + "/m")
     for i in range(301):
-        open(f"{x.src}/m/{i}", "w").write("x")
+        Path(f"{x.src}/m/{i}").write_text("x")
     return {"ok": True}
 
 
@@ -172,7 +173,7 @@ def test_real_worker_request_spec_and_env(ws, tmp_path, monkeypatch):
 
     async def fake_sh(be, spec, cmd, args, env, **kw):
         seen.update(spec=spec, cmd=cmd, args=args, env=env, kw=kw)
-        open(ws.src + "/z.txt", "w").write("z")
+        Path(ws.src + "/z.txt").write_text("z")
         return SimpleNamespace(rc=0, out=b'{"type":"result","ok":true}\n', err=b"", timed_out=False, oversize=False, meter=None)
     monkeypatch.setattr(CT, "_sh", fake_sh)
     monkeypatch.setattr(CT, "verify_pin", lambda venv, pin_file=None: "/cli/claude")

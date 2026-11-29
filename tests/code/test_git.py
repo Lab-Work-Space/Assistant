@@ -1,4 +1,5 @@
 import asyncio
+from pathlib import Path
 import os
 import stat
 import subprocess
@@ -56,14 +57,14 @@ def test_cred_file_perms_content_and_cleanup(tmp_path):
         seen["file"] = path
         assert stat.S_IMODE(os.stat(path).st_mode) == 0o600 and stat.S_IMODE(os.stat(os.path.dirname(path)).st_mode) == 0o700
         assert os.path.basename(os.path.dirname(path)).startswith("emp-cred-")
-        assert open(path).read() == f"https://x-access-token:{TOKEN}@github.com\n"
+        assert Path(path).read_text() == f"https://x-access-token:{TOKEN}@github.com\n"
     assert not os.path.exists(os.path.dirname(seen["file"]))
 
 
 def test_cred_quotes_token_and_cleans_on_error():
     with pytest.raises(RuntimeError):
         with G._cred("a/b@c") as c:
-            assert "a%2Fb%40c@github.com" in open(c[-1].split("--file=")[1]).read()
+            assert "a%2Fb%40c@github.com" in Path(c[-1].split("--file=")[1]).read_text()
             d = os.path.dirname(c[-1].split("--file=")[1])
             raise RuntimeError
     assert not os.path.exists(d)
@@ -128,7 +129,7 @@ def remote(tmp_path, ws, monkeypatch):
     bare, seed = str(tmp_path / "remote.git"), str(tmp_path / "seed")
     sh("init", "--bare", "-b", "main", bare)
     sh("init", "-b", "main", seed)
-    open(seed + "/a.txt", "w").write("one\n")
+    Path(seed + "/a.txt").write_text("one\n")
     sh("add", ".", cwd=seed)
     sh("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init", cwd=seed)
     sh("push", bare, "main", cwd=seed)
@@ -141,16 +142,16 @@ def test_clone_commit_push_followup_cycle(remote, ws):
     assert run(G.ls_remote_head("o", "r", TOKEN)) == "main"
     assert run(G.ref_exists("o", "r", TOKEN, "main")) and not run(G.ref_exists("o", "r", TOKEN, ROW["branch"]))
     run(G.clone("CT-DEV-0001", "o", "r", "main", TOKEN))
-    assert not os.path.lexists(ws.src + "/.git") and open(ws.git + "/info/exclude").read() == G.EXCLUDE
+    assert not os.path.lexists(ws.src + "/.git") and Path(ws.git + "/info/exclude").read_text() == G.EXCLUDE
     run(G.switch_new("CT-DEV-0001", ROW["branch"]))
-    open(ws.wt + "/a.txt", "a").write("two\n")
+    Path(ws.wt + "/a.txt").write_text("one\ntwo\n")
     os.makedirs(ws.wt + "/.ai")
-    open(ws.wt + "/.ai/summary.json", "w").write("{}")
-    open(ws.wt + "/.github-x", "w").write("n")
+    Path(ws.wt + "/.ai/summary.json").write_text("{}")
+    Path(ws.wt + "/.github-x").write_text("n")
     os.makedirs(ws.wt + "/__pycache__")  # untracked build junk never enters the commit (live smoke)
-    open(ws.wt + "/__pycache__/a.cpython-314.pyc", "wb").write(b"\0")
+    Path(ws.wt + "/__pycache__/a.cpython-314.pyc").write_bytes(b"\0")
     os.makedirs(ws.wt + "/.pytest_cache")
-    open(ws.wt + "/.pytest_cache/x", "w").write("x")
+    Path(ws.wt + "/.pytest_cache/x").write_text("x")
     run(G.add_all_except_ai("CT-DEV-0001"))
     rows = run(G.diff_raw("CT-DEV-0001"))
     assert sorted((r[0], r[5]) for r in rows) == [("A", ".github-x"), ("M", "a.txt")]
@@ -165,7 +166,7 @@ def test_clone_commit_push_followup_cycle(remote, ws):
     assert sh("--git-dir=" + remote, "rev-parse", ROW["branch"]).strip() == sha
     run(G.push(row, TOKEN))  # same-sha push is a no-op
     # follow-up: worker output dropped, src recreated from the host git dir, remote tip fast-forwarded
-    open(ws.wt + "/junk", "w").write("w")
+    Path(ws.wt + "/junk").write_text("w")
     W.recreate_src("CT-DEV-0001")
     run(G.checkout_head("CT-DEV-0001"))
     assert os.path.exists(ws.wt + "/a.txt") and not os.path.exists(ws.wt + "/junk") and not os.path.lexists(ws.src)

@@ -1,5 +1,6 @@
 """TASK-060-23 re-check: other swap routes under the production sandbox spec and the real job post-checks."""
 import os
+from pathlib import Path
 import subprocess
 from types import SimpleNamespace
 
@@ -111,15 +112,15 @@ async def test_host_pipeline_refuses_in_src_routes(env, monkeypatch, route):
             os.symlink(str(out), x.src + "/x")
         elif route == "ai_symlink":
             os.symlink(str(out), x.src + "/.ai")
-            open(x.src + "/real.txt", "w").write("ok\n")
+            Path(x.src + "/real.txt").write_text("ok\n")
         elif route == "ai_summary_symlink":
             os.makedirs(x.src + "/.ai")
             os.symlink(str(out / "id_ed25519"), x.src + "/.ai/summary.md")
-            open(x.src + "/real.txt", "w").write("ok\n")
+            Path(x.src + "/real.txt").write_text("ok\n")
         elif route == "tmp_symlink_home":  # replace ws/tmp and ws/home with symlinks (only possible host-side; the sandbox forbids it)
             os.rename(x.ws + "/tmp", x.ws + "/tmp.o")
             os.symlink(str(out), x.ws + "/tmp")
-            open(x.src + "/real.txt", "w").write("ok\n")
+            Path(x.src + "/real.txt").write_text("ok\n")
         elif route == "src_dotdot":
             os.symlink("..", x.src + "/up")
         return {"ok": True}
@@ -136,13 +137,13 @@ async def test_tracked_ai_summary_overwritten_is_restored_and_not_committed(env,
     await _repo(env, monkeypatch, tracked_ai=True)
 
     def w(x):
-        open(x.src + "/.ai/summary.md", "w").write("TITLE: pwned\n")
-        open(x.src + "/feature.txt", "w").write("new\n")
+        Path(x.src + "/.ai/summary.md").write_text("TITLE: pwned\n")
+        Path(x.src + "/feature.txt").write_text("new\n")
         return {"ok": True}
     res, tree = await _job(env, w)
     print("TRACKED_AI", res["status"], res["error"], tree.split())
     assert res["status"] == "committed", res
-    assert open(env.ws.wt + "/.ai/summary.md").read() == "TRACKED ORIGINAL\n"
+    assert Path(env.ws.wt + "/.ai/summary.md").read_text() == "TRACKED ORIGINAL\n"
     changed = _sh("--git-dir=" + env.ws.git, "diff", "--name-only", "HEAD~1", "HEAD")
     assert changed.split() == ["feature.txt"], changed
 

@@ -10,7 +10,6 @@ import pytest
 
 from tests.acceptance_tools.harness import P, Run, mk, text
 
-pytestmark = pytest.mark.asyncio
 TOOLS = {"analysis_pdf": {"url": "https://x.example/f"}, "analysis_docs": {"url": "https://x.example/f"}, "analysis_link": {"url": "https://x.example/f"}}
 
 

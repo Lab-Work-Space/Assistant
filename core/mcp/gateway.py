@@ -128,6 +128,9 @@ class Gateway:
     def _spec(self, svc: str, tp) -> ToolSpec | None:
         if tp.registered in self._specs:  # None = tool_invalid, cached so it is not rebuilt and logged every offer
             return self._specs[tp.registered]
+        if tp.cls == "blocked":  # known-unsupported by policy: never offered, nothing to log
+            self._specs[tp.registered] = None
+            return None
         live = self.host.live_tools(svc).get(tp.tool)
         try:
             schema = P.offered_schema(tp, live["inputSchema"])

@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 import os
 import subprocess
 import sys
@@ -26,7 +27,7 @@ class FakeSvc:
         self.kw = kw
         if self.err:
             raise ToolErr(self.err)
-        open(f"{rd.dl}/body", "wb").write(self.body)
+        Path(f"{rd.dl}/body").write_bytes(self.body)
         return {"ok": True, "final_url": "https://x.example/p", "content_type": self.ct, "bytes": len(self.body)}
 
     async def parse(self, rd, tool_dir, kind, inp, extra=None, **kw):

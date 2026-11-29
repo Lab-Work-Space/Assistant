@@ -10,7 +10,6 @@ from core.interfaces import Actor
 from tests.acceptance_tools.harness import Run, mk, text
 from tests.tools_builtin.test_tb_framework import DEV, OTHER_DEPT, P
 
-pytestmark = pytest.mark.asyncio
 DEVP = P("tek", DEV)
 SENT = {"DISCORD_TOKEN_X": "SENTINEL-DISCORD-123456", "GEMINI_API_KEY": "SENTINEL-GEMINI-abcdef", "ANTHROPIC_API_KEY": "sk-ant-SENTINELKEY0123456789",
         "GITHUB_TOKEN": "ghp_SENTINEL0123456789abcdefghij"}

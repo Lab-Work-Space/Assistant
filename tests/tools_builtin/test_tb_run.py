@@ -1,4 +1,5 @@
 import asyncio
+from pathlib import Path
 import os
 import stat
 import sys
@@ -56,7 +57,7 @@ def test_cleanup_removes_leftovers_and_links(troot):
     os.makedirs(f"{troot}/aa/dl")
     os.makedirs(f"{troot}/bb.del-123abc")
     os.symlink("/etc", f"{troot}/cc")
-    open(f"{troot}/f", "w").close()
+    Path(f"{troot}/f").touch()
     run.cleanup()
     assert os.listdir(troot) == [] and os.path.exists("/etc/hosts")
 

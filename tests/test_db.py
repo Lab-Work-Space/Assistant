@@ -1,5 +1,6 @@
 """T-DB-4..8, 11..13 + S11-03 / S11-09 (spec 11.14.2). Temp SQLite files; no Docker."""
 import asyncio
+from pathlib import Path
 import os
 import sqlite3
 import stat
@@ -186,7 +187,7 @@ def test_backup_prunes_by_age(tmp_path):
     f = lambda d: (datetime.now(timezone.utc) - timedelta(days=d)).strftime("%Y%m%dT%H%M%S%fZ")
     old, new = f(15), f(13)
     for n in (f"daily-{old}.db", f"pre-migrate-{old}.db", f"daily-{new}.db", "notes.txt"):
-        open(os.path.join(bd, n), "w").close()
+        Path(os.path.join(bd, n)).touch()
     backup_to(c, bd, "daily")
     left = os.listdir(bd)
     assert all(old not in n for n in left) and f"daily-{new}.db" in left and "notes.txt" in left and len(left) == 4
@@ -269,7 +270,7 @@ def test_restore_unreadable_current_refused_then_gap(tmp_path):
     assert not os.path.exists(gap)
     restore(bk, p, 30, allow_optout_gap=True)
     assert stat.S_IMODE(os.stat(gap).st_mode) == 0o600
-    assert open(gap).read().strip().endswith("Z")
+    assert Path(gap).read_text().strip().endswith("Z")
     assert _snap(p)[0] == [(1, 1)]
 
 
@@ -327,8 +328,8 @@ def test_retention_main(tmp_path, monkeypatch):
 def mkkb(base):
     k = os.path.join(str(base), "knowledge")
     os.makedirs(os.path.join(k, "sub"))
-    open(os.path.join(k, "a.md"), "w").write("alpha")
-    open(os.path.join(k, "sub", "b.md"), "w").write("beta")
+    Path(os.path.join(k, "a.md")).write_text("alpha")
+    Path(os.path.join(k, "sub", "b.md")).write_text("beta")
     return k
 
 
@@ -350,7 +351,7 @@ def test_knowledge_backup_prunes_by_age(tmp_path):
     f = lambda d: (datetime.now(timezone.utc) - timedelta(days=d)).strftime("%Y%m%dT%H%M%S%fZ")
     old, new = f"knowledge-{f(15)}.tar.gz", f"knowledge-{f(13)}.tar.gz"
     for n in (old, new, "notes.txt"):
-        open(os.path.join(bd, n), "w").close()
+        Path(os.path.join(bd, n)).touch()
     backup_knowledge(k, bd)
     left = os.listdir(bd)
     assert old not in left and new in left and "notes.txt" in left
@@ -359,16 +360,16 @@ def test_knowledge_backup_prunes_by_age(tmp_path):
 def test_knowledge_restore_swaps_and_removes_old(tmp_path):
     k, bd = mkkb(tmp_path), os.path.join(tmp_path, "backups")
     out = backup_knowledge(k, bd)
-    open(os.path.join(k, "a.md"), "w").write("changed")
+    Path(os.path.join(k, "a.md")).write_text("changed")
     restore_knowledge(out, k)
-    assert open(os.path.join(k, "a.md")).read() == "alpha" and stat.S_IMODE(os.stat(k).st_mode) == 0o700
+    assert Path(os.path.join(k, "a.md")).read_text() == "alpha" and stat.S_IMODE(os.stat(k).st_mode) == 0o700
     assert sorted(os.listdir(tmp_path)) == ["backups", "knowledge"]  # old + restore temp dirs gone (S1119-01)
 
 
 def test_knowledge_restore_second_rename_failure_keeps_dest(tmp_path, monkeypatch):
     k, bd = mkkb(tmp_path), os.path.join(tmp_path, "backups")
     out = backup_knowledge(k, bd)
-    open(os.path.join(k, "a.md"), "w").write("changed")
+    Path(os.path.join(k, "a.md")).write_text("changed")
     real, calls = os.rename, []
 
     def flaky(a, b):
@@ -379,13 +380,13 @@ def test_knowledge_restore_second_rename_failure_keeps_dest(tmp_path, monkeypatc
     monkeypatch.setattr(os, "rename", flaky)
     with pytest.raises(DbError):
         restore_knowledge(out, k)
-    assert open(os.path.join(k, "a.md")).read() == "changed"
+    assert Path(os.path.join(k, "a.md")).read_text() == "changed"
     assert sorted(os.listdir(tmp_path)) == ["backups", "knowledge"]
 
 
 def test_knowledge_backup_excludes_inflight_tmp(tmp_path):
     k, bd = mkkb(tmp_path), os.path.join(tmp_path, "backups")
-    open(os.path.join(k, ".tmp-abc"), "w").write("partial")
+    Path(os.path.join(k, ".tmp-abc")).write_text("partial")
     with tarfile.open(backup_knowledge(k, bd)) as t:
         assert ".tmp-abc" not in t.getnames() and "a.md" in t.getnames()
 
@@ -411,7 +412,7 @@ def test_knowledge_restore_rejects_traversal(tmp_path, bad):
         t.addfile(ti, io.BytesIO(b"x"))
     with pytest.raises((DbError, tarfile.TarError)):
         restore_knowledge(arc, k)
-    assert open(os.path.join(k, "a.md")).read() == "alpha"
+    assert Path(os.path.join(k, "a.md")).read_text() == "alpha"
     assert sorted(os.listdir(tmp_path)) == ["evil.tar.gz", "knowledge"]
 
 
@@ -420,5 +421,5 @@ def test_consent_gap_path_single_helper(tmp_path):
     from core.voice.notice import consent_gap_present
     db = str(tmp_path / "e.db")
     assert consent_gap_path(db) == str(tmp_path / "consent_gap") and not consent_gap_present(db)
-    open(consent_gap_path(db), "w").close()
+    Path(consent_gap_path(db)).touch()
     assert consent_gap_present(db)

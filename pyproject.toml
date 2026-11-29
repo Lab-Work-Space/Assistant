@@ -22,3 +22,12 @@ py-modules = []  # deps-only install; code is copied, not packaged
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+filterwarnings = [
+    "error",  # any new warning fails the suite
+    # third-party: py-cord 2.8.1 discord/commands/core.py uses asyncio.iscoroutinefunction (removed in 3.16); drop on py-cord upgrade
+    "ignore:'asyncio.iscoroutinefunction' is deprecated:DeprecationWarning:discord.commands.core",
+    # sandbox/MCP tests deliberately leave child processes alive ("survivor" probes) and the mcp SDK's anyio streams are GC-closed:
+    # asyncio pipe/subprocess transports and anonymous fds (name=<int>) finalise late. Named-file leaks still fail.
+    "ignore:Exception ignored while (calling deallocator|finalizing file).*(_UnixReadPipeTransport|_UnixWritePipeTransport|BaseSubprocessTransport|Popen|MemoryObject|FileIO name=[0-9]+|TextIOWrapper name=[0-9]+):pytest.PytestUnraisableExceptionWarning",
+]

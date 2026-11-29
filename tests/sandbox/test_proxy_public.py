@@ -6,7 +6,6 @@ import pytest
 
 from core.sandbox.proxy import EgressProxy, addr_ok
 
-pytestmark = pytest.mark.asyncio
 TOK = "tok-123"
 
 REFUSED = ["127.0.0.1", "10.0.0.1", "172.16.0.1", "192.168.1.1", "100.64.0.1", "0.0.0.0", "0.1.2.3", "169.254.169.254",
@@ -184,9 +183,11 @@ async def test_allowlist_mode_unchanged():
     r, w = await asyncio.open_connection("127.0.0.1", p.port)
     w.write(b"CONNECT other.test:443 HTTP/1.1\r\n\r\n")  # no token needed, still allowlisted
     assert b"host_denied" in await r.readuntil(b"\r\n\r\n")
+    w.close()
     r, w = await asyncio.open_connection("127.0.0.1", p.port)
     w.write(b"CONNECT ok.test:80 HTTP/1.1\r\n\r\n")
     assert b"port_denied" in await r.readuntil(b"\r\n\r\n")
+    w.close()
     await p.close()
 
 

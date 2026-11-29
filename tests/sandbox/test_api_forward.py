@@ -1,5 +1,6 @@
 """ApiForward (AT-F1, AT-F2, G050-02, G050-15): fake upstream on localhost, no real API."""
 import asyncio
+import io
 import json
 import math
 import os
@@ -12,7 +13,6 @@ from core.sandbox import ApiForwardCfg
 from core.sandbox import proxy as P
 from core.sandbox.proxy import ApiForward
 
-pytestmark = pytest.mark.asyncio
 MODEL = "claude-sonnet-5-5"  # price (2_000_000, 10_000_000) micro-USD per 1M
 KEY = "sk-ant-REALKEY-0123456789"
 USAGE = {"input_tokens": 1000, "cache_creation_input_tokens": 100, "cache_read_input_tokens": 50, "output_tokens": 200}
@@ -65,7 +65,7 @@ async def fwd(up, tmp_path):
 async def post(f, path="/v1/messages", body=None, headers=None, raw=None):
     body = {"model": MODEL, "max_tokens": 100, "messages": []} if body is None else body
     async with aiohttp.ClientSession() as s:
-        async with s.post(f"http://127.0.0.1:{f.port}{path}", data=raw if raw is not None else json.dumps(body),
+        async with s.post(f"http://127.0.0.1:{f.port}{path}", data=io.BytesIO(raw.encode()) if raw is not None else json.dumps(body),
                           headers={"content-type": "application/json", **(headers or {})}) as r:
             return r.status, await r.text()
 
@@ -79,7 +79,7 @@ async def test_swaps_key_and_meters_json(fwd, up, tmp_path):
     assert (m.input, m.cache_creation, m.cache_read, m.output, m.cost_micro_usd) == (1000, 100, 50, 200, COST)
     u = m.usage()
     assert u.input_tokens == 1000 + 125 + 5 and u.output_tokens == 200
-    assert json.load(open(tmp_path / "usage" / "u.json"))["cost_micro_usd"] == COST
+    assert json.loads((tmp_path / "usage" / "u.json").read_text())["cost_micro_usd"] == COST
     assert KEY not in repr(fwd.cfg)
 
 

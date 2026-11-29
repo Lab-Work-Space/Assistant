@@ -1,6 +1,7 @@
 """Public-web fetch path under the REAL sandbox + REAL EgressProxy public mode (TASK-061-30/33 stage 6).
 live_net tests need internet: run with -m live_net. Hook-based tests (redirect, bomb, rebinding) need none."""
 import asyncio
+from pathlib import Path
 import gzip
 import json
 import logging
@@ -19,7 +20,6 @@ from core.sandbox.proxy import EgressProxy
 from core.tools_builtin import net, run as trun
 from tests.acceptance_tools.harness import P, Run, mk, text
 
-pytestmark = pytest.mark.asyncio
 
 PROBE = r'''
 import json, os, socket, sys
@@ -191,7 +191,7 @@ async def do_fetch(tmp_path, url, max_bytes=4 << 20, max_redirects=5, allow_host
     trun.root(tmp_path / "data")
     with rundir() as rd:
         r = await net.fetch(url, rd.root, max_bytes=max_bytes, max_redirects=max_redirects, allow_hosts=allow_hosts)
-        body = open(rd.dl + "/body", "rb").read() if r.get("ok") else None
+        body = Path(rd.dl + "/body").read_bytes() if r.get("ok") else None
     return r, body
 
 

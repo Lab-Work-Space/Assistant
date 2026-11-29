@@ -1,5 +1,6 @@
 """analysis_code / pdf / docs workspace mode under the REAL sandbox through the real handler."""
 import os
+from pathlib import Path
 
 import pytest
 
@@ -9,7 +10,6 @@ from tests.acceptance_tools.harness import Run, mk, text
 from tests.tools_builtin.test_tb_framework import DEV, OTHER_DEPT, P
 from tests.tools_builtin.test_tool_code import DB, MCP
 
-pytestmark = pytest.mark.asyncio
 SECRET = "OUTSIDE-SECRET-CANARY"
 
 
@@ -23,11 +23,11 @@ def ws(tmp_path, sbx):
     os.makedirs(wt + "/sub/deep")
     os.makedirs(wt + "/.git")
     os.makedirs(wt + "/node_modules/x")
-    open(wt + "/a.py", "w").write("x = 1\nHello World\nz\n")
-    open(wt + "/sub/b.txt", "w").write("hello again\n")
-    open(wt + "/bin.dat", "wb").write(b"\0\0hello")
-    open(wt + "/.git/cfg", "w").write("hello-git")
-    open(wt + "/node_modules/x/i.js", "w").write("hello-nm")
+    Path(wt + "/a.py").write_text("x = 1\nHello World\nz\n")
+    Path(wt + "/sub/b.txt").write_text("hello again\n")
+    Path(wt + "/bin.dat").write_bytes(b"\0\0hello")
+    Path(wt + "/.git/cfg").write_text("hello-git")
+    Path(wt + "/node_modules/x/i.js").write_text("hello-nm")
     out = tmp_path / "outside"
     out.mkdir()
     (out / "secret.txt").write_text(SECRET)
@@ -35,7 +35,7 @@ def ws(tmp_path, sbx):
     os.symlink(str(out / "secret.txt"), wt + "/lnk_file")
     os.symlink("../../outside/secret.txt", wt + "/sub/rel_lnk")
     os.link(str(out / "secret.txt"), wt + "/hard")  # hard link to an outside file: indistinguishable path, same inode
-    open(wt + "/big.txt", "w").write("line\n" * 400000)  # 2 MB
+    Path(wt + "/big.txt").write_text("line\n" * 400000)  # 2 MB
     run = Run(b, ctx, P("tek", DEV))
     return run, db, wt, ctx, tmp_path
 
@@ -108,7 +108,7 @@ async def test_busy_missing_and_role(ws):
     assert (await run("analysis_code", {"action": "tree"})).error == "invalid_source"
     # a parked tree that is itself a symlink to elsewhere is refused (lstat)
     os.makedirs(str(tmp / "evil"))
-    open(str(tmp / "evil" / "f"), "w").write(SECRET)
+    Path(str(tmp / "evil" / "f")).write_text(SECRET)
     os.symlink(str(tmp / "evil"), workspace.paths("CT-DEV-0002").wt)
     assert (await run("analysis_code", {"workspace": "CT-DEV-0002", "action": "tree"})).error == "workspace_not_found"
 
@@ -116,7 +116,7 @@ async def test_busy_missing_and_role(ws):
 def _many(wt):
     os.makedirs(wt + "/many")
     for i in range(2300):
-        open(f"{wt}/many/f{i:04d}.txt", "w").write("needle\n")
+        Path(f"{wt}/many/f{i:04d}.txt").write_text("needle\n")
 
 
 async def test_tree_cut_has_marker(ws):
@@ -151,8 +151,8 @@ async def test_github_mode_query_guards(ws):
 async def test_pdf_docs_workspace_mode_real_sandbox(ws):
     run, db, wt, ctx, tmp = ws
     from tests.acceptance_tools.test_e2e_hostile import DOCX, pdf, zipb
-    open(wt + "/d.docx", "wb").write(zipb({"word/document.xml": DOCX}))
-    open(wt + "/p.pdf", "wb").write(pdf(2))
+    Path(wt + "/d.docx").write_bytes(zipb({"word/document.xml": DOCX}))
+    Path(wt + "/p.pdf").write_bytes(pdf(2))
     r = await run("analysis_docs", {"workspace": "CT-DEV-0001", "path": "d.docx"})
     assert r.ok and "Hello docx" in r.content, text(r)
     r = await run("analysis_pdf", {"workspace": "CT-DEV-0001", "path": "p.pdf"})

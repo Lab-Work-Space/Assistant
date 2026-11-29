@@ -53,6 +53,9 @@ class Scope:
             with urllib.request.build_opener(_NoRedirect).open(req, timeout=10) as r:
                 raw = r.read(_CAP + 1)
             return json.loads(raw) if len(raw) <= _CAP else None
+        except urllib.error.HTTPError as e:
+            e.close()  # release the error response (otherwise ResourceWarning at GC)
+            return None
         except Exception:
             return None
 

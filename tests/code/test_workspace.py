@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 import stat
 
 import pytest
@@ -24,9 +25,9 @@ def test_rm_removes_exactly_the_three_and_handles_locked_files(root):
     p = W.make("CT-DEV-0001")
     W.make("CT-DEV-0002")
     os.makedirs(p.git)
-    open(p.usage, "w").write("{}")
+    Path(p.usage).write_text("{}")
     f = os.path.join(p.src, "ro")
-    open(f, "w").write("x")
+    Path(f).write_text("x")
     os.chmod(f, 0)
     os.chmod(p.src, 0o500)
     W.rm("CT-DEV-0001")
@@ -62,7 +63,7 @@ def test_recreate_src_drops_worker_output_and_links(root, tmp_path):
     outside = tmp_path / "outside"
     outside.mkdir()
     os.symlink(outside, p.src + "/evil")
-    open(p.src + "/f", "w").write("x")
+    Path(p.src + "/f").write_text("x")
     W.recreate_src("CT-DEV-0001")
     assert os.listdir(p.wt) == [] and not os.path.lexists(p.src) and outside.exists() and os.path.isdir(p.home)
 
@@ -72,17 +73,17 @@ def test_size_counts_links_not_targets(root, tmp_path):
     big = tmp_path / "big"
     big.write_bytes(b"x" * 5000)
     os.symlink(big, p.src + "/l")
-    open(p.src + "/a", "wb").write(b"y" * 100)
+    Path(p.src + "/a").write_bytes(b"y" * 100)
     assert 100 <= W.size(p.ws) < 1000
 
 
 def test_rm_clears_uchg_and_mode_000(root):
     p = W.make("CT-DEV-0003")
     f = os.path.join(p.src, "locked")
-    open(f, "w").write("x")
+    Path(f).write_text("x")
     d = os.path.join(p.src, "d")
     os.makedirs(d)
-    open(d + "/in", "w").write("y")
+    Path(d + "/in").write_text("y")
     os.chflags(f, stat.UF_IMMUTABLE)
     os.chmod(d, 0)
     W.rm("CT-DEV-0003")

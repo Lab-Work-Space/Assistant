@@ -1,5 +1,6 @@
 """TASK-050 T6: artifact_enable approval card (G050-03 rev buttons, G050-08 full access lines and attachment gate)."""
 import json
+from pathlib import Path
 import os
 import types
 
@@ -31,6 +32,8 @@ def wire(w, review_name="review.md", content="# review"):
     orig = ch.send
 
     async def send(content=None, embed=None, view=None, file=None, allowed_mentions=None, reference=None):
+        if file is not None:
+            file.close()  # discord.py closes the attachment after sending; the fake must too (no ResourceWarning)
         if getattr(ch, "fail_file", False) and file is not None:
             raise OSError("boom")
         m = await orig(content, embed, view, file, allowed_mentions)
@@ -46,7 +49,7 @@ def wire(w, review_name="review.md", content="# review"):
     d = os.path.join(os.path.dirname(str(w.cfg.database_path)), "artifacts", "build")
     os.makedirs(d, exist_ok=True)
     p = os.path.join(d, review_name)
-    open(p, "w").write(content)
+    Path(p).write_text(content)
     return ch, p
 
 

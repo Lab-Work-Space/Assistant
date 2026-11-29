@@ -190,8 +190,8 @@ def _check_memory(c) -> None:
     """Global rule 11: the unit's MemoryMax (shared by bot + workers) must hold the bot baseline plus every
     concurrent job's RLIMIT_AS. Skipped when not under a cgroup v2 memory limit (dev shell, macOS, tests)."""
     try:
-        cg = open(CGROUP_FILE).read().strip().split("::", 1)[1]
-        raw = open(CGROUP_ROOT + cg + "/memory.max").read().strip()
+        cg = Path(CGROUP_FILE).read_text().strip().split("::", 1)[1]
+        raw = Path(CGROUP_ROOT + cg + "/memory.max").read_text().strip()
     except (OSError, IndexError):
         return
     if raw != "max" and int(raw) < (BOT_BASELINE_MB + c.job_max_concurrency * c.job_memory_limit_mb) * 2**20:

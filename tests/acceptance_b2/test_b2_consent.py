@@ -1,5 +1,6 @@
 """B2 acceptance (spec 12.12.18 items 2, 3; S1212-01/02/05/10): consent on fakes, black-box through VoiceManager + ConsentSink."""
 import asyncio
+from pathlib import Path
 import os
 from types import SimpleNamespace as NS
 
@@ -85,7 +86,7 @@ async def test_optout_between_dequeue_and_request_is_rechecked(w):
 
 
 async def test_consent_gap_present_refuses_reasks_ratelimited(w, tmp_path):
-    open(tmp_path / "data" / "consent_gap", "w").close()
+    Path(tmp_path / "data" / "consent_gap").touch()
     for _ in range(3):
         assert await w.mgr.record_start(w.mem[U1]) == "consent_gap"
     assert w.vc.sink is None and w.mgr.session is None and len(w.vch.sent) == 1   # one re-ask in the window

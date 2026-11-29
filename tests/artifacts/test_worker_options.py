@@ -1,5 +1,6 @@
 """Worker options (spec 3.6 verbatim), prompt template, and the stdlib copier (G050-01c), without any sandbox."""
 import ast
+from pathlib import Path
 import os
 import re
 
@@ -28,14 +29,14 @@ def test_options_are_the_pasted_ones():
 
 
 def test_sandbox_option_is_never_set():
-    src = open(W.__file__).read()
+    src = Path(W.__file__).read_text()
     for n in ast.walk(ast.parse(src)):
         if isinstance(n, ast.Call):
             assert "sandbox" not in [k.arg for k in n.keywords]
 
 
 def test_worker_main_imports_only_stdlib_at_top():
-    top = [n for n in ast.parse(open(W.__file__).read()).body if isinstance(n, (ast.Import, ast.ImportFrom))]
+    top = [n for n in ast.parse(Path(W.__file__).read_text()).body if isinstance(n, (ast.Import, ast.ImportFrom))]
     assert {a.name for n in top for a in n.names} <= {"json", "os", "posixpath", "stat", "sys"}
 
 

@@ -376,7 +376,7 @@ def _osv_token(queries, results) -> str | None:
 def install_job(unit: str, run: str, venv: str, nd) -> tuple | None:
     """-> (SandboxSpec, cmd, args, env) for the canonical install (C12, G050-05 b), or None when the unit has no lock to install."""
     lock = os.path.join(unit, "requirements.lock")
-    if os.path.isfile(lock) and any(l.strip() and not l.strip().startswith("#") for l in open(lock, encoding="utf-8")):
+    if os.path.isfile(lock) and any(l.strip() and not l.strip().startswith("#") for l in Path(lock).read_text(encoding="utf-8").splitlines()):
         py = os.path.join(venv, "bin", "python")
         vendor = os.path.join(unit, "vendor")
         _mk(vendor)

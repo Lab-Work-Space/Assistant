@@ -5,7 +5,6 @@ import pytest
 
 from core.sandbox.proxy import EgressProxy, addr_ok, host_allowed, is_ip_literal
 
-pytestmark = pytest.mark.asyncio
 
 
 @pytest.fixture

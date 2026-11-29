@@ -259,6 +259,7 @@ class DiscordApp:
             pass
 
     async def shutdown(self) -> None:
+        self._closing = True  # start() ends with an exception when we close it: expected, not a login failure
         self.log.tap = None
         if self._fwd_task is not None:
             self._fwd_task.cancel()
@@ -280,6 +281,8 @@ class DiscordApp:
             try:
                 await self.system.start(system_token)
             except Exception as e:  # login failure: type only, never fatal
+                if getattr(self, "_closing", False):
+                    return self.log.write_log("discord", "client.stopped", "INFO", persona="system")
                 self.log.write_log("discord", "client.failed", "ERROR", persona="system", error=type(e).__name__)
                 await self._system_failed("login_failed")
 
@@ -288,6 +291,8 @@ class DiscordApp:
             try:
                 await self.bots[pid].start(tokens[pid])
             except Exception as e:  # login failure etc.: type only
+                if getattr(self, "_closing", False):
+                    return self.log.write_log("discord", "client.stopped", "INFO", persona=pid)
                 self.log.write_log("discord", "client.failed", "ERROR", persona=pid, error=type(e).__name__)
                 await self._persona_failed(pid, "login_failed")
         order = [self.intake_persona] + [p for p in tokens if p != self.intake_persona]
