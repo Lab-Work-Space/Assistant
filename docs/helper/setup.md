@@ -456,7 +456,7 @@ Do not set `code.enabled` to `on` until every line is signed. Lines marked *requ
 | 1 | *Required.* Git is at or above the floor. | `git --version`. Accepted: 2.50.2, 2.51.3, 2.52.1, 2.53.1, 2.54.1, 2.55.1, 2.56.1, or a later series. Below 2.50 is refused (`not_configured`). Gate 2 saw 2.56.1 locally. | ____ / ____ |
 | 2 | *Required.* Worker venv installed. | Run `scripts/artifact-worker-install.sh` from the repo root (§11.1). Shared with 2B. Build and code tasks run on macOS only; other platforms refuse with `sandbox_unavailable`. | ____ / ____ |
 | 3 | *Required.* `CODE_COMMIT_EMAIL` set in `.env.local`. | Use the noreply address of the GitHub account that owns `MCP_GITHUB_TOKEN` (spec §0). It is not a secret. Empty gives `not_configured`. | ____ / ____ |
-| 4 | *Required.* `mcp/access.toml` scope set. | `github_default_owner = "Lab-Work-Space"` and `[scopes.DEV]` with `github_repos = ["*"]`. This is owner-accepted as G060-11: the DEV head gets org-wide 2A writes and DEV requesters get indirect push to `ai/**` in every repo, public ones included. Check `/mcp status` shows GitHub running. | ____ / ____ |
+| 4 | *Required.* `mcp/access.toml` scope set. | `github_default_owner = "Lab-Work-Space"` and `[scopes.DEV]` with `github_repos = ["ai-sandbox"]` (owner 2026-11-29: the free plan has no rulesets on private repos, so the DEV scope stays on the sandbox repo; add real repos one by one). Praw is not limited by this scope. Check `/mcp status` shows GitHub running. | ____ / ____ |
 | 5 | *Required.* Org ruleset protects the default branch of every in-scope repo (OQ-9). | In the org rules settings, block direct pushes and deletion of the default branch for every repo that code tasks can reach. Until this exists, R-6 applies. | ____ / ____ |
 | 6 | *Required.* Org default `GITHUB_TOKEN` permission is read-only (G060-03). | Check the org Actions settings. | ____ / ____ |
 | 7 | *Required.* Per repo: secrets used by `push` or `pull_request` workflows are moved to environments with required reviewers, or the repo stays out of real use (G060-03; clears R-2). | `branches-ignore: ['ai/**']` on `push` does not cover `pull_request`. Check each repo that has workflows using secrets. | ____ / ____ |
@@ -527,7 +527,7 @@ Owner-accepted or carried, from spec §6 and the Gate 1 report §7.5.
 - **R-4:** process listing and metadata leaks.
 - **R-5:** `setsid` survivors keep write access to the children of `src`, `home` and `tmp`. They cannot rename or replace those directories. Host git runs on the parked `<CODE>.wt`, which no sandbox can write (G2T060-01). Between jobs `src` is back under their reach, so line 10 (stop leftovers) still matters.
 - **R-6:** until an org ruleset exists (§12.1 line 5), the host refspec rules and the four irreversible GitHub tools are the only default-branch protection.
-- **G060-11** (owner-accepted, §0.1): `github_repos = ["*"]` as in §12.1 line 4.
+- **G060-11**: accepted for `["*"]`, then narrowed by the owner to `["ai-sandbox"]` (§12.1 line 4). Widening it again re-opens org-wide DEV writes.
 
 ## 13. Related documents
 
