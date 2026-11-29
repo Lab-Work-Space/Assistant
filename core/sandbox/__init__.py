@@ -33,6 +33,8 @@ class SandboxSpec:
     nofile: int = 256
     public_web: bool = False            # any public host on 443/80 through a token-guarded proxy; excludes hosts
     proxy_token: str = field(default="", repr=False)  # caller-made secret for public_web; pass to the child via stdin only
+    tunnels: int = 16                   # EgressProxy max concurrent CONNECT tunnels
+    rules: str = ""                     # name of a fixed typed rule set in macos.EXTRA ("chromium", "deno"); unknown -> ValueError
 
 
 @dataclass

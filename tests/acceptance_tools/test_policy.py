@@ -45,7 +45,7 @@ async def test_role_matrix_every_department(tmp_path):
     for c, g in rows:
         print(c, g)
     praw = sorted(s.name for s in await b.initial(P("praw", "praw"), "x"))
-    assert praw == NAMES  # Praw gets all six
+    assert praw == NAMES  # Praw gets all
     assert await b.initial(P("hrx", next(iter(DEPT_CODES))), "x") is not None
     b.ctx.settings.dis = {"tek"}
     assert await b.initial(P("tek", DEV), "x") == []  # disabled persona
@@ -57,7 +57,7 @@ async def test_role_matrix_every_department(tmp_path):
 async def test_non_role_persona_refused_at_call_time(tmp_path, sbx):
     b, ctx = mk(tmp_path)
     other = next(s for s, c in DEPT_CODES.items() if c not in ("DEV", "IT", "DAT"))
-    run = Run(b, ctx, P("hr", other))  # registry offered list forced to include all six
+    run = Run(b, ctx, P("hr", other))  # registry offered list forced to include all
     for name, args in (("cmd", {"command": "echo hi"}), ("analysis_code", {"repo": "a/b", "action": "tree"})):
         r = await run(name, args)
         assert r.error == "not_allowed", (name, r)
@@ -78,7 +78,7 @@ async def test_access_file_validity(tmp_path, label, body, valid):
     b = _mk_access(tmp_path, body if body is not None else (PROJECT_ROOT / "tools" / "access.toml").read_bytes())
     offered = await b.initial(P("praw", "praw"), "x")
     if valid:
-        assert b.access is not None and len(offered) == 6, label
+        assert b.access is not None and len(offered) == len(NAMES), label
     else:
         assert b.access is None and offered == [], label  # fail closed, Praw included
         assert b.allowed(P("praw", "praw"), "cmd") is False

@@ -108,9 +108,9 @@ class _Watched:
 async def child(be, rd, label: str, cmd: str, args: list[str], env: dict, *, read: tuple[str, ...], timeout: float,
                 cpu_s: int, rss_mb: int = RSS_MB, **kw):
     """One sandboxed child over artifact_build._sh. Writes only `rd.writes` (children). `env` is explicit: never os.environ.
-    SandboxSpec kwargs (hosts, public_web, fsize_mb, nofile) and _sh kwargs (cwd, watch, limit, cap, stdin) pass through.
+    SandboxSpec kwargs (hosts, public_web, fsize_mb, nofile, proxy_token, tunnels, rules) and _sh kwargs (cwd, watch, limit, cap, stdin) pass through.
     Returns _sh's result plus `.memory` (True when the watchdog killed it)."""
-    sk = {k: kw.pop(k) for k in ("hosts", "public_web", "fsize_mb", "nofile") if k in kw}
+    sk = {k: kw.pop(k) for k in ("hosts", "public_web", "fsize_mb", "nofile", "proxy_token", "tunnels", "rules") if k in kw}
     spec = SandboxSpec(label=label, read=read, write=rd.writes, cpu_s=cpu_s, **sk)
     st = SimpleNamespace(memory=False)
     wb = _Watched(be, rss_mb, st)

@@ -18,7 +18,9 @@ _INTS = {"approval.hq_threshold_thb": (1, 100_000_000), "approval.ttl_h": (1, 16
 _CODE_SEEDS = {"code.enabled": "off", "code.tasks_per_day": "5", "code.task_cap_cents": "300",
                "code.task_timeout_s": "2400", "code.worker_max_turns": "80", "code.workspace_max_mb": "500"}
 _TOOL_SEEDS = {k: "off" for k in ("tools.link.enabled", "tools.pdf.enabled", "tools.docs.enabled", "tools.image.enabled",
-                                        "tools.code.enabled", "tools.cmd.enabled")}  # Gate 1: all off until Gate 2
+                                        "tools.code.enabled", "tools.cmd.enabled",
+                                        "tools.browser.enabled", "tools.compression.enabled", "tools.music.enabled", "tools.security.enabled",
+                                        "tools.security_code.enabled", "tools.security_site.enabled")}  # Gate 1: all off until Gate 2
 _ART_SEEDS = {"artifact.enabled": "on", "artifact.builds_per_day": "3", "artifact.build_cap_cents": "200",
               "artifact.build_timeout_s": "1800", "artifact.worker_max_turns": "60"}
 _CODES = tuple(DEPT_CODES[s].lower() for s in DEPT_SLUGS)

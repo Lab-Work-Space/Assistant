@@ -20,6 +20,8 @@ _URL_RE = re.compile(r"https?://[^\s<>\"'`]+")
 _PORTS = {"https": 443, "http": 80}
 FETCH_ERRORS = frozenset({"fetch_blocked", "fetch_failed", "fetch_timeout", "tls_error", "too_large", "too_many_redirects",
                           "bad_redirect", "unsupported_encoding", "bad_url", "ip_literal_refused", "host_refused", "bad_port"})
+OUT_RE = re.compile(r"^[a-z0-9_][a-z0-9_.]{0,31}$")
+EXTRA_OK = frozenset({"chain", "headers", "cert", "any_status"})
 FETCH_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fetch_child.py")
 
 
@@ -61,14 +63,38 @@ def urls_in(*texts: str) -> set[str]:
     return out
 
 
+def _s(v, n):
+    if v is not None and not isinstance(v, str):
+        raise ValueError
+    return None if v is None else mask_secrets(v)[:n]
+
+
+def _clean(r: dict) -> dict:
+    """Type/length-check and mask the optional child fields (G062-06). Raises ValueError on a bad shape."""
+    if "chain" in r:
+        r["chain"] = [{"status": int(h["status"]), "scheme": _s(h["scheme"], 5), "host": _s(h["host"], 253)} for h in r["chain"][:16]]
+    if "headers" in r:
+        r["headers"] = [[_s(k, 64), _s(v, 512)] for k, v in r["headers"][:64]]
+    if r.get("cert") is not None and "cert" in r:
+        c = r["cert"]
+        r["cert"] = {k: _s(c[k], 64) for k in ("subject_cn", "issuer_o", "issuer_cn", "not_before", "not_after", "version", "cipher")}
+        r["cert"]["subject_cn"] = _s(c["subject_cn"], 253)
+        r["cert"]["san"] = [_s(x, 253) for x in c["san"][:20]]
+    return r
+
+
 async def fetch(url: str, root: str, *, max_bytes: int, max_redirects: int, accept: str = "*/*",
-                allow_hosts: tuple[str, ...] | None = None, urls: set | None = None) -> dict:
-    """Run fetch_child. `root` (R) holds dl/, home/, tmp/ already created 0700; the body lands in R/dl/body.
+                allow_hosts: tuple[str, ...] | None = None, urls: set | None = None, out_name: str = "body",
+                extra: dict | None = None) -> dict:
+    """Run fetch_child. `root` (R) holds dl/, home/, tmp/ already created 0700; the body lands in R/dl/<out_name>.
+    `extra` (G062-06) is whitelisted to {chain, headers, cert, any_status} (truthy = on); chain hosts never join `urls`.
     Returns {"ok": True, ...child fields} or {"ok": False, "error": token}."""
     from core.jobs.kinds.artifact_build import _sh  # late: artifact_build imports the sandbox stack
     t0 = time.monotonic()
     try:
         norm, host0, _, _ = check_url(url)
+        if not isinstance(out_name, str) or not OUT_RE.match(out_name) or not set(extra or ()) <= EXTRA_OK:
+            raise ValueError("fetch_failed")
         be = get_backend()
         if be is None:
             return {"ok": False, "error": "sandbox_unavailable"}
@@ -79,7 +105,8 @@ async def fetch(url: str, root: str, *, max_bytes: int, max_redirects: int, acce
         env = {"PATH": "/usr/bin:/bin", "HOME": os.path.join(root, "home"), "TMPDIR": os.path.join(root, "tmp"),
                "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1", "SSL_CERT_FILE": SSL_CERT}
         cfg = {"url": norm, "max_bytes": max_bytes, "max_redirects": max_redirects, "allow_hosts": list(allow_hosts) if allow_hosts else None,
-               "accept": accept, "out": os.path.join(root, "dl", "body"), "token": token}
+               "accept": accept, "out": os.path.join(root, "dl", out_name), "token": token,
+               "extra": sorted(k for k, v in (extra or {}).items() if v)}
         st = await _sh(be, spec, base_python(), ["-I", "-S", "-B", FETCH_SCRIPT], env, cwd=root, timeout=25,
                        stdin=(json.dumps(cfg) + "\n").encode(), cap=8192)
         if st.timed_out:
@@ -91,7 +118,9 @@ async def fetch(url: str, root: str, *, max_bytes: int, max_redirects: int, acce
                     raise ValueError
                 if not r["ok"] and r.get("error") not in FETCH_ERRORS and not str(r.get("error")).startswith("http_error:"):
                     r = {"ok": False, "error": "fetch_failed"}
-            except (ValueError, IndexError, UnicodeDecodeError):
+                if r["ok"]:
+                    r = _clean(r)
+            except (ValueError, IndexError, UnicodeDecodeError, KeyError, TypeError):
                 r = {"ok": False, "error": "fetch_failed"}
     except ValueError as e:
         r, host0 = {"ok": False, "error": str(e) if str(e) in FETCH_ERRORS else "fetch_failed"}, ""

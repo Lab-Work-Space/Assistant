@@ -25,7 +25,8 @@ BAD_CHARS = re.compile(r'["\\\x00-\x1f\x7f]')
 MACH_ALLOW = ("com.apple.system.opendirectoryd.libinfo", "com.apple.system.logger", "com.apple.trustd", "com.apple.trustd.agent")
 # G050-06c: services that break the sandbox (keychain, pasteboard, LaunchServices, TCC, window server, launchd)
 MACH_DENY = ("com.apple.SecurityServer", "com.apple.securityd*", "com.apple.pasteboard*", "com.apple.coreservices.launchservicesd",
-             "com.apple.lsd*", "com.apple.tccd*", "com.apple.windowserver*", "com.apple.FSEvents", "com.apple.xpc.launchd*")
+             "com.apple.lsd*", "com.apple.tccd*", "com.apple.windowserver*", "com.apple.FSEvents", "com.apple.xpc.launchd*",
+             "com.apple.dnssd*", "com.apple.mDNSResponder*", "com.apple.audio.*", "com.apple.cmio*")  # G062-01
 _UNFILTERED_OK = {"process-fork", "process-exec", "sysctl-read", "file-read-metadata"}
 
 
@@ -37,6 +38,33 @@ def check_mach(names) -> None:
 
 check_mach(MACH_ALLOW)
 
+# G062-01: typed extra rule sets, filled only from probe results (P-BR1 chromium, P-MU1 deno) after a Gate 1 addendum.
+# mach: literal lookup names (check_mach); register: anchored exact regexes `^a\.b$` for mach-register; reads: paths
+# (_check_paths); shm: optional POSIX shm name prefix.
+EXTRA: dict[str, dict] = {"chromium": {"mach": (), "register": (), "reads": (), "shm": ""},
+                          "deno": {"mach": (), "register": (), "reads": (), "shm": ""}}
+_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,128}$")
+_REG_RE = re.compile(r"^\^(?:[A-Za-z0-9_-]|\\\.)+\$$")
+_SHM_RE = re.compile(r"^[A-Za-z0-9_.-]{1,40}$")
+_OPS_OK = {"process-fork", "process-exec", "signal", "process-info*", "sysctl-read", "file-read-metadata", "mach-lookup", "mach-register",
+           "file-read*", "file-write-data", "file-write*", "network-outbound", "ipc-posix-shm*"}
+_DENY_MARK = "(deny file-read* file-write*"
+
+
+def check_extra(extra: dict | None) -> dict:
+    """Typed fields only; unknown key, wrong type or a refused value raises ValueError. Returns a normalised dict."""
+    e = dict(extra or {})
+    if not set(e) <= {"mach", "register", "reads", "shm"} or not all(isinstance(e.get(k, ()), (tuple, list)) for k in ("mach", "register", "reads")):
+        raise ValueError("sandbox_extra_invalid")
+    mach, reg, reads = (tuple(e.get(k, ())) for k in ("mach", "register", "reads"))
+    shm = e.get("shm", "")
+    if (not all(isinstance(x, str) for x in mach + reg + reads) or not isinstance(shm, str)
+            or not all(x.startswith("/") and not BAD_CHARS.search(x) for x in reads) or not all(_NAME_RE.match(x) for x in mach) or not all(_REG_RE.match(x) for x in reg)
+            or (shm and not _SHM_RE.match(shm))):
+        raise ValueError("sandbox_extra_invalid")
+    check_mach(mach + tuple(x[1:-1].replace("\\.", ".") for x in reg))
+    return {"mach": mach, "register": reg, "reads": reads, "shm": shm}
+
 _TEMPLATE = """(version 1)
 (deny default)
 (allow process-fork)
@@ -47,7 +75,7 @@ _TEMPLATE = """(version 1)
 (allow file-read-metadata)
 (allow mach-lookup
 {MACH})
-(allow file-read*
+{XMACH}(allow file-read*
   (literal "/") (subpath "/System") (subpath "/usr/lib") (subpath "/usr/share")
   (subpath "/bin") (subpath "/usr/bin") (subpath "/private/etc/ssl")
   (subpath "/private/var/db/timezone") (literal "/private/etc/localtime")
@@ -106,9 +134,11 @@ def _rx(p: str) -> str:
     return re.sub(r"([.^$*+?()\[\]{}|\\])", r"\\\1", p.rstrip("/"))
 
 
-def build_profile(read, write, ports, deny, *, mach=MACH_ALLOW) -> str:
+def build_profile(read, write, ports, deny, *, mach=MACH_ALLOW, extra: dict | None = None) -> str:
     """read: [(kind, path)], write: [path], ports: [int], deny: [(kind, path)] or ("regex", pattern). Pure; validates its output."""
     check_mach(mach)
+    x = check_extra(extra)
+    read = list(read) + [("subpath" if os.path.isdir(p) else "literal", p) for p in x["reads"]]
     for _, p in list(read) + [("subpath", w) for w in write] + list(deny):
         if (BAD_CHARS.search(p) and not p.startswith("^")) or (p.startswith("^") and re.search(r'["\x00-\x1f\x7f]', p)):
             raise ValueError("sandbox_path_invalid")
@@ -118,13 +148,22 @@ def build_profile(read, write, ports, deny, *, mach=MACH_ALLOW) -> str:
           + "\n".join("  " + _lit("literal", p) for p in write) + ")") if write else ""
     net = "\n".join(f'(allow network-outbound (remote ip "localhost:{int(p)}"))' for p in ports)
     dn = "\n".join("  " + (f'(regex #"{p}")' if k == "regex" else _lit(k, p)) for k, p in deny)
-    out = _TEMPLATE.format(MACH="\n".join(f'  (global-name "{m}")' for m in mach), READ=rd, WRITE_RULE=wr, NET=net, DENY=dn)
+    xm = "".join(f'(allow mach-lookup (global-name "{m}"))\n' for m in x["mach"])
+    xm += "".join(f'(allow mach-register (global-name-regex #"{r}"))\n' for r in x["register"])
+    xm += f'(allow ipc-posix-shm* (ipc-posix-name-prefix "{x["shm"]}"))\n' if x["shm"] else ""
+    out = _TEMPLATE.format(MACH="\n".join(f'  (global-name "{m}")' for m in mach), XMACH=xm, READ=rd, WRITE_RULE=wr, NET=net, DENY=dn)
     # G050-06d: no unfiltered allow beyond the fixed safe ones, no appleevent or iokit
     for m in re.finditer(r"\(allow\s+([^()\s]+)[^()]*\)", out):
         if m.group(1) not in _UNFILTERED_OK:
             raise ValueError(f"sandbox_profile_unfiltered:{m.group(1)}")
     if "appleevent-send" in out or "iokit-open" in out:
         raise ValueError("sandbox_profile_forbidden_op")
+    # G062-01: only whitelisted operations, and nothing may allow after the DENY block (last match wins)
+    for m in re.finditer(r"\(allow\s+([^()\s]+)", out):
+        if m.group(1) not in _OPS_OK:
+            raise ValueError(f"sandbox_profile_forbidden_op:{m.group(1)}")
+    if "(allow" in out[out.index(_DENY_MARK):]:
+        raise ValueError("sandbox_profile_allow_after_deny")
     return out
 
 
@@ -263,18 +302,23 @@ class MacosBackend:
             raise ValueError("sandbox_path_invalid")
         if spec.hosts and spec.public_web:
             raise ValueError("sandbox_spec_invalid")
+        if spec.rules and spec.rules not in EXTRA:
+            raise ValueError("sandbox_spec_invalid")
+        extra = EXTRA.get(spec.rules)
+        if extra:  # extra reads pass the same path checks as spec.read
+            extra = {**extra, "reads": tuple(self._check_paths("read", extra["reads"]))}
         rd = self._check_paths("read", spec.read)
         wr = self._check_paths("write", spec.write)
         read = [("subpath" if os.path.isdir(p) else "literal", p) for p in rd]
         deny = self._deny(spec.label)
-        build_profile(read, wr, [], deny)  # validate before opening any listener
+        build_profile(read, wr, [], deny, extra=extra)  # validate before opening any listener
         proxy = api = None
         ports: list[int] = []
         env = {k: v for k, v in env.items() if not k.upper().endswith("_PROXY")}
         try:
             if spec.hosts or spec.public_web:
                 proxy = EgressProxy(spec.label, spec.hosts, spec.wildcard_ok, public=spec.public_web,
-                                    token=spec.proxy_token or None, **self._proxy_kw)
+                                    token=spec.proxy_token or None, max_tunnels=spec.tunnels, **self._proxy_kw)
                 p = await proxy.start()
                 ports.append(p)
                 u = f"http://127.0.0.1:{p}"
@@ -287,7 +331,7 @@ class MacosBackend:
                 ports.append(p)
                 env["ANTHROPIC_BASE_URL"] = f"http://127.0.0.1:{p}"
                 env["ANTHROPIC_API_KEY"] = "sk-ant-sandbox-placeholder"
-            profile = build_profile(read, wr, ports, deny)
+            profile = build_profile(read, wr, ports, deny, extra=extra)
         except BaseException:
             for x in (proxy, api):
                 if x:

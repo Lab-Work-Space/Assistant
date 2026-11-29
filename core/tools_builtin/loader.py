@@ -11,14 +11,22 @@ MODULES = {
     "analysis_image": "tools/analysis/image/tool.py",
     "analysis_code": "tools/analysis/code/tool.py",
     "cmd": "tools/CMD/tool.py",
+    "browser_chrome": "tools/browser/chrome/tool.py",
+    "compression": "tools/compression/tool.py",
+    "discord_music": "tools/discord/music/tool.py",
+    "analysis_security": "tools/analysis/security/chat.py",
+    "security_code": "tools/analysis/security/code.py",
+    "security_site": "tools/analysis/security/site.py",
 }
 _KEYS = {"name", "description", "parameters", "class", "timeout_s", "setting"}
 
 
 def _check(key: str, spec: dict, mod) -> str | None:
     """None when the manifest is valid, else the refusal reason."""
-    if not _KEYS <= set(spec) or not set(spec) <= _KEYS | {"needs_human_trigger", "sandbox"}:
+    if not _KEYS <= set(spec) or not set(spec) <= _KEYS | {"needs_human_trigger", "sandbox", "slots"}:
         return "bad_keys"
+    if "slots" in spec and (type(spec["slots"]) is not int or not 1 <= spec["slots"] <= 4):
+        return "bad_slots"
     if spec["name"] != key:
         return "name_mismatch"
     if spec["class"] not in ("read", "write"):

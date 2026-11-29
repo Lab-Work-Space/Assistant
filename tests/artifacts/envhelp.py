@@ -1,6 +1,8 @@
 """Shared fixtures for the TASK-050 service tests: real SQLite, settings, approvals, registry and gateway; fake backend."""
+import contextlib
 import json
 import os
+import signal
 import subprocess
 import sys
 import types
@@ -40,9 +42,12 @@ class FakeBackend:
     async def wrap(self, spec, cmd, args, env):
         self.specs.append(spec)
 
-        async def close():
-            return None
-        return Wrapped(cmd, args, env, close)
+        async def close():  # like the real backend: nothing outlives the call (unsandboxed child, so kill the pid)
+            if w.pgid > 1:
+                with contextlib.suppress(ProcessLookupError, PermissionError):
+                    os.kill(w.pgid, signal.SIGKILL)
+        w = Wrapped(cmd, args, env, close)
+        return w
 
 
 class StubMcp:

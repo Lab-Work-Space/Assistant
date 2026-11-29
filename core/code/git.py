@@ -174,6 +174,8 @@ async def _run(argv, *, timeout, cwd="/", stdin=None, cap=CAP, watch=None):
         _kill(proc)
         if wd:
             wd.cancel()
+        if proc.returncode is None:
+            await proc.wait()  # reap the killed child so its transports close with the loop (no unraisable GC warnings)
     if over:
         raise GitError("workspace_too_large")
     log.debug("git rc=%s err=%s", proc.returncode, mask_secrets(bufs[1].decode(errors="replace"))[:200])

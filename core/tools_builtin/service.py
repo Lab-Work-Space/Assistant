@@ -2,7 +2,8 @@
 
 WAVE-4 TOOL CONTRACT (a tool is one file `tools/<cat>/tool.py`; the loader imports it by the explicit map in loader.py)
   SPEC = {"name", "description", "parameters", "class": "read"|"write", "timeout_s": <=130, "setting": "tools.<x>.enabled",
-          optional "needs_human_trigger": True (cmd: required), optional "sandbox": False (skip the backend check: analysis_code)}
+          optional "needs_human_trigger": True (cmd: required), optional "sandbox": False (skip the backend check: analysis_code),
+          optional "slots": 1..4 (per-tool concurrency, acquired after the class slot, `busy` after 10 s)}
   async def run(args: dict, env) -> ToolResult
   `args` is already schema-validated by the registry. `env = SimpleNamespace(tctx, app, svc)`:
     env.tctx  ToolContext: .agent (Persona), .run_id, .attachments (AttachmentRef tuple), .urls (set of normalized human-chat
@@ -72,6 +73,7 @@ class BuiltinTools:
             self.access = None  # fail closed: nothing is offered, Praw included
             self._log("tools.access_invalid", "ERROR", code=e.code)
         self._sem = {"read": asyncio.Semaphore(4), "write": asyncio.Semaphore(2)}
+        self._slots = {n: asyncio.Semaphore(sp["slots"]) for n, (sp, _) in self.tools.items() if "slots" in sp}  # per-tool, after the class one
         self._specs = {n: ToolSpec(n, sp["description"], sp["parameters"], self._handler(n), float(sp["timeout_s"]),
                                    needs_human_trigger=bool(sp.get("needs_human_trigger")), override_only=True)
                        for n, (sp, _) in self.tools.items()}
@@ -141,9 +143,19 @@ class BuiltinTools:
             except asyncio.TimeoutError:
                 return await refuse(tctx, "busy")
             try:
-                r = await mod.run(args, SimpleNamespace(tctx=tctx, app=self.ctx, svc=self))
-            except ToolErr as e:
-                r = ToolResult(ok=False, error=e.token)
+                slot = self._slots.get(name)
+                if slot is not None:
+                    try:
+                        await asyncio.wait_for(slot.acquire(), SLOT_WAIT_S)
+                    except asyncio.TimeoutError:
+                        return await refuse(tctx, "busy")
+                try:
+                    r = await mod.run(args, SimpleNamespace(tctx=tctx, app=self.ctx, svc=self))
+                except ToolErr as e:
+                    r = ToolResult(ok=False, error=e.token)
+                finally:
+                    if slot is not None:
+                        slot.release()
             finally:
                 sem.release()
             if not untainted(name):

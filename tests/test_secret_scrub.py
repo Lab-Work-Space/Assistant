@@ -186,3 +186,5 @@ def test_procargs_canary_absent_under_worker_profile(tmp_path):
         for p in kids:
             p.kill()
             p.wait()
+            p.stdin.close()
+            p.stdout.close()

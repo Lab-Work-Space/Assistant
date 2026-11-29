@@ -1,5 +1,6 @@
 """Egress proxy (CONNECT allowlist, one listener per sandboxed child) and the model key forwarder (spec 3.10; G050-02, 10, 15)."""
 import asyncio
+import base64
 import hmac
 import ipaddress
 import json
@@ -89,7 +90,8 @@ class EgressProxy:
 
     def __init__(self, label: str, hosts: tuple[str, ...], wildcard_ok: bool = False, *, public: bool = False,
                  token: str | None = None, _resolver=None, _allow_private: bool = False, _port: int | None = None,
-                 _open=None):
+                 _open=None, max_tunnels: int = MAX_TUNNELS):
+        self.max_tunnels = max_tunnels
         self.label, self.hosts, self.wildcard_ok, self.public = label, tuple(hosts), wildcard_ok, public
         self.token = (token or secrets.token_urlsafe(24)) if public else ""
         self._resolver = _resolver or ((lambda h: _default_resolver(h, socket.AF_INET)) if public else _default_resolver)
@@ -114,16 +116,17 @@ class EgressProxy:
         await asyncio.gather(*self._tasks, return_exceptions=True)
         await s.wait_closed()
 
-    def _note(self, allow: bool, reason: str, host: str = "") -> None:
+    def _note(self, allow: bool, reason: str, host: str = "", info: bool = False) -> None:
         h = mask_secrets(host)[:253]
-        (log.info if allow else log.warning)("sandbox.egress service=%s decision=%s reason=%s host=%s",
+        (log.info if allow or info else log.warning)("sandbox.egress service=%s decision=%s reason=%s host=%s",
                                              self.label, "allow" if allow else "deny", reason, h)
 
     @staticmethod
     async def _reply(w: asyncio.StreamWriter, code: int, reason: str) -> None:
         text = {200: "Connection Established", 403: "Forbidden", 405: "Method Not Allowed", 407: "Proxy Authentication Required", 431: "Header Too Large",
                 400: "Bad Request", 502: "Bad Gateway", 503: "Service Unavailable", 504: "Gateway Timeout"}[code]
-        w.write(f"HTTP/1.1 {code} {text}\r\nX-Reason: {reason}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".encode()
+        ch = 'Proxy-Authenticate: Basic realm="sandbox"\r\n' if code == 407 else ""  # only public mode ever sends a 407
+        w.write(f"HTTP/1.1 {code} {text}\r\nX-Reason: {reason}\r\n{ch}Content-Length: 0\r\nConnection: close\r\n\r\n".encode()
                 if code != 200 else b"HTTP/1.1 200 Connection Established\r\n\r\n")
         try:
             await w.drain()
@@ -162,8 +165,9 @@ class EgressProxy:
             self._note(False, "method")
             await self._reply(w, 405, "method")
             return None
-        if self.public and not self._authed(head):
-            self._note(False, "auth")
+        if self.public and (a := self._authed(head)) != "ok":
+            # G062-10: Chromium always probes first -> INFO; never log the value. X-Reason stays "auth" (existing tests)
+            self._note(False, "auth_challenge" if a == "absent" else "auth", info=a == "absent")
             await self._reply(w, 407, "auth")
             return None
         host, _, port = parts[1].rpartition(":")
@@ -193,7 +197,7 @@ class EgressProxy:
             self._note(False, "host_private", host)
             await self._reply(w, 403, "host_private")
             return None
-        if self._tunnels >= MAX_TUNNELS:
+        if self._tunnels >= self.max_tunnels:
             self._note(False, "tunnel_limit", host)
             await self._reply(w, 503, "tunnel_limit")
             return None
@@ -231,13 +235,18 @@ class EgressProxy:
         finally:
             self._tunnels -= 1
 
-    def _authed(self, head: bytes) -> bool:
-        want = f"Bearer {self.token}".encode()
+    def _authed(self, head: bytes) -> str:
+        """'ok' | 'absent' (no Proxy-Authorization header) | 'bad'. Exact byte compare (G062-10): case-sensitive scheme."""
+        tok = self.token.encode()
+        want = (b"Bearer " + tok, b"Basic " + base64.b64encode(b"tool:" + tok))
+        seen, ok = False, False
         for ln in head.split(b"\r\n")[1:]:
             k, _, v = ln.partition(b":")
-            if k.strip().lower() == b"proxy-authorization" and hmac.compare_digest(v.strip(), want):
-                return True
-        return False
+            if k.strip().lower() == b"proxy-authorization":
+                seen = True
+                v = v.strip()
+                ok |= any([hmac.compare_digest(v, x) for x in want])  # no short-circuit between candidates
+        return "ok" if ok else "bad" if seen else "absent"
 
     @staticmethod
     async def _pipe(src, dst) -> None:

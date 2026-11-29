@@ -62,7 +62,7 @@ def tctx(agent, **kw):
 
 
 # ---- loader and access.toml
-def test_loader_registers_six_stubs_with_expected_flags():
+def test_loader_registers_all_tools_with_expected_flags():
     tools, failed = loader.load()
     assert set(tools) == set(loader.MODULES) and failed == {}
     assert tools["cmd"][0]["needs_human_trigger"] is True and tools["analysis_code"][0]["sandbox"] is False
@@ -116,7 +116,7 @@ def test_invalid_access_file_offers_nothing_even_to_praw(tmp_path):
 
 
 def test_all_seeds_off():
-    assert set(_TOOL_SEEDS.values()) == {"off"} and len(_TOOL_SEEDS) == 6
+    assert set(_TOOL_SEEDS.values()) == {"off"} and len(_TOOL_SEEDS) == 12
 
 
 # ---- access and offer
