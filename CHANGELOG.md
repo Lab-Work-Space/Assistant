@@ -3,6 +3,7 @@
 All notable changes. Versions are git tags; full release notes are on the GitHub Releases page of the repository.
 
 ## Contents
+- [0.7.0](#070) — built-in tools (Phase 3B)
 - [0.6.0](#060) — code tasks (Phase 3A) and secret scrubbing
 - [0.5.1](#051) — live smoke fixes
 - [0.5.0](#050) — self-built artifacts (Phase 2B)
@@ -13,6 +14,31 @@ All notable changes. Versions are git tags; full release notes are on the GitHub
 - [0.3.0](#030) — growth system
 - [0.2.0](#020) — AI team on Discord
 - [0.1.0](#010) — core engine
+
+## 0.7.0
+- **Built-in tools (Phase 3B).** Trusted tools in `tools/`, offered by department from `tools/access.toml`. Every step that touches untrusted bytes runs in the macOS sandbox with time, size and memory caps, and output returns to the model wrapped as untrusted (taint set).
+  - Round 1: `analysis_link`, `analysis_pdf` (vendored pypdf 7.2.0), `analysis_docs`, `analysis_image` and `analysis_code`. `cmd` is built but stays off until the worker uid split.
+  - Round 2: `browser_chrome` (headless Chromium via Playwright: read text or screenshot a public https page) and `compression` (zip, unzip and tar with zip-slip, symlink, member-count and size-bomb guards).
+  - Round 3: `discord_music` plays company files, chat attachments and links (yt-dlp, including YouTube) in a voice channel. `/music skip | stop | queue`. Owner decision: internal listening only.
+  - `analysis_security` (chat links and files), `security_code` (secrets, OSV dependency lookups, bandit) and `security_site` (passive headers, TLS and DNS checks on owner-allowlisted domains only).
+- **Fetch safety.** A public-web proxy mode with a per-proxy token (Bearer or Basic) allows public unicast IPv4 only; the connected peer is re-checked after every redirect. URLs count only when they come from human messages.
+- **Sandbox.** The typed rule set (`mach`, `register`, `lookup_re`, `reads`, `shm`) replaces raw profile text. `.tools` and `.venv-tools` are refused as write paths.
+- **Pinned installer.** `scripts/tools-install.sh` with `constraints/tools.{in,lock,toml}`:
+  - Pinned versions: Playwright 1.65.2 with chrome-headless-shell 1255, yt-dlp 2026.11.23 with yt-dlp-ejs 0.8.0, deno 2.9.8, static ffmpeg 9.1 and bandit 1.9.4.
+  - Every download is checked against a sha256 pin. ffmpeg and deno are checked for an exact codesign TeamIdentifier, and Chromium for an ad-hoc signature.
+- **Fixes.**
+  - A clear name call (for example "พราว…") now beats the active conversation and the task-thread owner.
+  - `analysis_image` falls back to Claude vision when the Gemini paid tier is unconfirmed or Gemini answers rate_limited, unavailable or timeout.
+  - MCP results keep embedded resource text.
+  - Agents always reply after max tool rounds.
+  - A killed git or ps child is always reaped.
+- **Quality.** Tests run with `filterwarnings=error`: 2736 passed, 0 warnings. The startup log is clean.
+- **Migration 0008.** Built-in tool settings and counters.
+- **Status.**
+  - All new tool seeds are `off`.
+  - The owner enables `compression` and the security tools. `security_site` needs company domains in `tools/analysis/security/domains.toml`.
+  - `browser_chrome`, `discord_music` and `cmd` stay off until the worker uid split (R-B1, R-M1). They also need a CVE check of the bundled binaries first.
+  - Security Gate 2 passed with conditions. G2T062-01 to -07 are closed.
 
 ## 0.6.0
 - **Code tasks (Phase 3A).** Praw and the Dev team (Tek, Bank, Fon, Qin, Dew, Anan) can call `code_task` on a company GitHub repo. A sandboxed Agent SDK worker edits the code and runs the tests, the host commits as the persona (`<name> (AI)`, the bot's noreply email), pushes an `ai/ct-…` branch and opens a pull request. Follow-ups (`task=CT-…`) continue on the same PR and read review comments from members and collaborators only. Humans always merge.
