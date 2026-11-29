@@ -134,9 +134,6 @@ async def acode(p: dict, progress, *, worker=None, env=None, backend=None, pin_f
         return await _after(x, v, wr, progress, env)
     except Exception:
         return _result(x, "failed", error="internal_error")
-    finally:  # the next worker (or the test harness) finds src where it expects it; every host op re-parks it first
-        with contextlib.suppress(OSError, ValueError):
-            W.unpark(v.code)
 
 
 def _lstat(src):

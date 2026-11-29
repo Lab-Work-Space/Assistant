@@ -1,4 +1,5 @@
 import os
+import stat
 
 import pytest
 
@@ -73,3 +74,61 @@ def test_size_counts_links_not_targets(root, tmp_path):
     os.symlink(big, p.src + "/l")
     open(p.src + "/a", "wb").write(b"y" * 100)
     assert 100 <= W.size(p.ws) < 1000
+
+
+def test_rm_clears_uchg_and_mode_000(root):
+    p = W.make("CT-DEV-0003")
+    f = os.path.join(p.src, "locked")
+    open(f, "w").write("x")
+    d = os.path.join(p.src, "d")
+    os.makedirs(d)
+    open(d + "/in", "w").write("y")
+    os.chflags(f, stat.UF_IMMUTABLE)
+    os.chmod(d, 0)
+    W.rm("CT-DEV-0003")
+    assert not os.path.exists(p.ws)
+
+
+def test_writable_never_follows_a_swapped_child_dir(tmp_path):
+    """G2T060-05: a setsid flipper swaps a child dir for a symlink to a host dir mid-walk; host modes and flags never change."""
+    import subprocess
+    import sys
+
+    from core.artifacts.store import _writable
+    victim = tmp_path / "victim"
+    victim.mkdir()
+    probes = []
+    for i in range(20):
+        v = victim / f"f{i}"
+        v.write_text("k")
+        os.chmod(v, 0o644)
+        probes.append(v)
+    os.chmod(victim, 0o755)
+    tree = tmp_path / "tree"
+    flip = ("import os,sys\nt,v=sys.argv[1:]\nwhile True:\n try:\n  os.rename(t+'/d',t+'/d.x');os.symlink(v,t+'/d')\n  os.unlink(t+'/d');os.rename(t+'/d.x',t+'/d')\n except OSError: pass\n")
+    wins = 0
+    for _ in range(100):
+        tree.mkdir()
+        (tree / "d").mkdir()
+        for i in range(30):
+            (tree / "d" / f"n{i}").mkdir()
+            (tree / "d" / f"n{i}" / "x").write_text("z")
+        pr = subprocess.Popen([sys.executable, "-c", flip, str(tree), str(victim)], start_new_session=True)
+        try:
+            for _ in range(5):
+                try:
+                    _writable(str(tree))
+                except OSError:
+                    pass
+        finally:
+            pr.kill()
+            pr.wait()
+        wins += any(stat.S_IMODE(os.lstat(x).st_mode) != 0o644 for x in probes) or stat.S_IMODE(os.lstat(victim).st_mode) != 0o755
+        W._rm_child(str(tree), str(tmp_path), "tree") if tree.exists() and not tree.is_symlink() else None
+        if tree.is_symlink():
+            tree.unlink()
+        for x in (tmp_path / "tree",):
+            if x.exists():
+                import shutil
+                shutil.rmtree(x, ignore_errors=True)
+    assert wins == 0

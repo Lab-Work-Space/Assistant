@@ -4,6 +4,7 @@ import os
 import re
 import shutil
 import stat
+import threading
 from pathlib import Path
 
 from core.artifacts.hashing import tree_sha256
@@ -26,16 +27,40 @@ def fingerprint(path) -> str:
     return h.hexdigest()
 
 
+_cwd_lock = threading.Lock()
+
+
+def _open_up(name: str, mode: int) -> None:
+    """chflags/chmod one entry of the current directory without following it (cwd is a held dir fd, so no path is resolved)."""
+    try:
+        os.chflags(name, 0, follow_symlinks=False)
+        if not stat.S_ISLNK(os.lstat(name).st_mode):
+            os.chmod(name, mode, follow_symlinks=False)
+    except FileNotFoundError:  # a survivor removed or renamed it mid-walk
+        pass
+
+
 def _writable(path: str) -> None:
-    # Sandboxed children own ws/ and run/: they can set mode 000 or chflags uchg, and may swap entries to links (Gate 2)
-    os.chflags(path, 0, follow_symlinks=False)
-    os.chmod(path, 0o700, follow_symlinks=False)
-    for d, dirs, files in os.walk(path):  # top-down: each subdir is opened up before os.walk descends into it
-        for n in dirs + files:
-            p = os.path.join(d, n)
-            os.chflags(p, 0, follow_symlinks=False)
-            if not os.path.islink(p):
-                os.chmod(p, 0o700 if n in dirs else 0o600, follow_symlinks=False)
+    # Sandboxed children own ws/ and run/: they can set mode 000 or chflags uchg, and may swap entries to links (Gate 2).
+    # G2T060-05: walk by fd (os.fwalk); there is no fchflagsat, so each directory is entered with fchdir and its entries are
+    # touched by bare name with follow_symlinks=False. shortcut: fchdir is process-wide (guarded by a lock), fine while no other thread
+    # relies on a relative cwd; switch to ctypes fchflags on O_NOFOLLOW fds if that changes.
+    top = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    with _cwd_lock:
+        saved = os.open(".", os.O_RDONLY | os.O_CLOEXEC)
+        try:
+            os.fchdir(top)
+            _open_up(".", 0o700)
+            for _, dirs, files, dfd in os.fwalk(".", dir_fd=top, follow_symlinks=False):  # top-down: opened up before descent
+                os.fchdir(dfd)
+                for n in dirs:
+                    _open_up(n, 0o700)
+                for n in files:
+                    _open_up(n, 0o600)
+        finally:
+            os.fchdir(saved)
+            os.close(saved)
+            os.close(top)
 
 
 def _readonly(path: str) -> None:

@@ -514,6 +514,7 @@ Folder index: [security/_index.md](security/_index.md)
     - [10.5 New finding](security/2026-11-29-gate2-task060.md#105-new-finding)
     - [10.6 Fixed in this re-check](security/2026-11-29-gate2-task060.md#106-fixed-in-this-re-check)
     - [10.7 Re-audited files (md5 at re-check)](security/2026-11-29-gate2-task060.md#107-re-audited-files-md5-at-re-check)
+    - [10.6 G2T060-05 closure (main thread, 2026-11-29)](security/2026-11-29-gate2-task060.md#106-g2t060-05-closure-main-thread-2026-11-29)
 
 ## specs
 

@@ -142,7 +142,7 @@ async def test_tracked_ai_summary_overwritten_is_restored_and_not_committed(env,
     res, tree = await _job(env, w)
     print("TRACKED_AI", res["status"], res["error"], tree.split())
     assert res["status"] == "committed", res
-    assert open(env.ws.src + "/.ai/summary.md").read() == "TRACKED ORIGINAL\n"
+    assert open(env.ws.wt + "/.ai/summary.md").read() == "TRACKED ORIGINAL\n"
     changed = _sh("--git-dir=" + env.ws.git, "diff", "--name-only", "HEAD~1", "HEAD")
     assert changed.split() == ["feature.txt"], changed
 
@@ -164,9 +164,9 @@ async def test_real_sandbox_swap_sequence_is_refused_by_host_job(env, worker_run
         seen.append(r)
         return {"ok": True}
     res, tree = await _job(env, w)
-    print("E2E", res["status"], res["error"], tree.split(), os.path.islink(env.ws.src))
+    print("E2E", res["status"], res["error"], tree.split(), os.path.islink(env.ws.wt))
     assert "SWAPPED" not in seen[0].out and "Operation not permitted" in seen[0].err
-    assert "id_ed25519" not in tree and res["status"] == "no_changes" and not os.path.islink(env.ws.src) and os.path.isdir(env.ws.src)
+    assert "id_ed25519" not in tree and res["status"] == "no_changes" and not os.path.islink(env.ws.wt) and os.path.isdir(env.ws.wt)
 
 
 @pytest.mark.live_net

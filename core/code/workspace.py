@@ -4,6 +4,7 @@
 """
 import os
 import re
+import secrets
 import shutil
 import stat
 from types import SimpleNamespace
@@ -53,9 +54,24 @@ def _rm_child(path: str, parent: str, prefix: str | None = None) -> None:
         os.unlink(path)
 
 
+def _evict(path: str, code: str) -> str:
+    """G2T060-05: rename a tree out of every sandbox write root to a host-only `<CODE>.del-<rand>` before walking it; a missing tree returns ''."""
+    dst = f"{_ROOT}/{code}.del-{secrets.token_hex(6)}"
+    try:
+        os.rename(path, dst)
+    except FileNotFoundError:
+        return ""
+    if not stat.S_ISDIR(os.lstat(dst).st_mode):
+        _rm_child(dst, _ROOT, code)
+        return ""
+    return dst
+
+
 def rm(code: str) -> None:
     """The workspace deleter: `<CODE>`, `<CODE>.git`, `<CODE>.usage.json` directly under the root, nothing else."""
     p = paths(code)
+    if os.path.isdir(p.ws) and not os.path.islink(p.ws) and (d := _evict(p.ws, code)):
+        _rm_child(d, _ROOT, code)
     for x in (p.ws, p.wt, p.git, p.usage):
         _rm_child(x, _ROOT, code)
 
@@ -91,7 +107,9 @@ def unpark(code: str) -> None:
 def recreate_src(code: str) -> str:
     """G060-04: drop the worker-written tree and leave an empty host-only `<CODE>.wt` (git.checkout_head refills it; the job unparks it)."""
     p = paths(code)
-    _rm_child(p.src, p.ws, "src")
+    if os.path.isdir(p.src) and not os.path.islink(p.src) and (d := _evict(p.src, code)):
+        _rm_child(d, _ROOT, code)
+    _rm_child(p.src, p.ws, "src")  # a link or file left at src
     _rm_child(p.wt, _ROOT, code)
     os.mkdir(p.wt, 0o700)
     return p.wt
