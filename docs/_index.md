@@ -743,6 +743,16 @@ Folder index: [specs/_index.md](specs/_index.md)
   - [7. Open questions](specs/2026-11-29-phase3-code-spec.md#7-open-questions)
   - [8. Probes (all `assumed` until run)](specs/2026-11-29-phase3-code-spec.md#8-probes-all-assumed-until-run)
   - [9. Book](specs/2026-11-29-phase3-code-spec.md#9-book)
+- [Phase 3B — built-in tools in tools/ (design)](specs/2026-11-29-phase3b-tools-design.md) — The owner created `tools/` as the base for the team's built-in tools (`CMD`, `analysis/{PDF,code,docs,image,link}`, `browser/chrome`, `compr
+  - [1. Intent](specs/2026-11-29-phase3b-tools-design.md#1-intent)
+  - [2. Goals, non-goals, anti-goals](specs/2026-11-29-phase3b-tools-design.md#2-goals-non-goals-anti-goals)
+  - [3. Approaches](specs/2026-11-29-phase3b-tools-design.md#3-approaches)
+  - [4. Design](specs/2026-11-29-phase3b-tools-design.md#4-design)
+  - [5. Access by role (`tools/access.toml`, owner may change)](specs/2026-11-29-phase3b-tools-design.md#5-access-by-role-toolsaccesstoml-owner-may-change)
+  - [6. Safety rules](specs/2026-11-29-phase3b-tools-design.md#6-safety-rules)
+  - [7. Rounds](specs/2026-11-29-phase3b-tools-design.md#7-rounds)
+  - [8. Left to the builder](specs/2026-11-29-phase3b-tools-design.md#8-left-to-the-builder)
+  - [9. Calls made by the main thread](specs/2026-11-29-phase3b-tools-design.md#9-calls-made-by-the-main-thread)
 
 ## spikes
 

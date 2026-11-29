@@ -3,6 +3,7 @@
 All notable changes. Versions are git tags; full release notes are on the GitHub Releases page of the repository.
 
 ## Contents
+- [0.6.0](#060) — code tasks (Phase 3A) and secret scrubbing
 - [0.5.1](#051) — live smoke fixes
 - [0.5.0](#050) — self-built artifacts (Phase 2B)
 - [0.4.1](#041) — MCP audit fixes
@@ -12,6 +13,20 @@ All notable changes. Versions are git tags; full release notes are on the GitHub
 - [0.3.0](#030) — growth system
 - [0.2.0](#020) — AI team on Discord
 - [0.1.0](#010) — core engine
+
+## 0.6.0
+- **Code tasks (Phase 3A).** Praw and the Dev team (Tek, Bank, Fon, Qin, Dew, Anan) can call `code_task` on a company GitHub repo. A sandboxed Agent SDK worker edits the code and runs the tests, the host commits as the persona (`<name> (AI)`, the bot's noreply email), pushes an `ai/ct-…` branch and opens a pull request. Follow-ups (`task=CT-…`) continue on the same PR and read review comments from members and collaborators only. Humans always merge.
+- **Safety.** The GitHub token never enters the sandbox: clone and push run in the bot with a 0600 credential file. Push is limited to `ai/*` branches, never forced, never the default branch. Host post-checks run on the staged index: no CI files or local actions, no gitlinks, no symlinks out of the tree, no oversized files, no secrets. Untracked build output (`__pycache__`, `node_modules`, …) never enters a commit.
+- **Sandbox hardening (also covers 2B).** Write roots are children-only, so a sandboxed process cannot rename or replace a granted folder; host git runs on a worktree the sandbox cannot reach; workspaces are deleted fd-safely. The read set follows the interpreter's real `sys.path`, so venv and pip work inside the sandbox.
+- **Secret scrubbing (both phases).** On macOS any same-uid process can read another's exec-time environment. Launchers now pass only `EMP_ENV_FILE` and the bot loads it in-process; job secrets travel on stdin; every spawn passes an explicit `env`; `dev-discord.sh` starts the bot with `env -i`. Owner-accepted residual: third-party MCP servers still receive their own token in their environment.
+- **GitHub policy.** `merge_pull_request`, `push_files`, `create_or_update_file` and `delete_file` now need an HQ card.
+- **Agents always answer** (from 0.5.1) and **`/code list | show | cancel`** (settings channel, approver).
+- **New settings.** `code.enabled` (seeds `off`), `code.tasks_per_day` (5 per department), `code.task_cap_cents` (300), `code.task_timeout_s` (2400), `code.worker_max_turns` (80), `code.workspace_max_mb` (500). Env `CODE_COMMIT_EMAIL`.
+- **Migration 0007.** Adds `code_tasks`, the `code` counter kind, audit scope `code`, action `push` and usage purpose `code_task`.
+- **Status.**
+  - Security Gate 1 rejected the first spec (same-uid procargs), then passed with conditions after the scrubbing remedy. Gate 2 failed once (root-swap race), then passed with conditions; G2T060-01 to -05 are fixed.
+  - Tests: 2115 passed. Live smoke on `Lab-Work-Space/ai-sandbox`: new task → PR, follow-up from a review comment, merge attempt → HQ card (PR stays open), cancel.
+  - Owner setup and the pre-enable checklist: `docs/helper/setup.md` §12. The org is on the free plan, so private repos have no rulesets; the DEV repo scope is limited to `ai-sandbox`.
 
 ## 0.5.1
 - **Agents always answer.** When every round calls a tool, the agent gets one more round without tools to write its reply. Before, a run that hit the limit did the work but sent nothing. `AGENT_MAX_TOOL_ROUNDS` now defaults to 8 (was 5).
