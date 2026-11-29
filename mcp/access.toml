@@ -107,7 +107,7 @@ google_folders = []
 hostinger_vms = []
 
 [scopes.DEV]
-github_repos = ["*"]  # owner 2026-11-29: every repo in the org
+github_repos = ["ai-sandbox"]  # owner 2026-11-29: sandbox only (free plan: no rulesets on private repos)
 clickup_spaces = []
 google_calendars = []
 google_folders = []

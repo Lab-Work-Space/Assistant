@@ -141,12 +141,16 @@ def test_clone_commit_push_followup_cycle(remote, ws):
     assert run(G.ls_remote_head("o", "r", TOKEN)) == "main"
     assert run(G.ref_exists("o", "r", TOKEN, "main")) and not run(G.ref_exists("o", "r", TOKEN, ROW["branch"]))
     run(G.clone("CT-DEV-0001", "o", "r", "main", TOKEN))
-    assert not os.path.lexists(ws.src + "/.git") and open(ws.git + "/info/exclude").read() == ".ai/\n"
+    assert not os.path.lexists(ws.src + "/.git") and open(ws.git + "/info/exclude").read() == G.EXCLUDE
     run(G.switch_new("CT-DEV-0001", ROW["branch"]))
     open(ws.wt + "/a.txt", "a").write("two\n")
     os.makedirs(ws.wt + "/.ai")
     open(ws.wt + "/.ai/summary.json", "w").write("{}")
     open(ws.wt + "/.github-x", "w").write("n")
+    os.makedirs(ws.wt + "/__pycache__")  # untracked build junk never enters the commit (live smoke)
+    open(ws.wt + "/__pycache__/a.cpython-314.pyc", "wb").write(b"\0")
+    os.makedirs(ws.wt + "/.pytest_cache")
+    open(ws.wt + "/.pytest_cache/x", "w").write("x")
     run(G.add_all_except_ai("CT-DEV-0001"))
     rows = run(G.diff_raw("CT-DEV-0001"))
     assert sorted((r[0], r[5]) for r in rows) == [("A", ".github-x"), ("M", "a.txt")]

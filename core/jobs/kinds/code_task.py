@@ -60,7 +60,7 @@ async def _real_worker(x) -> dict:
     req = {"system": prompts.SYSTEM_PROMPT,
            "prompt": prompts.build_prompt(x.goal, x.repo, x.base, x.branch, x.followup, x.conventions, review),
            "model": x.model, "max_turns": x.max_turns, "max_budget_usd": x.cap_cents / 100, "cwd": x.src, "cli_path": cli}
-    env = {**worker_env(x.ws, x.venv, nd.prefix if nd else None), "SETUPTOOLS_SCM_PRETEND_VERSION": "0.0.0"}
+    env = {**worker_env(x.ws, x.venv, nd.prefix if nd else None), "SETUPTOOLS_SCM_PRETEND_VERSION": "0.0.0", "PYTHONDONTWRITEBYTECODE": "1"}
     r = await _sh(x.be, spec, py, ["-I", WORKER_MAIN], env, cwd=x.src, timeout=x.deadline,
                   stdin=(json.dumps(req) + "\n").encode(), watch=x.ws, limit=x.ws_max_mb << 20)
     x.meter = r.meter

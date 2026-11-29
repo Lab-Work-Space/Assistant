@@ -48,6 +48,10 @@ class GitError(Exception):
 
 
 # ---------------------------------------------------------------- binary and version
+# Untracked build/test junk never enters a commit, even when the repo has no .gitignore (live smoke: __pycache__ was committed).
+# info/exclude only affects untracked paths, so files the repo already tracks are unaffected.
+EXCLUDE = ".ai/\n__pycache__/\n*.py[cod]\n.pytest_cache/\n.mypy_cache/\n.ruff_cache/\n.coverage\nnode_modules/\n.venv/\nvenv/\n.DS_Store\n"
+
 def parse_version(s: str):
     m = re.search(r"git version (\d+)\.(\d+)\.(\d+)", s or "")
     return tuple(int(x) for x in m.groups()) if m else None
@@ -239,7 +243,7 @@ async def clone(code, owner, repo, base, token, branch=None, max_bytes=None) -> 
             os.unlink(os.path.join(p.src, ".git"))
         os.makedirs(os.path.join(p.git, "info"), exist_ok=True)
         with open(os.path.join(p.git, "info", "exclude"), "w") as f:
-            f.write(".ai/\n")
+            f.write(EXCLUDE)
         with open(os.path.join(p.git, "config"), "rb") as f:
             cfg = f.read()
         if any(x in cfg for x in _forms(token)):
