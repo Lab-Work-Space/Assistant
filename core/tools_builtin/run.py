@@ -66,7 +66,13 @@ async def _group_rss_kb(pgid: int) -> int:
     p = await asyncio.create_subprocess_exec("/bin/ps", "-axo", "pgid=,rss=", env={"PATH": "/bin:/usr/bin"},
                                              stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
                                              stdin=asyncio.subprocess.DEVNULL)
-    out, _ = await p.communicate()
+    try:
+        out, _ = await p.communicate()
+    except BaseException:  # cancelled mid-poll: reap ps so no Popen/transport is left for GC
+        with contextlib.suppress(ProcessLookupError):
+            p.kill()
+        await p.wait()
+        raise
     n = 0
     for ln in out.decode("ascii", "replace").splitlines():
         f = ln.split()
@@ -119,6 +125,8 @@ async def child(be, rd, label: str, cmd: str, args: list[str], env: dict, *, rea
     finally:
         if wb.task:
             wb.task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await wb.task
     r.memory = st.memory
     return r
 
