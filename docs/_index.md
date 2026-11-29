@@ -506,6 +506,14 @@ Folder index: [security/_index.md](security/_index.md)
   - [7. Carried and residuals](security/2026-11-29-gate2-task060.md#7-carried-and-residuals)
   - [8. Missing context](security/2026-11-29-gate2-task060.md#8-missing-context)
   - [9. Audited files](security/2026-11-29-gate2-task060.md#9-audited-files)
+  - [10. Re-check (2026-11-29)](security/2026-11-29-gate2-task060.md#10-re-check-2026-11-29)
+    - [10.1 Verdict](security/2026-11-29-gate2-task060.md#101-verdict)
+    - [10.2 Status of earlier findings](security/2026-11-29-gate2-task060.md#102-status-of-earlier-findings)
+    - [10.3 Probes (scratchpad `g2probe/`, pytest `tmp_path`, no secrets printed)](security/2026-11-29-gate2-task060.md#103-probes-scratchpad-g2probe-pytest-tmp_path-no-secrets-printed)
+    - [10.4 2B host reads of children inside a root](security/2026-11-29-gate2-task060.md#104-2b-host-reads-of-children-inside-a-root)
+    - [10.5 New finding](security/2026-11-29-gate2-task060.md#105-new-finding)
+    - [10.6 Fixed in this re-check](security/2026-11-29-gate2-task060.md#106-fixed-in-this-re-check)
+    - [10.7 Re-audited files (md5 at re-check)](security/2026-11-29-gate2-task060.md#107-re-audited-files-md5-at-re-check)
 
 ## specs
 

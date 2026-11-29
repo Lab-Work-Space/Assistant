@@ -525,7 +525,7 @@ Owner-accepted or carried, from spec §6 and the Gate 1 report §7.5.
 - **R-2:** `push` and `pull_request` workflows run worker-changed code with repo secrets until §12.1 line 7 is done.
 - **R-3:** private repo source is readable in the sandbox. An install script can `npm publish` through CONNECT to `registry.npmjs.org`.
 - **R-4:** process listing and metadata leaks.
-- **R-5:** `setsid` survivors keep write access to their workspace. This is harmless for the commit after G060-05.
+- **R-5:** `setsid` survivors keep write access to the children of `src`, `home` and `tmp`. They cannot rename or replace those directories. Host git runs on the parked `<CODE>.wt`, which no sandbox can write (G2T060-01). Between jobs `src` is back under their reach, so line 10 (stop leftovers) still matters.
 - **R-6:** until an org ruleset exists (§12.1 line 5), the host refspec rules and the four irreversible GitHub tools are the only default-branch protection.
 - **G060-11** (owner-accepted, §0.1): `github_repos = ["*"]` as in §12.1 line 4.
 
