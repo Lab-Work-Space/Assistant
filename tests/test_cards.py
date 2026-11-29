@@ -1,6 +1,7 @@
 """TASK-031 R7: shared card validator, approval_request / task_create required fields (A3)."""
 import types
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -12,7 +13,11 @@ from tests.test_approvals_routing import PS, REG, Log, build
 from tests.test_tasks import call, make, tctx
 
 TZ = "Asia/Bangkok"
-TOMORROW = (date.today() + timedelta(days=1)).isoformat()
+
+
+def _today():  # same clock as check_due, so the case holds across midnight
+    return datetime.now(ZoneInfo(TZ)).date()
+TOMORROW = (_today() + timedelta(days=1)).isoformat()
 OK = {"reason": "needed", "value_thb": 0, "priority": "low", "due": TOMORROW, "summary": "x" * 20}
 
 
@@ -26,14 +31,14 @@ def test_missing_list_in_required_order_blank_counts():
 @pytest.mark.parametrize("a,err", [
     ({"summary": "short"}, "invalid_field field=summary reason=too_short"),
     ({"due": "2020-01-01"}, "invalid_field field=due reason=past"),
-    ({"due": (date.today() + timedelta(days=731)).isoformat()}, "invalid_field field=due reason=too_far"),
+    ({"due": (_today() + timedelta(days=731)).isoformat()}, "invalid_field field=due reason=too_far"),
     ({"due": "2026-13-40"}, "invalid_field field=due reason=format"), ({"due": "26-1-1"}, "invalid_field field=due reason=format"),
     ({"other_depts": ["nowhere"]}, "invalid_field field=other_depts reason=unknown"),
     ({"assignee": "ghost2"}, "invalid_field field=assignee reason=unknown"),
 ])
 def test_invalid_fields(a, err):
     assert check_card({**OK, **a}, CARD_REQUIRED, TZ, REG) == err
-    assert check_card({**OK, "due": (date.today() + timedelta(days=730)).isoformat()}, CARD_REQUIRED, TZ, REG) is None
+    assert check_card({**OK, "due": (_today() + timedelta(days=730)).isoformat()}, CARD_REQUIRED, TZ, REG) is None
 
 
 def test_task_description_is_the_text_field():
