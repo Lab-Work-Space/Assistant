@@ -262,6 +262,7 @@ Reused unchanged:
   1. `budget.level(p) in ("ok","warn")`, else `budget_exhausted`.
   2. `prov, mid = parse_model(config.default_cheap_model)`, and the adapter has `describe_image`, else `vision_unavailable`.
   3. If `prov == "google"` and not `config.gemini_paid_tier_confirmed`, refuse with `paid_tier_not_confirmed`. This follows the voice precedent, spec 12.12.23 (OQ-5).
+- Provider order (TASK-061-23b): Gemini (`default_cheap_model`) only when `gemini_paid_tier_confirmed`; otherwise the Anthropic adapter with `claude-sonnet-5-5` (base64 image block, billed as `vision` with that provider/model). Images never go to unconfirmed Gemini. With neither: `paid_tier_not_confirmed` if Gemini is configured but unconfirmed, else `vision_unavailable`. For Anthropic, heic and images over 5 MiB give `image_type`.
 - Fetch with `max_bytes=10 MiB` and `accept="image/png,image/jpeg,image/webp,image/heic"`.
 - The host reads the body with `checks.read_under(R+"/dl", ("body",), 10 MiB + 1, binary=True)` (fd-safe, S_ISREG, `st_nlink == 1`). None gives `fetch_failed`.
 - Magic sniff on the first 16 bytes:

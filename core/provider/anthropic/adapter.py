@@ -1,4 +1,6 @@
 """Anthropic adapter (spec 3.2). Uses ANTHROPIC_API_KEY passed in by agents.ext. Thinking blocks are never surfaced."""
+import base64
+
 import anthropic
 
 from core.interfaces import ChatMessage, Effort, ProviderError, StreamEvent, ToolCall, ToolSpec, Usage
@@ -86,6 +88,16 @@ class AnthropicAdapter:
             raise map_error(e) from None
         text = "".join(b.text for b in r.content if b.type == "text")
         return text, Usage(r.usage.input_tokens or 0, r.usage.output_tokens or 0)
+
+    async def describe_image(self, *, model: str, image: bytes, mime: str, prompt: str, timeout_s: float) -> tuple[str, Usage]:
+        """Vision: one base64 image block + text block. Returns (text, usage); empty text = blocked."""
+        blk = {"type": "image", "source": {"type": "base64", "media_type": mime, "data": base64.b64encode(image).decode()}}
+        try:
+            r = await self._c.messages.create(model=model, max_tokens=1500, timeout=timeout_s,
+                                              messages=[{"role": "user", "content": [blk, {"type": "text", "text": prompt}]}])
+        except anthropic.AnthropicError as e:
+            raise map_error(e) from None
+        return "".join(b.text for b in r.content if b.type == "text"), Usage(r.usage.input_tokens or 0, r.usage.output_tokens or 0)
 
     async def list_models(self) -> set[str]:
         try:

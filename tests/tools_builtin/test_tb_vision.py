@@ -1,3 +1,4 @@
+import base64
 from types import SimpleNamespace as NS
 
 import pytest
@@ -92,3 +93,45 @@ async def test_google_adapter_describe_image_shape():
     text, u = await a.describe_image(model="m", image=PNG, mime="image/png", prompt="p", timeout_s=5)
     assert text == "x" and u.input_tokens == 5 and calls[0][0] == "m" and calls[0][1][0] == "p"
     assert calls[0][1][1].inline_data.mime_type == "image/png" and calls[0][1][1].inline_data.data == PNG
+
+
+async def test_unconfirmed_gemini_falls_back_to_anthropic():
+    g, an = Ad(), Ad("claude text")
+    e = env(g, paid=False)
+    e.providers["anthropic"] = an
+    t = tctx()
+    r = await vision.describe(e, t, PNG)
+    assert r.ok and "claude text" in r.content and not g.calls and t.tainted
+    assert an.calls[0]["model"] == "claude-sonnet-5-5"
+    (a, k), = e.budget.rec
+    assert a[:3] == ("p1", "anthropic", "claude-sonnet-5-5") and a[4] == "vision"
+    e = env(g, paid=True)
+    e.providers["anthropic"] = an
+    await vision.describe(e, tctx(), PNG)
+    assert len(g.calls) == 1 and len(an.calls) == 1  # confirmed -> Gemini
+
+
+async def test_anthropic_only_and_refusals():
+    e = env(None, model="google/gm")
+    e.providers["anthropic"] = an = Ad()
+    assert (await vision.describe(e, tctx(), PNG)).ok and len(an.calls) == 1
+    assert (await vision.describe(e, tctx(), b"\0\0\0\x18ftypheic")).error == "image_type"
+    assert (await vision.describe(e, tctx(), PNG + b"0" * vision.ANTHROPIC_MAX)).error == "image_type"
+    assert (await vision.describe(env(None), tctx(), PNG)).error == "vision_unavailable"
+
+
+async def test_anthropic_adapter_describe_image_shape():
+    from core.provider.anthropic.adapter import AnthropicAdapter
+    calls = []
+
+    class Msgs:
+        async def create(self, **kw):
+            calls.append(kw)
+            return NS(content=[NS(type="text", text="hi")], usage=NS(input_tokens=9, output_tokens=2))
+    a = AnthropicAdapter(client=NS(messages=Msgs()))
+    text, u = await a.describe_image(model="m", image=PNG, mime="image/png", prompt="p", timeout_s=5)
+    c = calls[0]
+    assert text == "hi" and (u.input_tokens, u.output_tokens) == (9, 2) and c["timeout"] == 5
+    img, txt = c["messages"][0]["content"]
+    assert img["type"] == "image" and img["source"]["type"] == "base64" and img["source"]["media_type"] == "image/png"
+    assert base64.b64decode(img["source"]["data"]) == PNG and txt == {"type": "text", "text": "p"}
