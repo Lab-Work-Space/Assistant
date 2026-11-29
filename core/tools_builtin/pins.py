@@ -9,6 +9,7 @@ import glob
 import hashlib
 import logging
 import os
+import pathlib
 import re
 import sys
 import tomllib
@@ -66,7 +67,7 @@ def verify(name: str, root=PROJECT_ROOT) -> str | None:
         return path
     if name in _PKG:
         try:
-            tin = open(os.path.join(root, "constraints", "tools.in")).read()
+            tin = pathlib.Path(root, "constraints", "tools.in").read_text()
         except OSError:
             return None
         m = re.search(rf"^{re.escape(_PKG[name])}==([0-9][0-9A-Za-z.]*)\s*$", tin, re.M)

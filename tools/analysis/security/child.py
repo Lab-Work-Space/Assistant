@@ -15,6 +15,7 @@ import stat
 import struct
 import sys
 import tarfile
+import tomllib
 import unicodedata
 import zipfile
 import zlib
@@ -487,7 +488,122 @@ def rdap(x: dict) -> dict:
     return {"ok": True, "registered": None, "age_days": None}
 
 
-KINDS = {"file_signals": file_signals, "html_signals": html_signals, "dns": dns, "rdap": rdap}
+# ---- security_code kinds (TASK-062-S3): secrets walk and lock parsing. Output never holds file text.
+SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__"}
+MAX_FILES, MAX_FILE, MAX_SCAN, MAX_FINDINGS, MAX_DEPS, MAX_LINE = 5000, 1 << 20, 50 << 20, 200, 2000, 4000
+LOCKS = {"poetry.lock", "uv.lock", "Pipfile.lock", "package-lock.json"}
+UNSUPPORTED = {"yarn.lock", "pnpm-lock.yaml", "Cargo.lock", "go.sum", "Gemfile.lock", "composer.lock"}
+NAME_RE = re.compile(r"^[A-Za-z0-9@][A-Za-z0-9._/@-]{0,213}$")
+VER_RE = re.compile(r"^[0-9A-Za-z][0-9A-Za-z.+!_~-]{0,63}$")
+REQ_RE = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]*\])?\s*==\s*([0-9A-Za-z][0-9A-Za-z.+!_-]*)")
+
+
+def _rules():
+    import importlib.util
+    sp = importlib.util.spec_from_file_location("sec_rules", os.path.join(os.path.dirname(os.path.abspath(__file__)), "rules.py"))
+    m = importlib.util.module_from_spec(sp)
+    sp.loader.exec_module(m)
+    return m
+
+
+def _start(x: dict) -> str:
+    rel = x.get("rel") or ""
+    if rel and bad_path(rel):
+        raise Refuse("bad_path")
+    return rel
+
+
+def walk(root: str, rel: str):
+    """Sorted (relpath, size) of regular files under root/rel; no symlink followed, SKIP_DIRS pruned, <= MAX_FILES."""
+    out, stack = [], [rel]
+    while stack and len(out) < MAX_FILES:
+        d = stack.pop()
+        try:
+            ents = sorted(os.scandir(os.path.join(root, d) if d else root), key=lambda e: e.name)
+        except OSError:
+            continue
+        for e in ents:
+            r = f"{d}/{e.name}" if d else e.name
+            try:
+                if e.is_symlink():
+                    continue
+                if e.is_dir(follow_symlinks=False):
+                    if e.name not in SKIP_DIRS:
+                        stack.append(r)
+                elif e.is_file(follow_symlinks=False) and len(out) < MAX_FILES:
+                    out.append((r, e.stat(follow_symlinks=False).st_size))
+            except OSError:
+                continue
+    return sorted(out)
+
+
+def secrets(x: dict) -> dict:
+    """Rule names with relpath:line. The matched text, its length and any hash never leave this process (R-S3)."""
+    hits, root, total, seen, n, found = _rules().hits, x["root"], 0, set(), 0, []
+    for rel, size in walk(root, _start(x)):
+        if size > MAX_FILE or total + size > MAX_SCAN:
+            continue
+        try:
+            b = read_file(root, rel, MAX_FILE)
+        except (OSError, Refuse):
+            continue
+        total += len(b)
+        if b"\0" in b[:8000]:
+            continue
+        n += 1
+        for i, ln in enumerate(b.decode("utf-8", "replace").split("\n"), 1):
+            for rule in hits(ln[:MAX_LINE]):
+                if (rel, i, rule) not in seen:
+                    seen.add((rel, i, rule))
+                    found.append([esc(rel), i, rule])
+    return {"ok": True, "findings": found[:MAX_FINDINGS], "total": len(found), "files": n}
+
+
+def _pkgs(name: str, b: bytes):
+    """-> (ecosystem, [(name, version)]) or None (unsupported shape)."""
+    if name.startswith("requirements"):
+        out = []
+        for ln in b.decode("utf-8", "replace").splitlines():
+            m = REQ_RE.match(ln.strip())
+            if m:
+                out.append((m.group(1), m.group(2)))
+        return "PyPI", out
+    if name in ("poetry.lock", "uv.lock"):
+        j = tomllib.loads(b.decode("utf-8", "replace"))
+        return "PyPI", [(p.get("name"), p.get("version")) for p in j.get("package", []) if isinstance(p, dict)]
+    j = json.loads(b)
+    if name == "Pipfile.lock":
+        return "PyPI", [(k, str(v.get("version", "")).lstrip("=")) for sec in ("default", "develop") for k, v in (j.get(sec) or {}).items()
+                        if isinstance(v, dict)]
+    if j.get("lockfileVersion") not in (2, 3):
+        return None
+    return "npm", [(k.rsplit("node_modules/", 1)[-1], v.get("version")) for k, v in (j.get("packages") or {}).items()
+                   if k and isinstance(v, dict) and not v.get("link")]
+
+
+def locks(x: dict) -> dict:
+    deps, unsup, seen, root = [], [], set(), x["root"]
+    for rel, size in walk(root, _start(x)):
+        name = rel.rsplit("/", 1)[-1]
+        if name in UNSUPPORTED:
+            unsup.append(esc(rel))
+        elif name in LOCKS or (name.startswith("requirements") and name.endswith(".txt")):
+            try:
+                r = _pkgs(name, read_file(root, rel, 8 << 20))
+            except (OSError, Refuse, ValueError, AttributeError, TypeError):  # tomllib/json errors are ValueError
+                r = None
+            if r is None:
+                unsup.append(esc(rel))
+                continue
+            for n, v in r[1]:
+                if isinstance(n, str) and isinstance(v, str) and NAME_RE.match(n) and VER_RE.match(v) and (r[0], n, v) not in seen:
+                    seen.add((r[0], n, v))
+                    deps.append([r[0], n, v])
+    return {"ok": True, "deps": deps[:MAX_DEPS], "total": len(deps), "unsupported": unsup[:20]}
+
+
+KINDS = {"file_signals": file_signals, "html_signals": html_signals, "dns": dns, "rdap": rdap,
+         "secrets": secrets, "locks": locks}
 
 if __name__ == "__main__":
     try:
