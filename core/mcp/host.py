@@ -434,6 +434,8 @@ class McpHost:
         for c in res.content:
             if isinstance(c, mt.TextContent):
                 texts.append(c.text)
+            elif isinstance(c, mt.EmbeddedResource) and isinstance(c.resource, mt.TextResourceContents):
+                texts.append(c.resource.text)  # github get_file_contents returns the file as an embedded text resource
             else:
                 parts.append(f"[{getattr(c, 'type', 'content')} omitted]")
         text = "\n".join(texts + parts) if (texts or parts) else ""

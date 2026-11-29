@@ -4,6 +4,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from core.agents import messages as strings
+
 from core.agent_tools.registry import Registry
 from core.agent_tools.respond import make_respond
 from core.agents.engine import Engine
@@ -148,6 +150,16 @@ async def test_max_tool_rounds_still_answers():  # every round calls a tool: one
     r = await eng.run(req(s))
     assert (r.ok, r.error) == (False, "max_tool_rounds") and s.out == "done"
     assert len(ad.calls) == 4 and ad.calls[3]["tools"] == []
+
+
+@pytest.mark.parametrize("last", [[U()], [C("knowledge_read", {}, id="x"), U()], [T("  "), U()]])
+async def test_max_tool_rounds_empty_final_round_posts_fallback(last):  # S2: empty/tool-only final round must not leave silence
+    async def h(ctx, a): return ToolResult(True, "x")
+    loop = [[C("knowledge_read", {}, id=f"c{i}"), U()] for i in range(3)]
+    eng, ctx, ad, log = make([*loop, last], tools=[tool("knowledge_read", h)])
+    s = Sink()
+    r = await eng.run(req(s))
+    assert (r.ok, r.error) == (False, "max_tool_rounds") and strings.MAX_ROUNDS in s.out
 
 
 # ---- acceptance 2 + 4: failure reported as failed; no free text

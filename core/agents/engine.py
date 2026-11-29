@@ -160,11 +160,14 @@ class Engine:
                                                 tool_call_id=call.id, name=name))
                 else:
                     res.ok, res.error = False, "max_tool_rounds"
+                    text = ""
                     if await budget.level(persona.id) != "stop":  # one last round without tools: the user still gets an answer
                         _, text = await self._provider_round(req, persona, model, system, msgs, [], sink, res, run_id,
                                                              c.agent_max_tool_rounds)
                         model_chars += len(text)
                         res.text += text
+                    if not text.strip():  # model returned nothing (or budget stop): never leave the user without a reply
+                        await sink.write(strings.MAX_ROUNDS)
         except _Stop:
             await sink.fail(strings.BUDGET_STOP)
             res.ok, res.error = False, "budget_exhausted"
