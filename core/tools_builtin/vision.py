@@ -1,4 +1,5 @@
 """analysis_image provider step (spec 3.5.4): pre-checks, one describe_image call, billing, taint. Fixed error tokens only."""
+import logging
 from core.agents.untrusted import wrap_untrusted
 from core.interfaces import ProviderError, ToolContext, ToolResult
 from core.provider.registry import parse_model
@@ -50,10 +51,22 @@ async def describe(app, tctx: ToolContext, image: bytes, question: str = "") -> 
         return ToolResult(ok=False, error="image_type")
     if prov == "anthropic" and (mime == "image/heic" or len(image) > ANTHROPIC_MAX):  # unsupported / over API cap
         return ToolResult(ok=False, error="image_type")
+    prompt = PROMPT + question[:500]
     try:
-        text, usage = await ad.describe_image(model=mid, image=image, mime=mime, prompt=PROMPT + question[:500], timeout_s=40.0)
-    except ProviderError:  # no response: nothing recorded
-        return ToolResult(ok=False, error="vision_failed")
+        text, usage = await ad.describe_image(model=mid, image=image, mime=mime, prompt=prompt, timeout_s=40.0)
+    except ProviderError as e:  # no response: nothing recorded
+        logging.getLogger(__name__).warning("vision.failed provider=%s code=%s mime=%s bytes=%d", prov, e.code, mime, len(image))
+        fb = app.providers.get("anthropic")
+        # Gemini quota or outage: retry once on Claude (live smoke: paid-tier Gemini returned rate_limited)
+        if prov == "anthropic" or e.code not in ("rate_limited", "unavailable", "timeout") or fb is None \
+                or not hasattr(fb, "describe_image") or mime == "image/heic" or len(image) > ANTHROPIC_MAX:
+            return ToolResult(ok=False, error="vision_failed")
+        prov, mid, ad = "anthropic", VISION_MODEL, fb
+        try:
+            text, usage = await ad.describe_image(model=mid, image=image, mime=mime, prompt=prompt, timeout_s=40.0)
+        except ProviderError as e2:
+            logging.getLogger(__name__).warning("vision.failed provider=anthropic code=%s", e2.code)
+            return ToolResult(ok=False, error="vision_failed")
     await app.budget.record(tctx.agent.id, prov, mid, usage, "vision", ref=tctx.run_id)
     if not text.strip():
         return ToolResult(ok=False, error="vision_blocked")

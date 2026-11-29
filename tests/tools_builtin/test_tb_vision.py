@@ -135,3 +135,19 @@ async def test_anthropic_adapter_describe_image_shape():
     img, txt = c["messages"][0]["content"]
     assert img["type"] == "image" and img["source"]["type"] == "base64" and img["source"]["media_type"] == "image/png"
     assert base64.b64decode(img["source"]["data"]) == PNG and txt == {"type": "text", "text": "p"}
+
+
+@pytest.mark.parametrize("code,fell_back", [("rate_limited", True), ("unavailable", True), ("timeout", True), ("auth", False)])
+async def test_confirmed_gemini_quota_falls_back_to_claude(code, fell_back):
+    # live smoke: paid-tier Gemini answered rate_limited; retry once on Claude, billed as anthropic
+    g, an = Ad(err=ProviderError(code)), Ad("claude text")
+    e = env(g, paid=True)
+    e.providers["anthropic"] = an
+    r = await vision.describe(e, tctx(), PNG)
+    assert len(g.calls) == 1 and len(an.calls) == (1 if fell_back else 0)
+    if fell_back:
+        assert r.ok and "claude text" in r.content
+        (a, k), = e.budget.rec
+        assert a[1:3] == ("anthropic", "claude-sonnet-5-5")
+    else:
+        assert (r.ok, r.error) == (False, "vision_failed") and not e.budget.rec
