@@ -479,6 +479,12 @@ Folder index: [security/_index.md](security/_index.md)
     - [G060-12 [Low] Thread/PR text taint (rule 8)](security/2026-11-29-gate1-task060.md#g060-12-low-threadpr-text-taint-rule-8)
   - [5. Residuals](security/2026-11-29-gate1-task060.md#5-residuals)
   - [6. Missing context](security/2026-11-29-gate1-task060.md#6-missing-context)
+  - [7. Re-check (2026-11-29)](security/2026-11-29-gate1-task060.md#7-re-check-2026-11-29)
+    - [7.1 Verdict](security/2026-11-29-gate1-task060.md#71-verdict)
+    - [7.2 Live probe (names only, no values printed)](security/2026-11-29-gate1-task060.md#72-live-probe-names-only-no-values-printed)
+    - [7.3 Conditions](security/2026-11-29-gate1-task060.md#73-conditions)
+    - [7.4 G060-02 re-verified](security/2026-11-29-gate1-task060.md#74-g060-02-re-verified)
+    - [7.5 Residuals after the re-check](security/2026-11-29-gate1-task060.md#75-residuals-after-the-re-check)
 
 ## specs
 

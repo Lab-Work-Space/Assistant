@@ -42,6 +42,20 @@ class _Refused(Exception):
     pass
 
 
+def usage_from(res, path) -> tuple[Usage, int]:
+    """Worker usage from the job result, else from the ApiForward meter file at `path`. Shared with the code service."""
+    u = (res or {}).get("usage")
+    if not isinstance(u, dict):
+        try:
+            u = json.loads(Path(path).read_text())
+        except (OSError, ValueError):
+            u = {}
+    if "input_tokens" in u:
+        return Usage(int(u["input_tokens"]), int(u.get("output_tokens", 0))), int(u.get("cost_micro_usd", 0))
+    i, cc, cr, o = (int(u.get(k, 0) or 0) for k in ("input", "cache_creation", "cache_read", "output"))
+    return Usage(i + math.ceil(1.25 * cc) + math.ceil(0.1 * cr), o), int(u.get("cost_micro_usd", 0) or 0)
+
+
 def _j(v):
     if isinstance(v, (str, bytes)):
         try:
@@ -311,16 +325,7 @@ class ArtifactService:
 
     # ---- build finished (3.3 step 4)
     def _usage(self, res, code):
-        u = (res or {}).get("usage")
-        if not isinstance(u, dict):
-            try:
-                u = json.loads((self.store.build / f"{code}.usage.json").read_text())
-            except (OSError, ValueError):
-                u = {}
-        if "input_tokens" in u:
-            return Usage(int(u["input_tokens"]), int(u.get("output_tokens", 0))), int(u.get("cost_micro_usd", 0))
-        i, cc, cr, o = (int(u.get(k, 0) or 0) for k in ("input", "cache_creation", "cache_read", "output"))
-        return Usage(i + math.ceil(1.25 * cc) + math.ceil(0.1 * cr), o), int(u.get("cost_micro_usd", 0) or 0)
+        return usage_from(res, self.store.build / f"{code}.usage.json")
 
     @staticmethod
     def _first_token(res) -> str:

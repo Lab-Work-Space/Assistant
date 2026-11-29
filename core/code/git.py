@@ -1,0 +1,356 @@
+"""Host git for code tasks (spec 3.6; Gate 1 G060-02/04/06/09). The only module that builds a git argv.
+
+The token reaches git only through a 0600 credential file in a fresh 0700 temp dir. Every spawn passes env= explicitly.
+Failures raise GitError(token); stderr is never logged raw.
+"""
+import asyncio
+import contextlib
+import logging
+import os
+import re
+import shutil
+import signal
+import subprocess
+import tempfile
+import urllib.parse
+
+from core.artifacts.checks import _forms
+from core.code import workspace as W
+from core.functions.logs.masking import mask_secrets
+from core.mcp.policy import ID_KINDS
+
+log = logging.getLogger("core.code.git")
+BIN_PATH = "/opt/homebrew/bin:/usr/local/bin:/usr/bin"
+ENV = {
+    "PATH": "/usr/bin:/bin", "HOME": "/var/empty", "LANG": "C", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null",
+    "GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "/usr/bin/false", "GIT_LFS_SKIP_SMUDGE": "1", "GIT_ATTR_NOSYSTEM": "1",
+    "GIT_NO_REPLACE_OBJECTS": "1", "GIT_OPTIONAL_LOCKS": "0",
+}
+_PROTO = ["-c", "protocol.allow=never", "-c", "protocol.https.allow=always"]  # tests widen this (file:// is otherwise refused)
+FLAGS = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-c", "http.followRedirects=false",
+         "-c", "commit.gpgsign=false", "-c", "diff.external=", "-c", "core.protectHFS=true", "-c", "core.protectNTFS=true"]
+TIMEOUT = {"ls-remote": 30, "clone": 300, "fetch": 120, "push": 120}
+LOCAL_T = 60
+CAP = 1 << 16
+BRANCH_RE = re.compile(r"^ai/ct-[a-z]{2,4}-[0-9]{4,}(-[a-z0-9]{1,20}){1,4}$")
+_REF_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$")
+_SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+_CRED_RE = re.compile(r"^/[A-Za-z0-9/._-]+$")
+# G060-02: refuse < 2.50; inside a serviced series require the fixed patch; a newer series is fine.
+_FIXED = {(2, 50): 2, (2, 51): 3, (2, 52): 1, (2, 53): 1, (2, 54): 1, (2, 55): 1, (2, 56): 1}
+_BIN: list = []
+
+
+class GitError(Exception):
+    def __init__(self, token: str):
+        super().__init__(token)
+        self.token = token
+
+
+# ---------------------------------------------------------------- binary and version
+def parse_version(s: str):
+    m = re.search(r"git version (\d+)\.(\d+)\.(\d+)", s or "")
+    return tuple(int(x) for x in m.groups()) if m else None
+
+
+def version_accepted(s: str) -> bool:
+    v = parse_version(s)
+    if not v or v[:2] < (2, 50):
+        return False
+    need = _FIXED.get(v[:2])
+    return need is None or v[2] >= need
+
+
+def binary() -> str | None:
+    if not _BIN:
+        _BIN.append(shutil.which("git", path=BIN_PATH))
+    return _BIN[0]
+
+
+def version_ok() -> bool:
+    b = binary()
+    if not b:
+        return False
+    try:
+        r = subprocess.run([b, "--version"], capture_output=True, text=True, timeout=10, env=ENV)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    ok = r.returncode == 0 and version_accepted(r.stdout)
+    if not ok:
+        log.error("code.git_unsupported")
+    return ok
+
+
+# ---------------------------------------------------------------- credential file (G060-09)
+@contextlib.contextmanager
+def _cred(token: str):
+    d = tempfile.mkdtemp(prefix="emp-cred-")
+    try:
+        path = os.path.join(d, "cred")
+        if not _CRED_RE.fullmatch(path):
+            raise GitError("not_configured")
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(f"https://x-access-token:{urllib.parse.quote(token, safe='')}@github.com\n")
+        yield ["-c", "credential.helper=", "-c", f"credential.helper=store --file={path}"]
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def recover_cred_dirs() -> None:
+    """Restart: stale `emp-cred-*` dirs directly under the temp dir, through the single deleter."""
+    t = tempfile.gettempdir()
+    for n in os.listdir(t):
+        if n.startswith("emp-cred-"):
+            with contextlib.suppress(OSError, ValueError):
+                W._rm_child(os.path.join(t, n), t, "emp-cred-")
+
+
+# ---------------------------------------------------------------- process
+def url(owner: str, repo: str) -> str:
+    if not (ID_KINDS["gh_owner"](owner) and ID_KINDS["gh_repo"](repo)):
+        raise GitError("invalid_args")
+    return f"https://github.com/{owner}/{repo}.git"
+
+
+def _ref(r: str) -> str:
+    if not _REF_RE.fullmatch(r or "") or ".." in r or r.endswith((".lock", "/", ".")):
+        raise GitError("invalid_args")
+    return r
+
+
+def _argv(code, sub, cred=None, tree=True):
+    a = [binary() or "git"]
+    if code and tree:
+        p = W.paths(code)
+        a += [f"--git-dir={p.git}", f"--work-tree={p.src}"]
+    return a + _PROTO + FLAGS + (cred or []) + sub
+
+
+async def _run(argv, *, timeout, cwd="/", stdin=None, cap=CAP, watch=None):
+    """Spawn in its own session; killed on timeout, size overrun or cancel. Returns (rc, out, err) or raises GitError."""
+    proc = await asyncio.create_subprocess_exec(
+        *argv, env=dict(ENV), cwd=cwd, start_new_session=True, stdin=asyncio.subprocess.PIPE if stdin is not None else asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+    bufs, over = (bytearray(), bytearray()), []
+
+    async def rd(s, b):
+        while c := await s.read(65536):
+            b += c[: max(0, cap - len(b))]
+
+    async def feed():
+        with contextlib.suppress(BrokenPipeError, ConnectionResetError):
+            proc.stdin.write(stdin)
+            await proc.stdin.drain()
+            proc.stdin.close()
+
+    async def dog():
+        limit, dirs = watch
+        while True:
+            await asyncio.sleep(2)
+            if await asyncio.to_thread(W.size, *dirs) > limit:
+                over.append(1)
+                _kill(proc)
+                return
+
+    async def go():
+        ts = [asyncio.ensure_future(rd(proc.stdout, bufs[0])), asyncio.ensure_future(rd(proc.stderr, bufs[1]))]
+        if stdin is not None:
+            ts.append(asyncio.ensure_future(feed()))
+        await asyncio.gather(*ts)
+        await proc.wait()
+
+    wd = asyncio.ensure_future(dog()) if watch else None
+    try:
+        await asyncio.wait_for(go(), timeout)
+    except asyncio.TimeoutError:
+        _kill(proc)
+        raise GitError("clone_timeout" if "clone" in argv else "git_timeout")
+    finally:
+        _kill(proc)
+        if wd:
+            wd.cancel()
+    if over:
+        raise GitError("workspace_too_large")
+    log.debug("git rc=%s err=%s", proc.returncode, mask_secrets(bufs[1].decode(errors="replace"))[:200])
+    return proc.returncode, bytes(bufs[0]), bytes(bufs[1])
+
+
+def _kill(proc):
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.killpg(proc.pid, signal.SIGKILL)
+
+
+async def _net(code, owner, repo, token, sub, kind, *, tree=True, cwd="/", **kw):
+    with _cred(token) as c:
+        return await _run(_argv(code, sub, c, tree), timeout=TIMEOUT[kind], cwd=cwd, **kw)
+
+
+async def _local(code, sub, *, stdin=None, cap=CAP, ok=(0,), token="git_failed", pre=()):
+    p = W.paths(code)
+    argv = _argv(code, sub)
+    if pre:
+        i = argv.index(sub[0])
+        argv = argv[:i] + list(pre) + argv[i:]
+    rc, out, err = await _run(argv, timeout=LOCAL_T, cwd=p.src, stdin=stdin, cap=cap)
+    if rc not in ok:
+        raise GitError(token)
+    return out
+
+
+# ---------------------------------------------------------------- network (bot only, holds the token)
+async def ls_remote_head(owner, repo, token) -> str:
+    u = url(owner, repo)
+    rc, out, _ = await _net(None, owner, repo, token, ["ls-remote", "--symref", u, "HEAD"], "ls-remote", tree=False)
+    m = re.search(r"^ref: refs/heads/(\S+)\tHEAD$", out.decode(errors="replace"), re.M)
+    if rc != 0 or not m or not _REF_RE.fullmatch(m.group(1)):
+        raise GitError("clone_failed")
+    return m.group(1)
+
+
+async def ref_exists(owner, repo, token, branch) -> bool:
+    rc, out, _ = await _net(None, owner, repo, token, ["ls-remote", url(owner, repo), "refs/heads/" + _ref(branch)], "ls-remote", tree=False)
+    if rc != 0:
+        raise GitError("clone_failed")
+    return bool(out.strip())
+
+
+async def clone(code, owner, repo, base, token, branch=None, max_bytes=None) -> None:
+    """Depth-1 single-branch clone into `<CODE>.git` + `<CODE>/src`; `branch` (swept follow-up) is checked out instead of `base`."""
+    p = W.make(code)
+    sub = ["clone", "--depth=1", "--no-tags", "--single-branch", "--branch", _ref(branch or base), "--no-recurse-submodules",
+           f"--separate-git-dir={p.git}", url(owner, repo), p.src]
+    watch = (max_bytes, [p.ws, p.git]) if max_bytes else None
+    try:
+        rc, _, _ = await _net(None, owner, repo, token, sub, "clone", tree=False, watch=watch)
+        if rc != 0:
+            raise GitError("clone_failed")
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(os.path.join(p.src, ".git"))
+        os.makedirs(os.path.join(p.git, "info"), exist_ok=True)
+        with open(os.path.join(p.git, "info", "exclude"), "w") as f:
+            f.write(".ai/\n")
+        with open(os.path.join(p.git, "config"), "rb") as f:
+            cfg = f.read()
+        if any(x in cfg for x in _forms(token)):
+            raise GitError("clone_failed")
+    except BaseException:
+        W.rm(code)
+        raise
+
+
+async def switch_new(code, branch) -> None:
+    if not BRANCH_RE.fullmatch(branch) or len(branch) > 80:
+        raise GitError("invalid_args")
+    await _local(code, ["switch", "-c", branch], token="clone_failed")
+
+
+async def fetch_branch(code, owner, repo, branch, token) -> str | None:
+    """Tip of the remote branch as a sha (kept in FETCH_HEAD), None if the remote branch is gone."""
+    p = W.paths(code)
+    sub = ["fetch", "--depth=1", "--no-tags", "--no-recurse-submodules", url(owner, repo), "refs/heads/" + _ref(branch)]
+    rc, _, err = await _net(code, owner, repo, token, sub, "fetch", cwd=p.src)
+    if rc != 0:
+        if b"find remote ref" in err:
+            return None
+        raise GitError("clone_failed")
+    return await rev_parse(code, "FETCH_HEAD")
+
+
+async def is_ancestor(code, a, b) -> bool:
+    if not _SHA_RE.fullmatch(a):
+        raise GitError("invalid_args")
+    p = W.paths(code)
+    rc, _, _ = await _run(_argv(code, ["merge-base", "--is-ancestor", a, b]), timeout=LOCAL_T, cwd=p.src)
+    return rc == 0
+
+
+async def ff_to(code, sha) -> None:
+    if not _SHA_RE.fullmatch(sha):
+        raise GitError("invalid_args")
+    await _local(code, ["merge", "--ff-only", "-q", sha], token="branch_diverged")
+
+
+async def checkout_head(code) -> None:
+    """G060-04: refill the empty `src/` from the host-only git dir (after workspace.recreate_src)."""
+    await _local(code, ["checkout", "-f", "-q", "HEAD"], token="clone_failed")
+
+
+def push_argv(row) -> list[str]:
+    """The only push argv. Refuses (push_refused) anything but `<head_sha>:refs/heads/<branch>` on a non-default ai/ branch."""
+    branch, sha, dflt = row["branch"], row["head_sha"], row["default_branch"] or ""
+    if (not isinstance(branch, str) or not BRANCH_RE.fullmatch(branch) or len(branch) > 80 or not dflt
+            or branch.casefold() == dflt.casefold() or not isinstance(sha, str) or not _SHA_RE.fullmatch(sha)):
+        raise GitError("push_refused")
+    return ["push", "--porcelain", "--no-follow-tags", url(row["owner"], row["repo"]), f"{sha}:refs/heads/{branch}"]
+
+
+async def push(row, token) -> None:
+    sub = push_argv(row)
+    rc, out, err = await _net(row["code"], row["owner"], row["repo"], token, sub, "push", cwd=W.paths(row["code"]).src)
+    if rc == 0:
+        return
+    raise GitError("push_rejected" if re.search(rb"(?m)^!|rejected|protected branch|denied", out + err) else "push_failed")
+
+
+# ---------------------------------------------------------------- local (job: no token)
+async def rev_parse(code, ref) -> str:
+    s = (await _local(code, ["rev-parse", "--verify", ref])).decode().strip()
+    if not _SHA_RE.fullmatch(s):
+        raise GitError("git_failed")
+    return s
+
+
+async def rev_parse_head(code) -> str:
+    return await rev_parse(code, "HEAD")
+
+
+async def add_all_except_ai(code) -> None:
+    # `.ai/` is in info/exclude (an explicit exclude pathspec makes add fail on the ignored dir); a tracked `.ai` is caught by the ai_dir_committed check
+    await _local(code, ["add", "-A"], token="commit_failed")
+
+
+async def diff_raw(code) -> list[tuple]:
+    """Staged changes vs HEAD as (status, old_mode, new_mode, old_sha, new_sha, path); every letter incl. D (G060-05)."""
+    out = await _local(code, ["diff", "--cached", "--raw", "-z", "--no-renames", "--no-abbrev"], cap=8 << 20)
+    parts, res = out.split(b"\0"), []
+    for i in range(0, len(parts) - 1, 2):
+        m = re.fullmatch(rb":(\d+) (\d+) ([0-9a-f]+) ([0-9a-f]+) (\w)", parts[i])
+        if m:
+            om, nm, os_, ns, st = (x.decode() for x in m.groups())
+            res.append((st, om, nm, os_, ns, parts[i + 1].decode(errors="surrogateescape")))
+    return res
+
+
+async def diff_numstat(code) -> list[tuple[int | None, int | None, str]]:
+    """(added, deleted, path); None/None for binary files."""
+    out = await _local(code, ["diff", "--cached", "--numstat", "-z", "--no-renames"], cap=8 << 20)
+    res = []
+    for e in out.split(b"\0"):
+        m = re.fullmatch(rb"(\d+|-)\t(\d+|-)\t(.*)", e, re.S)
+        if m:
+            a, d, pth = m.groups()
+            res.append((None if a == b"-" else int(a), None if d == b"-" else int(d), pth.decode(errors="surrogateescape")))
+    return res
+
+
+async def blob_sizes(code, shas) -> dict[str, int]:
+    shas = [s for s in shas if _SHA_RE.fullmatch(s)]
+    if not shas:
+        return {}
+    out = await _local(code, ["cat-file", "--batch-check"], stdin=("\n".join(shas) + "\n").encode(), cap=8 << 20)
+    return {l.split()[0]: int(l.split()[2]) for l in out.decode().splitlines() if len(l.split()) == 3 and l.split()[1] == "blob"}
+
+
+async def blob(code, sha, limit=4096) -> bytes:
+    if not _SHA_RE.fullmatch(sha):
+        raise GitError("invalid_args")
+    return (await _local(code, ["cat-file", "blob", sha], cap=limit))[:limit]
+
+
+async def commit(code, name, email, message) -> str:
+    """Commit the index; author = committer. Returns the new HEAD sha."""
+    clean = lambda s: re.sub(r"[\x00-\x1f\x7f<>]", " ", str(s)).strip()
+    await _local(code, ["commit", "--no-verify", "-q", "-F", "-"], stdin=message.encode(), token="commit_failed",
+                 pre=["-c", f"user.name={clean(name)}", "-c", f"user.email={clean(email)}"])
+    return await rev_parse_head(code)

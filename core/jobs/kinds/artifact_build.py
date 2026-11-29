@@ -129,7 +129,7 @@ def _dir_size(path: str) -> int:
     return n
 
 
-async def _sh(be, spec, cmd, args, env, *, cwd, timeout, stdin=None, watch=None, cap=1 << 16):
+async def _sh(be, spec, cmd, args, env, *, cwd, timeout, stdin=None, watch=None, cap=1 << 16, limit=WS_LIMIT):
     """One sandboxed child to completion. Bounded output, wall timeout, optional workspace-size watchdog."""
     out, err = bytearray(), bytearray()
     st = SimpleNamespace(rc=None, timed_out=False, oversize=False, meter=None)
@@ -143,7 +143,7 @@ async def _sh(be, spec, cmd, args, env, *, cwd, timeout, stdin=None, watch=None,
         async def watcher():
             while True:
                 await asyncio.sleep(WS_POLL_S)
-                if await asyncio.to_thread(_dir_size, watch) > WS_LIMIT:
+                if await asyncio.to_thread(_dir_size, watch) > limit:
                     st.oversize = True
                     await w.close()
                     return
