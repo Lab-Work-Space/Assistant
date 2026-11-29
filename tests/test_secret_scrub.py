@@ -18,8 +18,13 @@ ROOT = Path(__file__).resolve().parents[1]
 CANARY = "CANARY-secret-0123456789abcdef"
 
 # --- (b) every spawn names its env -----------------------------------------------------------------------------
-_SPAWN = re.compile(r"(subprocess\.(run|Popen|call|check_call|check_output)|create_subprocess_exec|create_subprocess_shell)\(")
-_ALLOW: dict[str, str] = {}  # "path:line" -> justification; empty on purpose
+# Gate 2 C-4: also StdioServerParameters, the os.exec*/spawn*/posix_spawn* family, os.system/popen and pty.spawn
+_SPAWN = re.compile(r"(subprocess\.(run|Popen|call|check_call|check_output|getoutput|getstatusoutput)|create_subprocess_exec|create_subprocess_shell"
+                    r"|StdioServerParameters|os\.(exec\w*|spawn\w*|posix_spawn\w*|system|popen)|pty\.spawn)\(")
+# exact call text -> justification (content anchor, not a line number)
+_ALLOW: dict[str, str] = {
+    "os.execve(cmd[0], cmd, dict(os.environ))": "core/sandbox/launch.py re-execs the env its spawner chose (env= is checked at that spawn)",
+}
 
 
 def _calls(src: str):
@@ -38,13 +43,16 @@ def test_every_spawn_in_core_passes_env_explicitly():
         if "tests" in p.parts:
             continue
         for line, call in _calls(p.read_text()):
-            if not re.search(r"\benv\s*=", call) and f"{p.relative_to(ROOT)}:{line}" not in _ALLOW:
+            if not re.search(r"\benv\s*=", call) and call not in _ALLOW:
                 bad.append(f"{p.relative_to(ROOT)}:{line}")
     assert not bad, bad
 
 
 def test_scan_catches_a_missing_env():
     assert [c for _, c in _calls("x = subprocess.run(['a'], timeout=1)")] and not re.search(r"\benv\s*=", "subprocess.run(['a'])")
+    for s in ("StdioServerParameters(command=c, args=a)", "os.execv(p, a)", "os.execvpe(p, a, e)", "os.posix_spawn(p, a, e)",
+              "os.spawnl(os.P_NOWAIT, p)", "os.system('x')", "os.popen('x')", "pty.spawn(a)"):
+        assert [c for _, c in _calls(s)] == [s], s
 
 
 # --- (a) in-process env file ------------------------------------------------------------------------------------

@@ -161,3 +161,8 @@ def test_node_in_shared_prefix_reads_only_binary_and_modules(monkeypatch, tmp_pa
     monkeypatch.setattr(M.os.path, "isdir", lambda p: p == "/usr/local/lib/node_modules")
     monkeypatch.setattr(M.os.path, "isfile", lambda p: False)
     assert M.runtime_reads("node") == ("/usr/local/bin/node", "/usr/local/lib/node_modules")
+
+
+def test_write_roots_are_children_only_and_escaped():
+    p = build_profile([], ["/d/a.b+c(d)"], [], [])
+    assert r'(regex #"^/d/a\.b\+c\(d\)/")' in p and '(literal "/d/a.b+c(d)")' in p and 'subpath "/d/' not in p

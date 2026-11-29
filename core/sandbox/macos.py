@@ -102,6 +102,10 @@ def _lit(kind: str, p: str) -> str:
     return f'({kind} "{p}")'
 
 
+def _rx(p: str) -> str:
+    return re.sub(r"([.^$*+?()\[\]{}|\\])", r"\\\1", p.rstrip("/"))
+
+
 def build_profile(read, write, ports, deny, *, mach=MACH_ALLOW) -> str:
     """read: [(kind, path)], write: [path], ports: [int], deny: [(kind, path)] or ("regex", pattern). Pure; validates its output."""
     check_mach(mach)
@@ -109,7 +113,9 @@ def build_profile(read, write, ports, deny, *, mach=MACH_ALLOW) -> str:
         if (BAD_CHARS.search(p) and not p.startswith("^")) or (p.startswith("^") and re.search(r'["\x00-\x1f\x7f]', p)):
             raise ValueError("sandbox_path_invalid")
     rd = "\n".join("  " + _lit(k, p) for k, p in read)
-    wr = ("(allow file-read* file-write*\n" + "\n".join("  " + _lit("subpath", p) for p in write) + ")") if write else ""
+    # G2T060-01: children-only write roots (the root entry itself can be neither renamed nor replaced); the root is only readable
+    wr = ("(allow file-read* file-write*\n" + "\n".join(f'  (regex #"^{_rx(p)}/")' for p in write) + ")\n(allow file-read*\n"
+          + "\n".join("  " + _lit("literal", p) for p in write) + ")") if write else ""
     net = "\n".join(f'(allow network-outbound (remote ip "localhost:{int(p)}"))' for p in ports)
     dn = "\n".join("  " + (f'(regex #"{p}")' if k == "regex" else _lit(k, p)) for k, p in deny)
     out = _TEMPLATE.format(MACH="\n".join(f'  (global-name "{m}")' for m in mach), READ=rd, WRITE_RULE=wr, NET=net, DENY=dn)

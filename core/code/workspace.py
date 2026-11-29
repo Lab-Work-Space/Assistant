@@ -5,6 +5,7 @@
 import os
 import re
 import shutil
+import stat
 from types import SimpleNamespace
 
 from core.artifacts.store import _writable
@@ -24,7 +25,7 @@ def paths(code: str) -> SimpleNamespace:
     if _ROOT is None or not CODE_RE.fullmatch(code or ""):
         raise ValueError("bad_code")
     ws = os.path.join(_ROOT, code)
-    return SimpleNamespace(ws=ws, src=ws + "/src", home=ws + "/home", tmp=ws + "/tmp", git=ws + ".git", usage=ws + ".usage.json")
+    return SimpleNamespace(ws=ws, src=ws + "/src", wt=ws + ".wt", home=ws + "/home", tmp=ws + "/tmp", git=ws + ".git", usage=ws + ".usage.json")
 
 
 def make(code: str) -> SimpleNamespace:
@@ -55,16 +56,45 @@ def _rm_child(path: str, parent: str, prefix: str | None = None) -> None:
 def rm(code: str) -> None:
     """The workspace deleter: `<CODE>`, `<CODE>.git`, `<CODE>.usage.json` directly under the root, nothing else."""
     p = paths(code)
-    for x in (p.ws, p.git, p.usage):
+    for x in (p.ws, p.wt, p.git, p.usage):
         _rm_child(x, _ROOT, code)
 
 
+def park(code: str, expect: tuple | None = None) -> str:
+    """G2T060-01: host git works on `<root>/<CODE>.wt`, a path no sandbox write root covers. Moves `src` there (idempotent), then
+    requires a real directory (lstat, not a link), at the real path, with the expected (dev, ino) when given. Raises ValueError(src_replaced)."""
+    p = paths(code)
+    if os.path.lexists(p.src):
+        if os.path.lexists(p.wt):
+            raise ValueError("src_replaced")
+        os.rename(p.src, p.wt)
+    try:
+        st = os.lstat(p.wt)
+    except OSError:
+        raise ValueError("src_replaced")
+    if (not stat.S_ISDIR(st.st_mode) or (expect is not None and (st.st_dev, st.st_ino) != tuple(expect))
+            or os.path.realpath(p.wt) != os.path.join(os.path.realpath(_ROOT), code + ".wt")):
+        if not stat.S_ISDIR(st.st_mode):
+            _rm_child(p.wt, _ROOT, code)
+        raise ValueError("src_replaced")
+    return p.wt
+
+
+def unpark(code: str) -> None:
+    """Hand the parked worktree to the next worker: `<CODE>.wt` -> `<CODE>/src` (a dir rename, the inode is unchanged)."""
+    p = paths(code)
+    if os.path.lexists(p.src):
+        raise ValueError("src_replaced")
+    os.rename(p.wt, p.src)
+
+
 def recreate_src(code: str) -> str:
-    """G060-04: drop the worker-written `src/` and leave an empty one (git.checkout_head refills it from `<CODE>.git`)."""
+    """G060-04: drop the worker-written tree and leave an empty host-only `<CODE>.wt` (git.checkout_head refills it; the job unparks it)."""
     p = paths(code)
     _rm_child(p.src, p.ws, "src")
-    os.mkdir(p.src, 0o700)
-    return p.src
+    _rm_child(p.wt, _ROOT, code)
+    os.mkdir(p.wt, 0o700)
+    return p.wt
 
 
 def size(*dirs: str) -> int:

@@ -271,3 +271,54 @@ s = socket.create_connection(("127.0.0.1", px), timeout=10)
 s.sendall(b"CONNECT pypi.org:443 HTTP/1.1\\r\\n\\r\\n"); print(json.dumps(s.recv(100).split(b"\\r\\n")[0].decode()))"""
     rc, r, err = await run_py(backend, SandboxSpec("t", (), (run_dir,), hosts=("pypi.org",)), code)
     assert r.split()[1] == "200"
+
+
+ROOT_PROBE = """
+import json, os
+R = {}
+def t(k, f):
+    try: f(); R[k] = "ok"
+    except OSError as e: R[k] = "denied" if e.errno in (1, 13) else "err%%d" %% e.errno
+r = %(r)r
+t("rename_root", lambda: os.rename(r, r + ".moved"))
+t("rename_root_into_sibling", lambda: os.rename(r, %(sib)r + "/x"))
+t("replace_root_with_link", lambda: os.symlink("/tmp", r))
+t("chmod_root", lambda: os.chmod(r, 0o755))
+t("rmdir_root", lambda: os.rmdir(r))
+t("stat_root", lambda: os.stat(r)); t("list_root", lambda: os.listdir(r)); t("chdir_root", lambda: os.chdir(r))
+t("create_child", lambda: open(r + "/f", "w").write("x"))
+t("mkdir_child", lambda: os.mkdir(r + "/d"))
+t("rename_child", lambda: os.rename(r + "/f", r + "/g"))
+t("move_child_to_sibling_root", lambda: os.rename(r + "/g", %(sib)r + "/g"))
+t("rel_symlink_child", lambda: os.symlink("d", r + "/l"))
+t("delete_child", lambda: os.rmdir(r + "/d"))
+print(json.dumps(R))
+"""
+
+
+async def test_g2t060_01_write_root_entry_is_children_only(backend, paths):
+    """Gate 2 G2T060-01 and G2T060-04: no write root (2B `run`/`vendor` included) can be renamed, replaced or chmod'ed from inside; its
+    contents behave as before. The path carries regex metacharacters ('.', '+', '(')."""
+    base = os.path.join(paths.data_dir, "a.b+c(d)", "w")
+    r, sib = base + "/root", base + "/sib"
+    os.makedirs(r, mode=0o700)
+    os.makedirs(sib, mode=0o700)
+    rc, R, err = await run_py(backend, SandboxSpec("t", (), (r, sib)), ROOT_PROBE % {"r": r, "sib": sib})
+    assert R is not None, err
+    for k in ("rename_root", "rename_root_into_sibling", "replace_root_with_link", "chmod_root", "rmdir_root"):
+        assert R[k] == "denied", (k, R)
+    for k in ("stat_root", "list_root", "chdir_root", "create_child", "mkdir_child", "rename_child", "move_child_to_sibling_root",
+              "rel_symlink_child", "delete_child"):
+        assert R[k] == "ok", (k, R)
+    assert os.path.isdir(r) and not os.path.islink(r)
+
+
+async def test_g2t060_01_metachar_sibling_is_not_matched(backend, paths):
+    """`a.b` as a root must not grant `aXb` (an unescaped '.' would)."""
+    base = os.path.join(paths.data_dir, "m")
+    r, other = base + "/a.b", base + "/aXb"
+    os.makedirs(r, mode=0o700)
+    os.makedirs(other, mode=0o700)
+    code = f"import json; R={{}}\ntry: open({other!r}+'/f','w'); R['x']='ok'\nexcept OSError: R['x']='denied'\nprint(json.dumps(R))"
+    rc, R, err = await run_py(backend, SandboxSpec("t", (), (r,)), code)
+    assert R == {"x": "denied"}, err

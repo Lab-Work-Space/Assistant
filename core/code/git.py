@@ -123,7 +123,7 @@ def _argv(code, sub, cred=None, tree=True):
     a = [binary() or "git"]
     if code and tree:
         p = W.paths(code)
-        a += [f"--git-dir={p.git}", f"--work-tree={p.src}"]
+        a += [f"--git-dir={p.git}", f"--work-tree={p.wt}"]
     return a + _PROTO + FLAGS + (cred or []) + sub
 
 
@@ -181,20 +181,28 @@ def _kill(proc):
         os.killpg(proc.pid, signal.SIGKILL)
 
 
+def _tree(code) -> str:
+    """The single choke point (G2T060-01/02): park the worktree host-side and check it before any host git touches it."""
+    try:
+        return W.park(code)
+    except (OSError, ValueError):
+        raise GitError("src_replaced")
+
+
 async def _net(code, owner, repo, token, sub, kind, *, tree=True, cwd="/", **kw):
+    if code and tree:
+        cwd = _tree(code)
     with _cred(token) as c:
         return await _run(_argv(code, sub, c, tree), timeout=TIMEOUT[kind], cwd=cwd, **kw)
 
 
 async def _local(code, sub, *, stdin=None, cap=CAP, ok=(0,), token="git_failed", pre=()):
-    p = W.paths(code)
-    if os.path.realpath(p.src) != os.path.join(os.path.realpath(p.ws), "src"):  # DEFECT-1 (c): src (or <CODE>) is a link out of the workspace
-        raise GitError("src_replaced")
+    cwd = _tree(code)
     argv = _argv(code, sub)
     if pre:
         i = argv.index(sub[0])
         argv = argv[:i] + list(pre) + argv[i:]
-    rc, out, err = await _run(argv, timeout=LOCAL_T, cwd=p.src, stdin=stdin, cap=cap)
+    rc, out, err = await _run(argv, timeout=LOCAL_T, cwd=cwd, stdin=stdin, cap=cap)
     if rc not in ok:
         raise GitError(token)
     return out
@@ -249,10 +257,9 @@ async def switch_new(code, branch) -> None:
 
 async def fetch_branch(code, owner, repo, branch, token) -> str | None:
     """Tip of the remote branch as a sha (kept in FETCH_HEAD), None if the remote branch is gone."""
-    p = W.paths(code)
     sub = ["fetch", "--no-tags",  # no --depth: a depth-1 fetch would graft the tip and break `is-ancestor pushed_sha`
             "--no-recurse-submodules", url(owner, repo), "refs/heads/" + _ref(branch)]
-    rc, _, err = await _net(code, owner, repo, token, sub, "fetch", cwd=p.src)
+    rc, _, err = await _net(code, owner, repo, token, sub, "fetch")
     if rc != 0:
         if b"find remote ref" in err:
             return None
@@ -263,8 +270,7 @@ async def fetch_branch(code, owner, repo, branch, token) -> str | None:
 async def is_ancestor(code, a, b) -> bool:
     if not _SHA_RE.fullmatch(a):
         raise GitError("invalid_args")
-    p = W.paths(code)
-    rc, _, _ = await _run(_argv(code, ["merge-base", "--is-ancestor", a, b]), timeout=LOCAL_T, cwd=p.src)
+    rc, _, _ = await _run(_argv(code, ["merge-base", "--is-ancestor", a, b]), timeout=LOCAL_T, cwd=_tree(code))
     return rc == 0
 
 
@@ -290,7 +296,7 @@ def push_argv(row) -> list[str]:
 
 async def push(row, token) -> None:
     sub = push_argv(row)
-    rc, out, err = await _net(row["code"], row["owner"], row["repo"], token, sub, "push", cwd=W.paths(row["code"]).src)
+    rc, out, err = await _net(row["code"], row["owner"], row["repo"], token, sub, "push")
     if rc == 0:
         return
     raise GitError("push_rejected" if re.search(rb"(?m)^!|rejected|protected branch|denied", out + err) else "push_failed")

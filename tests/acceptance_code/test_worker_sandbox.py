@@ -135,6 +135,7 @@ async def test_t6_src_swap_is_refused_by_the_sandbox_and_by_the_host_pipeline(en
     W.rm(CODE)
     await G.clone(CODE, "o", "r", "main", "ghp_CANARYQZ9x0123456789")
     await G.switch_new(CODE, "ai/ct-dev-0001-fix-bug")
+    W.unpark(CODE)
     hostdir = env.tmp / "hostdir"
     hostdir.mkdir()
     (hostdir / "id_ed25519").write_text("host-only secret-ish file\n")

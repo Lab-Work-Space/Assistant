@@ -1,9 +1,9 @@
 ---
 title: "Setup — environment names, local CLI and native VPS deploy"
 doc_id: "DOC-HLP-001"
-version: 2.2.0
+version: 2.3.0
 status: "Draft"
-last_updated: 2026-11-24
+last_updated: 2026-11-29
 author: DevOps Agent
 referenced_plan: "docs/plans/2026-11-23-phase1-plan.md"
 ---
@@ -12,41 +12,48 @@ referenced_plan: "docs/plans/2026-11-23-phase1-plan.md"
 
 ## Contents
 
-- 1. Before you start — L55
-- 2. Secrets (environment only) — L61
-- 3. Process-only flag (CLI dev mode) — L73
-- 4. Required configuration (spec §5.7) — L86
-- 4.1 Runtime settings (TASK-031) — L115
-- 4.2 Reply streaming (STREAM_MODE) — L136
-- 5. Retention settings (spec §10.0) — L139
-- 6. Startup checks you will hit — L146
-  - 6.1 Live-test fixes you may hit (TASK-033 era) — L157
-- 7. Local run (CLI) — L160
-- 8. Native VPS deploy (spec §11.11, §11.18) — L176
-  - 8.1 Accounts (owner checklist, spec §11.18.2) — L180
-  - 8.2 Deploy or upgrade — L202
-  - 8.3 Editing the env file — L217
-  - 8.4 Weekly dependency scan (dev account) — L233
-  - 8.5 Restore a backup (spec §11.18.3) — L245
-  - 8.6 Restore the knowledge directory (spec §11.19.9) — L263
-  - 8.7 Restoring a Hostinger backup (spec §11.19.10) — L279
-- 9. Checks for a new environment — L289
-- 10. Company tools (Phase 2A, MCP) — L295
-  - 10.1 Install the pinned servers — L299
-  - 10.2 Env names (names only) — L313
-  - 10.3 Least privilege per service — L326
-  - 10.4 Google login (one time) — L333
-  - 10.5 Fill tool hashes into policy.toml — L344
-  - 10.6 Department scopes (`mcp/access.toml`, OWN-05) — L355
-  - 10.7 Status and kill switch — L364
-  - 10.8 Rate limits — L369
-- 11. Self-built artifacts (Phase 2B, v0.5.0) — L382
-  - 11.1 Install the worker — L386
-  - 11.2 Env names (names only) — L399
-  - 11.3 Settings and cost cap — L410
-  - 11.4 Approve and manage artifacts — L423
-  - 11.5 Known limits — L433
-- 12. Related documents — L439
+- 1. Before you start — L62
+- 2. Secrets (environment only) — L68
+- 3. Process-only flag (CLI dev mode) — L80
+- 4. Required configuration (spec §5.7) — L93
+- 4.1 Runtime settings (TASK-031) — L122
+- 4.2 Reply streaming (STREAM_MODE) — L143
+- 5. Retention settings (spec §10.0) — L146
+- 6. Startup checks you will hit — L153
+  - 6.1 Live-test fixes you may hit (TASK-033 era) — L164
+- 7. Local run (CLI) — L167
+- 8. Native VPS deploy (spec §11.11, §11.18) — L183
+  - 8.1 Accounts (owner checklist, spec §11.18.2) — L187
+  - 8.2 Deploy or upgrade — L209
+  - 8.3 Editing the env file — L224
+  - 8.4 Weekly dependency scan (dev account) — L240
+  - 8.5 Restore a backup (spec §11.18.3) — L252
+  - 8.6 Restore the knowledge directory (spec §11.19.9) — L270
+  - 8.7 Restoring a Hostinger backup (spec §11.19.10) — L286
+- 9. Checks for a new environment — L296
+- 10. Company tools (Phase 2A, MCP) — L302
+  - 10.1 Install the pinned servers — L306
+  - 10.2 Env names (names only) — L320
+  - 10.3 Least privilege per service — L333
+  - 10.4 Google login (one time) — L340
+  - 10.5 Fill tool hashes into policy.toml — L351
+  - 10.6 Department scopes (`mcp/access.toml`, OWN-05) — L362
+  - 10.7 Status and kill switch — L371
+  - 10.8 Rate limits — L376
+- 11. Self-built artifacts (Phase 2B, v0.5.0) — L389
+  - 11.1 Install the worker — L393
+  - 11.2 Env names (names only) — L406
+  - 11.3 Settings and cost cap — L417
+  - 11.4 Approve and manage artifacts — L430
+  - 11.5 Known limits — L440
+- 12. Code tasks (Phase 3) — L446
+  - 12.1 Pre-enable checklist — L450
+  - 12.2 Env names (names only) — L474
+  - 12.3 Settings and limits — L485
+  - 12.4 Usage: who starts a task, the pull request and merge — L500
+  - 12.5 Turn it off — L513
+  - 12.6 Accepted residuals — L519
+- 13. Related documents — L532
 
 > Status (v0.2.0 release candidate): the owner pivoted to SQLite and a native systemd service on the Hostinger VPS (spec §11, `docs/specs/2026-11-23-phase1-spec-s11-sqlite-vps.md`). There is no Docker, Compose or Postgres. Deploy files live in `deploy/`. The Discord layer (one client per persona, System log bot, approvals routing) is built in code. It is not live on the VPS; the service is enabled only at B1-ENABLE.
 
@@ -436,7 +443,93 @@ scripts/artifact-worker-install.sh
 - ClickUp is on since v0.5.0: `@modelcontextprotocol/sdk` is overridden to 1.32.2, and one high advisory remains (zod 3.x memory exhaustion, no 3.x fix), contained by the sandbox. Set `enabled = false` in `mcp/clickup/server.toml` to turn it off.
 - Open Gate 2 finding G2-01: a sandboxed MCP child can outlive close or disable. Read the Gate 2 report §5 before you enable an MCP artifact.
 
-## 12. Related documents
+## 12. Code tasks (Phase 3)
+
+A DEV persona can ask for a change to a company GitHub repo. A sandboxed worker edits a shallow clone and runs the tests. The bot commits the change to an `ai/ct-…` branch and opens a pull request. A human reviews and merges it. The feature ships **off** (`code.enabled` seeds `off`). Turn it on only after §12.1 is signed. Spec: `docs/specs/2026-11-29-phase3-code-spec.md`. Gates: `docs/security/2026-11-29-gate1-task060.md` and `docs/security/2026-11-29-gate2-task060.md`. This section names env variables and settings only.
+
+### 12.1 Pre-enable checklist
+
+Do not set `code.enabled` to `on` until every line is signed. Lines marked *required* come from the security gates. A *recommended* line may stay unsigned only with a reason written beside it.
+
+| # | Check (owner signs each line) | How to verify | Sign-off |
+| :--- | :--- | :--- | :--- |
+| 1 | *Required.* Git is at or above the floor. | `git --version`. Accepted: 2.50.2, 2.51.3, 2.52.1, 2.53.1, 2.54.1, 2.55.1, 2.56.1, or a later series. Below 2.50 is refused (`not_configured`). Gate 2 saw 2.56.1 locally. | ____ / ____ |
+| 2 | *Required.* Worker venv installed. | Run `scripts/artifact-worker-install.sh` from the repo root (§11.1). Shared with 2B. Build and code tasks run on macOS only; other platforms refuse with `sandbox_unavailable`. | ____ / ____ |
+| 3 | *Required.* `CODE_COMMIT_EMAIL` set in `.env.local`. | Use the noreply address of the GitHub account that owns `MCP_GITHUB_TOKEN` (spec §0). It is not a secret. Empty gives `not_configured`. | ____ / ____ |
+| 4 | *Required.* `mcp/access.toml` scope set. | `github_default_owner = "Lab-Work-Space"` and `[scopes.DEV]` with `github_repos = ["*"]`. This is owner-accepted as G060-11: the DEV head gets org-wide 2A writes and DEV requesters get indirect push to `ai/**` in every repo, public ones included. Check `/mcp status` shows GitHub running. | ____ / ____ |
+| 5 | *Required.* Org ruleset protects the default branch of every in-scope repo (OQ-9). | In the org rules settings, block direct pushes and deletion of the default branch for every repo that code tasks can reach. Until this exists, R-6 applies. | ____ / ____ |
+| 6 | *Required.* Org default `GITHUB_TOKEN` permission is read-only (G060-03). | Check the org Actions settings. | ____ / ____ |
+| 7 | *Required.* Per repo: secrets used by `push` or `pull_request` workflows are moved to environments with required reviewers, or the repo stays out of real use (G060-03; clears R-2). | `branches-ignore: ['ai/**']` on `push` does not cover `pull_request`. Check each repo that has workflows using secrets. | ____ / ____ |
+| 8 | *Recommended.* Fine-grained `MCP_GITHUB_TOKEN` with an expiry, limited to the repos in use (C-3). | Under R-0 any same-uid process can read the PAT from the github MCP server's environment, so a short expiry and a narrow repo list limit the damage. | ____ / ____ |
+| 9 | *Required.* One `-m core` process runs, started after the latest release. | `pgrep -af 'python.*-m core'` prints one line. Gate 2 closed C-2 with one instance. | ____ / ____ |
+| 10 | *Required.* No leftover sandboxed process from earlier runs. | Use `pgrep -af` on the worker venv and MCP paths. Stop any leftover before enabling (Gate 2 G2T060-03). | ____ / ____ |
+| 11 | *Required.* P-CT6 run and recorded. | github-mcp-server results match the code: `create_pull_request` returns the number and `html_url`; `pull_request_read` accepts `get`, `get_review_comments` and `get_comments`; `list_pull_requests` honours the `head` filter. Record the run in a test report. | ____ / ____ |
+| 12 | *Required.* P-CT7 canary run and recorded. | A canary repo with a `CLAUDE.md` and a `.claude/settings.json` hook: neither reaches the worker (`setting_sources=[]`). Record the run in a test report. | ____ / ____ |
+| 13 | *Required.* Settings and limits read. | `/setting view` shows the values in §12.3. `code.enabled` stays `off` until this line is signed. | ____ / ____ |
+| 14 | *Required.* Off switch understood. | §12.5. | ____ / ____ |
+| 15 | *Required.* Residuals R-0 to R-6 and G060-11 read and accepted. | §12.6. | ____ / ____ |
+
+After every line is signed, run `/setting set code.enabled on` in the settings channel.
+
+### 12.2 Env names (names only)
+
+| Name | Note |
+| :--- | :--- |
+| `MCP_GITHUB_TOKEN` | The GitHub PAT (§10.2). The host uses it for git and for the GitHub MCP server. The job never receives it. |
+| `CODE_COMMIT_EMAIL` | Commit author email. Not a secret. Empty gives `not_configured`. |
+| `ARTIFACT_WORKER_ANTHROPIC_KEY` | Falls back to `ANTHROPIC_API_KEY`. Shared with 2B (§11.2). |
+| `ARTIFACT_WORKER_MODEL`, `ARTIFACT_WORKER_VENV` | Shared with 2B (§11.2). The worker pin file is the same. |
+
+- The job receives its secrets on stdin, not in its environment (spec §0.1).
+
+### 12.3 Settings and limits
+
+| Setting | Default | Range | Meaning |
+| :--- | :--- | :--- | :--- |
+| `code.enabled` | `off` | `on` or `off` | Master switch. Checked when the tool is called; `off` refuses with `code_disabled` |
+| `code.tasks_per_day` | 5 | 0 to 50 | Runs per department per day. Follow-ups count too |
+| `code.task_cap_cents` | 300 | 10 to 5000 | Cost cap for one run, in cents |
+| `code.task_timeout_s` | 2400 | 900 to 3600 | Wall-clock limit for one run |
+| `code.worker_max_turns` | 80 | 5 to 200 | Agent turns for one run |
+| `code.workspace_max_mb` | 500 | 50 to 2000 | Workspace size limit |
+
+- Set them in the settings channel, for example `/setting set code.task_cap_cents 300`.
+- Spend is metered under the purpose `code_task` and charged to the requester.
+- Fixed limits, not settings: files ≤ 300, ≤ 1 MiB each, ≤ 5 MiB in total (spec §6). Clone concurrency is 2.
+
+### 12.4 Usage: who starts a task, the pull request and merge
+
+- **Who can start a task:** the DEV personas Tek (`tek`), Bank (`bank`), Fon (`fon`), Qin (`qin`), Dew (`dew`) and Anan (`anan`). Praw (`praw`) is exempt from the department check. Any other persona gets `not_allowed`.
+- **Start:** in a Discord thread, ask a DEV persona for a change. Name the repo (a name under the default owner, never `owner/repo`) and the goal (10 to 4000 characters). The persona calls `code_task`.
+- **Follow-up:** ask the persona to continue by task id `CT-<DEPT>-NNNN`. The call carries `task=CT-…` and no repo or base. The default goal is "Address the latest pull request review comments." A follow-up works on a task that is `open`, `failed` or `swept`. A task that is `cloning`, `running` or `shipping` is busy. A task that is `closed` or `cancelled` is closed.
+- **The pull request:** title `[AI] <title>`, branch `ai/ct-<dept>-<NNNN>-<slug>`, the requested base, not a draft. The body holds the marker `<!-- code-task: CT-… -->`, a Summary marked "written by the AI worker, unverified", the Goal, Tests marked "reported by the worker", a "Needs human attention" list and the footer "A human must review and merge; the AI cannot merge." The thread gets `CT-…: PR #n <url>` and the worker-reported test result.
+- **Commands** (settings channel, approver only, ephemeral replies):
+  - `/code list` shows the newest 20 tasks.
+  - `/code show CT-…` shows the status and errors. It never shows the goal or the summary.
+  - `/code cancel CT-…` works in `cloning`, `running`, `open`, `failed` and `swept`. It is refused while `shipping`. The PR is left for humans.
+- **Merge:** a human merges on GitHub. `merge_pull_request` is irreversible, so an agent request to merge becomes an HQ approval card, and nothing merges without a human decision. The code task flow never merges.
+- Worker text is untrusted. Read the diff yourself. Tests are reported by the worker and the host does not verify them.
+
+### 12.5 Turn it off
+
+- Run `/setting set code.enabled off` in the settings channel. New `code_task` calls are refused with `code_disabled`, and the tool is no longer offered.
+- The switch does not stop running tasks. Stop one with `/code cancel CT-…`.
+- To cut all GitHub access at once, set `mcp.enabled` to `off` (§10.7).
+
+### 12.6 Accepted residuals
+
+Owner-accepted or carried, from spec §6 and the Gate 1 report §7.5.
+
+- **R-0** (owner-accepted, §0.1): secrets in the exec env of third-party MCP children (github, clickup, hostinger, google) and of artifact children are readable by any same-uid process. For code tasks this includes the push PAT (C-3). The job does not receive the PAT, but a compromised job could read it. The uid split is the upgrade path (VPS phase).
+- **R-1:** human PR review is the gate against malicious code.
+- **R-2:** `push` and `pull_request` workflows run worker-changed code with repo secrets until §12.1 line 7 is done.
+- **R-3:** private repo source is readable in the sandbox. An install script can `npm publish` through CONNECT to `registry.npmjs.org`.
+- **R-4:** process listing and metadata leaks.
+- **R-5:** `setsid` survivors keep write access to their workspace. This is harmless for the commit after G060-05.
+- **R-6:** until an org ruleset exists (§12.1 line 5), the host refspec rules and the four irreversible GitHub tools are the only default-branch protection.
+- **G060-11** (owner-accepted, §0.1): `github_repos = ["*"]` as in §12.1 line 4.
+
+## 13. Related documents
 
 - Architecture: `docs/development/architecture.md`
 - Phase 2B spec and plan: `docs/specs/2026-11-25-phase2b-self-built-spec.md`, `docs/plans/2026-11-25-phase2b-plan.md`
@@ -445,3 +538,4 @@ scripts/artifact-worker-install.sh
 - Full spec: `docs/specs/2026-11-23-phase1-spec.md` (§5.7 defaults, §10 overrides)
 - Discord applications (owner guide, persona ids and env names): `docs/helper/discord-apps.md`
 - Local dev on a Mac, including the Discord bot: `docs/helper/local-dev.md`
+- Phase 3 code tasks spec and plan: `docs/specs/2026-11-29-phase3-code-spec.md`, `docs/plans/2026-11-29-phase3-plan.md`

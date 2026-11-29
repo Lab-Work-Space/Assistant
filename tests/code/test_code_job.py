@@ -40,6 +40,7 @@ def ws(tmp_path, monkeypatch):
     W.root(tmp_path / "data")
     asyncio.run(G.clone(CODE, "o", "r", "main", "ghp_CANARYQZ9x0123456789"))
     asyncio.run(G.switch_new(CODE, BRANCH))
+    W.unpark(CODE)  # host git parks the tree at <CODE>.wt; the bot hands src to the job
     return W.paths(CODE)
 
 
@@ -140,8 +141,8 @@ def test_symlink_swapped_after_lstat_is_caught_on_the_index(ws, tmp_path, monkey
 
     def swap(paths, lstat, readlink):
         real(paths, lstat, readlink)
-        os.remove(ws.src + "/f.txt")
-        os.symlink("/etc/passwd", ws.src + "/f.txt")  # a setsid survivor wins the race between lstat and add (G060-05)
+        os.remove(ws.wt + "/f.txt")
+        os.symlink("/etc/passwd", ws.wt + "/f.txt")  # a setsid survivor wins the race between lstat and add (G060-05)
     monkeypatch.setattr(K, "prefilter", swap)
     r, _ = go(tmp_path, put("f.txt"))
     assert r["error"] == "symlink_escape"

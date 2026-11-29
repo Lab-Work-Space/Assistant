@@ -46,6 +46,7 @@ Up: [docs index](../_index.md)
   - [Mutants](2026-11-29-task060-phase3.md#mutants)
   - [Not run](2026-11-29-task060-phase3.md#not-run)
   - [Files and commands](2026-11-29-task060-phase3.md#files-and-commands)
+  - [Re-check after defect loop 1 (TASK-060-23)](2026-11-29-task060-phase3.md#re-check-after-defect-loop-1-task-060-23)
 - [Phase 1 Slice A acceptance report (TASK-021A)](phase1-sliceA.md) — TASK-021A acceptance via CLI script; DEFECT-1..2 | test, phase1
   - [Results (all rc=0 unless noted)](phase1-sliceA.md#results-all-rc0-unless-noted)
   - [AC-10 secret grep](phase1-sliceA.md#ac-10-secret-grep)

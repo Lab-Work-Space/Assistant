@@ -63,7 +63,7 @@ def test_recreate_src_drops_worker_output_and_links(root, tmp_path):
     os.symlink(outside, p.src + "/evil")
     open(p.src + "/f", "w").write("x")
     W.recreate_src("CT-DEV-0001")
-    assert os.listdir(p.src) == [] and outside.exists() and os.path.isdir(p.home)
+    assert os.listdir(p.wt) == [] and not os.path.lexists(p.src) and outside.exists() and os.path.isdir(p.home)
 
 
 def test_size_counts_links_not_targets(root, tmp_path):

@@ -39,7 +39,7 @@ def test_argv_flags_and_cred_order(ws):
         a = G._argv("CT-DEV-0001", ["fetch", "x"], c)
         assert TOKEN not in " ".join(a)
     s = " ".join(a)
-    assert a[1:3] == [f"--git-dir={ws.git}", f"--work-tree={ws.src}"] and a[-2:] == ["fetch", "x"]
+    assert a[1:3] == [f"--git-dir={ws.git}", f"--work-tree={ws.wt}"] and a[-2:] == ["fetch", "x"]
     for f in ("core.hooksPath=/dev/null", "core.fsmonitor=false", "core.untrackedCache=false", "protocol.allow=never", "protocol.https.allow=always",
               "http.followRedirects=false", "commit.gpgsign=false", "diff.external=", "core.protectHFS=true", "core.protectNTFS=true"):
         assert f in a
@@ -143,10 +143,10 @@ def test_clone_commit_push_followup_cycle(remote, ws):
     run(G.clone("CT-DEV-0001", "o", "r", "main", TOKEN))
     assert not os.path.lexists(ws.src + "/.git") and open(ws.git + "/info/exclude").read() == ".ai/\n"
     run(G.switch_new("CT-DEV-0001", ROW["branch"]))
-    open(ws.src + "/a.txt", "a").write("two\n")
-    os.makedirs(ws.src + "/.ai")
-    open(ws.src + "/.ai/summary.json", "w").write("{}")
-    open(ws.src + "/.github-x", "w").write("n")
+    open(ws.wt + "/a.txt", "a").write("two\n")
+    os.makedirs(ws.wt + "/.ai")
+    open(ws.wt + "/.ai/summary.json", "w").write("{}")
+    open(ws.wt + "/.github-x", "w").write("n")
     run(G.add_all_except_ai("CT-DEV-0001"))
     rows = run(G.diff_raw("CT-DEV-0001"))
     assert sorted((r[0], r[5]) for r in rows) == [("A", ".github-x"), ("M", "a.txt")]
@@ -161,10 +161,10 @@ def test_clone_commit_push_followup_cycle(remote, ws):
     assert sh("--git-dir=" + remote, "rev-parse", ROW["branch"]).strip() == sha
     run(G.push(row, TOKEN))  # same-sha push is a no-op
     # follow-up: worker output dropped, src recreated from the host git dir, remote tip fast-forwarded
-    open(ws.src + "/junk", "w").write("w")
+    open(ws.wt + "/junk", "w").write("w")
     W.recreate_src("CT-DEV-0001")
     run(G.checkout_head("CT-DEV-0001"))
-    assert os.path.exists(ws.src + "/a.txt") and not os.path.exists(ws.src + "/junk")
+    assert os.path.exists(ws.wt + "/a.txt") and not os.path.exists(ws.wt + "/junk") and not os.path.lexists(ws.src)
     assert run(G.fetch_branch("CT-DEV-0001", "o", "r", ROW["branch"], TOKEN)) == sha
     assert run(G.is_ancestor("CT-DEV-0001", sha, "FETCH_HEAD"))
     run(G.ff_to("CT-DEV-0001", sha))

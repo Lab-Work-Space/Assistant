@@ -145,7 +145,7 @@ async def test_t2_token_never_in_argv_env_config_logs_db_pr_thread(e, remote, mo
         for f in fs:
             if dp.endswith(".git") and f in ("config", "HEAD", "packed-refs", "FETCH_HEAD", "exclude") or "logs" in dp:
                 blob += open(os.path.join(dp, f), errors="replace").read()
-    for dp, _, fs in os.walk(p.src):
+    for dp, _, fs in os.walk(p.wt):
         for f in fs:
             blob += open(os.path.join(dp, f), errors="replace").read()
     for t in ("code_tasks", "audit_log", "jobs"):
@@ -418,7 +418,7 @@ async def test_p_ct9_depth1_clone_nondepth_fetch_is_ancestor_ff_and_negative_con
     p = W.paths(code)
     assert sh("--git-dir=" + p.git, "rev-parse", "--is-shallow-repository").strip() == "true"
     await G.switch_new(code, br)
-    open(p.src + "/w.txt", "w").write("w\n")
+    open(p.wt + "/w.txt", "w").write("w\n")
     await G.add_all_except_ai(code)
     sha = await G.commit(code, "Tek (AI)", "b@users.noreply.github.com", "t\n")
     row = dict(code=code, owner="o", repo="r", branch=br, head_sha=sha, default_branch="main")
@@ -482,3 +482,30 @@ def test_g060_12_every_worker_derived_thread_line_is_marked():
     th = prompts.thread_text("CT-DEV-0001", 7, PR_URL, "ai/ct-dev-0001-x", summ, "TAILLINE", ["deps_changed"])
     tail = next(l for l in th.splitlines() if "TAILLINE" in l)
     assert prompts.MARKER in tail or "worker" in tail.lower()
+
+
+@pytest.mark.parametrize("big", [20000, 3000, 300])
+async def test_restart_in_shipping_with_large_summary_keeps_flags_and_a_bounded_body(e, remote, monkeypatch, big):
+    """TASK-060-23 re-check of DEFECT-5: summary/tail far above the audit cell size must not lose the flags or crash the restart."""
+    await e.req()
+
+    def w(x):
+        open(x.src + "/package.json", "w").write('{"scripts":{"postinstall":"x"}}\n')
+        open(x.src + "/n.txt", "w").write("n\n")
+        os.makedirs(x.src + "/.ai", exist_ok=True)
+        open(x.src + "/.ai/summary.md", "w").write("title: Big one\ntest_command: pytest\ntest_result: passed\n\n" + ("\u00e9\"q" * big))
+        open(x.src + "/.ai/test-output.txt", "w").write("T" * 16000)
+        return {"ok": True}
+    kind, pl, *_ = e.jobs.q[0]
+    from core.jobs.kinds.code_task import acode
+    res = await acode(pl, lambda m: None, worker=w, backend=e.backend)
+    assert res["status"] == "committed" and "deps_changed" in res["flags"], res
+    spawn = e.svc._spawn
+    monkeypatch.setattr(e.svc, "_spawn", lambda coro, code=None: coro.close())
+    await e.svc.on_job_done({"status": "succeeded", "payload": json.dumps(pl), "result": json.dumps(res)})
+    monkeypatch.setattr(e.svc, "_spawn", spawn)
+    await e.svc.recover()
+    await e.settle()
+    body = next(c for c in e.gw.calls if c[1] == "create_pull_request")[2]["body"]
+    print("BODYLEN", len(body), "deps_changed" in body, "\u00e9\"q" in body)
+    assert "deps_changed" in body and "\u00e9\"q" in body and len(body) < 20000

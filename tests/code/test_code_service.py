@@ -302,7 +302,7 @@ async def opened(e):
 async def test_follow_up_recreates_src_fast_forwards_and_filters_review(e, remote, tmp_path):
     row = await opened(e)
     ws = W.paths("CT-DEV-0001")
-    open(ws.src + "/junk", "w").write("worker output")
+    open(ws.wt + "/junk", "w").write("worker output")
     human_commit(remote, tmp_path, row["branch"])
     c = lambda body, a=None, t="1": {"body": body, "created_at": t, **({"author_association": a} if a else {})}
     e.gw.resp[("pull_request_read", "get_review_comments")] = ToolResult(
@@ -314,7 +314,7 @@ async def test_follow_up_recreates_src_fast_forwards_and_filters_review(e, remot
     assert row2["error"] is None and row2["runs"] == 2 and row2["status"] == "running" and row2["goal"] == "Address the latest pull request review comments."
     pl = e.jobs.q[-1][1]
     assert pl["followup"] is True and pl["review"] == "fix x\n---\nmember says"
-    assert not os.path.exists(ws.src + "/junk") and os.path.exists(ws.src + "/h.txt") and os.path.exists(ws.src + "/new.txt")
+    assert not os.path.exists(ws.wt + "/junk") and os.path.exists(ws.wt + "/h.txt") and os.path.exists(ws.wt + "/new.txt")
     reads = [c for c in e.gw.calls if c[1] == "pull_request_read"]
     assert {c[2]["method"] for c in reads} == {"get_review_comments", "get_comments"} and all(c[2]["pullNumber"] == 7 for c in reads)
     await e.job(writer("more.txt", title="More"))
@@ -343,7 +343,7 @@ async def test_follow_up_of_swept_task_reclones_branch(e, remote):
     await e.svc.sweep()
     assert (await e.row())["status"] == "swept" and not os.path.exists(W.paths("CT-DEV-0001").ws)
     assert (await e.req(task="CT-DEV-0001", goal="Add one more small change")).ok
-    assert os.path.exists(W.paths("CT-DEV-0001").src + "/new.txt")  # the pushed branch, not base
+    assert os.path.exists(W.paths("CT-DEV-0001").wt + "/new.txt")  # the pushed branch, not base
     await e.job(writer("again.txt"))
     assert (await e.row())["status"] == "open"
 

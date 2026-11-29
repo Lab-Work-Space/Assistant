@@ -91,17 +91,19 @@ async def acode(p: dict, progress, *, worker=None, env=None, backend=None, pin_f
     if os.path.realpath(v.root) != root:
         raise JobError("payload_invalid")
     pth = W.paths(v.code)
-    if not os.path.isdir(pth.src):
+    try:
+        wt = W.park(v.code)  # host phases (before and after the worker) run on <CODE>.wt; src exists only while the worker runs
+    except (OSError, ValueError):
         raise JobError("payload_invalid")
     if worker is None:
         verify_pin(v.venv, pin_file)
     try:
         W._rm_child(pth.usage, root, v.code)
-        ai = os.path.join(pth.src, ".ai")
+        ai = os.path.join(wt, ".ai")
         if os.path.lexists(ai):  # stale worker output from an earlier run; a TRACKED .ai/ is repo content and stays (DEFECT-2)
             tracked = set((await G._local(v.code, ["ls-files", "-z", "--", ".ai"])).decode(errors="replace").split("\0")) - {""}
             if not tracked:
-                W._rm_child(ai, pth.src, ".ai")
+                W._rm_child(ai, wt, ".ai")
             else:
                 for n in ("summary.md", "test-output.txt"):
                     if ".ai/" + n not in tracked:
@@ -109,13 +111,17 @@ async def acode(p: dict, progress, *, worker=None, env=None, backend=None, pin_f
                             W._rm_child(os.path.join(ai, n), ai, n)
     except (OSError, ValueError, RuntimeError, G.GitError):
         raise JobError("rm_refused")
-    st = os.lstat(pth.src)
+    st = os.lstat(wt)
     if not stat.S_ISDIR(st.st_mode):
         raise JobError("payload_invalid")
-    x = SimpleNamespace(src_id=(st.st_dev, st.st_ino), be=be, key=key, model=v.model, venv=v.venv, ws=pth.ws, src=pth.src, usage_path=pth.usage, cap_cents=v.cap_cents,
+    x = SimpleNamespace(src_id=(st.st_dev, st.st_ino), be=be, key=key, model=v.model, venv=v.venv, ws=pth.ws, src=pth.src, wt=wt, usage_path=pth.usage, cap_cents=v.cap_cents,
                         max_turns=v.max_turns, ws_max_mb=v.ws_max_mb, meter=None, deadline=max(60, v.timeout_s - 300), pin_file=pin_file,
                         goal=v.goal, repo=v.repo, base=v.base, branch=v.branch, followup=v.followup, review=v.review,
-                        conventions=K.read_conventions(pth.src))
+                        conventions=K.read_conventions(wt))
+    try:
+        W.unpark(v.code)
+    except (OSError, ValueError):
+        raise JobError("payload_invalid")
     progress("working")
     try:
         r = worker(x) if worker else _real_worker(x)
@@ -128,6 +134,9 @@ async def acode(p: dict, progress, *, worker=None, env=None, backend=None, pin_f
         return await _after(x, v, wr, progress, env)
     except Exception:
         return _result(x, "failed", error="internal_error")
+    finally:  # the next worker (or the test harness) finds src where it expects it; every host op re-parks it first
+        with contextlib.suppress(OSError, ValueError):
+            W.unpark(v.code)
 
 
 def _lstat(src):
@@ -143,12 +152,10 @@ async def _after(x, v, wr, progress, env) -> dict:
     if not wr.get("ok", True):
         return _result(x, "failed", error=str(wr.get("error") or "worker_failed")[:60])
     progress("checking")
-    code, src = v.code, x.src
-    try:
-        st = os.lstat(src)  # DEFECT-1 (b): still the directory the bot made, before any host git
-        if not stat.S_ISDIR(st.st_mode) or (st.st_dev, st.st_ino) != x.src_id or os.path.realpath(src) != os.path.join(os.path.realpath(x.ws), "src"):
-            return _result(x, "failed", error="src_replaced")
-    except OSError:
+    code, src = v.code, x.wt
+    try:  # G2T060-01: the worker is dead; move src out of every write root, then require the directory the bot made (dev/ino)
+        W.park(code, x.src_id)
+    except (OSError, ValueError):
         return _result(x, "failed", error="src_replaced")
     summary = K.parse_summary(K.read_nofollow(src, "summary.md", 8192))  # before restore_tracked_ai: a tracked .ai may be overwritten
     tail = K.output_tail(K.read_nofollow(src, "test-output.txt", 16384))
