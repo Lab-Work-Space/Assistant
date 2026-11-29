@@ -5,7 +5,7 @@ import os
 import signal
 import sys
 
-from core.config import PROJECT_ROOT, Config, ConfigError
+from core.config import PROJECT_ROOT, Config, ConfigError, load_env_file
 from core.db.sqlite import DbError, open_database
 from core.discord.client import DenyAllApproverPolicy, Refusal, env_suffix, make_bot, setup_discord
 from core.extensions import init_core
@@ -21,6 +21,8 @@ async def amain(env=None, bot_factory=make_bot, install_signals=True, providers=
     pool, ctx, app = None, None, None
     try:
         try:
+            if env is None and os.environ.get("EMP_ENV_FILE"):
+                load_env_file(os.environ["EMP_ENV_FILE"])
             if (os.environ if env is None else env).get("DISCORD_BOT_TOKEN"):  # first, before any other check (S1210-04)
                 raise Refusal("use_per_persona_tokens")
             if os.environ.get("EMP_CLI_DEV"):  # any value: dev CLI flag must never reach the Discord process

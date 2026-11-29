@@ -87,8 +87,8 @@ apt-get $APT_LOCK install -y --no-install-recommends --no-upgrade $PKGS
 id employee >/dev/null 2>&1 || useradd --system --user-group --home-dir /var/lib/employee --no-create-home --shell /usr/sbin/nologin employee
 
 # Step 5: env file. Created empty; the owner fills it from the admin account (docs/helper/setup.md section 8.3).
-install -d -o root -g root -m 0700 /etc/employee
-[ -f "$ENVF" ] || install -o root -g root -m 0600 /dev/null "$ENVF"
+install -d -o root -g employee -m 0750 /etc/employee  # G060-01: the bot reads the env file itself
+[ -f "$ENVF" ] || install -o root -g employee -m 0640 /dev/null "$ENVF"
 # Early refusal (spec 11.11.2 rule); the unit repeats this check on every start (11.18.6).
 if grep -Eq '^[[:space:]]*(export[[:space:]]+)?(EMP_CLI_DEV|DATABASE_PATH|KNOWLEDGE_DIR|LOG_DIR|VOICE_TMP_DIR)[[:space:]]*=' "$ENVF"; then
   echo "env_file_forbidden_name" >&2; exit 1

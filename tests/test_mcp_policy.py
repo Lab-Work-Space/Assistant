@@ -356,7 +356,7 @@ def test_g2t040_04_bypass_shapes_real_github_policy(path):
     for t, a in (("create_or_update_file", {"path": path}), ("delete_file", {"path": path}),
                  ("push_files", {"files": [{"path": "README.md"}, {"path": path}]})):
         assert classify(p.tools[t], {"owner": "o", "repo": "r", **a})[0] == "settings", (t, path)
-    assert classify(p.tools["push_files"], {"owner": "o", "repo": "r", "files": [{"path": "src/a.py"}]})[0] == "write"
+    assert classify(p.tools["push_files"], {"owner": "o", "repo": "r", "files": [{"path": "src/a.py"}]})[0] == "irreversible"
 
 
 def test_g2t040_12_google_ids_not_pathish_invalid():

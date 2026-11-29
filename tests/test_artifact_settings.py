@@ -49,10 +49,11 @@ def test_env_pick_exactly_one_key(monkeypatch):
     k = JobKind("x", 5, env_pick=("ARTIFACT_WORKER_ANTHROPIC_KEY", "ANTHROPIC_API_KEY"))
     monkeypatch.setenv("ANTHROPIC_API_KEY", "core")
     monkeypatch.setenv("ARTIFACT_WORKER_ANTHROPIC_KEY", "")
-    e = r._env(k)
+    e = r._secrets(k)
     assert e.get("ANTHROPIC_API_KEY") == "core" and "ARTIFACT_WORKER_ANTHROPIC_KEY" not in e
     monkeypatch.setenv("ARTIFACT_WORKER_ANTHROPIC_KEY", "worker")
-    e = r._env(k)
+    e = r._secrets(k)
     assert e.get("ARTIFACT_WORKER_ANTHROPIC_KEY") == "worker" and "ANTHROPIC_API_KEY" not in e
+    assert not [k for k in r._env(k) if "KEY" in k]  # G060-01: never in the child env
     with pytest.raises(ValueError, match="kind_invalid"):
         r.register_kind(JobKind("y", 5, env_pick=("DISCORD_BOT_TOKEN",)))

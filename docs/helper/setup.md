@@ -175,7 +175,7 @@ Leave every `DISCORD_BOT_TOKEN*` unset. To run the Discord bot on the Mac instea
 
 ## 8. Native VPS deploy (spec §11.11, §11.18)
 
-Debian 13 only (`install.sh` refuses any other release: `host_not_debian13`). Bot memory cap `MemoryMax=2G` (dedicated host) or `1G` with `CPUQuota=60%`, `TasksMax=100`, `Nice=5` (shared host); `JOB_MAX_CONCURRENCY` defaults to 1 (1 vCPU, spec §11.19.6). Layout: code in `/opt/employee/app` (root-owned git checkout), venv in `/opt/employee/venv`, secrets in `/etc/employee/employee.env` (root, 0600), data in `/var/lib/employee`, logs in `/var/log/employee`. The service runs as the unprivileged user `employee` under systemd hardening. The bot needs no inbound port. **Shared host is the default** (spec §11.20, VM 1754227: other services run there; admin account `lw`): `install.sh --shared-host` never touches ufw, sshd, unattended-upgrades, reboot policy or needrestart, prints `skip:<step> shared-host` for each, and exits 1 `host_config_changed` if ufw, `sshd -T`, `/etc/apt/apt.conf.d/` or the Docker container list differ from the pre-install snapshot (`/var/lib/employee-install/pre/`). Use `--dedicated-host` only on a host that runs just this app. `install.sh --plan` prints the commands it would run. The code default for `JOB_MEMORY_LIMIT_MB` is 1024, so on the shared host add to `/etc/employee/employee.env`: `JOB_MAX_CONCURRENCY=1` and `JOB_MEMORY_LIMIT_MB=512` (bot baseline 512 + 512 fits the 1G cap).
+Debian 13 only (`install.sh` refuses any other release: `host_not_debian13`). Bot memory cap `MemoryMax=2G` (dedicated host) or `1G` with `CPUQuota=60%`, `TasksMax=100`, `Nice=5` (shared host); `JOB_MAX_CONCURRENCY` defaults to 1 (1 vCPU, spec §11.19.6). Layout: code in `/opt/employee/app` (root-owned git checkout), venv in `/opt/employee/venv`, secrets in `/etc/employee/employee.env` (root:employee, 0640; the bot reads it in-process, G060-01), data in `/var/lib/employee`, logs in `/var/log/employee`. The service runs as the unprivileged user `employee` under systemd hardening. The bot needs no inbound port. **Shared host is the default** (spec §11.20, VM 1754227: other services run there; admin account `lw`): `install.sh --shared-host` never touches ufw, sshd, unattended-upgrades, reboot policy or needrestart, prints `skip:<step> shared-host` for each, and exits 1 `host_config_changed` if ufw, `sshd -T`, `/etc/apt/apt.conf.d/` or the Docker container list differ from the pre-install snapshot (`/var/lib/employee-install/pre/`). Use `--dedicated-host` only on a host that runs just this app. `install.sh --plan` prints the commands it would run. The code default for `JOB_MEMORY_LIMIT_MB` is 1024, so on the shared host add to `/etc/employee/employee.env`: `JOB_MAX_CONCURRENCY=1` and `JOB_MEMORY_LIMIT_MB=512` (bot baseline 512 + 512 fits the 1G cap).
 
 ### 8.1 Accounts (owner checklist, spec §11.18.2)
 
@@ -219,7 +219,7 @@ The backup timer is enabled only once `/var/lib/employee/employee.db` exists; th
 Only from the admin account, leaving no editor residue. Either paste the whole file:
 
 ```text
-sudo install -o root -g root -m 0600 /dev/stdin /etc/employee/employee.env
+sudo install -o root -g employee -m 0640 /dev/stdin /etc/employee/employee.env
 ```
 
 (paste, then Ctrl-D), or:

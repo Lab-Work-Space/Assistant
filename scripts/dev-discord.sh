@@ -21,20 +21,23 @@ mkdir -p "$D/db" "$D/knowledge" "$D/logs" "$D/voice"
 chmod 700 "$D" "$D/db" "$D/knowledge" "$D/logs" "$D/voice"
 [ -n "$(ls -A "$D/knowledge")" ] || cp -R "$ROOT/knowledge/." "$D/knowledge/"
 
-run() (  # subshell: nothing it loads leaks into the caller
+# G060-01: the env file is never sourced or exported: the bot reads it in-process (core.config.load_env_file), so no
+# secret is in any exec-time environment. Checks below read it as text and never print a value.
+envval() { sed -n -E "s/^[[:space:]]*(export[[:space:]]+)?$1[[:space:]]*=[[:space:]]*//p" "$ENVF" | tail -n1 | sed -E "s/^(\"\"|'')\$//"; }
+
+run() (
   cd "$ROOT"
-  unset DATABASE_PATH KNOWLEDGE_DIR LOG_DIR VOICE_TMP_DIR
-  set -a
-  # shellcheck source=/dev/null
-  . "$ENVF"
-  set +a
   for v in EMP_CLI_DEV DATABASE_PATH KNOWLEDGE_DIR LOG_DIR VOICE_TMP_DIR; do
-    [ -z "${!v:-}" ] || die "$ENVF must not set $v (the script owns it)"
+    [ -z "$(envval "$v")" ] || die "$ENVF must not set $v (the script owns it)"
   done
-  [ -z "${DISCORD_BOT_TOKEN:-}" ] || die "DISCORD_BOT_TOKEN is not used: set DISCORD_BOT_TOKEN_<PERSONA> per persona"
-  [ -n "${CHANNEL_ALLOWLIST:-}" ] || die "CHANNEL_ALLOWLIST is empty"
-  export DATABASE_PATH="$D/db/emp.db" KNOWLEDGE_DIR="$D/knowledge" LOG_DIR="$D/logs" VOICE_TMP_DIR="$D/voice"
+  [ -z "$(envval DISCORD_BOT_TOKEN)" ] || die "DISCORD_BOT_TOKEN is not used: set DISCORD_BOT_TOKEN_<PERSONA> per persona"
+  [ -n "$(envval CHANNEL_ALLOWLIST)" ] || die "CHANNEL_ALLOWLIST is empty"
+  unset DATABASE_PATH KNOWLEDGE_DIR LOG_DIR VOICE_TMP_DIR
+  export DATABASE_PATH="$D/db/emp.db" KNOWLEDGE_DIR="$D/knowledge" LOG_DIR="$D/logs" VOICE_TMP_DIR="$D/voice" EMP_ENV_FILE="$ENVF"
   "$PY" -m core.migration >/dev/null
-  exec "$PY" -m core
+  # clean env: only what the bot needs; nothing inherited from the caller (G060-01, procargs)
+  exec env -i PATH="$PATH" HOME="$HOME" USER="${USER:-}" LANG="${LANG:-C.UTF-8}" TMPDIR="${TMPDIR:-/tmp}" no_proxy="${no_proxy:-}" \
+    DATABASE_PATH="$DATABASE_PATH" KNOWLEDGE_DIR="$KNOWLEDGE_DIR" LOG_DIR="$LOG_DIR" VOICE_TMP_DIR="$VOICE_TMP_DIR" EMP_ENV_FILE="$EMP_ENV_FILE" \
+    "$PY" -m core
 )
 run

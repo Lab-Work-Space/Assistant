@@ -643,3 +643,40 @@ async def test_invalid_tool_spec_cached_as_none(env):
     assert env.gw._spec("github", bad) is None and env.gw._specs["mcp_github_bad"] is None
     n = len(env.log.rows)
     assert env.gw._spec("github", bad) is None and len(env.log.rows) == n   # not rebuilt, not logged again
+
+
+# ---------------- TASK-060-05: call_for / code_role_ok / _host
+async def test_call_for_dev_member_not_head(env):
+    r = await env.gw.call_for(PS["qin"], "github", "read_echo", {"msg": "hi"}, run_id="code:CT-DEV-0001:1")
+    assert r.ok and len(gh_calls(env)) == 1          # qin is not the DEV head; role_ok would refuse
+    assert (await handle(env, "qin", "github", "read_echo", {"msg": "hi"})).error == "mcp_refused:not_allowed"
+
+
+async def test_call_for_denies_other_dept_other_service_and_disabled(env):
+    run = "code:CT-DEV-0001:1"
+    assert (await env.gw.call_for(PS["mali"], "github", "read_echo", {}, run_id=run)).error == "mcp_refused:not_allowed"
+    assert (await env.gw.call_for(PS["tek"], "hostinger", "execute", {}, run_id=run)).error == "mcp_refused:not_allowed"
+    env.disabled.add("qin")
+    assert (await env.gw.call_for(PS["qin"], "github", "read_echo", {}, run_id=run)).error == "mcp_refused:not_allowed"
+
+
+async def test_call_for_praw_allowed(env):
+    assert (await env.gw.call_for(PS["praw"], "github", "read_echo", {"msg": "x"}, run_id="code:CT-DEV-0001:1")).ok
+
+
+async def test_host_irreversible_refused_no_card(env):
+    r = await env.gw.call_for(PS["praw"], "github", "delete_forever", {"id": "a"}, run_id="code:CT-DEV-0001:1")
+    assert r.error == "mcp_refused:not_allowed"
+    assert await env.db.fetch("SELECT * FROM approvals") == [] and gh_calls(env) == []
+
+
+async def test_tool_handlers_never_pass_host(env, monkeypatch):
+    seen = []
+    real = env.gw.handle
+
+    async def spy(*a, **k):
+        seen.append(k)
+        return await real(*a, **k)
+    monkeypatch.setattr(env.gw, "handle", spy)
+    await call(env, "praw", "github", "delete_forever", {"id": "a"})       # real registered ToolSpec handler
+    assert seen and all("_host" not in k for k in seen)

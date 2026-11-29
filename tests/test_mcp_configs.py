@@ -43,9 +43,10 @@ def test_policy_and_server_load(svc):
 
 def test_access_loads_with_secure_defaults():
     a = load_access(MCP / "access.toml")
-    assert set(a.services) == set(SVCS) and a.github_default_owner == ""
+    assert set(a.services) == set(SVCS) and a.github_default_owner == "Lab-Work-Space"  # owner 2026-11-29
     assert a.services["github"].depts == ("DEV", "PRD") and a.services["hostinger"].depts == ("IT",)
-    assert all(not v for sc in a.scopes.values() for v in sc.values())  # no scope means no write for heads
+    granted = {(d, k) for d, sc in a.scopes.items() for k, v in sc.items() if v}
+    assert granted == {("DEV", "github_repos")} and tuple(a.scopes["DEV"]["github_repos"]) == ("*",)  # only the owner's grant
     assert "HQ" not in a.services["clickup"].depts
 
 
@@ -106,7 +107,7 @@ def test_g040_02_hostinger():
 def test_g040_03_github():
     for t in ("create_or_update_file", "delete_file"):
         assert cls("github", t, {"owner": "o", "repo": "r", "path": ".GitHub/Workflows/ci.yml"}) == "settings"
-        assert cls("github", t, {"owner": "o", "repo": "r", "path": "src/a.py"}) in ("write", "delete_recoverable")
+        assert cls("github", t, {"owner": "o", "repo": "r", "path": "src/a.py"}) == "irreversible"
     assert cls("github", "push_files", {"owner": "o", "repo": "r", "files": [{"path": "a"}, {"path": ".github/workflows/x.yml"}]}) == "settings"
     assert cls("github", "push_files", {"owner": "o", "repo": "r", "files": [{"path": "CODEOWNERS"}]}) == "settings"
     assert cls("github", "issue_write", {"owner": "o", "repo": "r", "state": "CLOSED"}) == "delete_recoverable"

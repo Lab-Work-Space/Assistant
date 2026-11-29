@@ -23,6 +23,7 @@ _SPEC: dict[str, tuple[type, object]] = {
     "DISCORD_BOT_TOKEN": (str, _OPT), "DATABASE_PATH": (str, _REQ),
     "ANTHROPIC_API_KEY": (str, _OPT), "GOOGLE_API_TOKEN": (str, _OPT), "GOOGLE_STT_API_KEY": (str, _OPT),
     "ARTIFACT_WORKER_ANTHROPIC_KEY": (str, _OPT), "ARTIFACT_WORKER_MODEL": (str, "claude-opus-5-5"),  # bare Anthropic id in budget prices; build spend capped by artifact.build_cap_cents
+    "CODE_COMMIT_EMAIL": (str, _OPT),  # not a secret; empty -> code_refused:not_configured
     "ARTIFACT_WORKER_VENV": (str, str(PROJECT_ROOT / ".venv-artifact-worker")),
     "DISCORD_GUILD_ID": (int, _REQ), "APPROVAL_CHANNEL_ID": (int, _REQ),
     "ADMIN_NOTIFY_CHANNEL_ID": (int, _REQ), "TASKS_CHANNEL_ID": (int, _REQ),
@@ -92,6 +93,27 @@ def parse_env_file(path) -> dict[str, str]:
             v = v[1:-1]
         out[k.strip()] = v
     return out
+
+
+ENV_FILE_FORBIDDEN = ("EMP_CLI_DEV", "DATABASE_PATH", "KNOWLEDGE_DIR", "LOG_DIR", "VOICE_TMP_DIR")  # the launcher owns these
+
+
+def load_env_file(path, environ=None, *, cli: bool = False) -> None:
+    """G060-01: the env file is read in-process so no launcher exports a secret (procargs shows exec-time env only).
+    Empty template lines count as unset; refusal codes only, never values. cli=True drops the Discord tokens/app ids."""
+    environ = os.environ if environ is None else environ
+    try:
+        vals = {k: v for k, v in parse_env_file(path).items() if v != ""}
+    except (OSError, UnicodeDecodeError):
+        raise ConfigError("env_file_unreadable") from None
+    for k in ENV_FILE_FORBIDDEN:
+        if k in vals:
+            raise ConfigError("env_file_sets:" + k)
+    if cli:
+        vals = {k: v for k, v in vals.items() if not k.startswith(("DISCORD_BOT_TOKEN", "DISCORD_APP_ID_"))}
+        if "ANTHROPIC_API_KEY" not in vals and "ANTHROPIC_API_TOKEN" in vals:
+            raise ConfigError("rename:ANTHROPIC_API_TOKEN")
+    environ.update(vals)
 
 
 def _conv(name: str, typ: type, raw: str):

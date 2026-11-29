@@ -11,6 +11,7 @@ import re
 import time
 import unicodedata
 from collections import deque
+from types import SimpleNamespace
 
 from core.approvals.depts import code_of
 from core.functions.logs.masking import mask_secrets
@@ -84,6 +85,13 @@ class Gateway:
         code = code_of(persona.dept)
         sa = self.access.services.get(svc)
         return bool(sa and code in sa.depts and await self._st.head(code) == persona.id)
+
+    async def code_role_ok(self, persona, svc: str) -> bool:
+        """Host code flow (spec 5.6): github only, Praw or any member of a mapped dept (not only the head)."""
+        if self._st.is_disabled(persona.id) or svc != "github":
+            return False
+        sa = self.access.services.get(svc)
+        return persona.id == "praw" or bool(sa and code_of(persona.dept) in sa.depts)
 
     async def _audit(self, persona, svc, tool, action, cls, old, *, args=None, ms=0, approval=None, op=None):
         nv = json.dumps({"args_sha256": _h16(args), "ms": ms, "dept": code_of(persona.dept), "op": op,
@@ -222,7 +230,7 @@ class Gateway:
         await self._audit(p, svc, tool, "refuse", cls, token, args=args, ms=ms)
 
     # ---- the gateway
-    async def handle(self, ctx, svc: str, tool: str, args: dict) -> ToolResult:
+    async def handle(self, ctx, svc: str, tool: str, args: dict, *, _host: bool = False) -> ToolResult:
         t0 = self.clock()
         deadline = asyncio.get_running_loop().time()  # + call_timeout_s: must fire inside the registry's 5 s margin
         p = ctx.agent
@@ -250,7 +258,7 @@ class Gateway:
             return await refuse("mcp_disabled")
         if self.host.state(svc) != "running":
             return await refuse("service_unavailable")
-        if not await self.role_ok(p, svc):
+        if not await (self.code_role_ok(p, svc) if _host else self.role_ok(p, svc)):
             return await refuse("not_allowed")
         tp = self.host.active(svc).get(tool)
         if tp is None or self.policies.get(svc, {}).get(tool) is not tp:
@@ -268,6 +276,8 @@ class Gateway:
         state.update(cls=cls, args=final)
         if cls in ("settings", "payment", "blocked"):
             return await refuse(f"class_{cls}")
+        if _host and cls == "irreversible":  # a host flow never makes an approval card
+            return await refuse("not_allowed")
         is_praw = p.id == "praw"
         dept = code_of(p.dept)
         if not is_praw and cls != "read":
@@ -357,6 +367,12 @@ class Gateway:
                           "you will be told the result.", data={"approval_id": aid, "code": code})
 
     # ---- approval handler / recovery (replay.py)
+    async def call_for(self, persona, svc: str, tool: str, args: dict, *, run_id: str) -> ToolResult:
+        """Host-initiated call for CodeService only (run_id = code:CODE:runs); tool handlers never pass _host."""
+        ctx = SimpleNamespace(agent=persona, run_id=run_id, origin="discord", human_user_id=None, channel_id=0,
+                              thread_id=None, thread_record_id=None)
+        return await self.handle(ctx, svc, tool, args, _host=True)
+
     async def replay(self, row):
         from core.mcp.replay import replay
         await replay(self, row)

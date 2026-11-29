@@ -4,7 +4,7 @@
 # Reads are company-wide; scope only limits writes (class above read).
 
 # OWN-05 (owner, PLACEHOLDER): default owner/org for create_repository and fork_repository. Empty = repo create/fork refused for heads.
-github_default_owner = ""
+github_default_owner = "Lab-Work-Space"
 
 # First access map (design 5.2, owner may change).
 [services.github]
@@ -107,7 +107,7 @@ google_folders = []
 hostinger_vms = []
 
 [scopes.DEV]
-github_repos = []
+github_repos = ["*"]  # owner 2026-11-29: every repo in the org
 clickup_spaces = []
 google_calendars = []
 google_folders = []

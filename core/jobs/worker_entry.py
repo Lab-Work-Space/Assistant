@@ -28,6 +28,9 @@ def _limits() -> None:
 
 
 def main() -> int:
+    from core.jobs import kinds
+    sec = json.loads(sys.stdin.readline()).get("secrets")  # first line, before anything else (G060-01)
+    kinds.SECRETS.update({k: v for k, v in (sec if isinstance(sec, dict) else {}).items() if isinstance(v, str)})
     req = json.loads(sys.stdin.readline())
     kind, allowed = req.get("kind"), req.get("allowed_kinds") or []
     if not isinstance(kind, str) or not KIND_RE.match(kind) or kind not in allowed:

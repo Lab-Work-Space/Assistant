@@ -501,7 +501,7 @@ def test_at_k2_job_gets_exactly_one_anthropic_key(monkeypatch):
             monkeypatch.delenv(k, raising=False)
         for k, v in env.items():
             monkeypatch.setenv(k, v)
-        assert [k for k in run._env(kind) if "ANTHROPIC" in k] == want
+        assert [k for k in run._secrets(kind)] == want and not [k for k in run._env(kind) if "ANTHROPIC" in k]
 
 
 def test_rm_refuses_outside_paths(P, tmp_path):

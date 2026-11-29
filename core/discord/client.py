@@ -58,7 +58,7 @@ def version() -> str:
         return v
     try:
         r = subprocess.run(["git", "describe", "--tags", "--always", "--dirty"], cwd=PROJECT_ROOT, capture_output=True,
-                           text=True, timeout=3)
+                           text=True, timeout=3, env={"PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin", "HOME": os.path.expanduser("~")})
         return r.stdout.strip() or "unknown"
     except Exception:
         return "unknown"

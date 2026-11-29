@@ -656,7 +656,7 @@ force = {}
 ids = { owner = "gh_owner", repo = "gh_repo" }
 
 [tools.create_or_update_file]
-class = "write"
+class = "irreversible"
 tool_sha256 = "3fc407a6192ef7ea0b2b8e983b95b7ba3518597752367c4d8f9abf85a9bd9cbd"
 scope = { kind = "github_repo", arg = ["owner", "repo"] }
 attribution = [{ field = "message", style = "commit_prefix", set_if_absent = false }]
@@ -680,7 +680,7 @@ when = { arg = "path", contains = ".github/dependabot.yaml" }
 class = "settings"
 
 [tools.push_files]
-class = "write"
+class = "irreversible"
 tool_sha256 = "999144138dea853ceb80ca58bc4c9780ba8480be5c37ecaaa7829cdb4a11604b"
 scope = { kind = "github_repo", arg = ["owner", "repo"] }
 attribution = [{ field = "message", style = "commit_prefix", set_if_absent = false }]
@@ -769,7 +769,7 @@ force = {}
 ids = { owner = "gh_owner", repo = "gh_repo" }
 
 [tools.merge_pull_request]
-class = "write"
+class = "irreversible"
 tool_sha256 = "49103aa5a7e21311936dfcc4280cd62795109e71fc5d65bf15e1603684ac1b3d"
 scope = { kind = "github_repo", arg = ["owner", "repo"] }
 attribution = [{ field = "commit_title", style = "commit_prefix", set_if_absent = false }]
@@ -997,7 +997,7 @@ strip = []
 force = {}
 
 [tools.delete_file]
-class = "delete_recoverable"
+class = "irreversible"
 tool_sha256 = "687b24c3afdd64bc6026baa0cf70a328249115d4fcf1de44e65636b47b861fc9"
 scope = { kind = "github_repo", arg = ["owner", "repo"] }
 attribution = [{ field = "message", style = "commit_prefix", set_if_absent = false }]

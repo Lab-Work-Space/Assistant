@@ -38,7 +38,7 @@ from core.agents.untrusted import wrap_untrusted
 from core.artifacts import checks as C, manifest as M, prompts, review
 from core.artifacts.hashing import _file_sha, tree_sha256
 from core.config import PROJECT_ROOT
-from core.jobs.kinds import JobError
+from core.jobs.kinds import SECRETS, JobError
 from core.sandbox import ApiForwardCfg, SandboxSpec, runtime_reads as _runtime_reads
 
 PIN_FILE = str(PROJECT_ROOT / "constraints" / "artifact-worker.toml")
@@ -497,7 +497,7 @@ def _result(x, status, checks, *, error=None, **kw) -> dict:
 
 
 async def abuild(p: dict, progress, *, worker=None, env=None, osv=None, backend=None, pin_file: str = PIN_FILE) -> dict:
-    env = os.environ if env is None else env
+    env = SECRETS if env is None else env
     v = _validate(p)
     progress("preparing")
     be = backend or _backend(p)

@@ -1,6 +1,6 @@
 """DB-backed subprocess job runner (spec 3.10 as amended by 10.4, 10.6 and 11.12).
 
-Isolation limit (11.12.1): jobs receive no secrets except `kind.env_secrets` (never DISCORD_BOT_TOKEN or
+Isolation limit (11.12.1): jobs receive no secrets except `kind.env_secrets`/`env_pick`, on stdin (G060-01; never DISCORD_BOT_TOKEN or
 DATABASE_PATH), never touch the database (the parent alone reads and writes job rows; workers speak JSON on
 stdin/stdout), and inherit the systemd sandbox of employee.service. A worker runs under the bot's uid, so it
 can still read the bot's environment (/proc/<ppid>/environ), open DATABASE_PATH and its -wal/-shm and
@@ -170,14 +170,16 @@ class PgJobRunner:
                "JOB_MEMORY_LIMIT_MB": str(self.cfg.job_memory_limit_mb)}
         if os.environ.get("LOG_LEVEL"):
             env["LOG_LEVEL"] = os.environ["LOG_LEVEL"]
-        for k in (kind.env_secrets if kind else ()):
-            if k in os.environ:
-                env[k] = os.environ[k]
+        return env
+
+    def _secrets(self, kind: JobKind | None) -> dict[str, str]:
+        """G060-01: secret values go to the job on stdin, never in its exec-time env (procargs is world-readable to same-uid)."""
+        out = {k: os.environ[k] for k in (kind.env_secrets if kind else ()) if k in os.environ}
         for k in (kind.env_pick if kind else ()):
             if os.environ.get(k):
-                env[k] = os.environ[k]
+                out[k] = os.environ[k]
                 break
-        return env
+        return out
 
     async def _kill(self, proc) -> None:
         try:
@@ -205,6 +207,7 @@ class PgJobRunner:
                 start_new_session=True)
             self._procs[jid] = proc
             await repo.set_pid(self.pool, jid, proc.pid)
+            proc.stdin.write((json.dumps({"secrets": self._secrets(kind)}) + "\n").encode())
             payload = row["payload"]
             payload = json.loads(payload) if isinstance(payload, str) else payload
             proc.stdin.write((json.dumps({"job_id": jid, "kind": row["kind"], "payload": payload,

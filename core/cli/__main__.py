@@ -10,7 +10,7 @@ from core.cli.presenter import CliApprovalPresenter
 from core.cli.script import Session, run_script
 from core.cli.sink import CliSinkFactory, Out
 from core.cli.threads import CliThreads
-from core.config import PROJECT_ROOT, Config, ConfigError
+from core.config import PROJECT_ROOT, Config, ConfigError, load_env_file
 from core.db.sqlite import DbError, open_database
 from core.extensions import init_core
 from core.interfaces import AppContext
@@ -35,6 +35,8 @@ async def amain(argv=None, providers=None, out: Out | None = None, env=None) -> 
                 from core.cli.fakes import FAKE_ENV, fake_providers, stub_discord
                 env = {**FAKE_ENV, **(os.environ if env is None else env)}
                 providers, _ = fake_providers(), stub_discord()
+            if env is None and os.environ.get("EMP_ENV_FILE"):
+                load_env_file(os.environ["EMP_ENV_FILE"], cli=True)
             config = Config.load(env)
             dotenv_guard()
             require_dev(config)

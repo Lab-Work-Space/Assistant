@@ -122,11 +122,13 @@ def build_profile(read, write, ports, deny, *, mach=MACH_ALLOW) -> str:
     return out
 
 
+_PLAIN_ENV = {"PATH": "/usr/bin:/bin"}  # G060-01: probes never inherit the bot env
+
 # ------------------------------------------------------------------ runtime reads (G050-06a)
 
 def _otool(path: str) -> list[str]:
     try:
-        r = subprocess.run(["/usr/bin/otool", "-L", path], capture_output=True, text=True, timeout=20)
+        r = subprocess.run(["/usr/bin/otool", "-L", path], capture_output=True, text=True, timeout=20, env=_PLAIN_ENV)
     except (OSError, subprocess.TimeoutExpired) as e:
         raise RuntimeError("sandbox_unavailable: otool failed") from e
     if r.returncode != 0:
@@ -203,16 +205,16 @@ class MacosBackend:
         try:
             if sys.platform != "darwin" or not os.access(SANDBOX_EXEC, os.X_OK):
                 raise SandboxUnavailable("no sandbox-exec")
-            if subprocess.run([SANDBOX_EXEC, "-p", "(version 1)(allow default)", "/usr/bin/true"], timeout=20).returncode != 0:
+            if subprocess.run([SANDBOX_EXEC, "-p", "(version 1)(allow default)", "/usr/bin/true"], timeout=20, env=_PLAIN_ENV).returncode != 0:
                 raise SandboxUnavailable("sandbox-exec refused")
             with tempfile.TemporaryDirectory() as d:
                 d = os.path.realpath(d)
                 s = os.path.join(d, "sentinel")
                 Path(s).write_text("x")
                 prof = build_profile([], [], [], [])
-                if subprocess.run([SANDBOX_EXEC, "-p", prof, "/usr/bin/true"], timeout=20).returncode != 0:
+                if subprocess.run([SANDBOX_EXEC, "-p", prof, "/usr/bin/true"], timeout=20, env=_PLAIN_ENV).returncode != 0:
                     raise SandboxUnavailable("deny-default profile does not run")
-                if subprocess.run([SANDBOX_EXEC, "-p", prof, "/bin/cat", s], capture_output=True, timeout=20).returncode == 0:
+                if subprocess.run([SANDBOX_EXEC, "-p", prof, "/bin/cat", s], capture_output=True, timeout=20, env=_PLAIN_ENV).returncode == 0:
                     raise SandboxUnavailable("denial self-probe read a forbidden file")
             runtime_reads(sys.executable)  # otool must work (G050-06a)
             return True

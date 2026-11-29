@@ -10,7 +10,8 @@ Type=exec
 User=employee
 Group=employee
 WorkingDirectory=/opt/employee/app
-EnvironmentFile=/etc/employee/employee.env
+# G060-01: the bot reads the env file in-process (EMP_ENV_FILE); no secret in the unit environment. The file must be readable by the service user (root:employee 0640).
+Environment=EMP_ENV_FILE=/etc/employee/employee.env
 Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PATH=/opt/employee/venv/bin:/usr/bin:/bin
 Environment=DATABASE_PATH=/var/lib/employee/employee.db
 Environment=KNOWLEDGE_DIR=/var/lib/employee/knowledge LOG_DIR=/var/log/employee VOICE_TMP_DIR=/run/employee/voice
