@@ -8,7 +8,7 @@ import secrets
 import time
 from urllib.parse import urlsplit
 
-from core.artifacts.toolhost import SSL_CERT, base_python
+from core.artifacts.toolhost import CA_BUNDLE as SSL_CERT, base_python
 from core.discord.attachments import DISCORD_CDN  # noqa: F401  (spec 1 names it here; one definition)
 from core.functions.logs.masking import mask_secrets
 from core.sandbox import SandboxSpec, get_backend, runtime_reads
@@ -73,7 +73,7 @@ async def fetch(url: str, root: str, *, max_bytes: int, max_redirects: int, acce
         if be is None:
             return {"ok": False, "error": "sandbox_unavailable"}
         token = secrets.token_urlsafe(24)  # G061-02: stdin only, never env or argv
-        spec = SandboxSpec(label="tool.fetch", read=runtime_reads(base_python()) + (FETCH_SCRIPT,),
+        spec = SandboxSpec(label="tool.fetch", read=runtime_reads(base_python()) + (FETCH_SCRIPT, SSL_CERT),
                            write=tuple(os.path.join(root, d) for d in ("dl", "home", "tmp")), public_web=True,
                            proxy_token=token, cpu_s=15, fsize_mb=max_bytes // (1 << 20) + 1, nofile=64)
         env = {"PATH": "/usr/bin:/bin", "HOME": os.path.join(root, "home"), "TMPDIR": os.path.join(root, "tmp"),

@@ -21,7 +21,9 @@ def world(tmp_path, sbx, db, monkeypatch):
     for k, v in SENT.items():
         monkeypatch.setenv(k, v)
     b, ctx = mk(tmp_path, db=db)
-    return b, ctx, Run(b, ctx, DEVP)
+    run = Run(b, ctx, DEVP)
+    run.reset_taint = True  # G2T061-04: cmd taints; each call here stands for a fresh run
+    return b, ctx, run
 
 
 async def test_cmd_basic_and_env_has_no_secrets(world, tmp_path):
@@ -36,7 +38,7 @@ async def test_cmd_basic_and_env_has_no_secrets(world, tmp_path):
                "PWD", "SHLVL", "_", "OLDPWD", "NODE_USE_ENV_PROXY"}
     extra = {k for k in keys if k not in allowed and not k.islower() and not k.startswith("__CF")}
     assert not extra, extra
-    assert run.t.tainted is False  # cmd is in UNTAINTED
+    assert run.t.tainted is True  # G2T061-04: cmd taints the run
     # the run dir is gone
     assert os.listdir(tmp_path / "data" / "toolruns") == []
 
@@ -58,7 +60,6 @@ async def test_cmd_cannot_read_secrets_or_db(world, tmp_path):
 
 
 @pytest.mark.live_net
-@pytest.mark.xfail(strict=True, reason="DEFECT-1: plain `pip download` fails in the cmd sandbox (pip CA bundle outside the read set, truststore)")
 async def test_cmd_plain_pip_download(world):
     b, ctx, run = world
     r = await run("cmd", {"command": "python3 -m pip download --no-deps -d . six==1.16.0 2>&1 | tail -3; ls", "timeout_s": 90})
@@ -120,9 +121,11 @@ async def test_cmd_approver_matrix_and_audit(world, db):
 
 async def test_cmd_tainted_run_and_newline(world):
     b, ctx, run = world
+    run.reset_taint = False
     run.t.tainted = True
     assert (await run("cmd", {"command": "echo hi"})).error == "tainted_run"
     run.t.tainted = False
+    run.reset_taint = True
     assert (await run("cmd", {"command": "echo hi\necho evil"})).error == "invalid_command"
     assert (await run("cmd", {"command": "echo hi\r"})).error == "invalid_command"
     r = await run("cmd", {"command": "echo hi", "timeout_s": 4})

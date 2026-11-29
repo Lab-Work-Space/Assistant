@@ -46,7 +46,13 @@ async def run(args: dict, env) -> ToolResult:
                                       {"root": wt, "query": q, "start_line": args.get("start_line", 1), "max_chars": cap},
                                       read=(wt,), timeout=20)
         text = str(out.get("text", ""))
-    return ToolResult(ok=True, content=wrap_untrusted(text[:cap], "code_file"), data={"tainted": True})
+    if act == "tree" and args.get("start_line", 1) > 1:  # start_line is the 1-based first entry for tree
+        text = "\n".join(text.split("\n")[args["start_line"] - 1:])
+    if act != "read" and len(text) > cap:  # cut at a line boundary, never mid-line
+        kept = text[:cap].rsplit("\n", 1)[0] if "\n" in text[:cap] else ""
+        nxt = f" next start_line={args.get('start_line', 1) + kept.count(chr(10)) + 1}" if act == "tree" and kept else ""
+        text = kept + f"\n[truncated at max_chars{nxt}]"
+    return ToolResult(ok=True, content=wrap_untrusted(text[:cap + 80], "code_file"), data={"tainted": True})
 
 
 async def _github(args, env, repo, act, path, q) -> str:

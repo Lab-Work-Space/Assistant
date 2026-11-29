@@ -4,7 +4,7 @@ import os
 import time
 
 from core.agents.untrusted import wrap_untrusted
-from core.artifacts.toolhost import SSL_CERT, base_python
+from core.artifacts.toolhost import CA_BUNDLE as SSL_CERT, base_python
 from core.functions.logs.masking import mask_secrets
 from core.interfaces import ToolResult
 from core.jobs.kinds.artifact_build import PY_HOSTS, _node, py_reads
@@ -40,6 +40,12 @@ def build_env(rd, code_tree: str | None = None) -> dict:
     return env
 
 
+def _pip_ca(py: str) -> tuple[str, ...]:
+    """pip loads its vendored cacert.pem (a symlink into the Homebrew Cellar on this host): add the real file to the read set."""
+    c = [os.path.realpath(os.path.join(p, "pip/_vendor/certifi/cacert.pem")) for p in py_reads(py)]
+    return tuple(dict.fromkeys(q for q in c if os.path.isfile(q)))
+
+
 def _tail(b: bytes, n: int) -> str:
     return mask_secrets(b.decode("utf-8", "replace")[-n:])
 
@@ -64,7 +70,7 @@ async def run(args: dict, env) -> ToolResult:
         raise ToolErr("sandbox_unavailable")
     t0 = time.monotonic()
     with svc.rundir(work=True) as rd:
-        reads = runtime_reads(py) + py_reads(py) + (runtime_reads("node") if nd else ()) + (SSL_CERT,) + ((wt,) if wt else ())
+        reads = runtime_reads(py) + py_reads(py) + (runtime_reads("node") if nd else ()) + (SSL_CERT,) + _pip_ca(py) + ((wt,) if wt else ())
         try:
             st = await _run.child(be, rd, "tool.cmd", "/bin/bash", ["--noprofile", "--norc", "-c", cmdline], build_env(rd, wt),
                                   read=tuple(dict.fromkeys(reads)), timeout=tmo, cpu_s=tmo + 5, hosts=PY_HOSTS, fsize_mb=256,

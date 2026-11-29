@@ -11,6 +11,8 @@ import time
 import types
 from dataclasses import dataclass, field
 
+import certifi
+
 from core.artifacts import checks
 from core.artifacts.hashing import tree_sha256
 from core.artifacts.store import Store, fingerprint
@@ -21,6 +23,7 @@ from core.sandbox import SandboxSpec, runtime_reads
 STDOUT_CAP = 64 * 1024
 PYRUN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "sandbox", "pyrun.py")
 SSL_CERT = "/private/etc/ssl/cert.pem"
+CA_BUNDLE = os.path.realpath(certifi.where())  # venv certifi: the host bundle lacks roots used by Cloudflare chains
 
 
 def base_python() -> str:

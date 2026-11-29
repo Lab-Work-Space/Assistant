@@ -21,7 +21,7 @@ _CUT = {"run_timeout", "provider_timeout", "provider_unavailable", "rate_limited
         "safety", "bad_request"}
 # G061-06 (D9): every tool result taints the run EXCEPT these. Default is tainted, so a new tool taints until listed here.
 # `cmd` is untainted because a cmd child can already run anything injected text could ask for, so its output adds no capability.
-UNTAINTED = frozenset({"respond", "knowledge_read_index", "knowledge_read", "knowledge_search", "task_update", "cmd"})
+UNTAINTED = frozenset({"respond", "task_update"})  # G2T061-04: memory reads and cmd output can carry steering text, so they taint
 UNTAINTED_PREFIX = ("approval_", "brainstorm_")
 
 

@@ -572,6 +572,7 @@ Folder index: [security/_index.md](security/_index.md)
   - [7. Residuals and the cmd sign-off](security/2026-11-29-gate2-task061.md#7-residuals-and-the-cmd-sign-off)
   - [8. Missing context and notes](security/2026-11-29-gate2-task061.md#8-missing-context-and-notes)
   - [9. Audited files (md5 at end of review)](security/2026-11-29-gate2-task061.md#9-audited-files-md5-at-end-of-review)
+  - [Closure notes (main thread, 2026-11-29)](security/2026-11-29-gate2-task061.md#closure-notes-main-thread-2026-11-29)
 
 ## specs
 

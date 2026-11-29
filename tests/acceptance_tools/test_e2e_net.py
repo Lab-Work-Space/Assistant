@@ -114,7 +114,6 @@ async def test_link_iana_full_path_and_provenance(tmp_path, sbx, caplog):
     assert os.listdir(tmp_path / "data" / "toolruns") == []
 
 
-@pytest.mark.xfail(strict=True, reason="DEFECT-2: /private/etc/ssl/cert.pem on this host lacks the SSL.com root of Cloudflare chains (example.com)")
 @pytest.mark.live_net
 async def test_link_example_com_tls_on_this_host(tmp_path, sbx, monkeypatch):
     b, ctx = mk(tmp_path)

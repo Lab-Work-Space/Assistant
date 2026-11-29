@@ -119,7 +119,6 @@ def _many(wt):
         open(f"{wt}/many/f{i:04d}.txt", "w").write("needle\n")
 
 
-@pytest.mark.xfail(strict=True, reason="DEFECT-3: tree/search output cut at max_chars mid-line with no truncation marker")
 async def test_tree_cut_has_marker(ws):
     run, db, wt, ctx, tmp = ws
     _many(wt)
@@ -168,6 +167,7 @@ async def test_pdf_docs_workspace_mode_real_sandbox(ws):
     # cmd with code: tree readable at $CODE_TREE and not writable (fresh run: the reads above tainted `run`)
     assert (await run("cmd", {"command": "ls"})).error == "tainted_run"
     run = Run(run.b, ctx, P("tek", DEV))
+    run.reset_taint = True  # G2T061-04: each cmd below stands for a fresh run
     r = await run("cmd", {"command": "cat $CODE_TREE/a.py | head -2; echo x > $CODE_TREE/w 2>&1; echo rc=$?; ls $CODE_TREE | head -3", "code": "CT-DEV-0001"})
     print(text(r))
     assert "x = 1" in r.content and "rc=1" in r.content and not os.path.exists(wt + "/w")

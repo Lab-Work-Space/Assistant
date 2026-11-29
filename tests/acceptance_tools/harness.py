@@ -15,9 +15,12 @@ class Run:
         self.t = tctx(persona, **kw)
         self.offered = list(b._specs.values())
         self.n = 0
+        self.reset_taint = False  # tests that model many independent runs on one Run object
 
     async def __call__(self, name, args):
         self.n += 1
+        if self.reset_taint:
+            self.t.tainted = False
         return await self.reg.invoke(self.t, ToolCall(str(self.n), name, args), self.offered)
 
 

@@ -16,7 +16,7 @@ def load(path, names) -> dict[str, tuple[str, ...]]:
     try:
         with open(path, "rb") as f:
             d = tomllib.load(f)
-    except (OSError, tomllib.TOMLDecodeError):
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
         raise AccessError("access_unreadable") from None
     if set(d) != {"tools"} or not isinstance(d["tools"], dict):
         raise AccessError("access_unknown_key")

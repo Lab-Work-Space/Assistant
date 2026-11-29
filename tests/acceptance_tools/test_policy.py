@@ -84,7 +84,6 @@ async def test_access_file_validity(tmp_path, label, body, valid):
         assert b.allowed(P("praw", "praw"), "cmd") is False
 
 
-@pytest.mark.xfail(strict=True, reason="DEFECT-4: invalid UTF-8 in access.toml raises UnicodeDecodeError out of BuiltinTools.__init__ (no tools.access_invalid log, ext.init fails soft)")
 async def test_access_file_invalid_utf8_is_access_error(tmp_path):
     b = _mk_access(tmp_path, b"[tools.cmd]\ndepts=[\"\xff\"]\n")
     assert b.access is None
@@ -148,14 +147,15 @@ async def test_taint_chain_link_then_cmd_and_task_create_refused(tmp_path, sbx):
 
 async def test_clean_run_cmd_and_task_create_pass_gates(tmp_path, sbx):
     Svc.created.clear()
-    script = [[C("cmd", {"command": "echo clean-run"}, "1"), C("task_create", {"assignee_agent_id": "tek", "title": "x"}, "2"), U()],
-              [T("done"), U()]]
+    script = [[C("task_create", {"assignee_agent_id": "tek", "title": "x"}, "1"), U()], [T("done"), U()]]
     r, results, ctx = await drive(tmp_path, sbx, script, text="hello")
-    print(results[0][:300])
-    assert "clean-run" in results[0] and results[1].startswith("<tool_result") or "T-1" in results[1]
-    assert len(Svc.created) == 1 and r.tainted is True  # task_create itself is not in UNTAINTED (taints after it ran)
+    assert "T-1" in results[0] and len(Svc.created) == 1 and r.tainted is True  # task_create itself taints after it ran
+    Svc.created.clear()
+    script = [[C("cmd", {"command": "echo clean-run"}, "1"), C("task_create", {"assignee_agent_id": "tek", "title": "x"}, "2"), U()], [T("done"), U()]]
+    r, results, ctx = await drive(tmp_path, sbx, script, text="hello")
+    assert "clean-run" in results[0] and "tainted_run" in results[1] and Svc.created == []  # G2T061-04: cmd output taints
     r2, results2, _ = await drive(tmp_path, sbx, [[C("cmd", {"command": "echo only-cmd"}, "1"), U()], [T("done"), U()]], text="hello")
-    assert "only-cmd" in results2[0] and r2.tainted is False  # cmd alone (UNTAINTED) does not taint
+    assert "only-cmd" in results2[0] and r2.tainted is True
 
 
 async def test_cmd_then_link_taints_after(tmp_path, sbx):
@@ -357,3 +357,16 @@ async def test_attachment_tokens_without_network(tmp_path, sbx):
         assert (await run("analysis_pdf", {"attachment": "a21"})).error and "invalid_arguments" in (await run("analysis_pdf", {"attachment": "a21"})).error
     finally:
         net.fetch = orig
+
+
+async def test_cmd_twice_in_one_run_second_refused_tainted(tmp_path, sbx):
+    script = [[C("cmd", {"command": "echo a"}, "1"), U()], [C("cmd", {"command": "echo b"}, "2"), U()], [T("ok"), U()]]
+    r, results, ctx = await drive(tmp_path, sbx, script, text="hello")
+    assert "exit_code: 0" in results[0] and "tainted_run" in results[1] and r.tainted is True
+
+
+def test_memory_reads_and_cmd_taint_in_engine():
+    from core.agents.engine import untainted
+    for n in ("knowledge_read", "knowledge_read_index", "knowledge_search", "cmd"):
+        assert untainted(n) is False, n
+    assert untainted("respond") and untainted("approval_request")
