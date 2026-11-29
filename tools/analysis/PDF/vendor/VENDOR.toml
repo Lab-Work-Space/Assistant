@@ -1,0 +1,7 @@
+# Vendored pure-Python pypdf (TASK-061 G061-10). Source: PyPI wheel, verified against the PyPI JSON digest.
+name = "pypdf"
+version = "7.2.0"
+license = "BSD-3-Clause"
+wheel = "pypdf-7.2.0-py3-none-any.whl"
+wheel_sha256 = "5edb9b033dd55cecead9303370e6854c1a3b979669bde1c46024cde0228405b1"
+tree_sha256 = "0ec4583176c99219d1aedf8c1f69dd5aed08c7b7f1e92c4a05e91cc1f1f89871"  # core.artifacts.hashing.tree_sha256("vendor/pypdf")

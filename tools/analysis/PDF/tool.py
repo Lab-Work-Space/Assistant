@@ -1,5 +1,12 @@
-"""STUB (TASK-061 wave 3): manifest only. Wave 4 replaces `run`; the contract is in core/tools_builtin/service.py."""
+"""analysis_pdf (TASK-061 wave 4, spec 3.5.2). Parsing runs in `child.py` (sandboxed, no network, vendored pypdf)."""
+import os
+
+from core.agents.untrusted import wrap_untrusted
 from core.interfaces import ToolResult
+from core.tools_builtin.service import ToolErr
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+MAX_BYTES = 20 << 20
 
 SPEC = {
     "name": "analysis_pdf",
@@ -22,4 +29,35 @@ SPEC = {
 
 
 async def run(args: dict, env) -> ToolResult:
-    return ToolResult(ok=False, error="not_built")
+    svc, tctx = env.svc, env.tctx
+    kind, v = svc.pick_source(args)
+    off, cap = args.get("offset", 0), args.get("max_chars", 12000)
+    a = args.get("page_start", 1)
+    b = args.get("page_end", a + 49)
+    if b < a:
+        raise ToolErr("invalid_arguments")
+    with svc.rundir() as rd:
+        if kind == "workspace":
+            wt = await svc.workspace_tree(tctx, v[0])
+            root, rel = wt, svc.rel_path(v[1])
+        else:
+            await svc.fetch(tctx, rd, (kind, v), max_bytes=MAX_BYTES, accept="application/pdf")
+            root, rel = rd.dl, "body"
+        out = await svc.parse(rd, HERE, "pdf", "", {"root": root, "rel": rel, "page_start": a, "page_end": b, "want": off + cap + 1},
+                              read=(root,), timeout=65, cpu_s=60)
+    text = out.get("text", "")
+    if not text.strip():
+        return ToolResult(ok=True, content=wrap_untrusted(f"pages_total: {out['pages_total']}\nno text layer (scanned PDF?)", "file_text"))
+    head = f"pages: {out['page_from']}-{out['last_page']} of {out['pages_total']}"
+    if out.get("title"):
+        head += f"\ntitle: {out['title']}"
+    body = text[off:off + cap]
+    tail = ""
+    if len(text) > off + cap:
+        tail = f"\n[truncated: chars {off}-{off + cap}; call again with offset={off + cap}]"
+    elif out["last_page"] < min(out["pages_total"], b):
+        tail = f"\n[more pages: call again with page_start={out['last_page'] + 1}]"
+    elif out["last_page"] < out["pages_total"] and b - a + 1 >= 50:
+        tail = f"\n[more pages: call again with page_start={out['last_page'] + 1}]"
+    return ToolResult(ok=True, content=wrap_untrusted(f"{head}\n---\n{body}{tail}", "file_text"),
+                      data={"pages_total": out["pages_total"], "pages_read": out["pages_read"]})

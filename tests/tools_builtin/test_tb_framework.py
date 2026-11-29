@@ -141,11 +141,12 @@ async def call(b, ctx, persona_, name, args, **kw):
     return await reg.invoke(t, ToolCall("1", name, args), [spec]), t
 
 
-async def test_stub_returns_not_built_and_taints(tmp_path, monkeypatch):
+async def test_tool_result_taints_even_on_refusal(tmp_path, monkeypatch):
+    # wave 4 replaced the stubs: a real tool refusal (URL not sent in chat) still taints the run (G061-06)
     monkeypatch.setattr(service, "get_backend", lambda: object())
     b, ctx = mk(tmp_path)
     r, t = await call(b, ctx, P("praw", "x"), "analysis_link", {"url": "https://a.example/"})
-    assert (r.ok, r.error) == (False, "not_built") and t.tainted is True
+    assert (r.ok, r.error) == (False, "url_not_in_chat") and t.tainted is True
 
 
 async def test_precondition_order_and_no_taint(tmp_path, monkeypatch):
@@ -157,7 +158,7 @@ async def test_precondition_order_and_no_taint(tmp_path, monkeypatch):
     ctx.settings.on = ALL_ON
     assert (await call(b, ctx, P("praw", "x"), "analysis_link", {"url": "https://a.example/"}))[0].error == "sandbox_unavailable"
     r, _ = await call(b, ctx, P("praw", "x"), "analysis_code", {"action": "tree", "repo": "a/b"})  # sandbox False: skips the check
-    assert r.error == "not_built"
+    assert r.error == "not_configured"
 
 
 async def test_cmd_approver_gate_audit_and_untainted(tmp_path, db, monkeypatch):
@@ -173,16 +174,16 @@ async def test_cmd_approver_gate_audit_and_untainted(tmp_path, db, monkeypatch):
         assert (await call(b, ctx, dev, "cmd", {"command": "ls"}, **kw))[0].error == "not_approver"
     ctx.approver_policy.ok = True
     r, t = await call(b, ctx, dev, "cmd", {"command": "ls"})
-    assert r.error == "not_built" and t.tainted is False  # cmd is in UNTAINTED
+    assert r.error == "sandbox_unavailable" and t.tainted is False  # cmd is in UNTAINTED
     async def boom(a): raise RuntimeError
     ctx.approver_policy.is_approver = boom
     assert (await call(b, ctx, dev, "cmd", {"command": "ls"}))[0].error == "not_approver"
     r, _ = await call(b, ctx, dev, "cmd", {"command": "ls"}, human_user_id=None, human_actor=None, trigger="task_assigned")
     assert r.error == "needs_human"  # registry hook (needs_human_trigger)
-    assert await db.fetchval("SELECT count(*) FROM audit_log WHERE scope='tool'") == 4
+    assert await db.fetchval("SELECT count(*) FROM audit_log WHERE scope='tool'") == 5
     # read tools are not audited
     await call(b, ctx, P("o", OTHER_DEPT), "analysis_code", {"action": "tree", "repo": "a/b"})
-    assert await db.fetchval("SELECT count(*) FROM audit_log WHERE scope='tool'") == 4
+    assert await db.fetchval("SELECT count(*) FROM audit_log WHERE scope='tool'") == 5
 
 
 async def test_tool_err_maps_to_token_and_busy(tmp_path, monkeypatch):

@@ -214,7 +214,7 @@ Reused unchanged:
   - text/plain, text/markdown, text/csv, application/json, application/ld+json, text/xml, application/xml, application/rss+xml and application/atom+xml return decoded text verbatim. No XML parser is used.
   - application/pdf gives `unsupported_type:pdf` (hint: use analysis_pdf with the same url).
   - OOXML or ODF mimes give `unsupported_type:docs`, image/* gives `unsupported_type:image`, and anything else gives `unsupported_type`.
-- Charset: header charset, else `<meta charset>` or `http-equiv` in the first 2048 bytes, else utf-8. It must be valid per `codecs.lookup`. Decode with `errors="replace"`.
+- Charset (as built: `fetch_child` returns the bare media type, so the header charset is not available): `<meta charset>` or `http-equiv` in the first 2048 bytes, else utf-8. It must be valid per `codecs.lookup`. Decode with `errors="replace"`.
 - HTML extractor (`html.parser.HTMLParser`):
   - Drop script, style, noscript, template, svg, iframe, object and canvas content, and everything in head except `<title>` and `<meta name=description|property=og:title>`.
   - Block tags become newlines. Collapse whitespace.
@@ -246,7 +246,7 @@ Reused unchanged:
   - Only named members are read: `word/document.xml`; `xl/sharedStrings.xml`, `xl/workbook.xml`, `xl/worksheets/sheet<N>.xml` for N ≤ 20; `ppt/slides/slide<N>.xml` for N ≤ 300; `content.xml`.
   - Read with `ZipFile.open()` in chunks, counting real bytes. `ZipInfo.file_size` can lie. Per member ≤ 32 MiB, total ≤ 128 MiB, and the running ratio `read / max(compress_size,1) > 200` gives `zip_bomb`.
   - Nothing is extracted to disk.
-- XML guard (G061-08; the parser is the primary control): each XML member is parsed with `ET.XMLParser()`, whose underlying expat parser raises on `StartDoctypeDeclHandler`, `EntityDeclHandler` and `UnparsedEntityDeclHandler` (the defusedxml approach, stdlib only; the builder confirms the expat attribute path of the stdlib parser). Any such event gives `xml_dtd_refused`. An XML member whose first bytes are a UTF-16 or UTF-32 BOM, or which contains NUL, also gives `xml_dtd_refused`, because OOXML and ODF are UTF-8 in practice. The raw-byte check for `<!DOCTYPE` or `<!ENTITY` (before parsing) stays as a second layer.
+- XML guard (G061-08; the parser is the primary control): each XML member is parsed with `pyexpat` directly (the C `ET.XMLParser` exposes no expat object) feeding an `ET.TreeBuilder`; the `StartDoctypeDeclHandler`, `EntityDeclHandler`, `UnparsedEntityDeclHandler` and external-entity handlers raise (the defusedxml approach, stdlib only). The zip ratio check (> 200) applies once a member has read more than 256 KiB; smaller members are bounded by the total cap. Any such event gives `xml_dtd_refused`. An XML member whose first bytes are a UTF-16 or UTF-32 BOM, or which contains NUL, also gives `xml_dtd_refused`, because OOXML and ODF are UTF-8 in practice. The raw-byte check for `<!DOCTYPE` or `<!ENTITY` (before parsing) stays as a second layer.
 - Fixtures: a UTF-16 DTD member and a billion-laughs member, each giving `xml_dtd_refused` (10).
 - Output shapes:
   - docx: paragraphs from `w:p`/`w:t`, tables as TSV rows.
@@ -488,7 +488,7 @@ Descriptions are model-facing, ≤ 300 chars each, and must name the source rule
 - docs: `zip_bomb`, `xml_dtd_refused`, `doc_invalid`.
 - image: `budget_exhausted`, `vision_unavailable`, `paid_tier_not_confirmed`, `image_type`, `vision_failed`, `vision_blocked`.
 - code: `not_configured`, `mcp_refused:<token>` (pass-through), `invalid_arguments` (G061-11 query check).
-- cmd: `tainted_run`, `invalid_command`, `cmd_timeout`, `workspace_too_large`, `not_approver` (G061-01).
+- cmd: `tainted_run`, `invalid_command`, `cmd_timeout`, `cmd_memory`, `cmd_workspace_limit`, `workspace_too_large`, `not_approver` (G061-01). Each run is audited with action `call` (field holds `sha256:<16 hex> len:<n>` only); the 0008 CHECK has no `execute` action.
 - task_create (G061-06d): `tainted_run` in a tainted run. This is the same token name, returned by a different tool.
 - Proxy `X-Reason` (logs only): `auth` (G061-02), `host_denied`, `host_private`, `port_denied`, `connect_mismatch`, plus the existing reasons.
 
