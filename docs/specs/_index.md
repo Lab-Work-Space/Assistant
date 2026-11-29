@@ -236,6 +236,7 @@ Up: [docs index](../_index.md)
   - [8. Left to the builder](2026-11-29-phase3b-tools-design.md#8-left-to-the-builder)
   - [9. Calls made by the main thread](2026-11-29-phase3b-tools-design.md#9-calls-made-by-the-main-thread)
 - [Phase 3B — built-in tools, round 1 (spec, TASK-061)](2026-11-29-phase3b-tools-spec.md) — Decisions applied by the main thread (owner: "use the recommendation"; link/browser open to everyone for links sent in chat): every open que
+  - [0.1 Gate 1 response](2026-11-29-phase3b-tools-spec.md#01-gate-1-response)
   - [0. Facts from code that override the design wording](2026-11-29-phase3b-tools-spec.md#0-facts-from-code-that-override-the-design-wording)
   - [1. Module identifier and file layout](2026-11-29-phase3b-tools-spec.md#1-module-identifier-and-file-layout)
   - [2. Actors and boundaries](2026-11-29-phase3b-tools-spec.md#2-actors-and-boundaries)

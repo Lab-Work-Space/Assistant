@@ -1,7 +1,7 @@
 ---
 title: "Phase 3B — built-in tools, round 1 (spec, TASK-061)"
 date: 2026-11-29
-status: ready for Gate 1
+status: revised for Gate 1 (CONDITIONAL_APPROVE; conditions G061-01..11 applied, see 0.1)
 design: docs/specs/2026-11-29-phase3b-tools-design.md (approved 2026-11-29)
 ---
 
@@ -10,19 +10,39 @@ design: docs/specs/2026-11-29-phase3b-tools-design.md (approved 2026-11-29)
 Decisions applied by the main thread (owner: "use the recommendation"; link/browser open to everyone for links sent in chat): every open question in §7 takes its bracketed recommended answer. OQ-2 strict URL provenance matches the owner's intent (personas open links that people send in chat). OQ-7: `IT` and `DAT` are added to `services.github.depts` in `mcp/access.toml` with empty write scopes, so their heads can read GitHub for `analysis_code` (reads only).
 
 ## Contents
+- 0.1 Gate 1 response (G061-01..11 to the sections changed)
 - 0. Facts from code that override the design wording
 - 1. Module identifier and file layout
 - 2. Actors and boundaries
 - 3. Logic and flows (3.1 decisions, 3.2 common pre-conditions, 3.3 input sources, 3.4 SSRF guard and fetch, 3.5 per tool, 3.6 exceptions)
 - 4. Mermaid diagrams
 - 5. Contracts (5.1 manifest and loader, 5.2 tools/access.toml, 5.3 tool schemas, 5.4 error tokens, 5.5 settings, 5.6 migration 0008 PASTE VERBATIM, 5.7 interface and adapter edits, 5.8 logging and audit)
-- 6. Security and privacy notes (security gate required)
+- 6. Security and privacy notes (security gate required; 6.14 residuals R-T1..R-T8)
 - 7. Open questions with recommended answers
 - 8. Rounds 2 and 3 outline
 - 9. Probes
 - 10. Tests required, plus a check of existing assertions (sa rule 4)
 - 11. Book chapters affected
 - MISSING CONTEXT / LEARNINGS / BOOK_UPDATES
+
+## 0.1 Gate 1 response
+Source: `docs/security/2026-11-29-gate1-task061.md` (CONDITIONAL_APPROVE). The build may proceed; `tools.cmd.enabled` stays off until G061-01 and G061-06 pass at Gate 2 and the owner signs R-T2 (6.14). Every condition below is written into the body of the section named here.
+
+| ID | Sev | Change | Section(s) |
+| :--- | :--- | :--- | :--- |
+| G061-01 | High | cmd needs a human approver at call time (`needs_human_trigger`, `not_approver`) | 3.5.6, 5.1, 5.4, 6.9 |
+| G061-02 | Medium | Per-proxy token for public mode; fetch child sends it from stdin | 3.4.2, 3.4.3, 5.4, 5.8, 9 (P-TL5) |
+| G061-03 | Medium | Public mode resolves IPv4 only (no global IPv6 to LAN) | 3.4.2, 6.1, 10 |
+| G061-04 | Medium | D8 URL provenance from human-authored text only | 3.1 (D8), 3.3, 5.7, 10 |
+| G061-05 | Medium | Persona sends and edits suppress link embeds | 1, 6.2, 10 |
+| G061-06 | Medium | Complete taint: inverted rule with an UNTAINTED set; initial and laundering rules | 3.1 (D9), 5.1, 6.3, 6.14, 10 |
+| G061-07 | Low | `addr_ok` gaps closed; multicast refused in both families | 3.4.2, 10 |
+| G061-08 | Low | DTDs refused by the expat parser, not only by a byte search | 3.5.3, 10 |
+| G061-09 | Low | Public mode connects to the requested 80/443 port; `_port` hook test-only | 3.4.2, 10 |
+| G061-10 | Low | pypdf vendored at 6.21.2 or later, with a pin and a Gate 2 scan | 3.5.2, 6.7, 7 (OQ-4), 10 |
+| G061-11 | Low | analysis_code GitHub search refuses qualifiers and quotes | 3.5.5, 5.3, 5.4, 10 |
+
+Also changed to match the gate verdict and its section 7 corrections: all `_TOOL_SEEDS` are off, so no tool runs before its Gate 2 condition (5.5); the cmd enable wording (5.5); the spec corrections in 6.2, 6.4, 9 (P-TL1 status); and the residuals table (6.14).
 
 ## 0. Facts from code that override the design wording
 F1. Tool names. `Registry.register` rejects any name that fails `_NAME = ^[a-z][a-z0-9_]{0,63}$` (core/agent_tools/registry.py). The design's dotted names map as follows: `analysis.link` becomes `analysis_link`, likewise `analysis_pdf`, `analysis_docs`, `analysis_image`, `analysis_code`, and `cmd` stays `cmd`. Round 2 uses `browser_chrome` and `compression`; round 3 uses `discord_music`. Every schema must set `additionalProperties: false`.
@@ -54,7 +74,7 @@ New files:
 - `core/discord/attachments.py`: `refs(message) -> tuple[AttachmentRef, ...]`.
 - `tools/access.toml`
 - `tools/analysis/link/tool.py` and `tools/analysis/link/child.py` (HTML/text to text, stdlib)
-- `tools/analysis/PDF/tool.py`, `tools/analysis/PDF/child.py`, and `tools/analysis/PDF/vendor/` (pypdf, OQ-4) with `vendor/VENDOR.toml`
+- `tools/analysis/PDF/tool.py`, `tools/analysis/PDF/child.py`, and `tools/analysis/PDF/vendor/` (pypdf >= 6.21.2, OQ-4, G061-10) with `vendor/VENDOR.toml`
 - `tools/analysis/docs/tool.py` and `tools/analysis/docs/child.py` (OOXML/ODF/text, stdlib)
 - `tools/analysis/image/tool.py` (no child; sniff on the host, vision through the provider)
 - `tools/analysis/code/tool.py` and `tools/analysis/code/child.py` (tree, read, search, stdlib)
@@ -66,10 +86,13 @@ Before creating files, the builder checks the exact case of the scaffolded folde
 Edits:
 - `core/interfaces.py`: `AttachmentRef`; AgentRequest gets `attachments`; ToolContext gets `attachments`, `urls` and `tainted`; AppContext gets `tools_builtin` (5.7).
 - `core/extensions.py`: add `"core.tools_builtin.ext"` right after `"core.code.ext"`.
-- `core/agents/engine.py`: three changes (5.7).
-- The three Discord call sites in F3: pass `attachments=refs(m)`.
+- `core/agents/engine.py`: the attachment and URL block, the tool offer block, the initial taint, and the taint wrapper with the `UNTAINTED` set (5.7, D9).
+- The three Discord call sites in F3: pass `attachments=refs(m)`, `human_context` and `start_tainted` (5.7).
+- `core/discord/sinks.py` (G061-05): every persona send and edit passes the embed-suppression flag (6.2).
+- `core/gate/context_buffer.py` (`ContextBuffer`) and `core/gate/reply_gate.py` (G061-04, G061-06c): a reader that also returns the author id, and a taint bit stored with each persona reply.
+- `core/agent_tools/task.py` (`task_create`, G061-06d): refuses with `tainted_run` in a tainted run.
 - `core/sandbox/__init__.py`: SandboxSpec gets `public_web: bool = False`.
-- `core/sandbox/proxy.py`: public mode, an `addr_ok` multicast fix, and a peername check.
+- `core/sandbox/proxy.py`: public mode, IPv4-only resolution, the per-proxy token, the `addr_ok` hardening, and a peername check (3.4.2).
 - `core/sandbox/macos.py` `wrap`: start the proxy when `spec.hosts or spec.public_web`.
 - `core/provider/google/adapter.py`: `describe_image`.
 - `core/settings/service.py`: keys from 5.5.
@@ -103,8 +126,14 @@ Reused unchanged:
 - D5. Each call gets a run dir `<data_dir>/toolruns/<32 hex>/` (`data_dir = realpath(dirname(DATABASE_PATH))`) with `dl/`, `home/`, `tmp/` (and `work/` for cmd), all 0700. Every write root is children-only (G2T060-01, already in `build_profile`). The dir is deleted in `finally` evict-first: rename `R` to `toolruns/<hex>.del-<6 hex>`, then `workspace._rm_child(dst, toolruns_root, hex)`. `R` itself is never a write root, so a setsid survivor loses its path when R is renamed (G2T060-05). At startup `ext` removes every child of `toolruns/` the same way.
 - D6. cmd uses a fresh per-call scratch (`R/work`). There is no persistent or per-persona workspace (OQ-6). cmd never writes a code-task tree. It may get read-only access to a parked `<CODE>.wt` (3.5.6).
 - D7. The `workspace` input for analysis tools is a code-task tree only (`<CODE>.wt`). It needs `status IN ('open','failed')`, and the caller must also be allowed `analysis_code` (company code stays within DEV, IT and DAT, plus Praw).
-- D8. URL provenance (anti-exfiltration). `analysis_*` accepts a `url` only when its normalized form is in `tctx.urls`. That set is built by the engine from the human message and the context lines of this run, plus final URLs and `links` returned by earlier fetches in the same run. The model cannot invent a URL or append query data (OQ-2).
-- D9. Taint. Any analysis tool that returns external content (from a url, attachment, workspace, or github) sets `tctx.tainted = True`. `cmd` refuses in a tainted run (`tainted_run`). This is a cheap control against "page says: run this".
+- D8. URL provenance (anti-exfiltration). `analysis_*` accepts a `url` only when its normalized form is in `tctx.urls`. That set is built by the engine from the human message and the human-authored context lines of this run (G061-04, 3.3), plus final URLs and `links` returned by earlier fetches in the same run. The model cannot invent a URL or append query data (OQ-2).
+- D9. Taint (G061-06). Every tool result sets `tctx.tainted = True`, unless the tool name is in `UNTAINTED`, a set kept in the engine: `respond`, `knowledge_read_index`, `knowledge_read`, `knowledge_search`, `task_update`, the `approval_*` and `brainstorm_*` tools, and `cmd`. The default is tainted, so a new tool taints until someone adds it to the set. `cmd` is untainted because a cmd child can already run any code that injected text could ask for, so its output adds no new capability; this reason is written beside the set. Taint sources that are not tool results:
+  - Initial taint is `req.start_tainted` (5.7). The call site sets it True when `req.attachments` is non-empty, when any context entry was written by a human other than the requester, or when a buffered persona reply carries the taint bit.
+  - A persona reply from a tainted run is stored in `ContextBuffer` with a taint bit, and that bit makes the next run start tainted (through `start_tainted`).
+  - `task_create` from a tainted run refuses with `tainted_run`, so an assignee never starts from tainted text.
+  - `cmd` refuses in a tainted run (`tainted_run`), as before.
+  - Residual: `knowledge_write` from a tainted run stays allowed (R-T7, 6.14).
+  This is the cheap control against "page says: run this", now applied to every source.
 - D10. Caps are code constants, not settings, so no startup bound checks are needed (sa rule 11). The only settings are the enable switches.
 - D11. `image` uses `config.default_cheap_model` (today `google/gemini-3.8-flash`) through `parse_model`. If the adapter has no `describe_image`, the token is `vision_unavailable`. Usage is charged to the caller under the new purpose `vision` (token-priced, F6).
 
@@ -117,6 +146,8 @@ Reused unchanged:
 
 ### 3.3 Input sources
 - URL: `check_url(u)` (3.4.1), then normalized membership in `tctx.urls`, else `url_not_in_chat`.
+  - Provenance (G061-04): `tctx.urls` is built from human-authored text only. The sources are `req.text` and `req.human_context` (5.7), where a context entry counts as human when its author id is not 0 and not a key of `app.persona_by_user_id`. Lines a persona wrote, including its own earlier replies, never add a URL. A test asserts that a persona-authored context URL gives `url_not_in_chat`.
+  - Final URLs and `links` of earlier fetches in the same run are still added (D8).
 - Attachment: the argument `attachment` matches `^a([1-9]|1[0-9]|20)$`. The host maps it to `tctx.attachments[i]`, else `attachment_not_found`. `ref.size > tool cap` gives `too_large` with no fetch. The fetch child gets `allow_hosts = DISCORD_CDN = ("cdn.discordapp.com", "media.discordapp.net")` and `max_redirects = 0`. The model never supplies the URL. The filename and content type are untrusted and are used only for display in the manifest.
 - Capture (`core/discord/attachments.py refs(m)`): first `m.attachments`, then `m.reference.resolved.attachments` when `resolved` is a Message. At most 20 in total, ids `a1..aN` in that order. Keep only refs whose `urlsplit(url).hostname` is in `DISCORD_CDN` and whose scheme is https. Fields are `{id, filename[:120], content_type[:100] or "", size, url}`.
 - Thread history attachments are not collected (OQ-3).
@@ -139,21 +170,23 @@ Reused unchanged:
   - Method must be CONNECT, else 405 `method`.
   - Port in `{"443", "80"}`, else 403 `port_denied`. Normal mode stays 443 only.
   - Host passes `_HOST_RE`, is not `is_ip_literal`, contains a `.`, and does not end with any suffix in 3.4.1, else 403 `host_denied`.
-  - Resolve with `CONNECT_TIMEOUT`. Empty, or any address failing `addr_ok`, gives 403 `host_private`. Every address must pass, not just the first.
-  - Connect to `addrs[0]` and the requested port (resolve-and-pin: the child never resolves, and DNS rebinding cannot change the connected address).
+  - Per-proxy token (G061-02): `EgressProxy` generates `secrets.token_urlsafe(24)` when it is constructed. The CONNECT must carry `Proxy-Authorization: Bearer <token>`, checked first, before the method, port and host checks. A missing or wrong token gets 407 with `X-Reason: auth`. Compare the bytes with `hmac.compare_digest`. The token is never logged. Normal mode has no token and is unchanged.
+  - Resolve IPv4 only: `getaddrinfo(host, port, family=socket.AF_INET)` with `CONNECT_TIMEOUT` (G061-03). IPv6 answers are never requested, so a name with only AAAA records gets an empty answer and 403 `host_private`. Public IPv6 hosts are therefore unreachable in round 1 (accepted cost; see 6.14).
+  - Empty, or any address failing `addr_ok`, gives 403 `host_private`. Every address must pass, not just the first.
+  - Connect to `addrs[0]` and the requested port (resolve-and-pin: the child never resolves, and DNS rebinding cannot change the connected address). The port is the one checked against `{"443","80"}`; the `_port` test hook (default 443) overrides it only when a test passes it explicitly, and `MacosBackend.wrap` never passes it in public mode (G061-09). A CONNECT to `:80` opens port 80, and normal mode stays on 443.
   - New in both modes, after connect: `ip = uw.get_extra_info("peername")[0]`. Require `ipaddress.ip_address(ip) == ipaddress.ip_address(addrs[0]) and addr_ok(ip)`, else close and return 502 `connect_mismatch`.
-- `addr_ok` hardening, both modes: return False when `ip.is_multicast`. `is_global` can be True for some multicast. Existing behaviour already covers 10/8, 172.16/12, 192.168/16, 127/8, 0/8, 100.64/10 (CGNAT, not global), 169.254/16 including 169.254.169.254, 198.18/15, 240/4, ::1, fe80::/10, fc00::/7 including fd00:ec2::254, ::ffff:0:0/96 via `ipv4_mapped`, `::/96`, 64:ff9b::/96, 64:ff9b:1::/48, 2002::/16 and Teredo. Each of these needs a fixture test (10).
-- Logs are unchanged: `sandbox.egress` records host and reason only. No path or query ever reaches the proxy, because CONNECT carries only host:port.
+- `addr_ok` hardening, both modes (G061-07): return False when `ip.is_multicast`, for IPv4 and IPv6 alike; `is_global` can be True for some multicast. `_BAD_V6` gains `::ffff:0:0:0/96` (IPv4-translated), `fec0::/10` (site-local) and `5f00::/16` (SRv6 SID). Existing behaviour already covers 10/8, 172.16/12, 192.168/16, 127/8, 0/8, 100.64/10 (CGNAT, not global), 169.254/16 including 169.254.169.254, 198.18/15, 240/4, ::1, fe80::/10, fc00::/7 including fd00:ec2::254, ::ffff:0:0/96 via `ipv4_mapped`, `::/96`, 64:ff9b::/96, 64:ff9b:1::/48, 2002::/16 and Teredo. Each of these needs a fixture test (10).
+- Logs are unchanged: `sandbox.egress` records host and reason only, never the token. No path or query ever reaches the proxy, because CONNECT carries only host:port.
 - `addrs[0]` and peername are compared as `ip_address` objects, so scope ids and v6 forms normalize.
 
 3.4.3 Fetch child (`core/tools_builtin/fetch_child.py`, run as `base_python() -I -S -B <script>`):
 - Spec: `label="tool.fetch"`, read = `runtime_reads(base_python()) + (script,)`, write = (`R/dl`, `R/home`, `R/tmp`), `public_web=True`, `cpu_s=15`, `fsize_mb=max_bytes//1MiB + 1`, `nofile=64`.
 - Env exactly: `PATH=/usr/bin:/bin`, `HOME=R/home`, `TMPDIR=R/tmp`, `LANG=C.UTF-8`, `PYTHONDONTWRITEBYTECODE=1`, `SSL_CERT_FILE=SSL_CERT`; `wrap()` adds the proxy vars.
-- Stdin is one JSON line: `{url, max_bytes, max_redirects, allow_hosts|null, accept, out: "R/dl/body"}`.
+- Stdin is one JSON line: `{url, max_bytes, max_redirects, allow_hosts|null, accept, proxy_token, out: "R/dl/body"}`. The host takes `proxy_token` from the per-call public-mode `EgressProxy` (G061-02). It is passed in stdin only, never in env or argv, because procargs exposes env (P4).
 - Client logic:
   - Parse the proxy port from `HTTPS_PROXY`.
   - For each hop: run the same checks as 3.4.1 (advisory; the proxy is authoritative), and if `allow_hosts` is set the host must be in it.
-  - Connection: `HTTPSConnection("127.0.0.1", port, timeout=10, context=ssl.create_default_context(cafile=SSL_CERT_FILE))` or `HTTPConnection(...)`, then `.set_tunnel(host, 443|80)`. This uses CONNECT for http too, so `http://` works through the CONNECT-only proxy. The tunnel host is used for SNI and certificate checks (`assumed`, P-TL1).
+  - Connection: `HTTPSConnection("127.0.0.1", port, timeout=10, context=ssl.create_default_context(cafile=SSL_CERT_FILE))` or `HTTPConnection(...)`, then `.set_tunnel(host, 443|80, headers={"Proxy-Authorization": "Bearer " + proxy_token})`. The token goes on the CONNECT only, never on the origin GET. This uses CONNECT for http too, so `http://` works through the CONNECT-only proxy. The tunnel host is used for SNI and certificate checks (`assumed`, P-TL1).
   - Request `GET` with headers exactly: `User-Agent: Mozilla/5.0 (compatible; EmployeeBot/1.0)`, `Accept: <accept>`, `Accept-Encoding: gzip`, `Accept-Language: th,en;q=0.8`, `Connection: close`. No cookies, no Authorization, no Referer.
   - 301, 302, 303, 307, 308 with `Location`: join with `urljoin`, increment the hop count, and stop with `too_many_redirects` when hops exceed `max_redirects` (5 for URLs, 0 for attachments). A missing or invalid Location gives `bad_redirect`.
   - 2xx: `Content-Length > max_bytes` gives `too_large`. Stream in 64 KiB reads. Decode with `zlib.decompressobj(16 + zlib.MAX_WBITS)` for gzip (`decompress(chunk, max_length=remaining+1)` plus `unconsumed_tail`), so decompressed bytes are capped. More than `max_bytes` gives `too_large`. Any other `Content-Encoding` except identity gives `unsupported_encoding`.
@@ -199,6 +232,7 @@ Reused unchanged:
 - Pages from `page_start` (default 1) to `page_end` (default `page_start+49`, at most 50 pages per call). `extract_text()` per page, stopping when `max_chars` is reached. `meta = {pages_total, pages_read, title?}`.
 - No text at all gives the hint "no text layer (scanned PDF?)". OCR is not in round 1.
 - Any pypdf exception gives `pdf_invalid`.
+- Vendor rule (G061-10): the pypdf in `vendor/` is at least 6.21.2, which fixes the advisories known at Gate 1 (Snyk SNYK-PYTHON-PYPDF-21663371; CVE-2026-113794, fixed in 6.20/6.21). `VENDOR.toml` records the version, `wheel_sha256` and `tree_sha256`, and the BSD-3 LICENSE is kept. The `tree_sha256` test stays. At Gate 2, OSV or pip-audit runs against the vendored copy and cites the database date. Any new HIGH advisory forces a re-vendor before release.
 - Output `wrap_untrusted(..., "file_text")`.
 
 3.5.3 `analysis_docs` (read, everyone, timeout 60 s)
@@ -212,7 +246,8 @@ Reused unchanged:
   - Only named members are read: `word/document.xml`; `xl/sharedStrings.xml`, `xl/workbook.xml`, `xl/worksheets/sheet<N>.xml` for N ≤ 20; `ppt/slides/slide<N>.xml` for N ≤ 300; `content.xml`.
   - Read with `ZipFile.open()` in chunks, counting real bytes. `ZipInfo.file_size` can lie. Per member ≤ 32 MiB, total ≤ 128 MiB, and the running ratio `read / max(compress_size,1) > 200` gives `zip_bomb`.
   - Nothing is extracted to disk.
-- XML guard: any member containing `<!DOCTYPE` or `<!ENTITY` (checked on the raw bytes before parsing) gives `xml_dtd_refused`. Then parse with `xml.etree.ElementTree.fromstring`.
+- XML guard (G061-08; the parser is the primary control): each XML member is parsed with `ET.XMLParser()`, whose underlying expat parser raises on `StartDoctypeDeclHandler`, `EntityDeclHandler` and `UnparsedEntityDeclHandler` (the defusedxml approach, stdlib only; the builder confirms the expat attribute path of the stdlib parser). Any such event gives `xml_dtd_refused`. An XML member whose first bytes are a UTF-16 or UTF-32 BOM, or which contains NUL, also gives `xml_dtd_refused`, because OOXML and ODF are UTF-8 in practice. The raw-byte check for `<!DOCTYPE` or `<!ENTITY` (before parsing) stays as a second layer.
+- Fixtures: a UTF-16 DTD member and a billion-laughs member, each giving `xml_dtd_refused` (10).
 - Output shapes:
   - docx: paragraphs from `w:p`/`w:t`, tables as TSV rows.
   - xlsx: per sheet (name from the workbook), ≤ 2000 rows × 50 columns, TSV, shared strings resolved.
@@ -250,9 +285,14 @@ Reused unchanged:
   - The exact argument names are `assumed` (P-TL11).
   - The gateway enforces heads only, audits, and returns `PREFIX` + text capped at 32 000 chars. A refusal passes through as `mcp_refused:<token>`.
   - Today this works for Praw and the DEV and PRD heads only (F7, OQ-7).
+- GitHub `search` query (G061-11): the handler refuses a `query` that contains a `:` or a quote character (`"`, `'` or backtick) with `invalid_arguments`, before any MCP call. Such characters could add a qualifier (`org:`, `user:`, `repo:`) to the `search_code` string. Workspace search is a plain substring and is not affected.
 - Output `wrap_untrusted(..., "code_file")`, then set `tctx.tainted`.
 
 3.5.6 `cmd` (class write; DEV, IT, Praw; timeout `timeout_s + 10`; seeded off)
+- Approver gate (G061-01), run after the 3.2 pre-conditions and before the checks below:
+  - The ToolSpec sets `needs_human_trigger=True`, so the registry refuses when no human is attached (`registry.py`, `ctx.human_user_id is None`).
+  - The handler also requires `tctx.trigger == "human_message"`, `tctx.human_actor is not None`, and `await app.approver_policy.is_approver(tctx.human_actor)`, the same pattern as `core/agent_tools/knowledge.py`.
+  - This is checked at call time, not at offer time. Any failure, including an approver lookup that raises, gives `not_approver`, audited as `refuse` (5.8). The check runs on every call, so a non-approver human, a DM from a non-approver, a `task_assigned` run and a `brainstorm_turn` run all get `not_approver`.
 - Pre-checks after 3.2:
   - `tctx.tainted` gives `tainted_run`.
   - `command` contains no `\n`, `\r` or `\x00`, else `invalid_command` (one command line).
@@ -303,10 +343,10 @@ sequenceDiagram
     H->>P: start listener 127.0.0.1:port (public=True)
     H->>F: spawn, stdin {url, max_bytes 4 MiB, max_redirects 5}
     loop each hop (max 5)
-        F->>P: CONNECT host:443 or host:80
-        P->>P: host format, port 80/443, resolve, all addr_ok?
+        F->>P: CONNECT host:443 or host:80 with Proxy-Authorization token
+        P->>P: token ok, host format, port 80/443, IPv4 resolve, all addr_ok?
         alt private / metadata / loopback / bad port
-            P-->>F: 403 host_private / port_denied
+            P-->>F: 403 host_private / port_denied (407 auth without a valid token)
             F-->>H: {ok:false, error:fetch_blocked}
         else public
             P->>W: TCP to checked addrs[0], peername == addrs[0]
@@ -334,10 +374,11 @@ sequenceDiagram
     participant C as "bash -c (sandbox, R/work)"
     M->>H: cmd {command, timeout_s?, code?}
     H->>H: access DEV/IT/Praw, tools.cmd.enabled, backend
+    H->>H: human approver at call time (G061-01)
     H->>H: tainted run? newline/NUL? code status open|failed?
     alt refused
         H->>D: INSERT ('tool','cmd','refuse',token)
-        H-->>M: error tainted_run / invalid_command / not_allowed
+        H-->>M: error tainted_run / invalid_command / not_allowed / not_approver
     end
     H->>H: mkdir R/{work,home,tmp} 0700, explicit env (no secrets)
     H->>P: start listener (pypi.org, files.pythonhosted.org)
@@ -387,8 +428,8 @@ MODULES = {
 }
 ```
 - Import with `importlib.util.spec_from_file_location(f"tools_builtin_{name}", PROJECT_ROOT / rel)`.
-- Refuse at init (ERROR `tools.load_failed`, that tool skipped) when `SPEC["name"] != key`, `class` is not read or write, `timeout_s > 130`, or `setting` is not in `KEYS`.
-- The handler wrapper does 3.2, then `run`, then sets `tctx.tainted` when `SPEC["class"] == "read"` and the result is ok with external content (each tool sets it explicitly).
+- Refuse at init (ERROR `tools.load_failed`, that tool skipped) when `SPEC["name"] != key`, `class` is not read or write, `timeout_s > 130`, `setting` is not in `KEYS`, or `cmd` lacks `needs_human_trigger=True` in its ToolSpec (G061-01a).
+- The handler wrapper does 3.2, then `run`, then sets `tctx.tainted = True` for every result whose name is not in `UNTAINTED` (D9, G061-06a). The explicit sets in 3.5 match this rule and stay.
 
 ### 5.2 `tools/access.toml` (PASTE VERBATIM)
 ```toml
@@ -434,7 +475,7 @@ Per-tool properties:
 - `analysis_pdf`: url, attachment, workspace, path, offset, max_chars, `page_start` (int 1..100000) and `page_end` (int 1..100000).
 - `analysis_docs`: url, attachment, workspace, path, offset, max_chars.
 - `analysis_image`: url, attachment, `question` (string, maxLength 500).
-- `analysis_code`: `action` (required, enum tree, read, search), workspace, `repo` (pattern `^[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}$`), path, `query` (2..200), `start_line` (int 1..10000000), `ref` (string, 1..255), max_chars.
+- `analysis_code`: `action` (required, enum tree, read, search), workspace, `repo` (pattern `^[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}$`), path, `query` (2..200; no `:` or quote characters in GitHub search, G061-11), `start_line` (int 1..10000000), `ref` (string, 1..255), max_chars.
 - `cmd`: `command` (required, string 1..4000), `timeout_s` (int 5..120), `code` (workspace pattern).
 - Default `max_chars` is 12000 everywhere.
 - No `oneOf` is used, because Gemini function declarations dislike it. The source rule is enforced in code (`invalid_source`).
@@ -446,15 +487,16 @@ Descriptions are model-facing, ≤ 300 chars each, and must name the source rule
 - pdf: `pdf_encrypted`, `pdf_invalid`.
 - docs: `zip_bomb`, `xml_dtd_refused`, `doc_invalid`.
 - image: `budget_exhausted`, `vision_unavailable`, `paid_tier_not_confirmed`, `image_type`, `vision_failed`, `vision_blocked`.
-- code: `not_configured`, `mcp_refused:<token>` (pass-through).
-- cmd: `tainted_run`, `invalid_command`, `cmd_timeout`, `workspace_too_large`.
-- Proxy `X-Reason` (logs only): `host_denied`, `host_private`, `port_denied`, `connect_mismatch`, plus the existing reasons.
+- code: `not_configured`, `mcp_refused:<token>` (pass-through), `invalid_arguments` (G061-11 query check).
+- cmd: `tainted_run`, `invalid_command`, `cmd_timeout`, `workspace_too_large`, `not_approver` (G061-01).
+- task_create (G061-06d): `tainted_run` in a tainted run. This is the same token name, returned by a different tool.
+- Proxy `X-Reason` (logs only): `auth` (G061-02), `host_denied`, `host_private`, `port_denied`, `connect_mismatch`, plus the existing reasons.
 
 ### 5.5 Settings (KV rows, no migration)
-- `_TOOL_SEEDS = {"tools.link.enabled": "on", "tools.pdf.enabled": "on", "tools.docs.enabled": "on", "tools.image.enabled": "on", "tools.code.enabled": "on", "tools.cmd.enabled": "off"}`.
+- `_TOOL_SEEDS = {"tools.link.enabled": "off", "tools.pdf.enabled": "off", "tools.docs.enabled": "off", "tools.image.enabled": "off", "tools.code.enabled": "off", "tools.cmd.enabled": "off"}`.
 - Append the keys to `KEYS`. Return the seed in `seed()` before the department fall-through (F13). Add them to the on/off tuple in `validate()` (the line `if key in ("approval.ai_enabled", "mcp.enabled", "artifact.enabled", "code.enabled"):`). Add `async def tool_enabled(self, key: str) -> bool: return await self.get(key) == "on"`.
 - These are owner kill switches set through the existing `/setting`.
-- cmd is seeded off because of the R-0 extension (6.9). The owner turns it on after Gate 1.
+- All six seeds are `off` (Gate 1 verdict). The owner turns on the read tools (`tools.link/pdf/docs/image/code.enabled`) only after Gate 2 passes G061-02..05. `tools.cmd.enabled` stays off until Gate 2 passes G061-01 and G061-06 and the owner signs residual R-T2 (6.9, 6.14). Tests set the keys on explicitly (10).
 
 ### 5.6 Migration 0008 (PASTE VERBATIM, `core/migration/versions/0008_builtin_tools.sql`)
 ```sql
@@ -510,12 +552,13 @@ class AttachmentRef:
     size: int
     url: str           # Discord CDN https URL captured by the host; never model-supplied
 ```
-- `AgentRequest`: `attachments: tuple = ()`.
-- `ToolContext`: `attachments: tuple = ()`, `urls: set = field(default_factory=set)`, `tainted: bool = False`.
+- `AgentRequest`: `attachments: tuple = ()`, `human_context: tuple = ()` (the text of context entries whose author is a human, G061-04), `start_tainted: bool = False` (G061-06b, c). The reply gate, `client.py` and `threads.py` set both `human_context` and `start_tainted`: `start_tainted` is True when `attachments` is non-empty, when any context entry was written by a human other than the requester, or when a buffered persona entry carries the taint bit.
+- `ToolContext`: `attachments: tuple = ()`, `urls: set = field(default_factory=set)`, `tainted: bool = False`. `trigger` and `human_actor` already exist on ToolContext and are used as they are (G061-01; `knowledge.py` uses `ctx.human_actor` the same way).
+- Context reader (G061-04): `ContextBuffer` (`core/gate/context_buffer.py`) gets a reader that also returns the author id and the taint bit, so the reply gate can split human from persona entries and compute `start_tainted`. The existing `read` keeps its `(author_name, text)` shape for other callers. Persona replies are pushed with a taint bit (D9, G061-06c).
 - `AppContext`: `tools_builtin: Any | None = None  # BuiltinTools, set by core.tools_builtin.ext (TASK-061)`.
 
 `core/agents/engine.py`:
-- (a) `ToolContext(..., attachments=req.attachments)`, then `tctx.urls = urls_in(req.text, *(t for _, t in req.context))`. `urls_in` uses the regex `https?://[^\s<>"'\x60]+`, strips trailing `.,;:!?)]}'"`, keeps only those passing `check_url`, and stores normalized forms.
+- (a) `ToolContext(..., attachments=req.attachments, tainted=req.start_tainted)`, then `tctx.urls = urls_in(req.text, *req.human_context)`. Persona-authored context never reaches `urls_in` (G061-04). `req.context` keeps its prompt role unchanged. `urls_in` uses the regex `https?://[^\s<>"'\x60]+`, strips trailing `.,;:!?)]}'"`, keeps only those passing `check_url`, and stores normalized forms.
 - (b) When `req.attachments` is set, the last body element becomes `wrap_untrusted(req.text + "\n\n[attachments]\n" + "\n".join(f"{a.id}: {a.filename} ({a.content_type or 'unknown type'}, {a.size} bytes)" for a in req.attachments), src, ...)`. It stays one wrapper because the filename is attacker-controlled.
 - (c) After the code block: `if req.tools_override is None and self.ctx.tools_builtin: allowed += await self.ctx.tools_builtin.initial(persona, req.text); tctx.offered = allowed`.
 
@@ -524,7 +567,7 @@ class AttachmentRef:
 `core/code/checks.py read_under(src, parts, cap, binary=False)`: add `st.st_nlink == 1` to the S_ISREG check, and return bytes when `binary`. Existing callers are unchanged, because the default stays str.
 
 ### 5.8 Logging and audit
-- Never log page, file, image or command text, URL path or query, attachment filenames, or `question`. The registry's existing `tool.call` line (name, ok, error, ms) stays.
+- Never log page, file, image or command text, URL path or query, attachment filenames, `question`, or the public-proxy token (G061-02). The registry's existing `tool.call` line (name, ok, error, ms) stays.
 - New log lines (`write_log("tools", ...)`):
   - `tools.fetch`: host, status, bytes, ms, redirects, error.
   - `tools.parse`: name, kind, ms, error, chars.
@@ -537,25 +580,37 @@ class AttachmentRef:
   - Read tools are not audited in the DB (log only). The gateway already audits GitHub mode.
 
 ## 6. Security and privacy notes (requires security gate: Gate 1)
-- 6.1 SSRF. The public-mode proxy is the only authority. Every resolved address must be global and non-multicast, then pinned and checked against peername. Ports are 80 and 443 only. IP literals, single-label hosts and local suffixes are refused. Every redirect is a new CONNECT, so it is re-checked. The child never resolves names (DNS rebinding is closed by the pin). Range fixtures are listed in section 10 (P-TL2).
-- 6.2 Exfiltration by URL. An injected page or file can tell the model to open `https://evil/?q=<secrets or chat>`. D8 provenance (exact normalized URLs from the human message, context, and earlier fetch results) blocks invented URLs, and requests are GET only with a 2048-char cap. Residual: an attacker-hosted page linked from chat can list fixed URLs. Those carry no data from us.
-- 6.3 Prompt injection. All page, file, image and command text is wrapped by `wrap_untrusted`, whose source names match `^[a-z_]{1,32}$` (`web_page`, `file_text`, `image_text`, `code_file`, `cmd_output`), and the engine applies `mask_secrets`. D9 taint refuses `cmd` after external content in the same run. Residual: MCP write tools and `code_task` are not taint-gated (OQ-10).
-- 6.4 Parser exploits. pypdf, zipfile, ElementTree and HTMLParser run only in the parse child: no network, read set = the input dir plus its tool dir and the interpreter, write = `home` and `tmp`, CPU 20–30 s, RSS watchdog. Residual: with R-0, an exploit can read MCP child secrets through procargs. Its only outlet is the stdout JSON, which returns to the model after `mask_secrets` (MCP secrets are registered with `add_exact` in core/mcp/host.py), and from there possibly to Discord.
-- 6.5 Fetch child residual (Gate 1 must accept or reject). An exploit in the fetch child's TLS, HTTP or gzip handling (CPython ssl/OpenSSL, http.client, zlib), combined with R-0 procargs, reads the MCP tokens and can send them to any public host over public egress. Mitigation: the child is stdlib only and parses nothing else.
+- 6.1 SSRF. The public-mode proxy is the only authority. Public mode resolves IPv4 only (G061-03), so no global IPv6 LAN address is reachable through it. Every resolved address must be global and non-multicast, then pinned and checked against peername. Each CONNECT needs the per-proxy token (G061-02), so a setsid survivor from another call cannot use a later proxy. Ports are 80 and 443 only. IP literals, single-label hosts and local suffixes are refused. Every redirect is a new CONNECT, so it is re-checked. The child never resolves names (DNS rebinding is closed by the pin). Range fixtures are listed in section 10 (P-TL2).
+- 6.2 Exfiltration by URL. An injected page or file can tell the model to open `https://evil/?q=<secrets or chat>`. D8 provenance blocks invented URLs. The allowlist holds normalized URLs from human-authored text (the human message and human context lines, G061-04) and from the final URLs and links of earlier fetches in the same run. Persona-authored text never adds a URL. Requests are GET only with a 2048-char cap. Discord's link unfurler is outside D8, so it would fetch a URL that a persona writes. Persona sends and edits therefore suppress embeds (`suppress=True` on send and on edit in `core/discord/sinks.py`; the builder verifies the flag name against the installed py-cord; G061-05). Residual R-T4: an attacker-hosted page linked from chat can list up to 50 links, and choosing which to open leaks about 5.6 bits per fetch (see 6.14). This is low bandwidth, not zero.
+- 6.3 Prompt injection. All page, file, image and command text is wrapped by `wrap_untrusted`, whose source names match `^[a-z_]{1,32}$` (`web_page`, `file_text`, `image_text`, `code_file`, `cmd_output`), and the engine applies `mask_secrets`. D9 taint (G061-06) covers every tool result except the `UNTAINTED` set, plus initial taint from attachments and other users' context, and it refuses `cmd` and `task_create` in a tainted run. Residual: MCP write tools and `code_task` calls are not gated by taint in round 1 (OQ-10); their results do taint.
+- 6.4 Parser exploits. pypdf, zipfile, ElementTree and HTMLParser run only in the parse child: no network, read set = the input dir plus its tool dir and the interpreter, write = `home` and `tmp`, CPU 20–30 s, RSS watchdog. Residual: with R-0, an exploit can read MCP child secrets through procargs. Its only outlet is the stdout JSON, which returns to the model after `mask_secrets` (MCP secrets are registered with `add_exact` in core/mcp/host.py), and from there possibly to Discord. The mask covers exact registered forms only (raw, URL-quoted, JSON-escaped), so base64 or split output passes unmasked (gate 1 evidence for G061-01).
+- 6.5 Fetch child residual (R-T1, accepted at Gate 1). An exploit in the fetch child's TLS, HTTP or gzip handling (CPython ssl/OpenSSL, http.client, zlib), combined with R-0 procargs, reads the MCP tokens and can send them to any public host over public egress. Mitigation: the child is stdlib only and parses nothing else.
 - 6.6 Swapped links and setsid survivors (G-l, R-5). The host never walks child-written trees. Image bytes are read through `read_under(binary=True)` (O_NOFOLLOW at every step, S_ISREG, `st_nlink == 1`, `assumed` need, P-TL6). Run dirs are deleted evict-first (D5), so a survivor loses write access once R is renamed (P-TL5). cmd scratch is per call.
-- 6.7 Zip bombs and decompression. Counting real bytes, the ratio cap, member allowlists, gunzip `max_length` in the fetch child, and pypdf's own stream limits (version to verify at Gate 2, OQ-4).
+- 6.7 Zip bombs and decompression. Counting real bytes, the ratio cap, member allowlists, gunzip `max_length` in the fetch child, and pypdf's own stream limits. The vendored pypdf is at least 6.21.2 (G061-10), scanned against OSV or pip-audit at Gate 2 (OQ-4).
 - 6.8 cmd abuse. Profile-bound: children-only write roots `R/work`, `R/home`, `R/tmp`; no write to code-task trees (D6); egress `PY_HOSTS` only; explicit env with no secrets (G060-01(b)); CPU, wall, output and size caps; one command line; seeded off; DEV, IT and Praw only; audited by hash.
-- 6.9 R-0 interplay. Any same-uid process, sandboxed or not, can read MCP children's exec env (G060-01; SBPL filters do not close it, gate1-task060 probe 4). cmd extends R-0 to a new actor: a chat-driven command line that untrusted text can influence. With `registry.npmjs.org` egress, `npm publish` with an attacker's token would be an exfiltration channel (`assumed`, P-TL3), so npm is left out (OQ-8). pypi.org and files.pythonhosted.org are not upload hosts (upload.pypi.org is not allowed). The uid split (VPS phase) remains the fix.
+- 6.9 R-0 interplay. Any same-uid process, sandboxed or not, can read MCP children's exec env (G060-01; SBPL filters do not close it, gate1-task060 probe 4). cmd extends R-0 to a new actor. Under G061-01 that actor is a human approver, checked at call time, not any chat member. An approver-driven cmd can still read every MCP token through procargs (R-T2). The owner signs R-T2 before `tools.cmd.enabled` is turned on (6.14). With `registry.npmjs.org` egress, `npm publish` with an attacker's token would be an exfiltration channel (`assumed`, P-TL3), so npm is left out (OQ-8). pypi.org and files.pythonhosted.org are not upload hosts (upload.pypi.org is not allowed). The uid split (VPS phase) remains the fix.
 - 6.10 Secrets. No child gets a secret. Every spawn passes `env=`. Extend the existing G060-01(b) grep test (no `subprocess`/`create_subprocess_exec` without `env=`) from `core/` to `tools/`.
 - 6.11 Privacy. Images go to Google only when `GEMINI_PAID_TIER_CONFIRMED` is set (OQ-5). Attachment filenames and URLs are not stored or logged. Run dirs are deleted per call and are not in backups.
 - 6.12 Resource limits. Global semaphores (4 children, 2 cmd), 180 s run budget, at most 8 tool rounds per run, and the existing per-user hourly run cap in reply_gate. There is no per-tool daily cap in round 1 (OQ-11).
-- 6.13 Sensitive fields to mask or never log: page and file text, URL path and query, attachment url and filename, `question`, `command` (hash only), vision output, cmd stdout and stderr.
+- 6.13 Sensitive fields to mask or never log: page and file text, URL path and query, attachment url and filename, `question`, `command` (hash only), vision output, cmd stdout and stderr, and the public-proxy token.
+- 6.14 Residuals (Gate 1, `docs/security/2026-11-29-gate1-task061.md` section 6). The owner signs R-T2 before `tools.cmd.enabled=on`. Recommendations not in round 1 (gate section 5): a per-instance token for normal-mode proxies and ApiForward; a survivor sweep after each cmd call; an MCP write and `code_task` taint gate (OQ-10), in round 2 at the latest.
+
+| ID | Residual | Status |
+| :--- | :--- | :--- |
+| R-T1 | An exploit in a parse child, or in the fetch child's TLS, HTTP or gzip code, plus R-0 reads MCP tokens. Parse children have no network (P3); the fetch child is stdlib only and parses nothing else. | Accepted at Gate 1. The uid split (VPS phase) is the fix. |
+| R-T2 | An approver-driven cmd can read every MCP token (R-0 extended to a chat actor). | **Owner sign-off required before `tools.cmd.enabled=on`** (G061-01d). Not signed. |
+| R-T3 | PyPI as a covert channel from cmd (public download statistics encode bits over hours). Fastly fronting through `pypi.org` is not probed. | Accepted; npm stays excluded (OQ-8). |
+| R-T4 | Link-choice covert channel: up to 50 links per page, about 5.6 bits per fetch, within 8 rounds. | Accepted (low bandwidth). |
+| R-T5 | Public addresses that are not public in effect: the router's WAN IP (hairpin NAT admin), services that allowlist the owner's IP, NAT64 with a network-specific prefix. | Accepted for macOS dev; revisit at the VPS phase. |
+| R-T6 | Images, including EXIF and GPS, go to Google unstripped. | Accepted: paid tier required, and the user sent the file. |
+| R-T7 | A tainted `knowledge_write` persists into later prompts (G061-06). | Accepted; memory is human-visible. |
+| R-T8 | Linux has no backend, so every tool refuses there (OQ-9). | Accepted. |
 
 ## 7. Open questions (recommended answers in brackets; the main thread may apply the recommendations)
 - OQ-1. Refuse IP-literal URLs such as `http://1.2.3.4/`, even public ones? [Yes. Rare in chat, and it removes the numeric-form parsing risks.]
 - OQ-2. Strict URL provenance (D8)? This means the model cannot open URLs it invents or gets from MCP or knowledge output. [Yes for round 1. Revisit if personas need "look up this site".]
 - OQ-3. Attachments from earlier thread messages? [No. Only the current message and the message it replies to. Users reply to the file to analyse it.]
-- OQ-4. PDF library: pypdf vendored into `tools/analysis/PDF/vendor/` from the PyPI wheel, with `VENDOR.toml {version, wheel_sha256, tree_sha256 via core.artifacts.hashing.tree_sha256}`, a unit test pinning `tree_sha256`, BSD-3 LICENSE kept, and OSV/pip-audit at Gate 2. [Yes. Pure Python with no runtime dependencies on 3.14. Rejected: PyMuPDF (AGPL, large C attack surface), poppler `pdftotext` (C, brew, CVE history), pdfminer.six (more dependencies: charset-normalizer, cryptography). Encrypted AES PDFs that need `cryptography` are refused with `pdf_encrypted`.]
+- OQ-4. PDF library: pypdf vendored into `tools/analysis/PDF/vendor/` from the PyPI wheel, with `VENDOR.toml {version, wheel_sha256, tree_sha256 via core.artifacts.hashing.tree_sha256}`, a unit test pinning `tree_sha256`, BSD-3 LICENSE kept, and OSV/pip-audit at Gate 2. [Yes, at version 6.21.2 or later (G061-10). Pure Python with no runtime dependencies on 3.14. Rejected: PyMuPDF (AGPL, large C attack surface), poppler `pdftotext` (C, brew, CVE history), pdfminer.six (more dependencies: charset-normalizer, cryptography). Encrypted AES PDFs that need `cryptography` are refused with `pdf_encrypted`.]
 - OQ-5. Require `GEMINI_PAID_TIER_CONFIRMED` for analysis_image when the vision provider is Google? [Yes, consistent with voice 12.12.23. Note that chat text already goes to Gemini when personas use Gemini models.]
 - OQ-6. cmd workspace: per call (chosen) versus a persistent per-persona scratch? [Per call. A persistent one adds cross-run contamination (run A plants a script that run B executes), setsid survivors between calls, and a sweep. For multi-step work, chain commands with `&&` or use `code_task`.]
 - OQ-7. analysis_code GitHub mode reaches only Praw and the DEV and PRD heads (`role_ok`). [Keep `gateway.handle` unchanged. If the owner wants IT and DAT heads to read GitHub, add `"IT","DAT"` to `services.github.depts` in `mcp/access.toml` with `github_repos = []` (empty scope means no writes). Side effect: those heads can also use GitHub read tools through `mcp_use`. Non-head members get workspace mode only.]
@@ -571,6 +626,7 @@ class AttachmentRef:
   - Chromium pinned and hash-checked like the worker venv (`constraints/` pin file and verify step), started headless in the sandbox with `--proxy-server=http://127.0.0.1:<port>` against the same public-mode proxy (`public_web=True`), `--user-data-dir=R/home`, no extensions, and no download dir outside R.
   - Chromium sends `http://` requests in absolute form, which the proxy answers with 405. Either the browser is https-only, or a minimal GET forwarder with the same pin is added: decide in the round 2 spec.
   - Actions: `open` (url passes provenance D8), `read_text`, and `screenshot` (PNG to `ctx.sink.send_file` or to `analysis_image`). No login, no form submit, no typing. Timeouts must fit the 180 s run.
+  - The public-mode per-proxy token (G061-02) must reach Chromium, which cannot add a custom CONNECT header from `--proxy-server`. The round 2 spec decides how (for example a forwarder that holds the token), and it must not weaken the token rule.
   - Subresource requests are each re-checked by the proxy. WebSockets and WebRTC are disabled (`--disable-features=WebRtc...`; probe it).
 - Round 2, `compression` (everyone):
   - zip, unzip, tar list and extract inside a per-call run dir or a cmd-like scratch, in a parse-style child with no network.
@@ -581,11 +637,11 @@ class AttachmentRef:
 - Every later tool joins `MODULES`, `tools/access.toml` and a `tools.<x>.enabled` key. No further migration is expected, because the `tool` audit scope already exists.
 
 ## 9. Probes (all `assumed` until run)
-- P-TL1: `HTTPSConnection("127.0.0.1", p).set_tunnel(host, 443)` through EgressProxy performs SNI and hostname verification for `host` against `SSL_CERT`. A wrong-host certificate must fail with `tls_error`.
-- P-TL2: Proxy public mode refuses hosts resolving to 127.0.0.1, 10.0.0.1, 100.64.0.1, 169.254.169.254, 224.0.0.1, ::1, fe80::1, fd00:ec2::254, ::ffff:10.0.0.1, 2002:0a00:0001::, a Teredo address wrapping a private v4, and a mixed public+private answer. A resolver that returns public first and private next is never connected to the private address. Use the `_resolver` and `_open` test hooks.
+- P-TL1: `HTTPSConnection("127.0.0.1", p).set_tunnel(host, 443)` through EgressProxy performs SNI and hostname verification for `host` against `SSL_CERT`. A wrong-host certificate must fail with `tls_error`. Status: source-verified in `http.client` 3.14.6 (gate P6); the live wrong-certificate test stays a Gate 2 item.
+- P-TL2: Proxy public mode refuses hosts resolving to 127.0.0.1, 10.0.0.1, 100.64.0.1, 169.254.169.254, 224.0.0.1, ::1, fe80::1, fd00:ec2::254, ::ffff:10.0.0.1, 2002:0a00:0001::, a Teredo address wrapping a private v4, and a mixed public+private answer. Also (G061-07): `fec0::1`, `::ffff:0:10.0.0.1`, `5f00::1`, and IPv4 and IPv6 multicast. Public controls 8.8.8.8 and 2606:4700:4700::1111 are accepted. A resolver that returns public first and private next is never connected to the private address. Use the `_resolver` and `_open` test hooks.
 - P-TL3: From inside the cmd profile with `NPM_HOSTS`, can `npm publish` (dry run against a throwaway scope) reach `registry.npmjs.org` with a supplied token? This decides OQ-8.
 - P-TL4: Memory. Does RLIMIT_DATA or RLIMIT_AS take effect on macOS 27 inside launch.py? If not, check that the RSS watchdog kills a 2 GiB allocation in under 1 s, and a crafted pypdf or zip input.
-- P-TL5: A setsid survivor of a cmd or fetch child cannot write into `R` after the evict-rename (EPERM), and survives only without network.
+- P-TL5 (corrected at Gate 1, G061-02, probe P5): a setsid survivor of a cmd or fetch child cannot write into `R` after the evict-rename (EPERM). It keeps its SBPL `localhost:P` rule, which is a port number and not a socket identity, so it can reach a later listener on P. The survivor must not gain public egress: a CONNECT to a later public-mode proxy without its token gets 407 `auth`. Test: a survivor CONNECT to a new public-mode proxy on the same port gets 407.
 - P-TL6: Can a sandboxed child create a hard link inside its write root to a file outside its read set (for example a canary in the data dir)? `st_nlink == 1` must refuse it either way.
 - P-TL7: A Discord CDN signed attachment URL fetches through the public proxy with `allow_hosts` set and `max_redirects=0`. Record the redirect behaviour of `media.discordapp.net`.
 - P-TL8: `describe_image` on `gemini-3.8-flash` with inline png, jpeg, webp and heic returns text and `usage_metadata`. Record the token count per 1 MP image for cost notes.
@@ -597,16 +653,20 @@ class AttachmentRef:
 New tests:
 - `tests/tools_builtin/test_access.py`: valid file; `"*"`; unknown tool, key or code fails the whole file; missing file means Praw only gets none (fail closed) per 3.6.
 - `test_loader.py`: name mismatch skipped; every spec is `override_only` with `additionalProperties false`.
-- `test_initial.py`: tek gets 6 tools; an HR persona gets 4; Praw gets 6; a disabled persona gets 0; `tools.cmd.enabled` off removes cmd.
+- `test_initial.py`: tek gets 6 tools; an HR persona gets 4; Praw gets 6; a disabled persona gets 0; `tools.cmd.enabled` off removes cmd. The fixture sets the `tools.*.enabled` keys on first, because the 5.5 seeds are off.
 - `test_net.py`: every `check_url` and `urls_in` case, including IDN, credentials, ports, suffixes and trailing punctuation.
-- `tests/sandbox/test_proxy_public.py`: the P-TL2 fixtures plus port 80/443/8080, IP literal, single label, both-modes spec refused, and peername mismatch.
+- `tests/sandbox/test_proxy_public.py`: the P-TL2 fixtures plus port 80/443/8080, IP literal, single label, both-modes spec refused, and peername mismatch. Gate 1 additions: every P1 row (G061-07), including the public controls 8.8.8.8 and 2606:4700:4700::1111; a CONNECT without the token, and with a wrong one, gets 407 `auth` (G061-02); a resolver hook returning only AAAA gives `host_private` under the IPv4-only lookup (G061-03); CONNECT `:80` opens port 80 and normal mode stays on 443 (G061-09).
+- `tests/tools_builtin/test_vendor.py` (G061-10): `VENDOR.toml` version is at least 6.21.2, `tree_sha256` matches, and the LICENSE file is present.
 - Parse children: run the real child against fixture files with a tiny docx, xlsx, pptx and odt, a zip bomb (ratio), a DOCTYPE entity, a lying `file_size`, and a PDF that is encrypted, scanned, or has 60 pages (page window).
 - `test_image.py`: magic sniff, budget levels, paid-tier gate, purpose `vision` recorded, safety block.
-- `test_cmd.py`: env has no secret values; newline refused; tainted refused; scratch deleted evict-first; audit row shape; timeout returns partial output.
+- `test_cmd.py`: env has no secret values; newline refused; tainted refused; scratch deleted evict-first; audit row shape; timeout returns partial output. Gate 1 additions (G061-01c): a non-approver human, a DM from a non-approver, `task_assigned`, `brainstorm_turn`, and an approver lookup that raises each give `not_approver`; an approver human passes. Init refuses a `cmd` spec without `needs_human_trigger=True`.
+- `tests/tools_builtin/test_code.py` (G061-11): a GitHub `search` query with `org:`, `repo:`, a `:` or a quote gives `invalid_arguments` and no MCP call is made.
 - `tests/test_migration_0008.py`, shaped like `test_migration_0007.py` (copy `000[1-7]_*.sql`, assert HEAD ≥ 8, `'tool'` scope and `'vision'` purpose accepted, `'bogus'` refused).
 - Settings test, shaped like `tests/test_code_settings.py`.
 - Engine test: attachment manifest inside a single untrusted wrapper; `tctx.urls` built.
-- Discord: `refs()` takes the current message plus the replied-to message, and drops non-CDN hosts.
+- Provenance and taint (G061-04, G061-06e): a persona-authored context URL gives `url_not_in_chat`; one test per taint source (tool result, attachment at run start, other user's context line, persona reply carried to the next run, `task_create` refusal); an allowlist test asserting that every registered tool name is either in `UNTAINTED` or taints.
+- Discord: `refs()` takes the current message plus the replied-to message, and drops non-CDN hosts. Gate 1 addition (G061-05): with a fake channel, every persona send and edit passes the embed-suppression flag.
+- Parse children, XML (G061-08): the UTF-16 DTD member and the billion-laughs member each give `xml_dtd_refused` (3.5.3).
 - G060-01(b) grep test extended to `tools/`.
 
 Existing assertions checked. Grep used: `offered ==|allowed ==|\[s\.name for s in|names == ` over `tests/`. None is invalidated, provided the specs are `override_only=True` and the engine block is guarded by the new AppContext field defaulting to None:
