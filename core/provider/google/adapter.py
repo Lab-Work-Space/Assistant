@@ -10,6 +10,7 @@ from core.interfaces import ChatMessage, Effort, ProviderError, StreamEvent, Too
 THINKING_BUDGET = {"low": 0, "medium": 1024, "high": 4096}
 MIN_COMPLETE_TOKENS = 256  # 64 still came back empty 2 of 3 times (thinking used ~60)
 _FINISH_SAFETY = {"SAFETY", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "RECITATION", "IMAGE_SAFETY"}
+SEARCH_PROMPT = "Search the web and answer briefly. Query: "
 
 
 def map_error(e: Exception) -> ProviderError:
@@ -175,3 +176,22 @@ class GoogleAdapter:
             return {m.name.removeprefix("models/") async for m in await self._c.aio.models.list()}
         except Exception as e:
             raise map_error(e) from None
+
+    async def web_search(self, *, model: str, query: str, timeout_s: float) -> tuple[list[dict], Usage, list[str]]:
+        """Additive (TASK-063): Google Search grounding. Returns ([{uri, title}], usage, web_search_queries).
+        Chunk URIs are Google redirect links; the model's own answer text and grounding_supports are never returned."""
+        cfg = types.GenerateContentConfig(
+            tools=[types.Tool(google_search=types.GoogleSearch())], max_output_tokens=600,
+            thinking_config=types.ThinkingConfig(thinking_budget=0),
+            http_options=types.HttpOptions(timeout=int(max(timeout_s, 10) * 1000)))
+        try:
+            r = await asyncio.wait_for(self._c.aio.models.generate_content(model=model, contents=SEARCH_PROMPT + query, config=cfg),
+                                       timeout_s)
+        except asyncio.TimeoutError:
+            raise ProviderError("timeout", retryable=True) from None
+        except Exception as e:
+            raise map_error(e) from None
+        gm = r.candidates[0].grounding_metadata if r.candidates else None
+        res = [{"uri": c.web.uri, "title": c.web.title or ""} for c in (gm.grounding_chunks if gm else None) or []
+               if c.web is not None and c.web.uri]
+        return res, _usage(r.usage_metadata), [str(x) for x in (gm.web_search_queries if gm else None) or []]

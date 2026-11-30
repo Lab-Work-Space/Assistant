@@ -14,6 +14,9 @@ UNIT = {
     "tts": {"default": 30, "gemini-3.8-flash-tts": 30},
     "stt": {"default": 100, "gemini-3.8-flash": 100, "cloud-stt-v1": 400},  # assumed; verify after TASK-002
 }
+# Grounding with Google Search (G063-03): (billing unit, micro-USD per unit) per model family. Gemini 3 bills per search query,
+# 2.5 and older per grounded prompt. Pricing page (ai.google.dev/gemini-api/docs/pricing) values as cited by Gate 1; see the P-WS2 report.
+SEARCH = {"gemini-3": ("query", 14_000), "gemini-2.5": ("prompt", 35_000), "gemini-2.0": ("prompt", 35_000)}
 _MAX_TOKEN = (max(p[0] for p in TOKEN.values()), max(p[1] for p in TOKEN.values()))
 
 
@@ -27,3 +30,14 @@ def unit_price(purpose: str, model: str) -> tuple[int, bool]:
     t = UNIT[purpose]
     p = t.get(model)
     return (p, True) if p is not None else (max(t.values()), False)
+
+
+def search_family(model: str) -> str | None:
+    """Billing unit ('query' | 'prompt') of the model's family, or None for a family outside the table."""
+    f = next((v for k, v in SEARCH.items() if model.startswith(k)), None)
+    return f[0] if f else None
+
+
+def search_fee(model: str) -> tuple[int, bool]:
+    f = next((v for k, v in SEARCH.items() if model.startswith(k)), None)
+    return (f[1], True) if f else (max(v[1] for v in SEARCH.values()), False)

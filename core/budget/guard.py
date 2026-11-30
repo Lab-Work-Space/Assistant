@@ -52,7 +52,12 @@ class Guard:
             self._log("budget.notice_failed", "ERROR", agent=agent_id, error=type(e).__name__)
 
     def _cost(self, model: str, usage: Usage, purpose: str, units: int) -> int:
-        if purpose in prices.UNIT:
+        if purpose == "search":  # token cost of the grounded call + units x per-family fee
+            (pin, pout), k1 = prices.token_price(model)
+            fee, k2 = prices.search_fee(model)
+            known = k1 and k2
+            cost = math.ceil((usage.input_tokens * pin + usage.output_tokens * pout) / 1_000_000) + units * fee
+        elif purpose in prices.UNIT:
             p, known = prices.unit_price(purpose, model.split("/", 1)[-1])  # price key has no provider/ prefix
             cost = units * p
         else:
