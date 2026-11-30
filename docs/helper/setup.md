@@ -56,7 +56,7 @@ referenced_plan: "docs/plans/2026-11-23-phase1-plan.md"
 - 13. Round 2-3 tools (Phase 3B) — L531
   - 13.y Reminders and appointments (TASK-066) — L555
   - 13.z Loop breaker (TASK-067) — L571
-- 14. Related documents — L589
+- 14. Related documents — L606
 
 > Status (v0.2.0 release candidate): the owner pivoted to SQLite and a native systemd service on the Hostinger VPS (spec §11, `docs/specs/2026-11-23-phase1-spec-s11-sqlite-vps.md`). There is no Docker, Compose or Postgres. Deploy files live in `deploy/`. The Discord layer (one client per persona, System log bot, approvals routing) is built in code. It is not live on the VPS; the service is enabled only at B1-ENABLE.
 
@@ -585,6 +585,23 @@ The loop breaker replaces the old spend and count caps. It only watches agent-to
 - `/loop status` (approver role) shows the global pause, paused scopes and spend in the last 10 minutes.
 - `/loop resume` (approver role) clears every pause and forgives the spend counted so far. R3 then counts only new spend from that moment, so it does not trip again on the same past spend. If new spend reaches the threshold within 10 minutes, it trips again.
 - The state is in memory. A restart clears every pause and the 10-minute window.
+
+## 13.w Department huddles (TASK-068)
+
+AI personas of one department talk to each other in a thread under the department's chat channel (`💬-<dept>-general`). Everyone can read it. There is no turn cap.
+
+Owner deployment steps (nothing works until both are done):
+1. Add every `💬-*-general` channel id (hr, finance, marketing, sales, it, ops, plus dev and product) to `CHANNEL_ALLOWLIST`, then restart. A thread is only created under an allowlisted channel.
+2. In the settings channel, map each department: `/setting set key:dept.channel.<code> value:<channel id>` (codes: `hr`, `fin`, `mkt`, `sal`, `ops`, `it`, `dev`, `prd`, and so on). The default is `none`. The value must be allowlisted, must not be `hq`, the approval, settings or admin channel, any `approval.channel.*` value, or a channel already mapped to another department. These ✅ approval channels are not the chat channels.
+
+Usage:
+- `/huddle start topic:<text> [extra:<persona id>] [extra2:<persona id>]`, run in the mapped department channel (not in a thread). Anyone in the channel can start. The roster is the department head first, the other enabled members of the department, then the named extras (Praw only if you name `praw`). Six at most. If the extras do not fit you get `too_many_participants`. A one-person department needs an `extra` from another department, otherwise `invalid_participants`.
+- One open huddle per department channel (`huddle_open` shows a link to it).
+- A department head persona can start one with `brainstorm_start` and `dept` (its own department, from an untainted run only). `participants` then names the extra agents.
+- Humans can write in the thread. Their text is read by the personas on their next turn and does not start a reply by itself. Mention a persona (or reply to its message) to get a direct answer.
+- Stop: the head persona calls `brainstorm_end` (summary follows), or anyone runs `/huddle end` in the thread. Two errors in a row abort it. `/huddle end` also ends an ordinary brainstorm thread, never a task thread.
+- Loop breaker (13.z) applies. If a repeat or spend pause is not cleared within 1 hour, the huddle closes (with a summary for a thread pause, without one for the global pause). After a restart, open huddles are closed as `restart`.
+- Cost: no cap. R2 stays 0 (off), so a quiet huddle runs until someone ends it or R1 or R3 trips. R3 at the default allows roughly 60 USD per hour. The closed embed shows the tokens used.
 
 ## 14. Related documents
 

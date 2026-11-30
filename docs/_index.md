@@ -155,6 +155,7 @@ Folder index: [helper/_index.md](helper/_index.md)
     - [13.x screen_capture (TASK-065, owner only)](helper/setup.md#13x-screen_capture-task-065-owner-only)
     - [13.y Reminders and appointments (TASK-066)](helper/setup.md#13y-reminders-and-appointments-task-066)
   - [13.z Loop breaker (TASK-067)](helper/setup.md#13z-loop-breaker-task-067)
+  - [13.w Department huddles (TASK-068)](helper/setup.md#13w-department-huddles-task-068)
   - [14. Related documents](helper/setup.md#14-related-documents)
 
 ## plans

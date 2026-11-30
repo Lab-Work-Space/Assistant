@@ -98,3 +98,16 @@ class Repo:
         return await self.db.fetchrow(
             "UPDATE brainstorm_threads SET status='aborted', close_reason=?2, closed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')"
             " WHERE id=?1 AND status IN ('open','summarising') RETURNING *", row_id, reason)
+
+    async def open_in_channel(self, channel_id):
+        """An open or summarising brainstorm whose parent is this channel (one huddle per department channel)."""
+        return await self.db.fetchrow(
+            "SELECT * FROM brainstorm_threads WHERE kind='brainstorm' AND parent_channel_id=?1"
+            " AND status IN ('open','summarising') LIMIT 1", channel_id)
+
+    async def sweep_brainstorms(self):
+        """Restart sweep: brainstorm rows only (task threads must survive, G068-01)."""
+        return await self.db.fetch(
+            "UPDATE brainstorm_threads SET status='aborted', close_reason='restart',"
+            " closed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE kind='brainstorm' AND status IN ('open','summarising')"
+            " RETURNING id, thread_id, owner_agent, topic")

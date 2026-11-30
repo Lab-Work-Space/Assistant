@@ -49,6 +49,25 @@ _V = {
     "music_source_failed:geo": ("that video is blocked in this region", "วิดีโอนี้ถูกบล็อกในภูมิภาคนี้"),
     "ok_optin": ("you are opted in to voice recording", "อนุญาตการบันทึกเสียงของคุณแล้ว"),
 }
+# -- department huddles (TASK-068): ephemeral "<english> / <ไทย>"; the code is never user text
+_H = {
+    "not_dept_channel": ("run this in a department chat channel (not a thread) that is mapped to a department", "ใช้ในห้องแชตของแผนกที่ตั้งค่าไว้ (ไม่ใช่เธรด) เท่านั้น"),
+    "not_in_huddle": ("run this inside a huddle thread", "ใช้ในเธรดของ huddle เท่านั้น"),
+    "invalid_participants": ("not enough valid participants: add extra:<persona id> from another department", "ผู้เข้าร่วมไม่พอหรือไม่ถูกต้อง: เพิ่ม extra:<persona id> จากแผนกอื่น"),
+    "too_many_participants": ("too many participants; at most {n} extra fit", "ผู้เข้าร่วมมากเกินไป เพิ่มได้อีกไม่เกิน {n} คน"),
+    "huddle_open": ("a huddle is already open in this channel: {link}", "มี huddle เปิดอยู่แล้วในห้องนี้: {link}"),
+    "discord_error": ("could not create the thread", "สร้างเธรดไม่สำเร็จ"),
+    "not_open": ("this huddle is already ending or closed", "huddle นี้กำลังปิดหรือปิดแล้ว"),
+    "ok_start": ("huddle started: {link}", "เริ่ม huddle แล้ว: {link}"),
+    "ok_end": ("ending the huddle", "กำลังปิด huddle"),
+}
+
+
+def huddle_reply(code: str, **kw) -> str:
+    e, t = _H.get(code, _H["discord_error"])
+    return f"{e} / {t}".format(**{"n": 0, "link": "", **kw})
+
+
 LIVE_UNAVAILABLE = "live transcription unavailable / ถอดเสียงสดไม่พร้อมใช้งาน"
 NO_SPEECH = "done: no speech captured. / เสร็จแล้ว: ไม่มีเสียงพูดที่บันทึกได้"
 

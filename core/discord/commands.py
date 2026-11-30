@@ -5,6 +5,7 @@ import re
 
 import discord
 
+from core.discord import strings
 from core.discord.allowlist import refuse
 from core.discord.approver import actor_from_interaction
 from core.discord.notifier import _origin_ok
@@ -172,6 +173,46 @@ async def setting_reset(app, interaction, key: str) -> None:
         await _say(interaction, f"{key} reset to {await app.ctx.settings.reset(key, actor.ref)}")
 
 
+async def huddle_start(app, interaction, topic: str, extra: str | None = None, extra2: str | None = None) -> None:
+    actor = await _start(app, interaction, "huddle_start")
+    if actor is None:
+        return
+    st, topic = app.ctx.settings, (topic or "").strip()[:200]
+    code = await st.dept_for_channel(interaction.channel_id) if topic else None  # a thread id never matches
+    if code is None:
+        _deny_log(app, "huddle_start", actor, "not_dept_channel")
+        return await _say(interaction, strings.huddle_reply("not_dept_channel"))
+    await interaction.response.defer(ephemeral=True)  # thread creation can pass Discord's 3 s reply window
+
+    async def say(text: str) -> None:
+        await interaction.followup.send(mask_secrets(text)[:2000], ephemeral=True)
+    try:
+        r = await app.ctx.task_service.orch.start_huddle(
+            guild_id=app.cfg.discord_guild_id, code=code, topic=topic, kind="human", by_id=actor.user_id,
+            channel_id=interaction.channel_id, extras=[x.strip().lower() for x in (extra, extra2) if x and x.strip()])
+    except ThreadError as e:
+        _deny_log(app, "huddle_start", actor, e.code)
+        link = f"<#{e.data['thread_id']}>" if e.data.get("thread_id") else ""
+        return await say(strings.huddle_reply(e.code, n=e.data.get("fit", 0), link=link))
+    await say(strings.huddle_reply("ok_start", link=f"<#{r['thread_id']}>"))
+
+
+async def huddle_end(app, interaction) -> None:
+    actor = await _start(app, interaction, "huddle_end")
+    if actor is None:
+        return
+    orch = app.ctx.task_service.orch
+    row = await orch.repo.by_thread(interaction.channel_id)
+    if row is None or row["kind"] != "brainstorm":  # a task thread is never closed this way (G068-08)
+        _deny_log(app, "huddle_end", actor, "not_in_huddle")
+        return await _say(interaction, strings.huddle_reply("not_in_huddle"))
+    try:
+        await orch.end_by_human(row, actor.ref)
+    except ThreadError as e:
+        return await _say(interaction, strings.huddle_reply(e.code))
+    await _say(interaction, strings.huddle_reply("ok_end"))
+
+
 def register_commands(app) -> None:
     """Guild-scoped on the intake client only. Also injects the channel resolver into the settings service."""
     st = getattr(app.ctx, "settings", None)
@@ -221,7 +262,19 @@ def register_commands(app) -> None:
     async def _sr(ctx, key: discord.Option(str, "key", max_length=64)):  # noqa: F821
         await setting_reset(app, ctx.interaction, key)
 
-    for g in (t, a, s):
+    h = discord.SlashCommandGroup("huddle", "Department huddles")
+
+    @h.command(name="start", description="Start an AI huddle in this department channel")
+    async def _hs(ctx, topic: discord.Option(str, "topic", min_length=1, max_length=200),  # noqa: F821
+                  extra: discord.Option(str, "extra persona id", required=False, max_length=32) = None,  # noqa: F821
+                  extra2: discord.Option(str, "second extra persona id", required=False, max_length=32) = None):  # noqa: F821
+        await huddle_start(app, ctx.interaction, topic, extra, extra2)
+
+    @h.command(name="end", description="End the huddle in this thread")
+    async def _he(ctx):
+        await huddle_end(app, ctx.interaction)
+
+    for g in (t, a, s, h):
         app.intake.add_application_command(g)
 
     from core.discord.growth_commands import register_growth_commands  # late: it imports this module

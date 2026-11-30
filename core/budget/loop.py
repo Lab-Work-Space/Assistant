@@ -7,7 +7,7 @@ import os
 from collections import OrderedDict, deque
 from pathlib import Path
 
-AGENT_TRIGGERS = frozenset({"brainstorm_turn", "task_assigned"})  # TASK-068 adds "agent_message"
+AGENT_TRIGGERS = frozenset({"brainstorm_turn", "task_assigned"})
 RULES = ("repeat", "human_gap", "spend")  # G067-05: notice text is built only from this fixed set
 MAX_SCOPES, KEEP_TEXTS, SIM, WINDOW_S, POLL_S = 1024, 8, 0.90, 600, 15
 _SEEDS = {"loop.repeat_max": 3, "loop.human_gap_turns": 0, "loop.spend_10min_cents": 1000}

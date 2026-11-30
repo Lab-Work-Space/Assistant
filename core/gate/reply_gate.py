@@ -177,6 +177,15 @@ class ReplyGate:
             from core.discord.threads import task_followup
             if await task_followup(app, m):
                 return
+        if m.guild is not None and getattr(ch, "parent_id", None) is not None and self.ctx.db is not None:
+            row = await Repo(self.ctx.db).by_thread(ch.id)  # TASK-068 D5: a human line in an open huddle is context, not a trigger
+            ref = getattr(getattr(m, "reference", None), "resolved", None)
+            tier0 = any(u.id in app.persona_by_user_id for u in m.mentions) \
+                or getattr(getattr(ref, "author", None), "id", None) in app.persona_by_user_id  # inline: no Tier 1 or 2 call
+            if row and row["kind"] == "brainstorm" and row["status"] == "open" and not tier0:
+                self.buffer.push(ch.id, m.author.id, m.author.display_name, m.content)
+                self._note("gate.decision", rule="huddle_context", channel=ch.id)
+                return
         pid, rule = await self.decide(app, m)
         full = self.buffer.read_full(ch.id)
         context = [(n, t) for _, n, t, _ in full]

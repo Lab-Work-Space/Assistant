@@ -29,7 +29,8 @@ _LOOP_SEEDS = {"loop.repeat_max": "3", "loop.human_gap_turns": "0", "loop.spend_
 _REM_SEEDS = {"reminders.enabled": "off", "reminders.task_due": "on", "reminders.digest_channel": "none"}  # TASK-066
 _CODES = tuple(DEPT_CODES[s].lower() for s in DEPT_SLUGS)
 # a list: register_dept extends it in place, so every importer sees new departments (TASK-033 R21)
-KEYS = [*_INTS, "approval.ai_enabled", "mcp.enabled", "artifact.enabled", "code.enabled", *_TOOL_SEEDS, *_REM_SEEDS, *(f"approval.channel.{c}" for c in _CODES), *(f"approval.head.{c}" for c in _CODES)]
+KEYS = [*_INTS, "approval.ai_enabled", "mcp.enabled", "artifact.enabled", "code.enabled", *_TOOL_SEEDS, *_REM_SEEDS, *(f"approval.channel.{c}" for c in _CODES), *(f"approval.head.{c}" for c in _CODES),
+        *(f"dept.channel.{c}" for c in _CODES)]  # dept.channel: TASK-068 huddle chat channel
 
 
 def register_dept(slug: str, code: str) -> None:
@@ -37,7 +38,7 @@ def register_dept(slug: str, code: str) -> None:
     DEPT_CODES[slug] = code
     if slug not in DEPT_SLUGS:
         DEPT_SLUGS.append(slug)
-    for k in (f"approval.channel.{code.lower()}", f"approval.head.{code.lower()}"):
+    for k in (f"approval.channel.{code.lower()}", f"approval.head.{code.lower()}", f"dept.channel.{code.lower()}"):
         if k not in KEYS:
             KEYS.append(k)
 
@@ -88,6 +89,8 @@ class SettingsService:
             return "3"
         if key == "growth.overlay_max_chars":
             return "3000"
+        if key.startswith("dept.channel."):  # G068-02: never falls through to DEFAULT_HEADS
+            return "none"
         code = key.rsplit(".", 1)[1]
         slug = next(s for s in DEPT_SLUGS if DEPT_CODES[s].lower() == code)
         if key.startswith("approval.channel."):
@@ -166,6 +169,12 @@ class SettingsService:
             if low == "hq" or (raw.isdigit() and int(raw) == self.cfg.approval_channel_id):
                 raise bad
             return self.validate_channel(raw)
+        if key.startswith("dept.channel."):  # G068-02; uniqueness and approval-value checks are async, in set()
+            if raw.lower() == "none":
+                return "none"
+            if raw.lower() == "hq" or (raw.isdigit() and int(raw) in self._reserved()):
+                raise bad
+            return self.validate_channel(raw)
         code = key.rsplit(".", 1)[1]
         if key.startswith("approval.channel."):
             return self.validate_channel(raw)
@@ -176,9 +185,37 @@ class SettingsService:
             raise bad
         return p.id
 
+    def _reserved(self) -> tuple:
+        c = self.cfg
+        return (c.approval_channel_id, getattr(c, "settings_channel_id", None), c.admin_notify_channel_id)
+
+    async def _clash(self, key: str, val: str) -> bool:
+        """A dept.channel value may not equal any approval.channel.* or another dept.channel.* value, and an
+        approval.channel value may not equal a dept.channel.* value (both directions, G068-02)."""
+        pre = ("approval.channel.", "dept.channel.") if key.startswith("dept.channel.") else ("dept.channel.",)
+        return any([k != key and k.startswith(pre) and await self.get(k) == val for k in KEYS])
+
+    async def dept_channel(self, code: str) -> int | None:
+        """Mapped chat channel of a department, re-checked at use; None when unmapped or no longer valid (fail closed)."""
+        key = f"dept.channel.{code.lower()}"
+        try:
+            v = await self.get(key) if key in KEYS else "none"
+            if v == "none" or v != self.validate(key, v) or await self._clash(key, v):
+                return None
+            return int(v)
+        except SettingsError:
+            return None
+
+    async def dept_for_channel(self, cid: int) -> str | None:
+        """Department code whose mapped channel is exactly cid (threads never match); None when none or ambiguous."""
+        hits = [k.rsplit(".", 1)[1] for k in KEYS if k.startswith("dept.channel.") and await self.get(k) == str(cid)]
+        return hits[0].upper() if len(hits) == 1 and await self.dept_channel(hits[0]) == cid else None
+
     # -- writes ------------------------------------------------------------------------------------------
     async def set(self, key: str, raw: str, actor_ref: str) -> tuple[str, str]:
         val = self.validate(key, raw)
+        if key.startswith(("dept.channel.", "approval.channel.")) and val not in ("none", "hq") and await self._clash(key, val):
+            raise SettingsError("invalid_value")  # shortcut: check-then-write is not atomic, fine for an approver-only command
         async with self.db.transaction() as tx:
             old = await tx.fetchval("SELECT value FROM settings WHERE key=?1", key)
             await tx.execute(

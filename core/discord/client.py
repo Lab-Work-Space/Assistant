@@ -162,6 +162,11 @@ class DiscordApp:
         if adm is not None and adm.permissions_for(g.me).view_channel:  # D3: Praw should not see #bot-log
             self.log.write_log("discord", "intake.sees_admin_channel", "WARNING", guild=g.id)
         self.log.write_log("discord", "gate.allowlist_applied", "INFO", count=len(c.channel_allowlist), mode=c.rollout_mode)
+        try:  # TASK-068: close brainstorm rows the last process left open (posts run in the background)
+            if getattr(self.ctx, "task_service", None) is not None:
+                await self.ctx.task_service.orch.sweep()
+        except Exception as e:
+            self.log.write_log("discord", "brainstorm.sweep_failed", "ERROR", exc_type=type(e).__name__)
         self.ready.set()
         if getattr(self.ctx, "approvals", None) is not None:  # T031-09: presenter can post now
             asyncio.ensure_future(self.ctx.approvals.recover())
