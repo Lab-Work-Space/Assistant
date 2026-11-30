@@ -3,7 +3,7 @@
 All notable changes. Versions are git tags; full release notes are on the GitHub Releases page of the repository.
 
 ## Contents
-- [0.8.0](#080) — Phase 3C rounds A and C: images, documents, search, calc, audio, screen capture, data (unreleased)
+- [0.8.0](#080) — Phase 3C rounds A and C: images, documents, search, calc, audio, screen capture, data
 - [0.7.0](#070) — built-in tools (Phase 3B)
 - [0.6.0](#060) — code tasks (Phase 3A) and secret scrubbing
 - [0.5.1](#051) — live smoke fixes
@@ -17,7 +17,7 @@ All notable changes. Versions are git tags; full release notes are on the GitHub
 - [0.1.0](#010) — core engine
 
 ## 0.8.0
-Unreleased: Phase 3C round A (TASK-063). All new switches are seeded off.
+Phase 3C rounds A and C (TASK-063, TASK-065). All new switches are seeded off.
 - **Every image can be read.**
   - GIF, BMP, TIFF and oversized photos are converted in the sandbox (first frame, size capped) before the vision call.
   - HEIC goes straight to paid-tier Gemini. The Claude fallback and AVIF are refused with a hint to send JPEG or PNG.
