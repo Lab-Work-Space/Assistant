@@ -3,7 +3,7 @@
 All notable changes. Versions are git tags; full release notes are on the GitHub Releases page of the repository.
 
 ## Contents
-- [Unreleased](#unreleased) — reminders, no budgets with a loop breaker, music for everyone
+- [Unreleased](#unreleased) — reminders, no budgets with a loop breaker, music for everyone, department huddles
 - [0.8.0](#080) — Phase 3C rounds A and C: images, documents, search, calc, audio, screen capture, data
 - [0.7.0](#070) — built-in tools (Phase 3B)
 - [0.6.0](#060) — code tasks (Phase 3A) and secret scrubbing
@@ -35,8 +35,13 @@ All notable changes. Versions are git tags; full release notes are on the GitHub
   - `/music play song:` takes a YouTube search term or a link.
   - deno runs player JavaScript without JIT.
   - Needs `VOICE_ENABLED=true`.
+- **Department huddles (TASK-068).**
+  - `/huddle start topic: extra: extra2:` in a department's 💬-general channel opens a thread where that department's AI personas, plus named personas from other departments, take turns in view of everyone. People can join the conversation in the thread.
+  - Turns use a fixed read-only tool set; no approvals, tasks or MCP calls are possible from inside a huddle.
+  - There is no turn cap. A huddle ends when the head calls `brainstorm_end`, someone runs `/huddle end`, or the loop breaker stops it.
+  - One huddle per channel at a time. Channels are mapped with `dept.channel.<code>`.
 - **Fixes.** `/setting view` splits long lists.
-- **Quality.** 3415 tests pass, 0 warnings. Gate 1 and Gate 2 passed with conditions, all fixed. Stage 6 passed.
+- **Quality.** 3453 tests pass, 0 warnings. Gate 1 and Gate 2 passed with conditions, all fixed. Stage 6 passed.
 
 ## 0.8.0
 Phase 3C rounds A and C (TASK-063, TASK-065). All new switches are seeded off.
