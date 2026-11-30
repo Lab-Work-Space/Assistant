@@ -16,7 +16,8 @@ UNIT = {
 }
 # Grounding with Google Search (G063-03): (billing unit, micro-USD per unit) per model family. Gemini 3 bills per search query,
 # 2.5 and older per grounded prompt. Pricing page (ai.google.dev/gemini-api/docs/pricing) values as cited by Gate 1; see the P-WS2 report.
-SEARCH = {"gemini-3": ("query", 14_000), "gemini-2.5": ("prompt", 35_000), "gemini-2.0": ("prompt", 35_000)}
+# Google AI Studio pricing, checked 2026-11-30: Gemini 3+ $14 per 1,000 search queries; 2.5 $35 per 1,000 grounded prompts. 2.0 not listed: refused.
+SEARCH = {"gemini-3": ("query", 14_000), "gemini-2.5": ("prompt", 35_000)}
 _MAX_TOKEN = (max(p[0] for p in TOKEN.values()), max(p[1] for p in TOKEN.values()))
 
 
