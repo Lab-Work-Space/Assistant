@@ -16,47 +16,47 @@ referenced_plan: "docs/plans/2026-11-23-phase1-plan.md"
 - 2. Secrets (environment only) — L71
 - 3. Process-only flag (CLI dev mode) — L83
 - 4. Required configuration (spec §5.7) — L96
-- 4.1 Runtime settings (TASK-031) — L125
-- 4.2 Reply streaming (STREAM_MODE) — L146
-- 5. Retention settings (spec §10.0) — L149
-- 6. Startup checks you will hit — L156
-  - 6.1 Live-test fixes you may hit (TASK-033 era) — L167
-- 7. Local run (CLI) — L170
-- 8. Native VPS deploy (spec §11.11, §11.18) — L186
-  - 8.1 Accounts (owner checklist, spec §11.18.2) — L190
-  - 8.2 Deploy or upgrade — L212
-  - 8.3 Editing the env file — L227
-  - 8.4 Weekly dependency scan (dev account) — L243
-  - 8.5 Restore a backup (spec §11.18.3) — L255
-  - 8.6 Restore the knowledge directory (spec §11.19.9) — L273
-  - 8.7 Restoring a Hostinger backup (spec §11.19.10) — L289
-- 9. Checks for a new environment — L299
-- 10. Company tools (Phase 2A, MCP) — L305
-  - 10.1 Install the pinned servers — L309
-  - 10.2 Env names (names only) — L323
-  - 10.3 Least privilege per service — L336
-  - 10.4 Google login (one time) — L343
-  - 10.5 Fill tool hashes into policy.toml — L354
-  - 10.6 Department scopes (`mcp/access.toml`, OWN-05) — L365
-  - 10.7 Status and kill switch — L374
-  - 10.8 Rate limits — L379
-- 11. Self-built artifacts (Phase 2B, v0.5.0) — L392
-  - 11.1 Install the worker — L396
-  - 11.2 Env names (names only) — L409
-  - 11.3 Settings — L420
-  - 11.4 Approve and manage artifacts — L431
-  - 11.5 Known limits — L441
-- 12. Code tasks (Phase 3) — L447
-  - 12.1 Pre-enable checklist — L451
-  - 12.2 Env names (names only) — L475
-  - 12.3 Settings and limits — L486
-  - 12.4 Usage: who starts a task, the pull request and merge — L499
-  - 12.5 Turn it off — L512
-  - 12.6 Accepted residuals — L518
-- 13. Round 2-3 tools (Phase 3B) — L531
-  - 13.y Reminders and appointments (TASK-066) — L555
-  - 13.z Loop breaker (TASK-067) — L571
-- 14. Related documents — L606
+- 4.1 Runtime settings (TASK-031) — L127
+- 4.2 Reply streaming (STREAM_MODE) — L148
+- 5. Retention settings (spec §10.0) — L151
+- 6. Startup checks you will hit — L158
+  - 6.1 Live-test fixes you may hit (TASK-033 era) — L169
+- 7. Local run (CLI) — L172
+- 8. Native VPS deploy (spec §11.11, §11.18) — L188
+  - 8.1 Accounts (owner checklist, spec §11.18.2) — L192
+  - 8.2 Deploy or upgrade — L214
+  - 8.3 Editing the env file — L229
+  - 8.4 Weekly dependency scan (dev account) — L245
+  - 8.5 Restore a backup (spec §11.18.3) — L257
+  - 8.6 Restore the knowledge directory (spec §11.19.9) — L275
+  - 8.7 Restoring a Hostinger backup (spec §11.19.10) — L291
+- 9. Checks for a new environment — L301
+- 10. Company tools (Phase 2A, MCP) — L307
+  - 10.1 Install the pinned servers — L311
+  - 10.2 Env names (names only) — L325
+  - 10.3 Least privilege per service — L338
+  - 10.4 Google login (one time) — L345
+  - 10.5 Fill tool hashes into policy.toml — L356
+  - 10.6 Department scopes (`mcp/access.toml`, OWN-05) — L367
+  - 10.7 Status and kill switch — L376
+  - 10.8 Rate limits — L381
+- 11. Self-built artifacts (Phase 2B, v0.5.0) — L394
+  - 11.1 Install the worker — L398
+  - 11.2 Env names (names only) — L411
+  - 11.3 Settings — L422
+  - 11.4 Approve and manage artifacts — L433
+  - 11.5 Known limits — L443
+- 12. Code tasks (Phase 3) — L449
+  - 12.1 Pre-enable checklist — L453
+  - 12.2 Env names (names only) — L477
+  - 12.3 Settings and limits — L488
+  - 12.4 Usage: who starts a task, the pull request and merge — L501
+  - 12.5 Turn it off — L514
+  - 12.6 Accepted residuals — L520
+- 13. Round 2-3 tools (Phase 3B) — L533
+  - 13.y Reminders and appointments (TASK-066) — L557
+  - 13.z Loop breaker (TASK-067) — L573
+- 14. Related documents — L608
 
 > Status (v0.2.0 release candidate): the owner pivoted to SQLite and a native systemd service on the Hostinger VPS (spec §11, `docs/specs/2026-11-23-phase1-spec-s11-sqlite-vps.md`). There is no Docker, Compose or Postgres. Deploy files live in `deploy/`. The Discord layer (one client per persona, System log bot, approvals routing) is built in code. It is not live on the VPS; the service is enabled only at B1-ENABLE.
 
@@ -121,6 +121,8 @@ These names are required by spec §5.7. Which of them the CLI requires is not st
 | `GEMINI_PAID_TIER_CONFIRMED` | Voice only. Default `false`. With `STT_PROVIDER=gemini`, live recording and STT refuse (`paid_tier_not_confirmed`) until you set `true` after confirming billing is active on the Google Cloud project (free tier lets Google use audio to improve products; spec §12.12.23). |
 
 The defaults for all other settings (agent limits, timeouts, budgets, voice, job runner, paths) are in spec §5.7. Do not copy them here; check that table when you change a value.
+
+- `/huddle end` while the loop breaker has paused the huddle closes it at once without a summary; otherwise the head summarises after the current turn. During a global pause the huddle aborts silently (no closed embed). In a mapped department channel only the department head persona may start a brainstorm through `brainstorm_start`.
 
 ### 4.1 Runtime settings (TASK-031)
 `.env` keeps fixed values and secrets. Tunables live in the database and change in the ⚙️-setting channel (`/setting view [key]`, `/setting set key value`, `/setting reset key`; approver role only; every change is audited and logged). Effective value = database row, else the seed below.

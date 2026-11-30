@@ -37,10 +37,13 @@ def make_tools(ctx_app, orch) -> list[ToolSpec]:
                     return ToolResult(ok=False, error="not_allowed_here")
                 r = await orch.start_huddle(guild_id=ctx.guild_id or c.discord_guild_id, code=code, topic=a["topic"],
                                             extras=extra, kind=kind, by_id=by)
-            else:  # participants-only form stays open to any untainted persona (tasks channel), as before
+            else:  # participants-only form: any untainted persona in the calling channel, but a mapped department channel is the head's (G2T068-01)
+                mapped_code = await st.dept_for_channel(channel) if st is not None else None
+                if mapped_code is not None and await st.head(mapped_code) != ctx.agent.id:
+                    return ToolResult(ok=False, error="not_allowed_here")
                 r = await orch.start(guild_id=ctx.guild_id or c.discord_guild_id, channel_id=channel, topic=a["topic"],
                                      participants=extra, caller=ctx.agent.id, kind=kind, by_id=by,
-                                     exclusive=st is not None and await st.dept_for_channel(channel) is not None)  # G068-04
+                                     exclusive=mapped_code is not None)  # G068-04
         except ThreadError as e:
             return ToolResult(ok=False, error=e.code, data=e.data)
         return ToolResult(ok=True, content="brainstorm started", data=r)

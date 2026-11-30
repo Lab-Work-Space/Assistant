@@ -206,11 +206,15 @@ async def huddle_end(app, interaction) -> None:
     if row is None or row["kind"] != "brainstorm":  # a task thread is never closed this way (G068-08)
         _deny_log(app, "huddle_end", actor, "not_in_huddle")
         return await _say(interaction, strings.huddle_reply("not_in_huddle"))
+    await interaction.response.defer(ephemeral=True)  # a pause path cancels and posts the closed embed (G2T068-05)
+
+    async def say(text: str) -> None:
+        await interaction.followup.send(mask_secrets(text)[:2000], ephemeral=True)
     try:
         await orch.end_by_human(row, actor.ref)
     except ThreadError as e:
-        return await _say(interaction, strings.huddle_reply(e.code))
-    await _say(interaction, strings.huddle_reply("ok_end"))
+        return await say(strings.huddle_reply(e.code))
+    await say(strings.huddle_reply("ok_end"))
 
 
 def register_commands(app) -> None:

@@ -764,6 +764,16 @@ Folder index: [security/_index.md](security/_index.md)
   - [8. Domain results](security/2026-11-30-gate2-task066-067.md#8-domain-results)
   - [9. Evidence, missing context and files audited](security/2026-11-30-gate2-task066-067.md#9-evidence-missing-context-and-files-audited)
   - [Owner sign-off (2026-11-30)](security/2026-11-30-gate2-task066-067.md#owner-sign-off-2026-11-30)
+- [Security Gate 2 — TASK-068 department huddles](security/2026-11-30-gate2-task068.md) — **APPROVED.** All nine Gate 1 conditions are built. The owner's decisions are built too: one open huddle per channel, cross-department extra
+  - [1. Verdict](security/2026-11-30-gate2-task068.md#1-verdict)
+  - [2. Gate 1 conditions G068-01..09](security/2026-11-30-gate2-task068.md#2-gate-1-conditions-g068-0109)
+  - [3. Spec §10–12 binding decisions](security/2026-11-30-gate2-task068.md#3-spec-1012-binding-decisions)
+  - [4. Builder and main-thread deviations assessed](security/2026-11-30-gate2-task068.md#4-builder-and-main-thread-deviations-assessed)
+  - [5. Chains checked](security/2026-11-30-gate2-task068.md#5-chains-checked)
+  - [6. Regression check TASK-066/067](security/2026-11-30-gate2-task068.md#6-regression-check-task-066067)
+  - [7. Findings](security/2026-11-30-gate2-task068.md#7-findings)
+  - [8. Domain results](security/2026-11-30-gate2-task068.md#8-domain-results)
+  - [9. Tests run, missing context, audited files](security/2026-11-30-gate2-task068.md#9-tests-run-missing-context-audited-files)
 
 ## specs
 

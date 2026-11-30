@@ -40,9 +40,9 @@ async def mapped(e, **chs):
         await e.st.set(f"dept.channel.{code}", str(ch), "cli:t")
 
 
-def tc(e, agent, tainted=False, human=None, trigger="human_message"):
-    return ToolContext(agent=e.ps[agent], run_id="r", guild_id=GUILD, channel_id=HR_CH, thread_id=None, trigger=trigger,
-                       human_user_id=human, sink=Sink(e.port, HR_CH, e.ps[agent]), origin="discord", tainted=tainted)
+def tc(e, agent, tainted=False, human=None, trigger="human_message", ch=HR_CH):
+    return ToolContext(agent=e.ps[agent], run_id="r", guild_id=GUILD, channel_id=ch, thread_id=None, trigger=trigger,
+                       human_user_id=human, sink=Sink(e.port, ch, e.ps[agent]), origin="discord", tainted=tainted)
 
 
 def end_after(e, n):
@@ -169,13 +169,15 @@ async def test_persona_start_rules(db):
     await e.orch.wait_idle()
     b = await row_of(e, r.data)
     assert (b["parent_channel_id"], b["owner_agent"], b["initiated_by_kind"]) == (HR_CH, "fahsai", "agent")
-    # participants-only form stays open to a non-head, in the calling channel as before (explicit decision), but never when tainted
+    # participants-only form: never tainted; a non-head may not start in a mapped department channel (G2T068-01),
+    # but may still start in an unmapped channel (today's rule: the calling channel)
     p = {"topic": "t", "participants": ["mali", "tek"]}
     assert (await call(e, tc(e, "mali", tainted=True), "brainstorm_start", p)).error == "tainted_run"
-    r = await call(e, tc(e, "mali"), "brainstorm_start", p)
-    assert r.ok
+    assert (await call(e, tc(e, "mali"), "brainstorm_start", p)).error == "not_allowed_here"
+    r = await call(e, tc(e, "mali", ch=UNLISTED), "brainstorm_start", p)
+    assert r.ok, r.error
     await e.orch.wait_idle()
-    assert (await row_of(e, r.data))["parent_channel_id"] == HR_CH  # today's rule: the calling channel
+    assert (await row_of(e, r.data))["parent_channel_id"] == UNLISTED
     await e.st.set("dept.channel.hr", "none", "cli:t")  # unmapped department: no fallback channel
     assert (await call(e, tc(e, "fahsai"), "brainstorm_start", a)).error == "not_dept_channel"
 
@@ -444,7 +446,7 @@ async def test_participants_only_start_in_a_mapped_channel_respects_one_open_hud
     e = hw(db)
     await mapped(e)
     first = await e.orch.start_huddle(guild_id=GUILD, code="HR", topic="t", extras=["mali"], kind="human", by_id="1")
-    r = await call(e, tc(e, "mali"), "brainstorm_start", {"topic": "t", "participants": ["mali", "tek"]})  # calling channel = HR_CH
+    r = await call(e, tc(e, "fahsai"), "brainstorm_start", {"topic": "t", "participants": ["mali", "tek"]})  # the HR head, calling channel = HR_CH
     assert r.error == "huddle_open"
     await e.orch.cancel(first["brainstorm"])
     await e.orch.wait_idle()
