@@ -16,8 +16,7 @@ BPS = audioconv.BPS
 
 
 class Budget:
-    def __init__(self, lv="ok"): self.lv, self.rec = lv, []
-    async def level(self, a): return self.lv
+    def __init__(self): self.rec = []
     async def record(self, *a, **k): self.rec.append((a, k))
 
 
@@ -52,10 +51,10 @@ class _CM:
     def __exit__(self, *a): return False
 
 
-def go(args, seconds=10, ad=None, lv="ok", paid=True, model="google/gm", svc=None, providers=True, monkeypatch=None):
+def go(args, seconds=10, ad=None, paid=True, model="google/gm", svc=None, providers=True, monkeypatch=None):
     svc, ad = svc or Svc(), ad or Ad()
     logs = []
-    app = NS(budget=Budget(lv), config=NS(stt_model=model, gemini_paid_tier_confirmed=paid), providers={"google": ad} if providers else {},
+    app = NS(budget=Budget(), config=NS(stt_model=model, gemini_paid_tier_confirmed=paid), providers={"google": ad} if providers else {},
              log=NS(write_log=lambda *a, **k: logs.append((a, k))))
     t = NS(agent=NS(id="p1"), run_id="r1", tainted=False, urls=set(), attachments=())
     pcm = b"\0" * int(seconds * BPS)
@@ -143,7 +142,7 @@ def test_empty_text_is_no_speech():
     assert g.r.ok and "[no speech]" in g.r.content and len(g.app.budget.rec) == 1
 
 
-@pytest.mark.parametrize("kw,tok", [(dict(lv="hard"), "budget_exhausted"), (dict(paid=False), "paid_tier_not_confirmed"),
+@pytest.mark.parametrize("kw,tok", [(dict(paid=False), "paid_tier_not_confirmed"),
                                     (dict(model="anthropic/x"), "audio_unavailable"), (dict(model="garbage"), "audio_unavailable"),
                                     (dict(providers=False), "audio_unavailable")])
 def test_refusals_happen_before_the_fetch(kw, tok):

@@ -19,12 +19,6 @@ class ThreadError(Exception):
         self.code = code
 
 
-def limit_reason(row) -> str | None:
-    if row["turns_used"] >= row["turn_limit"]:
-        return "turn_limit"
-    return "token_budget" if row["tokens_used"] >= row["token_budget"] else None
-
-
 class Orchestrator:
     def __init__(self, ctx, repo: Repo | None = None, embed=default_embed):
         self.ctx, self.repo, self.embed = ctx, repo or Repo(ctx.db), embed
@@ -48,9 +42,8 @@ class Orchestrator:
         while self._jobs:
             await asyncio.gather(*list(self._jobs.values()), return_exceptions=True)
 
-    async def start(self, *, guild_id, channel_id, topic, participants, turn_limit, caller, kind, by_id,
+    async def start(self, *, guild_id, channel_id, topic, participants, caller, kind, by_id,
                     task_id=None) -> dict:
-        c = self.ctx.config
         ids = list(participants)
         if not 2 <= len(ids) <= 6 or len(set(ids)) != len(ids) or any(self.ctx.personas.get(i) is None for i in ids):
             raise ThreadError("invalid_participants")
@@ -58,22 +51,19 @@ class Orchestrator:
         owner = caller if caller in ids else ids[0]
         row = await self.repo.create_brainstorm(
             guild_id=guild_id, channel_id=channel_id, topic=topic, owner=owner, participants=ids,
-            turn_limit=turn_limit or c.brainstorm_turn_limit, token_budget=c.brainstorm_token_budget, kind=kind,
-            by_id=by_id, daily_max=c.brainstorm_agent_daily_max, tz=c.app_timezone, task_id=task_id)
-        if row is None:
-            raise ThreadError("daily_limit_reached")
+            kind=kind, by_id=by_id, task_id=task_id)
         rid = str(row["id"])
         try:
             persona = self.ctx.personas.get(owner)
             mid = await port.sink_for(channel_id, persona).send_embed(self.embed(
-                "Brainstorm", topic, [("Participants", ", ".join(ids)), ("Turns", str(row["turn_limit"]))], 0x5865F2))
+                "Brainstorm", topic, [("Participants", ", ".join(ids))], 0x5865F2))
             thread_id = await port.create_thread(channel_id, mid, f"Brainstorm {topic}"[:100])
             await self.repo.set_thread(row["id"], thread_id)
         except Exception as e:
             await self.repo.abort(row["id"], "error")
             self._log("brainstorm.aborted", "ERROR", id=rid, exc_type=type(e).__name__)
             raise ThreadError("discord_error") from None
-        self._log("brainstorm.started", id=rid, owner=owner, kind=kind, turn_limit=row["turn_limit"])
+        self._log("brainstorm.started", id=rid, owner=owner, kind=kind)
         self.spawn(rid, self._loop(row["id"], thread_id))
         return {"brainstorm": rid, "thread_id": thread_id}
 
@@ -83,13 +73,13 @@ class Orchestrator:
 
     async def _loop(self, row_id, thread_id) -> None:
         c, port, errors = self.ctx.config, self._port(), 0
-        row = await self.repo.get(row_id)
+        lg, i = getattr(self.ctx, "loopguard", None), 0
         try:
-            for i in range(row["turn_limit"]):
+            while True:  # ends only on owner_ended, cancel, 2 consecutive errors or restart (TASK-067)
+                if lg is not None:
+                    await lg.wait(thread_id)
                 row = await self.repo.get(row_id)
                 if row["status"] != "open":
-                    break
-                if row["tokens_used"] >= row["token_budget"]:
                     break
                 speaker = row["participants"][i % len(row["participants"])]
                 persona = self.ctx.personas.get(speaker)
@@ -103,8 +93,11 @@ class Orchestrator:
                 try:
                     res = await self.ctx.engine.run(req)
                     used, ok = res.usage.input_tokens + res.usage.output_tokens, res.ok
+                    if res.error == "loop_paused":  # not an error, no turn taken: back to wait() (G067-02)
+                        continue
                 except Exception:
                     used, ok = 0, False
+                i += 1
                 errors = 0 if ok else errors + 1
                 row = await self.repo.add_turn(row_id, used) or await self.repo.get(row_id)
                 if row["status"] == "summarising":  # owner called brainstorm_end
@@ -114,8 +107,6 @@ class Orchestrator:
                     self._log("brainstorm.aborted", "ERROR", id=str(row_id), reason="error")
                     return
             row = await self.repo.get(row_id)
-            if row["status"] == "open":
-                row = await self.repo.begin_summary(row_id, limit_reason(row) or "turn_limit") or row
             if row["status"] == "summarising":
                 await self.summarise(row)
         except asyncio.CancelledError:
@@ -126,17 +117,14 @@ class Orchestrator:
             self._log("brainstorm.aborted", "ERROR", id=str(row_id), exc_type=type(e).__name__)
 
     async def after_task_turn(self, thread_id, tokens) -> None:
-        """After every agent run in a task thread (turn already taken via reserve_turn): adds tokens,
-        closes with a summary at the caps."""
+        """After every agent run in a task thread (turn already taken via reserve_turn): adds tokens."""
         row = await self.repo.by_thread(thread_id)
         if row is None or row["kind"] != "task":
             return
-        row = await self.repo.add_tokens(row["id"], tokens)
-        if row and (r := limit_reason(row)) and (row := await self.repo.begin_summary(row["id"], r)):
-            await self.summarise(row)
+        await self.repo.add_tokens(row["id"], tokens)
 
     async def reserve_turn(self, thread_id) -> bool:
-        """Take one task-thread turn before a run; False when closed or at the turn cap."""
+        """Take one task-thread turn before a run; False when the thread is closed."""
         row = await self.repo.by_thread(thread_id)
         return row is not None and row["kind"] == "task" and await self.repo.reserve_turn(row["id"]) is not None
 

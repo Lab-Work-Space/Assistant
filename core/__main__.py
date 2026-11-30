@@ -86,6 +86,8 @@ async def amain(env=None, bot_factory=make_bot, install_signals=True, providers=
         if ctx is not None:
             if ctx.approvals is not None:
                 await ctx.approvals.stop()
+            if getattr(ctx, "reminders", None) is not None:
+                await ctx.reminders.stop()
             if ctx.jobs is not None:
                 await ctx.jobs.stop()
         if pool is not None:

@@ -11,11 +11,8 @@ PNG = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x0a\0\0\0\x0a" + b"0" * 10  # valid 
 
 
 class Budget:
-    def __init__(self, level="ok"):
-        self.lv, self.rec = level, []
-
-    async def level(self, aid):
-        return self.lv
+    def __init__(self):
+        self.rec = []
 
     async def record(self, *a, **k):
         self.rec.append((a, k))
@@ -32,9 +29,9 @@ class Ad:
         return self.text, NS(input_tokens=7, output_tokens=3)
 
 
-def env(ad=None, level="ok", paid=True, model="google/gm"):
+def env(ad=None, paid=True, model="google/gm"):
     cfg = NS(default_cheap_model=model, gemini_paid_tier_confirmed=paid)
-    return NS(budget=Budget(level), config=cfg, providers={"google": ad} if ad else {})
+    return NS(budget=Budget(), config=cfg, providers={"google": ad} if ad else {})
 
 
 def tctx():
@@ -64,8 +61,7 @@ async def test_paid_tier_refused_before_any_call():
     assert r.error == "paid_tier_not_confirmed" and not ad.calls
 
 
-@pytest.mark.parametrize("kw,tok", [(dict(level="stop"), "budget_exhausted"), (dict(level="fallback"), "budget_exhausted"),
-                                    (dict(model="nope/x"), "vision_unavailable"), (dict(ad=None), "vision_unavailable")])
+@pytest.mark.parametrize("kw,tok", [(dict(model="nope/x"), "vision_unavailable"), (dict(ad=None), "vision_unavailable")])
 async def test_refusals(kw, tok):
     a = dict(ad=Ad()); a.update(kw)
     r = await vision.describe(env(**a), tctx(), PNG)

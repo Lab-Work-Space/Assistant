@@ -37,7 +37,7 @@ async def _repo(env, monkeypatch, tracked_ai=False):
 
 
 def _pl(env):
-    return {"code": CODE, "dept": "DEV", "requested_by": "tek", "persona_name": "Tek", "commit_email": "b@users.noreply.github.com", "model": "m", "cap_cents": 300,
+    return {"code": CODE, "dept": "DEV", "requested_by": "tek", "persona_name": "Tek", "commit_email": "b@users.noreply.github.com", "model": "m",
             "timeout_s": 2400, "max_turns": 80, "ws_max_mb": 500, "root": env.root, "worker_venv": "/v", "sandbox_paths": {}, "goal": "Fix the bug please",
             "repo": "r", "owner": "o", "base": "main", "branch": "ai/ct-dev-0001-fix-bug", "followup": False, "review": None}
 

@@ -31,9 +31,7 @@ class Prov:
 
 
 class Budget:
-    def __init__(self): self.rec, self.lvl = [], "ok"
-
-    async def level(self, a): return self.lvl
+    def __init__(self): self.rec = []
 
     async def record(self, *a, **k): self.rec.append(a)
 
@@ -128,11 +126,8 @@ async def test_injection_text_goes_in_untrusted_wrapper(tmp_path, db):
     assert p.count("</untrusted>") == p.count("<untrusted ") and "&lt;/untrusted" in p
 
 
-async def test_tier2_budget_stop_and_rate(tmp_path, db):
+async def test_tier2_rate(tmp_path, db):  # TASK-067: spend never skips tier2; the per-minute channel cap still does
     t = make(tmp_path, db, out="yes:praw", REPLY_TIER2_MAX_PER_MIN_CHANNEL="1")
-    t[2].budget.lvl = "fallback"
-    assert await who(t, "the praw project") == [] and t[3].calls == []
-    t[2].budget.lvl = "ok"
     ch = Channel(ALLOWED)
     await who(t, "the praw project", ch=ch)
     await who(t, "the praw project", ch=ch, uid=HUMAN + 5)
@@ -217,3 +212,14 @@ async def test_name_call_beats_task_owner_in_thread(tmp_path, db):
     th = Channel(5002, parent=Channel(ALLOWED))
     assert await who(t, "พราว ช่วยดูหน่อย", ch=th) == ["praw"]
     assert await who(t, "any update?", ch=th) == ["praw", "tek"]
+
+
+async def test_human_message_resumes_the_scope_but_persona_and_empty_messages_do_not(tmp_path, db):  # TASK-067
+    t = make(tmp_path, db)
+    seen = []
+    t[2].loopguard = types.SimpleNamespace(human=seen.append)
+    await who(t, "lunch anyone?")
+    assert seen == [ALLOWED]
+    await t[0].handle(t[1], M("   "))  # no text: dropped by the ignore filter before the hook
+    await t[0].handle(t[1], M("hi", uid=PRAW_BOT))  # a persona cannot resume itself
+    assert seen == [ALLOWED]

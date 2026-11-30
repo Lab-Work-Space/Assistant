@@ -275,7 +275,7 @@ ALLOWED_BETAS: frozenset[str] = frozenset({
     "per-turn-control-2026-07-01", "mid-conversation-tool-changes-2026-07-01", "advanced-tool-use-2025-11-20",
     "effort-2025-11-24", "thinking-token-count-2026-05-13", "thinking-display-updates-2026-08-18",
 })
-MAX_BODY, MAX_TOKENS, COUNT_PER_MIN = 4 * 1024 * 1024, 128_000, 60  # model max; spend is bounded by the per-build cost cap, not this
+MAX_BODY, MAX_TOKENS, COUNT_PER_MIN = 4 * 1024 * 1024, 128_000, 60  # model max; no per-job cost cap since TASK-067
 _PATHS = ("/v1/messages", "/v1/messages/count_tokens")
 
 
@@ -407,8 +407,9 @@ class ApiForward:
         if counting:
             return await self._forward(req, raw, path, meter=False)
         async with self._lock:
-            if self.meter.cost_micro_usd >= self.cfg.cap_micro_usd:
-                return _err(429, "rate_limit_error", "build budget reached")
+            # TASK-067/G067-01: no per-job cost cap. Spend is bounded only by the job timeout and serialised proxy
+            # throughput (one in-flight call, MAX_BODY, MAX_TOKENS); max_turns does not bound direct proxy calls from Bash.
+            # The loop breaker (R3) reads this meter file while the job runs and cancels the job on a global trip.
             return await self._forward(req, raw, path, meter=True)
 
     async def _forward(self, req, raw: bytes, path: str, meter: bool) -> web.StreamResponse:

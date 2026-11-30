@@ -187,6 +187,8 @@ class Prov(FakeProv):
                 s, p = self.secret_exact, self.SECRET_PATTERN
                 for t in ("here is the key: ", s[:7], s[7:], " and ", p[:11], p[11:], " end\n"):
                     yield StreamEvent("text", text=t)
+            elif "MARKQ" in first:  # TASK-067 privacy probe: the same marked reply every turn trips the repeat breaker
+                yield StreamEvent("text", text="LOOPMARKER-9f3a41 same reply every time\n")
             elif "CODEQ" in first:
                 body = "ก่อนโค้ด " + self.THAI + self.CODE + " หลังโค้ด " + self.THAI
                 for i in range(0, len(body), 37):         # odd chunk size: cuts inside Thai clusters and fences
@@ -218,7 +220,7 @@ def build_env(tmp_path, personas=None, **over):
            "TTS_VOICE": "v", "STT_PROVIDER": "google", "STT_MODEL": "s",
            "DISCORD_GUILD_ID": str(G), "TASKS_CHANNEL_ID": str(TASKS), "ADMIN_NOTIFY_CHANNEL_ID": str(ADMIN),
            "APPROVAL_CHANNEL_ID": str(APPROVAL), "CHANNEL_ALLOWLIST": f"{ALLOWED},{CAT}", "APPROVER_ROLE_ID": str(APPROVER_ROLE),
-           "USER_MAX_RUNS_PER_HOUR": "1000", "BRAINSTORM_TURN_LIMIT": "3", "JOB_POLL_INTERVAL_S": "30"}
+           "USER_MAX_RUNS_PER_HOUR": "1000", "JOB_POLL_INTERVAL_S": "30"}
     for i, pid in enumerate(ids):
         env[f"DISCORD_BOT_TOKEN_{suffix(pid)}"] = f"tok-{pid}-{'x' * 8}{i:02d}ABCDEFGH"
         env[f"DISCORD_APP_ID_{suffix(pid)}"] = str(1000 + i)

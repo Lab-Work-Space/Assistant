@@ -26,7 +26,7 @@ NOW = "strftime('%Y-%m-%dT%H:%M:%fZ','now')"
 SPEC = {
     "name": "screen_capture",
     "description": "Owner only: request a screenshot of the bot's Mac screen. Files an HQ approval card; nothing is captured until the owner "
-                   "approves, then the image is posted here. Optional display (1 = main), describe (vision text, costs budget), reason.",
+                   "approves, then the image is posted here. Optional display (1 = main), describe (vision text, is paid), reason.",
     "parameters": {"type": "object", "additionalProperties": False, "required": [], "properties": {
         "display": {"type": "integer", "minimum": 1, "maximum": 4, "default": 1}, "describe": {"type": "boolean"},
         "question": {"type": "string", "maxLength": 500}, "reason": {"type": "string", "maxLength": 200}}},
@@ -211,7 +211,7 @@ async def _describe(app, row, persona, img, mime, scr, sink) -> None:
     """Gemini only (G065-03): one egress, no Anthropic fallback. Any failure is logged; the image is already posted."""
     code = row["code"]
     try:
-        if await app.budget.level(persona.id) not in ("ok", "warn") or not app.config.gemini_paid_tier_confirmed:
+        if not app.config.gemini_paid_tier_confirmed:
             raise ProviderError("unavailable")
         prov, mid = parse_model(app.config.default_cheap_model)
         g = app.providers.get("google")

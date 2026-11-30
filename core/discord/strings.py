@@ -22,7 +22,6 @@ _V = {
     "voice_busy": ("a voice session is already active", "มีเซสชันเสียงที่ทำงานอยู่แล้ว"),
     "consent_gap": ("recording stays off until the owner confirms consent", "ยังไม่บันทึกจนกว่าเจ้าของจะยืนยันความยินยอม"),
     "notice_failed": ("could not post the recording notice, so nothing is recorded", "โพสต์ประกาศการบันทึกไม่สำเร็จ จึงไม่บันทึก"),
-    "budget_exhausted": ("today's budget is used up", "งบวันนี้หมดแล้ว"),
     "not_allowed": ("only someone in that voice channel or an approver can do this", "ทำได้เฉพาะผู้อยู่ในช่องเสียงนั้นหรือผู้อนุมัติ"),
     "no_session": ("no active voice session", "ไม่มีเซสชันเสียงที่ทำงานอยู่"),
     "receive_failed": ("live transcription unavailable", "ถอดเสียงสดไม่พร้อมใช้งาน"),

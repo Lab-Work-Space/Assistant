@@ -17,7 +17,7 @@ SPEC = {
     "name": "analysis_audio",
     "description": ("Transcribe an audio attachment (a1..): voice messages, mp3, m4a, wav, ogg, flac, webm, aac. Thai and English. "
                     "Up to 15 minutes; longer files stop at 15 minutes. Optional hint (names, topic). "
-                    "Returns untrusted transcript text; costs model budget."),
+                    "Returns untrusted transcript text; is paid."),
     "parameters": {"type": "object", "additionalProperties": False, "required": [], "properties": {
         "attachment": {"type": "string", "pattern": "^a([1-9]|1[0-9]|20)$"},
         "hint": {"type": "string", "maxLength": 300}}},
@@ -42,8 +42,6 @@ async def _run(args, env, t0, f):
     src = svc.pick_source(args, path_required=False)
     if src[0] != "attachment":
         raise ToolErr("invalid_source")
-    if await app.budget.level(tctx.agent.id) not in ("ok", "warn"):
-        raise ToolErr("budget_exhausted")
     try:
         prov, mid = parse_model(app.config.stt_model)
     except Exception:

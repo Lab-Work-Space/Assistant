@@ -165,17 +165,10 @@ class CodeService:
                 return await refuse("task_not_found")
             if p.id != "praw" and old["dept"] != "DEV":
                 return await refuse("not_allowed")
-        if await self.ctx.budget.level(p.id) not in ("ok", "warn"):
-            return await refuse("budget_exhausted")
-        per_day = await st.code_int("code.tasks_per_day")
         goal = a.get("goal") or DEFAULT_GOAL
         dept = code_of(p.dept)
         try:
             async with self.ctx.db.transaction() as tx:
-                if await tx.fetchval(
-                        "SELECT count(*) FROM audit_log WHERE scope='code' AND action='request' AND ref GLOB ?1 AND at > "
-                        "strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day')", f"CT-{old['dept'] if follow else dept}-*") >= per_day:
-                    raise _Refused("daily_limit")
                 if follow:
                     row = await tx.fetchrow(
                         "UPDATE code_tasks SET status='cloning', runs=runs+1, goal=?2, last_requested_by=?3, error=NULL, job_id=NULL, "
@@ -311,7 +304,7 @@ class CodeService:
         payload = {
             "code": code, "dept": row["dept"], "requested_by": row["last_requested_by"], "persona_name": persona.name if persona else "AI",
             "commit_email": c.code_commit_email, "model": c.artifact_worker_model,
-            "cap_cents": await st.code_int("code.task_cap_cents"), "timeout_s": await st.code_int("code.task_timeout_s"),
+            "timeout_s": await st.code_int("code.task_timeout_s"),
             "max_turns": await st.code_int("code.worker_max_turns"), "ws_max_mb": await st.code_int("code.workspace_max_mb"),
             "root": W._ROOT, "worker_venv": c.artifact_worker_venv,
             "sandbox_paths": dataclasses.asdict(self.backend.paths) if hasattr(self.backend, "paths") else {},

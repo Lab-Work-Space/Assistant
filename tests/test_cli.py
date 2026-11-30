@@ -47,7 +47,7 @@ class FakeProv:
 def _env(tmp_path):
     (tmp_path / "k").mkdir(exist_ok=True)
     make_db_path(tmp_path)
-    return {**base_env(tmp_path), "LOG_DIR": str(tmp_path / "logs"), "BRAINSTORM_TURN_LIMIT": "1"}
+    return {**base_env(tmp_path), "LOG_DIR": str(tmp_path / "logs")}
 
 
 def test_sink_strips_control_and_masks_split_token(capsys):
@@ -144,7 +144,7 @@ async def test_fake_mode_no_keys(tmp_path, monkeypatch, capsys):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.chdir(tmp_path)
     e = _env(tmp_path)
-    env = {k: e[k] for k in ("DATABASE_PATH", "KNOWLEDGE_DIR", "VOICE_TMP_DIR", "LOG_DIR", "BRAINSTORM_TURN_LIMIT")}
+    env = {k: e[k] for k in ("DATABASE_PATH", "KNOWLEDGE_DIR", "VOICE_TMP_DIR", "LOG_DIR")}
     f = tmp_path / "s.txt"
     f.write_text("/agent praw\nhello\n/expect \\[praw\\] \\[fake\\] reply from\n/delegate anan write it\n"
                  "/expect Assignee: anan\n/wait-idle 30\nNEEDAPPROVAL x\n/approve last\n"

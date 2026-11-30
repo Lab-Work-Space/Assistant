@@ -56,16 +56,6 @@ async def test_s1212_02_queued_chunk_dropped_after_optout_and_recheck_before_req
     s.enqueue(Chunk(U1, "u1", 0, b"x" * 64000, 7))  # a chunk that slipped in: _process re-checks `allowed`
     await settle(w, s)
     assert w.stt.calls == []
-    # opt-out arrives during the budget check, right before the request
-    s2 = s
-    async def during_level():
-        w.budget.on_level = None
-        await w.mgr.optout(111111111111111111, U2, "command")
-    s2.allowed.add(U2)
-    w.budget.on_level = during_level
-    s2.enqueue(Chunk(U2, "u2", 0, b"x" * 64000, 5))
-    await settle(w, s2)
-    assert w.stt.calls == []
     await w.mgr.stop("command")
 
 

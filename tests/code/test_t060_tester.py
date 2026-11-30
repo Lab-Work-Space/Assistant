@@ -37,13 +37,12 @@ async def test_p20_concurrent_followups_exactly_one_wins(e, remote):
     assert row["runs"] == 2 and len([q for q in e.jobs.q if q[0] == "code_task"]) == 2
 
 
-async def test_p20_concurrent_new_tasks_respect_daily_limit_and_codes_unique(e, remote):
+async def test_p20_concurrent_new_tasks_have_unique_codes_and_no_daily_limit(e, remote):
     rs = await asyncio.gather(*[e.svc.request(tctx(PS["tek"]), {"repo": "app", "goal": f"Fix the login bug number {i}"}) for i in range(8)])
     await e.settle()
     ok = [r for r in rs if r.ok]
-    assert len(ok) == 5 and {r.error for r in rs if not r.ok} == {"code_refused:daily_limit"}
-    assert len({r.data["code"] for r in ok}) == 5
-    assert await e.db.fetchval("SELECT count(*) FROM audit_log WHERE scope='code' AND action='request'") == 5
+    assert len(ok) == 8 and len({r.data["code"] for r in ok}) == 8
+    assert await e.db.fetchval("SELECT count(*) FROM audit_log WHERE scope='code' AND action='request'") == 8
 
 
 async def test_p20_failed_postcheck_then_followup_recovers_on_same_pr_branch(e, remote):

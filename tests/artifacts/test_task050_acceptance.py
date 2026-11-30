@@ -196,12 +196,8 @@ def test_host_allowed_wildcard_edges(h, ok):
     assert host_allowed(h, ("*.googleapis.com",), False) is False   # artifacts can never use a wildcard
 
 
-# ---- budget and the daily cap
-async def test_budget_exhausted_refuses_and_failed_build_still_records(e):
-    e.budget.lvl = "exhausted"
-    r = await e.svc.request(tctx(PS["praw"]), {"type": "tool", "name": "demo", "purpose": "purpose of the artifact"})
-    assert r.error == "artifact_refused:budget_exhausted" and e.jobs.q == []
-    e.budget.lvl = "ok"
+# ---- usage metering (no budget gate, no daily cap since TASK-067)
+async def test_failed_build_still_records(e):
     r = await e.svc.request(tctx(PS["praw"]), {"type": "tool", "name": "demo", "purpose": "purpose of the artifact"})
     assert r.ok
     await e.svc.on_build_done({"status": "failed", "payload": e.jobs.q[-1][1], "result": {
@@ -211,15 +207,11 @@ async def test_budget_exhausted_refuses_and_failed_build_still_records(e):
     assert a[0] == "praw" and a[3].input_tokens == 100 and a[3].output_tokens == 50 and a[4] == "artifact_build"
 
 
-async def test_daily_cap_blocks_the_department_only_and_counts_failures(e):
-    await e.settings.set("artifact.builds_per_day", "2", "cli:admin")
-    for i in range(2):
+async def test_no_daily_cap_on_builds(e):
+    for i in range(6):
         assert (await e.svc.request(tctx(PS["praw"]), {"type": "skill", "name": f"s{i}", "purpose": "purpose of the artifact"})).ok
-    r = await e.svc.request(tctx(PS["praw"]), {"type": "skill", "name": "s9", "purpose": "purpose of the artifact"})
-    assert r.error == "artifact_refused:daily_limit"
-    assert len(e.jobs.q) == 2
-    await e.ctx.db.execute("UPDATE artifact_versions SET status='build_failed'")
-    assert (await e.svc.request(tctx(PS["praw"]), {"type": "skill", "name": "s9", "purpose": "purpose of the artifact"})).error == "artifact_refused:daily_limit"
+    assert len(e.jobs.q) == 6
+    assert not any("build_cap_cents" in q[1] for q in e.jobs.q)
 
 
 # ---- recovery after a crash during enabling

@@ -43,10 +43,9 @@ class Sink:
 
 
 class Budget:
-    def __init__(self, level="ok"):
-        self.lvl, self.rec = level, []
+    def __init__(self):
+        self.rec = []
 
-    async def level(self, a): return self.lvl
     async def record(self, agent_id, provider, model, usage, purpose, units=0, ref=None):
         self.rec.append((model, usage, purpose, ref))
 
@@ -237,28 +236,11 @@ def test_wrap_validation_and_perf():
 
 
 # ---- budget
-async def test_budget_stop_once_per_hour_and_fallback():
-    eng, ctx, ad, log = make([], budget=Budget("stop"))
+async def test_no_budget_limit_runs_on_persona_model():  # TASK-067: spend never stops or downgrades a run
+    eng, ctx, ad, log = make([[T("ok"), U(10**9, 10**9)]])
     s = Sink()
     r = await eng.run(req(s))
-    assert r.error == "budget_exhausted" and len(s.failed) == 1 and not ad.calls
-    s2 = Sink()
-    await eng.run(req(s2))
-    assert not s2.failed
-    eng, ctx, ad, log = make([[T("ok"), U()]], budget=Budget("fallback"))
-    await eng.run(req(Sink()))
-    assert ad.calls[0]["model"] == "cheap"
-
-
-async def test_budget_rechecked_each_round_and_stops():
-    b = Budget()
-    async def h2(ctx, a):
-        b.lvl = "stop"
-        return ToolResult(True, "x")
-    eng, ctx, ad, log = make([[C("t", {}), U()], [T("no")]], budget=b, tools=[tool("t", h2)])
-    s = Sink()
-    r = await eng.run(req(s))
-    assert r.error == "budget_exhausted" and len(ad.calls) == 1 and s.failed
+    assert r.ok and not s.failed and ad.calls[0]["model"] == "gemini-x"
 
 
 def test_noop_budget_refused_with_providers():

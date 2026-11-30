@@ -59,8 +59,6 @@ def make_classifier(ctx):
 
     async def classify(card: dict, aid: str) -> str | None:
         c = ctx.config
-        if await ctx.budget.level(GATE) in ("fallback", "stop"):
-            return None
         prov, model = parse_model(c.reply_tier2_model)
         adapter = ctx.providers.get(prov)
         if adapter is None:

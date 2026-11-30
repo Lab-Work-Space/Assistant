@@ -162,7 +162,7 @@ def fake_vision(monkeypatch, level="ok", fail=()):
     calls = []
 
     async def pre(app, tctx):
-        return ("anthropic", "m", object()) if level == "ok" else ToolResult(ok=False, error="budget_exhausted")
+        return ("anthropic", "m", object()) if level == "ok" else ToolResult(ok=False, error="vision_unavailable")
 
     async def describe(app, tctx, image, question="", deadline=None):
         calls.append((image, question))
@@ -195,7 +195,7 @@ async def test_ocr_precheck_refuses_before_any_fetch_and_skip_reasons(tmp_path, 
         async def fetch(self, *a, **k):
             raise AssertionError("fetched before precheck")
     res = await tool.run({"url": "https://example.com/a.pdf", "ocr": True}, env(NoFetch(tmp_path, data=b"")))
-    assert res.error == "budget_exhausted"
+    assert res.error == "vision_unavailable"
     calls = fake_vision(monkeypatch)
     res = await tool.run({"url": "https://example.com/a.pdf", "ocr": True},
                          env(Svc(tmp_path, data=pdf_with([(b"/Width 4 /Height 4 /Filter /JBIG2Decode", b"x" * 9)]))))

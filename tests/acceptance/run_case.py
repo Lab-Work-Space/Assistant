@@ -50,7 +50,7 @@ async def main() -> int:
                             extra.pop("SEEDJOB"))
         await p.close()
     env = {**base_env(__import__("pathlib").Path(work)), "DATABASE_PATH": os.environ["DATABASE_PATH"],
-           "LOG_DIR": os.path.join(work, "logs"), "KNOWLEDGE_DIR": k, "BRAINSTORM_TURN_LIMIT": "1",
+           "LOG_DIR": os.path.join(work, "logs"), "KNOWLEDGE_DIR": k,
            "ANTHROPIC_API_KEY": os.environ["PLANT_ANTHROPIC"], "GOOGLE_API_TOKEN": os.environ["PLANT_GOOGLE"], **extra}
     os.chdir(work)
     prov = {"google": FakeProv(), "anthropic": FakeProv()}

@@ -150,7 +150,17 @@ async def test_thread_refused_under_non_allowlisted_parent(w):
 
 async def test_brainstorm_alternates_clients_and_posts_summary(w):
     orch = w.ctx.task_service.orch
-    r = await orch.start(guild_id=G, channel_id=ALLOWED, topic="Topic", participants=["praw", "tek"], turn_limit=2,
+    orig, seen = w.ctx.engine.run, [0]
+
+    async def run(req):  # no turn cap (TASK-067): the owner ends the brainstorm after 2 turns
+        res = await orig(req)
+        if req.trigger == "brainstorm_turn":
+            seen[0] += 1
+            if seen[0] == 2:
+                await orch.end(req.thread_record_id)
+        return res
+    w.ctx.engine.run = run
+    r = await orch.start(guild_id=G, channel_id=ALLOWED, topic="Topic", participants=["praw", "tek"],
                          caller="praw", kind="human", by_id=str(HUMAN))
     await orch.wait_idle()
     th = r["thread_id"]
@@ -158,7 +168,7 @@ async def test_brainstorm_alternates_clients_and_posts_summary(w):
     assert texts(w.tek.threads[th]) == ["tek:brainstorm_turn"]
     assert texts(w.praw.threads[th]) == ["praw:brainstorm_turn", "praw:brainstorm_summary"]
     b = await w.ctx.db.fetchrow("SELECT status, close_reason FROM brainstorm_threads WHERE thread_id=?1", th)
-    assert (b["status"], b["close_reason"]) == ("closed", "turn_limit")
+    assert (b["status"], b["close_reason"]) == ("closed", "owner_ended")
 
 
 async def test_disabled_persona_routed_to_praw_with_note(w):
@@ -192,7 +202,7 @@ async def test_setup_registers_budget_group_and_task_cancel_at_boot(w):
     bots = {"praw": w.praw}
     w.praw.add_application_command = cmds.append
     app = C.setup_discord(w.ctx, bots)
-    assert [c.name for c in cmds][:4] == ["budget", "task", "approval", "setting"] and "task" in app.router._h
+    assert [c.name for c in cmds][:5] == ["budget", "loop", "task", "approval", "setting"] and "task" in app.router._h
 
 
 async def test_cancel_button_creator_or_approver_only(w):
@@ -237,13 +247,12 @@ async def _noop():
     return None
 
 
-async def test_concurrent_followups_cannot_exceed_turn_limit(w):
+async def test_concurrent_followups_all_run_and_count_turns(w):
     import asyncio
     from core.discord.threads import task_followup
     w.ctx.config = w.cfg
-    r = await delegate(w)                              # turn 1 (turn_limit from cfg)
+    r = await delegate(w)                              # turn 1
     th = THREADS[r["thread_id"]]
-    limit = w.cfg.brainstorm_turn_limit
     base = len(w.ctx.engine.reqs)
     orig = w.ctx.engine.run
 
@@ -255,9 +264,9 @@ async def test_concurrent_followups_cannot_exceed_turn_limit(w):
                                          author=types.SimpleNamespace(id=HUMAN, bot=False, display_name="h"))
     await asyncio.gather(*[task_followup(w.app, mk(i)) for i in range(40)])
     runs = [q for q in w.ctx.engine.reqs[base:] if q.trigger == "human_message"]
-    assert len(runs) == limit - 1
+    assert len(runs) == 40  # TASK-067: no cap, every follow-up runs
     b = await w.ctx.db.fetchrow("SELECT status, turns_used FROM brainstorm_threads WHERE thread_id=?1", th.id)
-    assert (b["status"], b["turns_used"]) == ("closed", limit)
+    assert (b["status"], b["turns_used"]) == ("open", 41)
 
 
 async def test_history_labels_humans_by_marker_not_persona_name(w):

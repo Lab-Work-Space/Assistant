@@ -204,7 +204,7 @@ async def test_image_paid_tier_refusal_before_any_download(tmp_path, sbx):
     ctx.config.default_cheap_model = "google/gemini-3.8-flash"
     ctx.config.gemini_paid_tier_confirmed = False
     ctx.providers = {"google": Ad()}
-    ctx.budget = NS(level=lambda p: asyncio.sleep(0, "ok"))
+    ctx.budget = NS()
 
     async def fetch(*a, **k): calls["fetch"] += 1; raise AssertionError("downloaded before the gate")
     b.fetch = fetch
@@ -212,10 +212,6 @@ async def test_image_paid_tier_refusal_before_any_download(tmp_path, sbx):
     run.t.urls.add("https://www.python.org/static/img/python-logo.png")
     r = await run("analysis_image", {"url": "https://www.python.org/static/img/python-logo.png"})
     assert (r.ok, r.error) == (False, "paid_tier_not_confirmed") and calls == {"describe": 0, "fetch": 0}
-    for lvl, tok in (("stop", "budget_exhausted"), ("fallback", "budget_exhausted")):
-        ctx.budget = NS(level=lambda p, l=lvl: asyncio.sleep(0, l))
-        assert (await run("analysis_image", {"url": "https://www.python.org/static/img/python-logo.png"})).error == tok
-    ctx.budget = NS(level=lambda p: asyncio.sleep(0, "ok"))
     ctx.providers = {}
     assert (await run("analysis_image", {"url": "https://www.python.org/static/img/python-logo.png"})).error == "vision_unavailable"
     assert (await run("analysis_image", {})).error == "invalid_source"
@@ -237,7 +233,7 @@ async def test_image_confirmed_tier_with_fake_adapter_no_spend(tmp_path, sbx):
     ctx.config.default_cheap_model = "google/gemini-3.8-flash"
     ctx.config.gemini_paid_tier_confirmed = True
     ctx.providers = {"google": Ad()}
-    ctx.budget = NS(level=lambda p: asyncio.sleep(0, "ok"), record=lambda *a, **k: asyncio.sleep(0, rec.append((a, k))))
+    ctx.budget = NS(record=lambda *a, **k: asyncio.sleep(0, rec.append((a, k))))
 
     async def fetch(tctx, rd, source, *, max_bytes, accept="*/*"):
         Path(rd.dl + "/body").write_bytes(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x0a\0\0\0\x0a" + b"0" * 100)

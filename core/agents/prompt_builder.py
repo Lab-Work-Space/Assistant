@@ -34,7 +34,7 @@ def build_system(persona: Persona, roster: list[Persona], config, req: AgentRequ
     now = now or datetime.now(ZoneInfo(config.app_timezone))
     lines = [f"{p.id} | {p.name} | {p.dept} | {p.role}" for p in roster]
     parts.append("## Runtime\nAgents (id | name | dept | role):\n" + "\n".join(lines)
-                 + f"\nNow: {now.strftime('%Y-%m-%d %H:%M')} {config.app_timezone}\nChannel: {channel_kind(req)}")
+                 + f"\nNow: {now.strftime('%Y-%m-%d %a %H:%M')} {config.app_timezone}\nChannel: {channel_kind(req)}")
     if req.system_extra:
         parts.append(req.system_extra)
     text = "\n\n".join(parts)

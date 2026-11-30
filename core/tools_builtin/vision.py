@@ -17,8 +17,6 @@ sniff = imgconv.sniff
 
 async def precheck(app, tctx: ToolContext):
     """Run before any fetch. Returns (provider, model id, adapter) or a refusing ToolResult."""
-    if await app.budget.level(tctx.agent.id) not in ("ok", "warn"):
-        return ToolResult(ok=False, error="budget_exhausted")
     try:
         prov, mid = parse_model(app.config.default_cheap_model)
     except ProviderError:

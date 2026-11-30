@@ -8,7 +8,7 @@ from core.mcp.policy import classify, load_policy
 from core.settings.service import KEYS, SettingsError
 from tests.test_settings import svc
 
-INTS = {"code.tasks_per_day": (0, 50), "code.task_cap_cents": (10, 5000), "code.task_timeout_s": (900, 3600),
+INTS = {"code.task_timeout_s": (900, 3600),
         "code.worker_max_turns": (5, 200), "code.workspace_max_mb": (50, 2000)}
 
 
@@ -32,7 +32,7 @@ async def test_seeds_and_accessors(db):
     s = svc(db)
     keys = ("code.enabled", *INTS)
     assert all(k in KEYS for k in keys)
-    assert [await s.get(k) for k in keys] == ["off", "5", "300", "2400", "80", "500"]
+    assert [await s.get(k) for k in keys] == ["off", "2400", "80", "500"]
     assert not await s.code_enabled() and await s.code_int("code.task_timeout_s") == 2400  # G060-01: seeds off
     await s.set("code.enabled", "on", "cli:test")
     assert await s.code_enabled()

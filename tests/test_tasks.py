@@ -68,8 +68,7 @@ class Engine:
 
 
 def cfg(**kw):
-    d = dict(brainstorm_turn_limit=10, brainstorm_token_budget=20000, brainstorm_turn_max_output_tokens=800,
-             brainstorm_agent_daily_max=3, tasks_channel_id=TASKS_CH, discord_guild_id=GUILD,
+    d = dict(brainstorm_turn_max_output_tokens=800, tasks_channel_id=TASKS_CH, discord_guild_id=GUILD,
              app_timezone="Asia/Bangkok", prompts_dir="prompts")
     return types.SimpleNamespace(**{**d, **kw})
 
@@ -128,7 +127,7 @@ async def test_task_delegation_runs_assignee_under_own_persona(env, pool):
     t = await pool.fetchrow("SELECT * FROM tasks WHERE thread_id=?1", tid)
     assert t["status"] == "in_progress" and t["embed_message_id"] and t["assignee_agent"] == "dev"
     b = await pool.fetchrow("SELECT * FROM brainstorm_threads WHERE thread_id=?1", tid)
-    assert b["kind"] == "task" and b["turns_used"] == 1 and b["tokens_used"] == 100 and b["turn_limit"] == 10
+    assert b["kind"] == "task" and b["turns_used"] == 1 and b["tokens_used"] == 100
 
 
 async def test_task_validation_and_discord_failure(env, pool):
@@ -158,20 +157,35 @@ async def test_task_update_only_assignee_in_thread(env, pool):
     assert e.port.edits and e.port.edits[-1][2]["fields"]["Status"] == "done"
 
 
-async def test_task_thread_stops_at_turn_limit_with_summary(pool):
-    e = make(pool, brainstorm_turn_limit=2)
+async def test_task_thread_has_no_turn_cap(pool):  # TASK-067: turns and tokens are counted, never capped
+    e = make(pool)
     r = await call(e, tctx(e), "task_create", {"assignee_agent_id": "dev", "title": "T3", **task_card()})
     await e.orch.wait_idle()
-    assert await e.orch.reserve_turn(r.data["thread_id"])
-    await e.orch.after_task_turn(r.data["thread_id"], 5)  # a human follow-up run = 2nd turn
+    for _ in range(12):
+        assert await e.orch.reserve_turn(r.data["thread_id"])
+        await e.orch.after_task_turn(r.data["thread_id"], 5)
     b = await pool.fetchrow("SELECT * FROM brainstorm_threads WHERE thread_id=?1", r.data["thread_id"])
-    assert (b["status"], b["close_reason"], b["turns_used"]) == ("closed", "turn_limit", 2)
-    assert b["summary_message_id"] and e.engine.reqs[-1].trigger == "brainstorm_summary"
+    assert (b["status"], b["turns_used"], b["tokens_used"]) == ("open", 13, 160)
 
 
-async def start_bs(e, turn_limit=4, **kw):
+def end_after(e, n):
+    """The brainstorm has no cap now: the owner ends it after n turns."""
+    orig, seen = e.engine.run, [0]
+
+    async def run(req):
+        res = await orig(req)
+        if req.trigger == "brainstorm_turn":
+            seen[0] += 1
+            if seen[0] == n:
+                await e.orch.end(req.thread_record_id)
+        return res
+    e.engine.run = run
+
+
+async def start_bs(e, turns=4, **kw):
+    end_after(e, turns)
     ctx = tctx(e, **kw)
-    r = await call(e, ctx, "brainstorm_start", {"topic": "Pricing", "participants": ["praw", "dev"], "turn_limit": turn_limit})
+    r = await call(e, ctx, "brainstorm_start", {"topic": "Pricing", "participants": ["praw", "dev"]})
     assert r.ok, r.error
     await e.orch.wait_idle()
     return await pool_row(e, r.data["thread_id"])
@@ -181,35 +195,20 @@ async def pool_row(e, tid):
     return await e.ctx.db.fetchrow("SELECT * FROM brainstorm_threads WHERE thread_id=?1", tid)
 
 
-async def test_brainstorm_stops_at_turn_limit_with_summary(pool):
-    e = make(pool)
-    b = await start_bs(e, 4)
-    assert (b["status"], b["close_reason"], b["turns_used"]) == ("closed", "turn_limit", 4)
+async def test_brainstorm_round_robin_until_owner_ends_with_summary(pool):
+    e = make(pool, tokens=900)
+    b = await start_bs(e, 14)
+    assert (b["status"], b["close_reason"], b["turns_used"], b["tokens_used"]) == ("closed", "owner_ended", 14, 14 * 900)
     assert b["summary_message_id"] and b["owner_agent"] == "praw" and b["closed_at"]
     turns = [q for q in e.engine.reqs if q.trigger == "brainstorm_turn"]
     sp = [q.agent_id for q in turns]
-    assert sp == ["praw", "dev", "praw", "dev"] and all(a != b2 for a, b2 in zip(sp, sp[1:]))  # no self-reply
+    assert sp[:4] == ["praw", "dev", "praw", "dev"] and all(a != b2 for a, b2 in zip(sp, sp[1:]))  # no self-reply
     assert e.engine.reqs[-1].trigger == "brainstorm_summary" and e.engine.reqs[-1].tools_override == ()
     assert "Brainstorm summary" in e.engine.reqs[-1].system_extra and e.engine.reqs[-1].max_output_tokens == 1024
     owner_tools, other = turns[0].tools_override, turns[1].tools_override
     assert "brainstorm_end" in owner_tools and "brainstorm_end" not in other
     assert set(other) == {"knowledge_read_index", "knowledge_read", "knowledge_search"}
     assert turns[0].max_output_tokens == 800 and turns[1].context  # history carried
-
-
-async def test_default_turn_limit_is_10(pool):
-    e = make(pool)
-    r = await call(e, tctx(e), "brainstorm_start", {"topic": "T", "participants": ["praw", "dev", "qa"]})
-    await e.orch.wait_idle()
-    b = await pool_row(e, r.data["thread_id"])
-    assert b["turn_limit"] == 10 and b["turns_used"] == 10 and b["close_reason"] == "turn_limit"
-
-
-async def test_token_budget_stops_then_summarises(pool):
-    e = make(pool, tokens=900, brainstorm_token_budget=1600)
-    b = await start_bs(e, 10)
-    assert (b["status"], b["close_reason"], b["turns_used"]) == ("closed", "token_budget", 2)
-    assert b["summary_message_id"]
 
 
 async def test_owner_ends_early(pool):
@@ -233,31 +232,12 @@ async def test_owner_ends_early(pool):
     assert (await call(e, tctx(e), "brainstorm_end", {})).error == "not_in_brainstorm"
 
 
-async def test_agent_daily_cap_3_humans_unlimited(pool):
+async def test_agent_brainstorms_not_capped_per_day(pool):
     await pool.execute("DELETE FROM brainstorm_threads")
     e = make(pool)
-    for _ in range(3):
+    for _ in range(5):
         await start_bs(e, 1, trigger="task_assigned", human=None)
-    r = await call(e, tctx(e, trigger="task_assigned", human=None), "brainstorm_start",
-                   {"topic": "T", "participants": ["praw", "dev"]})
-    assert r.error == "daily_limit_reached"
-    assert (await pool.fetchval("SELECT count(*) FROM brainstorm_threads WHERE initiated_by_kind='agent'")) == 3
-    await start_bs(e, 1)  # human initiated: not capped
-    # tasks (kind='task') do not count toward the cap
-    assert (await call(e, tctx(e, human=None, trigger="task_assigned"), "task_create",
-                       {"assignee_agent_id": "dev", "title": "x", **task_card()})).ok
-    await e.orch.wait_idle()
-
-
-async def test_daily_cap_concurrent_race(pool):
-    import asyncio
-    await pool.execute("DELETE FROM brainstorm_threads")
-    e = make(pool, brainstorm_agent_daily_max=3)
-    rs = await asyncio.gather(*[call(e, tctx(e, trigger="task_assigned", human=None), "brainstorm_start",
-                                     {"topic": "T", "participants": ["praw", "dev"], "turn_limit": 1})
-                                for _ in range(8)])
-    await e.orch.wait_idle()
-    assert sum(r.ok for r in rs) == 3 and sum(r.error == "daily_limit_reached" for r in rs) == 5
+    assert (await pool.fetchval("SELECT count(*) FROM brainstorm_threads WHERE initiated_by_kind='agent'")) == 5
 
 
 async def test_no_agent_to_agent_outside_open_brainstorm(pool):
@@ -292,27 +272,3 @@ async def test_thread_creation_failure_aborts(pool):
     assert r.error == "discord_error"
     b = await pool.fetchrow("SELECT * FROM brainstorm_threads WHERE topic='FAILTOPIC'")
     assert (b["status"], b["close_reason"]) == ("aborted", "error")
-
-
-async def test_t_db_10_repo_cap_concurrent_and_midnight_boundary(pool):
-    import asyncio
-    from datetime import datetime, timedelta
-    from zoneinfo import ZoneInfo
-
-    from core.db.sqlite import utc_text
-    from core.tasks.repo import Repo
-    repo = Repo(pool)
-    await pool.execute("DELETE FROM brainstorm_threads")
-    kw = dict(guild_id=GUILD, channel_id=5, topic="t", owner="praw", participants=["praw", "dev"], turn_limit=3,
-              token_budget=2000, kind="agent", by_id="praw", daily_max=3, tz="Asia/Bangkok")
-    rows = await asyncio.gather(*[repo.create_brainstorm(**kw) for _ in range(10)])
-    assert sum(r is not None for r in rows) == 3
-    await pool.execute("DELETE FROM brainstorm_threads")
-    mid = datetime.now(ZoneInfo("Asia/Bangkok")).replace(hour=0, minute=0, second=0, microsecond=0)
-    ins = ("INSERT INTO brainstorm_threads (kind, guild_id, parent_channel_id, topic, owner_agent, participants, turn_limit,"
-           " token_budget, initiated_by_kind, initiated_by_id, created_at) VALUES ('brainstorm',?1,5,'t','praw','[\"praw\",\"dev\"]',3,2000,'agent','praw',?2)")
-    await pool.execute(ins, GUILD, utc_text(mid - timedelta(milliseconds=1)))
-    assert await repo.create_brainstorm(**{**kw, "daily_max": 1}) is not None  # yesterday's row not counted
-    await pool.execute("DELETE FROM brainstorm_threads")
-    await pool.execute(ins, GUILD, utc_text(mid))
-    assert await repo.create_brainstorm(**{**kw, "daily_max": 1}) is None  # row at local midnight counted

@@ -18,7 +18,7 @@ _OCR_FILE = re.compile(r"^p[0-9]{1,6}\.(jpg|tif|png)$")
 SPEC = {
     "name": "analysis_pdf",
     "description": (
-        "Read the text of a PDF. Source: one of url (link sent in this chat), attachment (a1..) or workspace plus path. Untrusted text; page_start/page_end select pages. Scanned PDF: ocr=true reads up to 3 page images with the vision model (costs budget)."),
+        "Read the text of a PDF. Source: one of url (link sent in this chat), attachment (a1..) or workspace plus path. Untrusted text; page_start/page_end select pages. Scanned PDF: ocr=true reads up to 3 page images with the vision model (is paid)."),
     "parameters": {"type": "object", "additionalProperties": False, "properties": {
     "url": {"type": "string", "minLength": 8, "maxLength": 2048},
     "attachment": {"type": "string", "pattern": "^a([1-9]|1[0-9]|20)$"},
@@ -59,7 +59,7 @@ async def run(args: dict, env) -> ToolResult:
     if not text.strip():
         return ToolResult(ok=True, content=wrap_untrusted(f"pages_total: {out['pages_total']}\nno text layer (scanned PDF?)\n"
                                                    "call again with ocr=true to read page images with the vision model "
-                                                   "(costs budget, up to 3 pages per call)", "file_text"))
+                                                   "(is paid, up to 3 pages per call)", "file_text"))
     head = f"pages: {out['page_from']}-{out['last_page']} of {out['pages_total']}"
     if out.get("title"):
         head += f"\ntitle: {out['title']}"
@@ -97,7 +97,7 @@ def _ocr_rows(out: dict, a: int, b) -> list[dict]:
 
 
 async def _ocr(svc, env, kind, v, a, b) -> ToolResult:
-    """Scanned pages: the child extracts at most OCR_PAGES page images to R/work; each goes through vision.describe (own budget check)."""
+    """Scanned pages: the child extracts at most OCR_PAGES page images to R/work; each goes through vision.describe (own provider check)."""
     tctx, t0 = env.tctx, time.monotonic()
     pre = await vision.precheck(env.app, tctx)  # before any fetch
     if isinstance(pre, ToolResult):

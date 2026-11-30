@@ -1,12 +1,11 @@
 import types
 from datetime import datetime
 from zoneinfo import ZoneInfo
-from decimal import Decimal
 
 import discord
 import pytest
 
-from core.budget import repo
+from core.budget import loop as L
 from core.budget.guard import Guard
 from core.config import Config
 from core.discord import notifier as N, strings
@@ -47,67 +46,114 @@ def inter(uid=HUMAN, typ=CMD, guild=G):
 def world(db, tmp_path, policy=None):
     cfg = Config.load({**base_env(tmp_path), "DISCORD_GUILD_ID": str(G), "ADMIN_NOTIFY_CHANNEL_ID": str(ADMIN)})
     admin, cmds = Channel(ADMIN), []
-    intake = types.SimpleNamespace(get_channel=lambda i: None, add_application_command=cmds.append)
+    scope = Channel(777)
+    intake = types.SimpleNamespace(get_channel=lambda i: scope if i == 777 else None, add_application_command=cmds.append)
     log = FakeLog()
     ps = types.SimpleNamespace(get=lambda a: persona(a) if a == "praw" else None, all=lambda: [persona()])
     ctx = types.SimpleNamespace(config=cfg, log=log, db=db, personas=ps, approver_policy=policy or Policy(),
                                 providers={})
     ctx.budget = Guard(ctx)
+    ctx.loopguard = L.LoopGuard(ctx)
+    ctx.settings = types.SimpleNamespace(_int=None)
     app = types.SimpleNamespace(ctx=ctx, cfg=cfg, log=log, intake=intake, system_channel=admin,
                                 gate=types.SimpleNamespace(approver_role_id=APPROVER_ROLE))
+    app.scope = scope
     N.register_budget(app)
     return app, admin, cmds
 
 
-async def test_view_lists_spend_and_limits(db, tmp_path):
+async def test_view_lists_spend_only(db, tmp_path):
     app, _, _ = world(db, tmp_path)
     await app.ctx.budget.record("praw", "google", "m", Usage(), "image", units=1)
     i = inter(uid=HUMAN + 5)  # anyone may view
     await N.budget_view(app, i)
     text, eph = i.response.said[0]
-    assert eph and "praw: $" in text and "/ $2.00" in text and "_gate" in text and "resets" in text
+    assert eph and "praw: $0.07 today" in text and "_gate: $0.00 today" in text and "resets" in text
+    assert "%" not in text and "/ $" not in text
+    assert not hasattr(N, "budget_set")
 
 
-async def test_set_by_approver_and_non_approver(db, tmp_path):
-    app, _, _ = world(db, tmp_path)
-    bad = inter(uid=HUMAN + 1)
-    await N.budget_set(app, bad, "praw", "5")
-    assert bad.response.said[0][0] == N.NOT_APPROVER and await repo.limit(db, "praw") is None  # no row
+async def test_groups_registered_and_loop_notifier_attached(db, tmp_path):
+    app, _, cmds = world(db, tmp_path)
+    assert sorted(c.name for c in cmds) == ["budget", "loop"] and app.ctx.loopguard.notifier is not None
+    assert [c.name for c in next(c for c in cmds if c.name == "budget").subcommands] == ["view"]
+    assert sorted(c.name for c in next(c for c in cmds if c.name == "loop").subcommands) == ["resume", "status"]
+
+
+async def test_loop_status_and_resume_approver_only(db, tmp_path):
+    app, admin, _ = world(db, tmp_path)
+    lg = app.ctx.loopguard
+    lg.global_rule = "spend"
+    for fn in (N.loop_status, N.loop_resume):
+        bad = inter(uid=HUMAN + 1)
+        await fn(app, bad)
+        assert bad.response.said[0][0] == N.NOT_APPROVER and "spend" not in bad.response.said[0][0]
+    assert lg.global_rule == "spend"  # non-approver changed nothing
     ok = inter()
-    await N.budget_set(app, ok, "praw", "5")
-    assert await repo.limit(db, "praw") == 5_000_000
-    for a, v in (("nope", "5"), ("praw", "NaN"), ("praw", "abc"), ("praw", "5000")):
-        i = inter()
-        await N.budget_set(app, i, a, v)
-        assert await repo.limit(db, "praw") == 5_000_000 and i.response.said
+    await N.loop_status(app, ok)
+    assert "Global pause: spend" in ok.response.said[0][0] and "Spend, last 10 min: $" in ok.response.said[0][0]
+    ok = inter()
+    await N.loop_resume(app, ok)
+    assert ok.response.said[0][0].startswith("Resumed.") and lg.global_rule is None
+    assert await db.fetchval("SELECT actor FROM audit_log WHERE scope='setting' AND ref='loop.resume'") == f"discord:{HUMAN}"
 
 
-async def test_set_refused_on_bad_origin(db, tmp_path):
+async def test_loop_commands_refused_on_bad_origin_or_cli_policy(db, tmp_path):
     app, _, _ = world(db, tmp_path)
+    app.ctx.loopguard.global_rule = "spend"
     for i in (inter(typ=discord.InteractionType.component), inter(guild=7), inter(guild=None)):
-        await N.budget_set(app, i, "praw", "5")
+        await N.loop_resume(app, i)
         assert i.response.said[0][0] == strings.NOT_ALLOWED
-    assert await repo.limit(db, "praw") is None
     cli = world(db, tmp_path, policy=types.SimpleNamespace(surface="cli", is_approver=Policy().is_approver))[0]
-    await N.budget_set(cli, inter(), "praw", "5")
-    assert await repo.limit(db, "praw") is None
+    cli.ctx.loopguard.global_rule = "spend"
+    await N.loop_resume(cli, inter())
+    assert cli.ctx.loopguard.global_rule == "spend" and app.ctx.loopguard.global_rule == "spend"
 
 
-async def test_notifier_once_per_level_role_only(db, tmp_path):
-    app, admin, cmds = world(db, tmp_path)
-    assert len(cmds) == 1 and cmds[0].name == "budget" and app.ctx.budget.notifier is not None
-    await app.ctx.budget.set_limit("praw", Decimal("1"), N.Actor("discord", str(HUMAN)))
-    await repo.insert_usage(db, "praw", today(), "g", "m", "chat", 0, 0, 0, 850_000, None)
-    for _ in range(3):
-        assert await app.ctx.budget.level("praw") == "warn"
-    assert len(admin.sent) == 1
-    m = admin.sent[0]
-    assert m.content.startswith(f"<@&{APPROVER_ROLE}>") and "80%" in m.content
-    am = m.mentions
+async def test_loop_policy_error_is_refusal(db, tmp_path):
+    app, _, _ = world(db, tmp_path)
+
+    async def boom(a):
+        raise RuntimeError
+    app.ctx.approver_policy.is_approver = boom
+    app.ctx.loopguard.global_rule = "spend"
+    i = inter()
+    await N.loop_resume(app, i)
+    assert i.response.said[0][0] == N.NOT_APPROVER and app.ctx.loopguard.global_rule == "spend"
+
+
+async def test_notices_constant_text_and_mentions(db, tmp_path):
+    app, admin, _ = world(db, tmp_path)
+    notify = app.ctx.loopguard.notifier
+    await notify(777, "repeat")
+    sc, ad = app.scope.sent[0], admin.sent[0]
+    assert sc.content == N.SCOPE_NOTICE.format(rule="repeat") and "Post a text message" in sc.content
+    assert sc.mentions.roles is False and sc.mentions.users is False and sc.mentions.everyone is False  # AllowedMentions.none()
+    assert ad.content == f"<@&{APPROVER_ROLE}> loop breaker: repeat in <#777>"
+    am = ad.mentions
     assert [r.id for r in am.roles] == [APPROVER_ROLE] and am.users is False and am.everyone is False
-    await repo.insert_usage(db, "praw", today(), "g", "m", "chat", 0, 0, 0, 400_000, None)
-    assert await app.ctx.budget.level("praw") == "stop"
-    assert len(admin.sent) == 2 and "120%" in admin.sent[1].content
+    await notify(None, "spend")  # global: admin only
+    assert len(app.scope.sent) == 1 and admin.sent[1].content.endswith("loop breaker: spend in process-wide")
+
+
+async def test_unknown_rule_raises_and_posts_nothing(db, tmp_path):
+    app, admin, _ = world(db, tmp_path)
+    for rule in ("<@&1> evil", "nope", ""):
+        with pytest.raises(RuntimeError, match="notify_unavailable"):
+            await app.ctx.loopguard.notifier(777, rule)
+    assert not admin.sent and not app.scope.sent
+
+
+async def test_scope_notice_failure_still_notifies_admin(db, tmp_path):
+    app, admin, _ = world(db, tmp_path)
+    app.intake.get_channel = lambda i: None
+
+    async def fetch(i):
+        raise RuntimeError("gone")
+    app.intake.fetch_channel = fetch
+    with pytest.raises(RuntimeError, match="gone"):
+        await app.ctx.loopguard.notifier(777, "human_gap")
+    assert len(admin.sent) == 1
 
 
 def test_scan_alert(tmp_path):
@@ -131,5 +177,5 @@ async def test_a7_notifier_unavailable_without_system(db, tmp_path):
     app, admin, _ = world(db, tmp_path)
     app.system_channel = None                      # D4: never a Praw fallback
     with pytest.raises(RuntimeError, match="notify_unavailable"):
-        await app.ctx.budget.notifier("praw", "warn80", 1, 2)
+        await app.ctx.loopguard.notifier(None, "spend")
     assert not admin.sent

@@ -4,7 +4,7 @@ Config.load never writes os.environ (RC-3). EMP_CLI_DEV is never a Config field 
 """
 import os
 import re
-from decimal import Decimal, InvalidOperation
+from decimal import InvalidOperation
 from pathlib import Path
 from typing import Mapping
 
@@ -22,7 +22,7 @@ _OPT = None      # optional, default None
 _SPEC: dict[str, tuple[type, object]] = {
     "DISCORD_BOT_TOKEN": (str, _OPT), "DATABASE_PATH": (str, _REQ),
     "ANTHROPIC_API_KEY": (str, _OPT), "GOOGLE_API_TOKEN": (str, _OPT), "GOOGLE_STT_API_KEY": (str, _OPT),
-    "ARTIFACT_WORKER_ANTHROPIC_KEY": (str, _OPT), "ARTIFACT_WORKER_MODEL": (str, "claude-opus-5-5"),  # bare Anthropic id in budget prices; build spend capped by artifact.build_cap_cents
+    "ARTIFACT_WORKER_ANTHROPIC_KEY": (str, _OPT), "ARTIFACT_WORKER_MODEL": (str, "claude-opus-5-5"),  # bare Anthropic id in budget prices
     "CODE_COMMIT_EMAIL": (str, _OPT),  # not a secret; empty -> code_refused:not_configured
     "ARTIFACT_WORKER_VENV": (str, str(PROJECT_ROOT / ".venv-artifact-worker")),
     "DISCORD_GUILD_ID": (int, _REQ), "APPROVAL_CHANNEL_ID": (int, _REQ),
@@ -38,15 +38,13 @@ _SPEC: dict[str, tuple[type, object]] = {
     "STREAM_EDIT_INTERVAL_S": (float, 1.0), "STREAM_MAX_MESSAGES": (int, 6), "STREAM_MODE": (str, "typing"),
     "AGENT_MAX_TOOL_ROUNDS": (int, 8), "AGENT_MAX_OUTPUT_TOKENS": (int, 2048), "AGENT_MAX_CONCURRENCY": (int, 4),
     "AGENT_RUN_TIMEOUT_S": (float, 180), "PROVIDER_IDLE_TIMEOUT_S": (float, 30),
-    "BRAINSTORM_TURN_LIMIT": (int, 10), "BRAINSTORM_TOKEN_BUDGET": (int, 20000),
-    "BRAINSTORM_TURN_MAX_OUTPUT_TOKENS": (int, 800), "BRAINSTORM_AGENT_DAILY_MAX": (int, 10),
+    "BRAINSTORM_TURN_MAX_OUTPUT_TOKENS": (int, 800),
     "JOB_MAX_CONCURRENCY": (int, 2), "JOB_DEFAULT_TIMEOUT_S": (int, 300), "JOB_OUTPUT_CAP_BYTES": (int, 1048576),
     "JOB_POLL_INTERVAL_S": (float, 2), "JOB_MEMORY_LIMIT_MB": (int, 1024), "JOBS_ENABLE_SELFTEST": (bool, False),
     "VOICE_TMP_DIR": (str, "/tmp/employee-voice"), "VOICE_NOTICE_DELAY_S": (int, 10), "VOICE_CHUNK_S": (int, 30),
     "VOICE_ENABLED": (bool, False), "GEMINI_PAID_TIER_CONFIRMED": (bool, False), "VOICE_LIVE_CAPTURE": (bool, False), "VOICE_SILENCE_FLUSH_MS": (int, 1500),
     "VOICE_MIN_SEGMENT_MS": (int, 500), "VOICE_MAX_PENDING_CHUNKS": (int, 6),
     "VOICE_MAX_SESSION_MIN": (int, 120), "TTS_MAX_CHARS": (int, 1000), "APPROVAL_TTL_H": (int, 24),
-    "BUDGET_DEFAULT_DAILY_USD": (Decimal, "2.00"), "BUDGET_GATE_DAILY_USD": (Decimal, "0.50"),
     "DM_MAX_PER_HOUR_PER_AGENT": (int, 20), "PULL_MAX_PER_TARGET": (int, 3),
     "KNOWLEDGE_MEETINGS_RETENTION_DAYS": (int, 90), "TASKS_RETENTION_DAYS": (int, 180),
     "CHANNEL_ALLOWLIST": (str, ""), "ROLLOUT_MODE": (str, "coexist"), "PERSONA_NAME_SUFFIX": (str, ""),
@@ -204,14 +202,11 @@ def _check_bounds(c) -> None:
             raise ConfigError(code)
     need(c.stream_edit_interval_s >= 1.0, "bounds:STREAM_EDIT_INTERVAL_S")
     need(c.stream_mode in ("typing", "edit"), "bounds:STREAM_MODE")
-    need(1 <= c.brainstorm_turn_limit <= 50, "bounds:BRAINSTORM_TURN_LIMIT")
-    need(c.brainstorm_token_budget >= 2 * c.brainstorm_turn_max_output_tokens, "bounds:BRAINSTORM_TOKEN_BUDGET")
     need(1 <= c.job_default_timeout_s <= 3600, "bounds:JOB_DEFAULT_TIMEOUT_S")
     need(c.reply_tier2_timeout_s < 10, "bounds:REPLY_TIER2_TIMEOUT_S")
     need(c.provider_idle_timeout_s < c.agent_run_timeout_s, "bounds:PROVIDER_IDLE_TIMEOUT_S")
     need(30 <= c.reply_active_window_s <= 3600, "bounds:REPLY_ACTIVE_WINDOW_S")
     need(c.stream_max_messages * 1900 >= c.agent_max_output_tokens, "bounds:STREAM_MAX_MESSAGES")
-    need(c.budget_default_daily_usd > 0 and c.budget_gate_daily_usd > 0, "bounds:BUDGET")
     need(1 <= c.knowledge_meetings_retention_days <= 3650, "bounds:KNOWLEDGE_MEETINGS_RETENTION_DAYS")
     need(1 <= c.tasks_retention_days <= 3650, "bounds:TASKS_RETENTION_DAYS")
     need(5 <= c.voice_chunk_s <= 55, "bounds:VOICE_CHUNK_S")

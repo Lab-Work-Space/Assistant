@@ -132,8 +132,8 @@ async def task_followup(app, message) -> bool:
     if persona is None or any(u.id != own for u in getattr(message, "mentions", ())):
         return False
     async with _LOCKS.setdefault(ch.id, asyncio.Lock()):  # shortcut: one lock per thread kept for process life; evict on close if threads get numerous
-        if await repo.reserve_turn(row["id"]) is None:  # G2B1-01: atomic cap check BEFORE the run
-            app.log.write_log("tasks", "task.followup_limit", "INFO", thread=ch.id)
+        if await repo.reserve_turn(row["id"]) is None:  # G2B1-01: atomic open check BEFORE the run
+            app.log.write_log("tasks", "task.followup_closed", "INFO", thread=ch.id)
             return True
         used = 0
         try:

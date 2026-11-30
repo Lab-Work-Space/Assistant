@@ -12,49 +12,50 @@ referenced_plan: "docs/plans/2026-11-23-phase1-plan.md"
 
 ## Contents
 
-- 1. Before you start — L63
-- 2. Secrets (environment only) — L69
-- 3. Process-only flag (CLI dev mode) — L81
-- 4. Required configuration (spec §5.7) — L94
-- 4.1 Runtime settings (TASK-031) — L123
-- 4.2 Reply streaming (STREAM_MODE) — L144
-- 5. Retention settings (spec §10.0) — L147
-- 6. Startup checks you will hit — L154
-  - 6.1 Live-test fixes you may hit (TASK-033 era) — L165
-- 7. Local run (CLI) — L168
-- 8. Native VPS deploy (spec §11.11, §11.18) — L184
-  - 8.1 Accounts (owner checklist, spec §11.18.2) — L188
-  - 8.2 Deploy or upgrade — L210
-  - 8.3 Editing the env file — L225
-  - 8.4 Weekly dependency scan (dev account) — L241
-  - 8.5 Restore a backup (spec §11.18.3) — L253
-  - 8.6 Restore the knowledge directory (spec §11.19.9) — L271
-  - 8.7 Restoring a Hostinger backup (spec §11.19.10) — L287
-- 9. Checks for a new environment — L297
-- 10. Company tools (Phase 2A, MCP) — L303
-  - 10.1 Install the pinned servers — L307
-  - 10.2 Env names (names only) — L321
-  - 10.3 Least privilege per service — L334
-  - 10.4 Google login (one time) — L341
-  - 10.5 Fill tool hashes into policy.toml — L352
-  - 10.6 Department scopes (`mcp/access.toml`, OWN-05) — L363
-  - 10.7 Status and kill switch — L372
-  - 10.8 Rate limits — L377
-- 11. Self-built artifacts (Phase 2B, v0.5.0) — L390
-  - 11.1 Install the worker — L394
-  - 11.2 Env names (names only) — L407
-  - 11.3 Settings and cost cap — L418
-  - 11.4 Approve and manage artifacts — L431
-  - 11.5 Known limits — L441
-- 12. Code tasks (Phase 3) — L447
-  - 12.1 Pre-enable checklist — L451
-  - 12.2 Env names (names only) — L475
-  - 12.3 Settings and limits — L486
-  - 12.4 Usage: who starts a task, the pull request and merge — L501
-  - 12.5 Turn it off — L514
-  - 12.6 Accepted residuals — L520
-- 13. Round 2-3 tools (Phase 3B) — L533
-- 14. Related documents — L556
+- 1. Before you start — L64
+- 2. Secrets (environment only) — L70
+- 3. Process-only flag (CLI dev mode) — L82
+- 4. Required configuration (spec §5.7) — L95
+- 4.1 Runtime settings (TASK-031) — L124
+- 4.2 Reply streaming (STREAM_MODE) — L145
+- 5. Retention settings (spec §10.0) — L148
+- 6. Startup checks you will hit — L155
+  - 6.1 Live-test fixes you may hit (TASK-033 era) — L166
+- 7. Local run (CLI) — L169
+- 8. Native VPS deploy (spec §11.11, §11.18) — L185
+  - 8.1 Accounts (owner checklist, spec §11.18.2) — L189
+  - 8.2 Deploy or upgrade — L211
+  - 8.3 Editing the env file — L226
+  - 8.4 Weekly dependency scan (dev account) — L242
+  - 8.5 Restore a backup (spec §11.18.3) — L254
+  - 8.6 Restore the knowledge directory (spec §11.19.9) — L272
+  - 8.7 Restoring a Hostinger backup (spec §11.19.10) — L288
+- 9. Checks for a new environment — L298
+- 10. Company tools (Phase 2A, MCP) — L304
+  - 10.1 Install the pinned servers — L308
+  - 10.2 Env names (names only) — L322
+  - 10.3 Least privilege per service — L335
+  - 10.4 Google login (one time) — L342
+  - 10.5 Fill tool hashes into policy.toml — L353
+  - 10.6 Department scopes (`mcp/access.toml`, OWN-05) — L364
+  - 10.7 Status and kill switch — L373
+  - 10.8 Rate limits — L378
+- 11. Self-built artifacts (Phase 2B, v0.5.0) — L391
+  - 11.1 Install the worker — L395
+  - 11.2 Env names (names only) — L408
+  - 11.3 Settings and cost cap — L419
+  - 11.4 Approve and manage artifacts — L432
+  - 11.5 Known limits — L442
+- 12. Code tasks (Phase 3) — L448
+  - 12.1 Pre-enable checklist — L452
+  - 12.2 Env names (names only) — L476
+  - 12.3 Settings and limits — L487
+  - 12.4 Usage: who starts a task, the pull request and merge — L502
+  - 12.5 Turn it off — L515
+  - 12.6 Accepted residuals — L521
+- 13. Round 2-3 tools (Phase 3B) — L534
+  - 13.y Reminders and appointments (TASK-066) — L557
+- 14. Related documents — L573
 
 > Status (v0.2.0 release candidate): the owner pivoted to SQLite and a native systemd service on the Hostinger VPS (spec §11, `docs/specs/2026-11-23-phase1-spec-s11-sqlite-vps.md`). There is no Docker, Compose or Postgres. Deploy files live in `deploy/`. The Discord layer (one client per persona, System log bot, approvals routing) is built in code. It is not live on the VPS; the service is enabled only at B1-ENABLE.
 
@@ -552,6 +553,22 @@ scripts/tools-install.sh   # idempotent; PYTHON=/path/to/python3.11+ to choose o
 - Grant Screen Recording (System Settings > Privacy & Security > Screen & System Audio Recording) to the app that launches the bot: Terminal or iTerm for `scripts/dev-discord.sh`, the python binary under launchd. That grant covers every process that app starts; a dedicated launcher app is better. Revoke it in the same pane.
 - A capture denied by TCC may return the wallpaper and menu bar, not a black image, so the blank check (`len(png) * 50 < w * h`) is not a denial detector until probe P-SC2 calibrates it.
 - A request is refused when the run is tainted, in a DM, or in a channel outside the allowlist. Anything on screen is posted unmasked; the owner approves the act, not the content. Enable `tools.screen.enabled` last (after probes P-SC1 and P-SC2).
+
+### 13.y Reminders and appointments (TASK-066)
+
+Spec: `docs/specs/2026-11-30-reminders-spec.md`. Gate 1: `docs/security/2026-11-30-gate1-task066.md`. A reminder only posts a message at its time; no model runs at delivery. Any persona can set one through the `reminder` tool (natural language), and `/remind list` and `/remind cancel code:RM-n` work in the guild.
+
+| Setting | Seed | Meaning |
+| :--- | :--- | :--- |
+| `reminders.enabled` | `off` | Master kill switch. Off: the tool is not offered and the scheduler delivers nothing (rows stay `active`; rows more than 24 h late become missed or are skipped when it is turned on again). |
+| `reminders.task_due` | `on` | Task due notes (09:00-20:59 Asia/Bangkok, once per task per day). Effective only while `reminders.enabled` is `on`. |
+| `reminders.digest_channel` | `none` | Channel for the 08:00-11:59 digest. Text is listed only for reminders set in that exact channel; other channels and threads are counted, DMs are never listed. Not `hq`, not the approval, settings or admin channel. |
+
+- Enable order (after Gate 2): `/setting set reminders.enabled on`. Then set `reminders.digest_channel` when you pick a channel.
+- There are no per-person or per-day caps (owner decision 2026-11-30). Sign-off needed at enable: R-R1 (ping harassment: a member can create many recurring reminders that ping up to 5 members their message mentioned; those members cannot cancel them) and R-R6 (a run that is tainted makes at most one reminder and cannot mention anyone).
+- Remedies for R-R1: an approver runs `/remind cancel code:RM-n` with the code shown in each post (the owner then gets one DM), or `/setting set reminders.enabled off` stops all delivery.
+- In a channel where another human spoke recently the run is tainted, so a reminder with mentions is refused; ask again in a quiet context or set a self-only reminder. A link in the reminder text must be one the human wrote in their own message (a private or local address is refused).
+- Delivery is at-least-once: a crash or a timeout after Discord accepted the post can send it once more. Rows closed for more than 90 days and marks older than 35 days are purged daily.
 
 ## 14. Related documents
 

@@ -3,10 +3,11 @@ Logs ids, lengths and codes only; never message text, tool arguments or exceptio
 import asyncio
 import json
 import math
-import time
+import re
 import uuid
 
 from core.agents import messages as strings
+from core.budget.loop import AGENT_TRIGGERS
 from core.agents.prompt_builder import PromptError, build_system
 from core.agents.untrusted import _TOOL, wrap_tool_result, wrap_untrusted
 from core.functions.logs.masking import mask_secrets
@@ -25,7 +26,9 @@ UNTAINTED = frozenset({"respond", "task_update", "calc"})  # G2T061-04: memory r
 UNTAINTED_PREFIX = ("approval_", "brainstorm_")
 
 
-def untainted(name: str) -> bool:
+def untainted(name: str, args: dict | None = None) -> bool:
+    if name == "reminder":  # G066-01a: create and cancel results are code-built; list returns stored user text, so it taints
+        return isinstance(args, dict) and args.get("action") in ("create", "cancel")
     return name in UNTAINTED or name.startswith(UNTAINTED_PREFIX)
 
 
@@ -62,7 +65,7 @@ class Engine:
     def __init__(self, ctx: AppContext):
         self.ctx = ctx
         self._sem = asyncio.Semaphore(ctx.config.agent_max_concurrency)
-        self._stop_notice: dict[int, float] = {}
+        self._warned_lg = False
 
     def _log(self, event: str, level: str = "INFO", **f) -> None:
         self.ctx.log.write_log("agents", event, level, **f)
@@ -78,17 +81,18 @@ class Engine:
             return await self._run(req, persona, _CountingSink(sink), run_id)
 
     async def _run(self, req, persona, sink, run_id) -> AgentResult:
-        c, budget = self.ctx.config, self.ctx.budget
+        c = self.ctx.config
         res = AgentResult(True, "", [], Usage(), [], run_id)
-        level = await budget.level(persona.id)
-        if level == "stop":
-            now = time.monotonic()
-            if now - self._stop_notice.get(req.channel_id, -3601) > 3600:
-                self._stop_notice[req.channel_id] = now
-                await sink.fail(strings.BUDGET_STOP)
-            res.ok, res.error = False, "budget_exhausted"
+        model = persona.model
+        lg = self.ctx.loopguard
+        agent_turn = req.trigger in AGENT_TRIGGERS
+        if lg is None and agent_turn and not self._warned_lg:
+            self._warned_lg = True
+            self._log("loop.unavailable", "WARNING")
+        if lg is not None and agent_turn and lg.blocked(req.thread_id or req.channel_id):
+            res.ok, res.error = False, "loop_paused"
+            self._log("loop.blocked", agent=persona.id, scope=req.thread_id or req.channel_id, trigger=req.trigger)
             return res
-        model = persona.cheap_model if level == "fallback" else persona.model
         await sink.start()
         overlay = ""
         if self.ctx.growth is not None and req.trigger != "approval_review":
@@ -111,6 +115,8 @@ class Engine:
                            attachments=req.attachments, previews=req.preview_refs, tainted=req.start_tainted or bool(req.link_previews))
         # G061-04 / G2T061-01: human-authored text only. Other triggers carry persona or MCP text (approval title, task, replay output)
         tctx.urls = urls_in(req.text, *req.human_context) if req.trigger == "human_message" else set()
+        tctx.mention_ids = (frozenset(int(x) for x in re.findall(r"<@!?([0-9]{17,20})>", req.text))
+                            if req.trigger == "human_message" else frozenset())  # TASK-066: the human's own text only
         src = _SOURCE.get(req.trigger, "chat")
         body = [wrap_untrusted(t, "chat", author_name=n) for n, t in req.context]
         text = req.text
@@ -134,16 +140,13 @@ class Engine:
         if req.tools_override is None and self.ctx.tools_builtin:  # TASK-061: analysis_* / cmd
             allowed += await self.ctx.tools_builtin.initial(persona, req.text)
             tctx.offered = allowed
+        if req.tools_override is None and getattr(self.ctx, "reminders", None):  # TASK-066: reminder
+            allowed += await self.ctx.reminders.initial(persona, req.text)
+            tctx.offered = allowed
         model_chars = 0
         try:
             async with asyncio.timeout(c.agent_run_timeout_s):
                 for rnd in range(c.agent_max_tool_rounds):
-                    if rnd:
-                        level = await budget.level(persona.id)
-                        if level == "stop":
-                            raise _Stop()
-                        if level == "fallback":
-                            model = persona.cheap_model
                     calls, text = await self._provider_round(req, persona, model, system, msgs, allowed, sink,
                                                              res, run_id, rnd)
                     model_chars += len(text)
@@ -154,7 +157,7 @@ class Engine:
                     for call in calls:
                         r = await self.ctx.tools.invoke(tctx, call, allowed)
                         res.tool_calls.append(call.name)
-                        if not untainted(call.name):
+                        if not untainted(call.name, call.arguments):
                             tctx.tainted = True
                         raw = r.content if r.ok else "\n".join(x for x in (r.error, r.content) if x)
                         name = call.name if _TOOL.fullmatch(call.name) else "invalid"
@@ -162,18 +165,13 @@ class Engine:
                                                 tool_call_id=call.id, name=name))
                 else:
                     res.ok, res.error = False, "max_tool_rounds"
-                    text = ""
-                    if await budget.level(persona.id) != "stop":  # one last round without tools: the user still gets an answer
-                        _, text = await self._provider_round(req, persona, model, system, msgs, [], sink, res, run_id,
-                                                             c.agent_max_tool_rounds)
-                        model_chars += len(text)
-                        res.text += text
-                    if not text.strip():  # model returned nothing (or budget stop): never leave the user without a reply
+                    # one last round without tools: the user still gets an answer
+                    _, text = await self._provider_round(req, persona, model, system, msgs, [], sink, res, run_id,
+                                                         c.agent_max_tool_rounds)
+                    model_chars += len(text)
+                    res.text += text
+                    if not text.strip():  # model returned nothing: never leave the user without a reply
                         await sink.write(strings.MAX_ROUNDS)
-        except _Stop:
-            await sink.fail(strings.BUDGET_STOP)
-            res.ok, res.error = False, "budget_exhausted"
-            return res
         except TimeoutError:
             res.ok, res.error = False, "run_timeout"
         except ProviderError as e:
@@ -192,6 +190,11 @@ class Engine:
                       msgs=len(res.message_ids))
         self._log("agent.run_done", agent=persona.id, run=run_id, ok=res.ok, error=res.error,
                   input_tokens=res.usage.input_tokens, output_tokens=res.usage.output_tokens)
+        if lg is not None and agent_turn:
+            try:
+                await lg.after_turn(req, res.text)
+            except Exception as e:  # the breaker must never fail a finished run
+                self._log("loop.check_failed", "ERROR", agent=persona.id, run=run_id, error=type(e).__name__)
         return res
 
     async def _provider_round(self, req, persona, model, system, msgs, allowed, sink, res, run_id, rnd):
@@ -236,7 +239,3 @@ class Engine:
             if aclose:
                 await aclose()
         return calls, text
-
-
-class _Stop(Exception):
-    pass

@@ -135,18 +135,6 @@ async def test_praw_disconnected_stops(w):
     assert w.mgr.session is None
 
 
-async def test_budget_stop_midmeeting(w):
-    s = await started(w)
-    w.budget.levels["praw"] = "stop"
-    speak(w.vc.sink, U1, 30)
-    await s.tick()
-    await settle(w, s)
-    await idle(w)
-    assert w.stt.calls == [] and not w.vc.recording
-    pending = await w.db.fetchval("SELECT status FROM voice_sessions")
-    assert pending == "done"
-
-
 async def test_busy_and_second_start(w):
     await started(w)
     assert await w.mgr.record_start(w.mem[U2]) == "voice_busy"
@@ -192,8 +180,8 @@ async def test_live_capture_off_by_default_and_gates(w):
     w.mgr.opus_ok = False
     assert await w.mgr.record_start(w.mem[U1]) == "opus_not_loaded"
     w.mgr.opus_ok = True
-    w.budget.levels["praw"] = "stop"
-    assert await w.mgr.record_start(w.mem[U1]) == "budget_exhausted"
+    assert await w.mgr.record_start(w.mem[U1]) is None  # no budget gate since TASK-067
+    await w.mgr.stop("command")
 
 
 async def test_join_and_errors(w):

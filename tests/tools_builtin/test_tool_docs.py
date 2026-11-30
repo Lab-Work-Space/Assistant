@@ -247,7 +247,7 @@ def _vision(monkeypatch, level="ok"):
     calls = []
 
     async def pre(app, tctx):
-        return ("a", "m", object()) if level == "ok" else ToolResult(ok=False, error="budget_exhausted")
+        return ("a", "m", object()) if level == "ok" else ToolResult(ok=False, error="vision_unavailable")
 
     async def describe(app, tctx, image, question="", deadline=None):
         calls.append((image[:4], question))
@@ -262,7 +262,7 @@ async def test_tool_media_list_is_free_and_get_describes(tmp_path, monkeypatch):
     s = Svc(tmp_path, data=MEDIA_DOCX)
     res = await tool.run({"url": "https://example.com/a.docx", "media": "list"}, env(s))
     assert res.ok and "m1 png" in res.content and "file_text" in res.content and calls == []
-    assert (await tool.run({"url": "https://example.com/a.docx", "media": "m1"}, env(s))).error == "budget_exhausted"
+    assert (await tool.run({"url": "https://example.com/a.docx", "media": "m1"}, env(s))).error == "vision_unavailable"
     calls = _vision(monkeypatch)
     res = await tool.run({"url": "https://example.com/a.docx", "media": "m2", "question": "what?"}, env(s))
     assert res.ok and calls == [(b"\xff\xd8\xff\xe0", "what?")]

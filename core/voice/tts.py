@@ -89,9 +89,6 @@ class Speaker:
         if self.mgr.music.playing:  # G062-09: first check, before any synthesis cost
             self._log("tts.skipped", reason="music")
             return
-        if await self.ctx.budget.level(pid) == "stop":
-            self._log("tts.skipped", reason="budget")
-            return
         prov, _, model = c.tts_model.rpartition("/")
         adapter = self.ctx.providers.get(prov or "google")
         if adapter is None:

@@ -2,4 +2,4 @@
 /agent praw
 /delegate fahsai write the report
 /wait-idle 30
-/expect (?s)(?=.*HR-0001 write the report)(?=.*Assignee: fahsai)(?=.*\[thread \d+ fahsai\] reply from)(?=.*Reason: turn_limit)
+/expect (?s)(?=.*HR-0001 write the report)(?=.*Assignee: fahsai)(?=.*\[thread \d+ fahsai\] reply from)

@@ -153,7 +153,7 @@ async def test_t6_src_swap_is_refused_by_the_sandbox_and_by_the_host_pipeline(en
         os.symlink(str(hostdir), x.src)
         return {"ok": True}
     be = SimpleNamespace(paths=SimpleNamespace(data_dir=env.paths.data_dir))
-    pl = {"code": CODE, "dept": "DEV", "requested_by": "tek", "persona_name": "Tek", "commit_email": "b@users.noreply.github.com", "model": "m", "cap_cents": 300,
+    pl = {"code": CODE, "dept": "DEV", "requested_by": "tek", "persona_name": "Tek", "commit_email": "b@users.noreply.github.com", "model": "m",
           "timeout_s": 2400, "max_turns": 80, "ws_max_mb": 500, "root": env.root, "worker_venv": "/v", "sandbox_paths": {}, "goal": "Fix the bug please",
           "repo": "r", "owner": "o", "base": "main", "branch": "ai/ct-dev-0001-fix-bug", "followup": False, "review": None}
     res = await CT.acode(pl, lambda m: None, worker=_host_swap, env={}, backend=be)

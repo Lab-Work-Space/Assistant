@@ -374,4 +374,7 @@ def setup_discord(ctx, bots: dict[str, object], system=None) -> DiscordApp:
     if getattr(ctx, "voice_manager", None) is not None:  # B2: only when VOICE_ENABLED
         from core.voice.ext import setup_discord as setup_voice
         setup_voice(app)
+    if getattr(ctx, "reminders", None) is not None:  # TASK-066: /remind and the scheduler
+        from core.reminders.ext import setup_discord as setup_reminders
+        setup_reminders(app)
     return app

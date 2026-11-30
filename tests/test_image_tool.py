@@ -21,8 +21,8 @@ class FSink(Sink):
     async def send_file(self, filename, data, content=""): self.file = (filename, data); return 5
 
 
-def run(result, level="ok"):
-    log, b, ad = Log(), Budget(level), Img(result)
+def run(result):
+    log, b, ad = Log(), Budget(), Img(result)
     ctx = AppContext(config=SimpleNamespace(image_model="gemini-3.1-flash-image"), log=log, db=None, personas=None,
                      surface="cli", approver_policy=None, budget=b, providers={"google": ad})
     ctx.tools = Registry(log)
@@ -54,13 +54,6 @@ async def test_safety_block_recorded():
     go, b, _, _ = run(None)
     r = await go()
     assert r.error == "image_blocked" and len(b.rec) == 1
-
-
-@pytest.mark.parametrize("lvl", ["stop", "fallback"])
-async def test_refused_when_budget_closed(lvl):
-    go, b, ad, _ = run(b"PNG", lvl)
-    r = await go()
-    assert r.error == "budget_exhausted" and not ad.calls and not b.rec
 
 
 async def test_invalid_aspect():

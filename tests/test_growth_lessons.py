@@ -44,10 +44,7 @@ class Policy:
 
 class Budget:
     def __init__(self):
-        self.lvl, self.recs = "ok", []
-
-    async def level(self, pid):
-        return self.lvl
+        self.recs = []
 
     async def record(self, pid, prov, model, usage, purpose, units=0, ref=None):
         self.recs.append((pid, purpose, ref))
@@ -140,11 +137,8 @@ async def test_malformed_gives_zero(db, out):
     assert any(f.get("error") == "parse" for f in w.log.ev("growth.propose_failed"))
 
 
-async def test_budget_not_ok_no_model_call_and_off(db):
+async def test_lessons_off_makes_no_model_call(db):
     w = build(db, js(T1))
-    w.budget.lvl = "fallback"
-    assert await w.svc.propose(await mk_task(db)) == [] and w.adapter.calls == 0
-    w.budget.lvl = "ok"
     w.settings.vals["growth.lessons_per_day"] = "0"
     assert await w.svc.propose(await mk_task(db)) == [] and w.adapter.calls == 0
 

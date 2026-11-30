@@ -132,9 +132,6 @@ class ReplyGate:
     async def tier2(self, channel_id: int, m, ids: list[str]) -> str | None:
         c, ctx = self.cfg, self.ctx
         try:
-            if await ctx.budget.level(GATE_AGENT) in ("fallback", "stop"):
-                self._note("gate.tier2_skipped", reason="budget")
-                return None
             q, now = self.tier2_calls.setdefault(channel_id, deque()), self.clock()
             while q and now - q[0] > 60:
                 q.popleft()
@@ -171,6 +168,9 @@ class ReplyGate:
             self._note("gate.decision", rule="ignored")
             return
         ch = m.channel
+        lg = getattr(self.ctx, "loopguard", None)
+        if lg is not None:  # TASK-067: a human text message resumes this scope (not the global pause)
+            lg.human(ch.id)
         # single routing path for open task threads: task_followup runs the assignee and counts the turn
         if m.guild is not None and getattr(ch, "parent_id", None) is not None and self.ctx.db is not None \
                 and getattr(self.ctx, "task_service", None) is not None:

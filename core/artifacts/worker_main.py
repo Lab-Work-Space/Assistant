@@ -1,7 +1,7 @@
 """Sandboxed worker entry (spec 3.6) and the sandboxed candidate copier (G050-01c). Stdlib only at import time: it runs
 under `python -I` (worker venv) or `python -I -S` (copier) with no project on sys.path.
 
-  worker:  worker_main.py            stdin one JSON line {system,prompt,model,max_turns,max_budget_usd,cwd,cli_path}
+  worker:  worker_main.py            stdin one JSON line {system,prompt,model,max_turns,cwd,cli_path}
                                      stdout one line {"type":"result","ok":bool,"turns":int,"subtype":str} (never model text)
   copier:  worker_main.py --copy <outdir> <name> <dest>   stdout `copy_error:<token>` + exit 3 on refusal
 """
@@ -20,7 +20,7 @@ def build_options(req: dict, options_cls):
         tools=TOOLS, allowed_tools=TOOLS, permission_mode="dontAsk",
         setting_sources=[], strict_mcp_config=True, mcp_servers={}, plugins=[],
         system_prompt={"type": "preset", "preset": "claude_code", "append": req["system"]},
-        model=req["model"], max_turns=req["max_turns"], max_budget_usd=req["max_budget_usd"],
+        model=req["model"], max_turns=req["max_turns"],
         cwd=req["cwd"], cli_path=req["cli_path"], env={})
 
 

@@ -1,7 +1,6 @@
 import asyncio
 import sys
 import types
-from decimal import Decimal
 
 import pytest
 
@@ -18,8 +17,9 @@ def test_actor_and_ids():
     assert I.CLI_HUMAN_IDS == {"admin": 1, "user": 2}
 
 
-def test_noop_budget_denies_limit():
-    assert asyncio.run(I.NoopBudgetGuard().set_limit("a", Decimal("1"), I.Actor("cli", "admin"))) == "not_approver"
+def test_noop_budget_has_no_limit_interface():
+    g = I.NoopBudgetGuard()
+    assert g.recent_micro(600) == 0 and not hasattr(g, "level") and not hasattr(g, "set_limit")
 
 
 def test_request_has_origin():

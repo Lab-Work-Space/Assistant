@@ -15,7 +15,7 @@ MEDIA_CAP = 20 << 20
 SPEC = {
     "name": "analysis_docs",
     "description": (
-        "Read a Word, Excel, PowerPoint, OpenDocument or plain-text file. Source: one of url (link sent in this chat), attachment (a1..) or workspace plus path. Untrusted text. media=list lists embedded pictures; media=m<i> describes one with the vision model (costs budget)."),
+        "Read a Word, Excel, PowerPoint, OpenDocument or plain-text file. Source: one of url (link sent in this chat), attachment (a1..) or workspace plus path. Untrusted text. media=list lists embedded pictures; media=m<i> describes one with the vision model (is paid)."),
     "parameters": {"type": "object", "additionalProperties": False, "properties": {
     "url": {"type": "string", "minLength": 8, "maxLength": 2048},
     "attachment": {"type": "string", "pattern": "^a([1-9]|1[0-9]|20)$"},
@@ -63,7 +63,7 @@ def _log(env, action, count, nbytes, error=""):
 async def _media(svc, env, kind, v, media, question) -> ToolResult:
     t0 = time.monotonic()
     tctx, get = env.tctx, media != "list"
-    if get:  # budget and provider refusals come before any fetch
+    if get:  # provider refusals come before any fetch
         pre = await vision.precheck(env.app, tctx)
         if isinstance(pre, ToolResult):
             return pre

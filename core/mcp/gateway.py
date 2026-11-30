@@ -210,17 +210,6 @@ class Gateway:
             w.popleft()
         return w
 
-    async def _day_count(self, pid: str) -> int:
-        key = (pid, "day")
-        if key not in self._win:  # seed once from audit; ages (s) ascend-sorted so the deque stays ordered
-            now = self.clock()
-            rows = await self.ctx.db.fetch(
-                "SELECT (julianday('now')-julianday(at))*86400 AS age FROM audit_log WHERE scope='mcp' "
-                "AND action='call' AND actor=?1 AND at > strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day') "
-                "ORDER BY at", f"agent:{pid}")
-            self._win[key] = deque(now - float(r["age"]) for r in rows)
-        return len(self._window(key, 86400))
-
     async def _refuse_audit(self, p, svc, tool, cls, token, args, ctx, ms=0):
         lvl = "WARNING" if token in _LOUD else "INFO"
         self._log("mcp.call", lvl, agent=p.id, run=ctx.run_id, service=svc, tool=tool, kind=cls, status=token, ms=ms)
@@ -295,13 +284,11 @@ class Gateway:
         writes = cls in ("write", "delete_recoverable")
         ww = self._window((p.id, svc, "w"))
         st = self._st
-        if (len(wsvc) >= cfg.rate_per_min or (writes and len(ww) >= await st._int("mcp.writes_per_min"))
-                or await self._day_count(p.id) >= await st._int("mcp.calls_per_day")):
+        if len(wsvc) >= cfg.rate_per_min or (writes and len(ww) >= await st._int("mcp.writes_per_min")):
             return await refuse("rate_limited")
         wsvc.append(self.clock())
         if writes:
             ww.append(self.clock())
-        self._window((p.id, "day"), 86400).append(self.clock())
         op = None
         if svc == "hostinger" and isinstance(final.get("operation"), str):
             op = final["operation"][:64]

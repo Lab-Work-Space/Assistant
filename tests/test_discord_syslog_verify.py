@@ -105,5 +105,5 @@ async def test_v6_system_absent_zero_praw_posts(tmp_path):
     assert [e["text"] for e in w.log.events("admin.line")] == ["online: x", "persona_disabled:tek"]
     from core.discord.notifier import make_notifier
     with pytest.raises(RuntimeError, match="notify_unavailable"):
-        await make_notifier(w.app)("tek", "warn", 1, 2)
+        await make_notifier(w.app)(None, "spend")
     assert not w.ch["admin"].sent

@@ -1,24 +1,25 @@
-"""Real BudgetGuard (spec 3.11 + 10.2). Fails closed: any lookup error gives level 'stop'; record never raises."""
+"""Real BudgetGuard: usage tracking only (spec 3.11 + 10.2, limits removed in TASK-067). record never raises."""
 import math
+import time
+from collections import deque
 from datetime import datetime
-from decimal import Decimal
-from typing import Awaitable, Callable
 from zoneinfo import ZoneInfo
 
 from core.budget import prices, repo
-from core.interfaces import Actor, BudgetLevel, SetLimitOutcome, Usage
+from core.interfaces import Usage
 
 GATE = "_gate"
-# (agent_id, level, spent_micro, limit_micro); level in warn80|fallback100|stop120. 018B wires the Discord one.
-Notifier = Callable[[str, str, int, int], Awaitable[None]]
-_NOTICE = {"warn": "warn80", "fallback": "fallback100", "stop": "stop120"}
+WINDOW_S = 600  # R3 window (TASK-067)
 
 
 class Guard:
-    def __init__(self, ctx, notifier: Notifier | None = None) -> None:
-        self.ctx, self.notifier = ctx, notifier
-        self._unrecorded: dict[tuple[str, object], int] = {}
+    """Usage tracking only. No limits, levels or fallbacks since TASK-067; the loop breaker reads recent_micro."""
+
+    def __init__(self, ctx) -> None:
+        self.ctx = ctx
         self._warned: set[str] = set()
+        self._recent: deque[tuple[float, int]] = deque()
+        self._live: dict[str, int] = {}
 
     def _log(self, event: str, level: str = "INFO", **f) -> None:
         self.ctx.log.write_log("budget", event, level, **f)
@@ -26,30 +27,27 @@ class Guard:
     def _day(self):
         return datetime.now(ZoneInfo(self.ctx.config.app_timezone)).date()
 
-    async def level(self, agent_id: str) -> BudgetLevel:
-        try:
-            day = self._day()
-            c = self.ctx.config
-            lim = await repo.limit(self.ctx.db, agent_id)
-            if lim is None:
-                lim = int((c.budget_gate_daily_usd if agent_id == GATE else c.budget_default_daily_usd) * 1_000_000)
-            spent = await repo.spent(self.ctx.db, agent_id, day) + self._unrecorded.get((agent_id, day), 0)
-            pct = spent * 100
-            lvl: BudgetLevel = ("stop" if pct >= 120 * lim else "fallback" if pct >= 100 * lim
-                                else "warn" if pct >= 80 * lim else "ok")
-            if lvl != "ok":
-                await self._notice(agent_id, day, lvl, spent, lim)
-            return lvl
-        except Exception as e:
-            self._log("budget.level_error", "ERROR", agent=agent_id, error=type(e).__name__)
-            return "stop"
+    def _prune(self, now: float) -> None:
+        while self._recent and now - self._recent[0][0] > WINDOW_S:
+            self._recent.popleft()
 
-    async def _notice(self, agent_id, day, lvl, spent, lim) -> None:
-        try:
-            if await repo.first_notice(self.ctx.db, agent_id, day, _NOTICE[lvl]) and self.notifier:
-                await self.notifier(agent_id, _NOTICE[lvl], spent, lim)
-        except Exception as e:  # a failed notice must not change the level
-            self._log("budget.notice_failed", "ERROR", agent=agent_id, error=type(e).__name__)
+    def add_recent(self, micro: int) -> None:
+        """Counts spend in the R3 window without a usage row (live worker meter deltas, G067-01)."""
+        now = time.monotonic()
+        self._recent.append((now, micro))
+        self._prune(now)
+
+    def add_live(self, ref: str, total_micro: int) -> None:
+        """Running worker job: count growth of its meter file; record() later adds only the rest (no double count)."""
+        d = total_micro - self._live.get(ref, 0)
+        if d > 0:
+            self._live[ref] = total_micro
+            self.add_recent(d)
+
+    def recent_micro(self, window_s: float) -> int:
+        now = time.monotonic()
+        self._prune(now)
+        return sum(c for t, c in self._recent if now - t <= window_s)
 
     def _cost(self, model: str, usage: Usage, purpose: str, units: int) -> int:
         if purpose == "search":  # token cost of the grounded call + units x per-family fee
@@ -75,26 +73,11 @@ class Guard:
         except Exception:  # e.g. unknown purpose: charge the worst case rather than nothing
             cost = prices.UNIT["image"]["default"]
         day = self._day()
+        self.add_recent(max(0, cost - self._live.pop(ref, 0)) if ref else cost)  # also on the failed-insert path below
         try:
             await repo.insert_usage(self.ctx.db, agent_id, day, provider, model, purpose,
                                     usage.input_tokens, usage.output_tokens, units, cost, ref)
         except Exception:
-            self._unrecorded[(agent_id, day)] = self._unrecorded.get((agent_id, day), 0) + cost
             self._log("budget.record_failed", "ERROR", agent=agent_id, provider=provider, model=model,
                       purpose=purpose, input_tokens=usage.input_tokens, output_tokens=usage.output_tokens,
                       units=units, cost_micro_usd=cost)
-
-    async def set_limit(self, agent_id: str, usd: Decimal, actor: Actor) -> SetLimitOutcome:
-        try:
-            ok = actor.kind == self.ctx.approver_policy.surface and await self.ctx.approver_policy.is_approver(actor)  # G2-07
-        except Exception:
-            ok = False
-        if not ok:
-            return "not_approver"
-        if agent_id != GATE and self.ctx.personas.get(agent_id) is None:
-            return "invalid_agent"
-        if not (Decimal("0.01") <= usd <= Decimal("1000")):
-            return "out_of_range"
-        await repo.upsert_limit(self.ctx.db, agent_id, int(usd * 1_000_000), actor.ref)
-        self._log("budget.set", agent=agent_id, by=actor.ref, limit=str(usd))
-        return "ok"

@@ -14,10 +14,10 @@ class SandboxUnavailable(RuntimeError):
 
 @dataclass(frozen=True)
 class ApiForwardCfg:
-    key: str; model: str; cap_micro_usd: int; usage_path: str   # usage_path is outside every sandbox write set
+    key: str; model: str; usage_path: str   # usage_path is outside every sandbox write set
 
     def __repr__(self) -> str:  # never show the key
-        return f"ApiForwardCfg(model={self.model!r}, cap_micro_usd={self.cap_micro_usd})"
+        return f"ApiForwardCfg(model={self.model!r})"
 
 
 @dataclass(frozen=True)

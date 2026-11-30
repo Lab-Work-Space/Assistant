@@ -188,7 +188,6 @@ async def test_classifier_bills_tier2_to_gate_with_approval_ref():
     rec = []
 
     class Budget:
-        async def level(self, a): return "ok"
         async def record(self, agent, prov, model, usage, purpose, units=0, ref=None): rec.append((agent, purpose, ref))
 
     class Adapter:
@@ -199,15 +198,12 @@ async def test_classifier_bills_tier2_to_gate_with_approval_ref():
                                 budget=Budget(), providers={"google": Adapter()})
     assert await make_classifier(ctx)({"title": "t", "summary": "s"}, "abc") == "routine"
     assert rec == [("_gate", "tier2", "approval:abc")]  # purpose allowed by the usage_events CHECK
-    ctx.budget.level = lambda a: asyncio.sleep(0, "stop")
-    assert await make_classifier(ctx)({}, "x") is None  # budget stop -> classifier_unavailable
 
 
 async def test_classifier_sees_whole_summary_or_head_and_tail_G2T031_03():
     seen = []
 
     class Budget:
-        async def level(self, a): return "ok"
         async def record(self, *a, **k): pass
 
     class Adapter:
@@ -328,8 +324,7 @@ async def _linked_task(db, creator_kind, creator):
     repo = Repo(db)
     t = await repo.insert_task(guild_id=1, channel_id=2, title="t", description="d", kind=creator_kind, by_id=creator,
                                assignee="sub", dept="FIN")
-    b = await repo.link_task_thread(t, thread_id=9000 + t['short_id'], embed_message_id=1, kind=creator_kind, by_id=creator, turn_limit=5,
-                                    token_budget=100)
+    b = await repo.link_task_thread(t, thread_id=9000 + t['short_id'], embed_message_id=1, kind=creator_kind, by_id=creator)
     return t, b
 
 
@@ -382,16 +377,16 @@ async def test_head_laundering_depth_bound_and_cycle_safe_G2T031_02(db):
 async def test_head_brainstorm_owner_or_participant_routes_hq_and_is_rechecked_G2T031_02(db):
     w = build(db)
     for owner, parts in (("mali", ["mali", "sub"]), ("tek", ["tek", "sub", "mali"])):
-        b = await Repo(db).create_brainstorm(guild_id=1, channel_id=2, topic="x", owner=owner, participants=parts, turn_limit=5,
-                                             token_budget=100, kind="agent", by_id=owner, daily_max=99, tz="UTC")
+        b = await Repo(db).create_brainstorm(guild_id=1, channel_id=2, topic="x", owner=owner, participants=parts,
+                                             kind="agent", by_id=owner)
         r = await row(w, await req(w, by="sub", thread_record_id=b["id"]))
         assert (r["level"], r["route_reason"]) == ("hq", "requester_is_head"), owner
         d = await dept_item(w)
         await db.execute("UPDATE approvals SET payload=?2 WHERE id=?1", d["id"], json.dumps({"thread": b["id"]}))
         assert await w.svc.decide_as_head(d["id"], "approve", PS["mali"], "a perfectly fine reason") == "escalated"
         assert w.log.ev("approval.ai_denied")[-1]["reason"] == "task_creator"
-    b = await Repo(db).create_brainstorm(guild_id=1, channel_id=2, topic="x", owner="tek", participants=["tek", "sub", "qin"], turn_limit=5,
-                                         token_budget=100, kind="agent", by_id="tek", daily_max=99, tz="UTC")
+    b = await Repo(db).create_brainstorm(guild_id=1, channel_id=2, topic="x", owner="tek", participants=["tek", "sub", "qin"],
+                                         kind="agent", by_id="tek")
     assert (await row(w, await req(w, by="sub", thread_record_id=b["id"])))["level"] == "dept"  # head not involved
 
 

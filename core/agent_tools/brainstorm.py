@@ -8,8 +8,7 @@ _ID = "^[a-z][a-z0-9_-]{1,31}$"
 START = {"type": "object", "additionalProperties": False, "required": ["topic", "participants"],
          "properties": {"topic": {"type": "string", "minLength": 1, "maxLength": 200},
                         "participants": {"type": "array", "minItems": 2, "maxItems": 6, "uniqueItems": True,
-                                         "items": {"type": "string", "pattern": _ID}},
-                        "turn_limit": {"type": "integer", "minimum": 1, "maximum": 20}}}
+                                         "items": {"type": "string", "pattern": _ID}}}}
 END = {"type": "object", "additionalProperties": False, "properties": {"reason": {"type": "string", "maxLength": 200}}}
 BLOCKED = ("brainstorm_turn", "brainstorm_summary")
 
@@ -24,7 +23,7 @@ def make_tools(ctx_app, orch) -> list[ToolSpec]:
         channel = ctx.channel_id if ctx.guild_id is not None and ctx.thread_id is None else c.tasks_channel_id
         try:
             r = await orch.start(guild_id=ctx.guild_id or c.discord_guild_id, channel_id=channel, topic=a["topic"],
-                                 participants=a["participants"], turn_limit=a.get("turn_limit"), caller=ctx.agent.id,
+                                 participants=a["participants"], caller=ctx.agent.id,
                                  kind=kind, by_id=by)
         except ThreadError as e:
             return ToolResult(ok=False, error=e.code)

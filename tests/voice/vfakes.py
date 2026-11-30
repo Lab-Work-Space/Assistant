@@ -64,12 +64,7 @@ class Mem:
 
 class FakeBudget:
     def __init__(self):
-        self.levels, self.records, self.on_level = {}, [], None
-
-    async def level(self, agent_id):
-        if self.on_level:
-            await self.on_level()
-        return self.levels.get(agent_id, "ok")
+        self.records = []
 
     async def record(self, agent_id, provider, model, usage, purpose, units=0, ref=None):
         self.records.append(dict(agent=agent_id, provider=provider, model=model, purpose=purpose, units=units, ref=ref))

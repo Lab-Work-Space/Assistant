@@ -104,6 +104,14 @@ class DiscordReplySink:
                                   allowed_mentions=NONE, suppress_embeds=True)
         return m.id
 
+    async def send_notice(self, content: str, user_ids: tuple[int, ...] = ()) -> int:
+        """TASK-066 reminders only: pings exactly user_ids (code-built), never everyone/here/roles; no unfurl."""
+        await self._ensure()
+        am = discord.AllowedMentions(everyone=False, roles=False, replied_user=False,
+                                     users=[discord.Object(id=u) for u in user_ids[:6]])
+        m = await self._chan.send(content=(self._prefix + mask_secrets(content))[:2000], allowed_mentions=am, suppress_embeds=True)
+        return m.id
+
 
 class NullSink:
     async def start(self): pass
@@ -112,6 +120,7 @@ class NullSink:
     async def fail(self, user_text): pass
     async def send_embed(self, embed, view=None): return 0
     async def send_file(self, filename, data, content=""): return 0
+    async def send_notice(self, content, user_ids=()): return 0
 
 
 class DiscordSinkFactory:

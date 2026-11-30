@@ -219,9 +219,6 @@ class VoiceSession:
         m, c = self.mgr, self.mgr.ctx.config
         if not self.is_allowed(ch.uid):
             return  # S1212-02: queued before an opt-out, never sent
-        if await m.ctx.budget.level(c.note_agent_id) == "stop":
-            m.request_stop("budget")
-            return
         if c.stt_provider == "gemini" and not c.gemini_paid_tier_confirmed:  # 12.12.23: never send audio
             m.request_stop("paid_tier_not_confirmed")
             return
@@ -353,8 +350,6 @@ class VoiceManager:
             await self.reask.post(vch.guild.id, vch, member.id)
             await self.admin(f"voice.consent_gap channel={vch.id}")
             return "consent_gap"
-        if await self.ctx.budget.level(c.note_agent_id) == "stop":
-            return "budget_exhausted"
         s = self.session
         if s is not None and (s.recording or s.voice_channel.id != vch.id):
             return "voice_busy"

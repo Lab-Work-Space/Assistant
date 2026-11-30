@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from decimal import Decimal
 from typing import TYPE_CHECKING, Any, AsyncIterator, Awaitable, Callable, Literal, Protocol
 
 if TYPE_CHECKING:
@@ -11,14 +10,12 @@ if TYPE_CHECKING:
 Effort = Literal["low", "medium", "high"]
 Trigger = Literal["human_message", "task_assigned", "brainstorm_turn", "brainstorm_summary",
                   "approval_decided", "voice_note", "approval_review"]
-BudgetLevel = Literal["ok", "warn", "fallback", "stop"]
 GateRule = Literal["dm", "mention", "reply_to_agent", "active_conversation", "name_tier1",
                    "name_tier2", "silent", "ignored"]
 
 Surface = Literal["discord", "cli"]
 ApprovalAction = Literal["approve", "reject"]
 DecisionOutcome = Literal["approved", "rejected", "not_approver", "already_decided", "expired", "not_found", "stale"]
-SetLimitOutcome = Literal["ok", "not_approver", "invalid_agent", "out_of_range"]
 
 import re as _re
 
@@ -153,6 +150,8 @@ class ToolContext:
     urls: set = field(default_factory=set)
     tainted: bool = False
     offered: list | None = None  # server-set: the run's live `allowed` list (R-CTX); None when tools_override is used
+    mention_ids: frozenset = frozenset()  # TASK-066: <@id> tokens in the human's own text (engine-set, human_message only)
+    tainted_creates: int = 0  # G066-01b: successful reminder creates made while the run was tainted
 
 
 
@@ -231,24 +230,20 @@ class AgentEngine(Protocol):
 
 
 class BudgetGuard(Protocol):
-    async def level(self, agent_id: str) -> BudgetLevel: ...
     async def record(self, agent_id: str, provider: str, model: str, usage: Usage, purpose: str,
                      units: int = 0, ref: str | None = None) -> None: ...
-    async def set_limit(self, agent_id: str, usd: Decimal, actor: Actor) -> SetLimitOutcome: ...
+    def recent_micro(self, window_s: float) -> int: ...
 
 
 class NoopBudgetGuard:
     """Tests only. init_core refuses to start with this guard when any provider is registered."""
 
-    async def level(self, agent_id: str) -> BudgetLevel:
-        return "ok"
-
     async def record(self, agent_id: str, provider: str, model: str, usage: Usage, purpose: str,
                      units: int = 0, ref: str | None = None) -> None:
         return None
 
-    async def set_limit(self, agent_id: str, usd: Decimal, actor: Actor) -> SetLimitOutcome:
-        return "not_approver"
+    def recent_micro(self, window_s: float) -> int:
+        return 0
 
 
 @dataclass
@@ -359,7 +354,9 @@ class AppContext:
     mcp: Any | None = None                   # Gateway, set by core.mcp.ext (TASK-040)
     artifacts: Any | None = None             # ArtifactService, set by core.artifacts.ext (TASK-050)
     code: Any | None = None                  # CodeService, set by core.code.ext (TASK-060)
+    loopguard: Any = None                    # LoopGuard, set by core.budget.ext (TASK-067)
     tools_builtin: Any | None = None  # BuiltinTools, set by core.tools_builtin.ext (TASK-061)
+    reminders: Any | None = None      # ReminderService, set by core.reminders.ext (TASK-066)
 
 
 def require_real_budget(ctx: AppContext) -> None:

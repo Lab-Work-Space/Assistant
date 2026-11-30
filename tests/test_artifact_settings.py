@@ -6,8 +6,7 @@ from tests.test_settings import svc
 
 
 @pytest.mark.parametrize("key,raw,out", [
-    ("artifact.enabled", "OFF", "off"), ("artifact.builds_per_day", "0", "0"), ("artifact.builds_per_day", "50", "50"),
-    ("artifact.build_cap_cents", "10", "10"), ("artifact.build_cap_cents", "5,000", "5000"),
+    ("artifact.enabled", "OFF", "off"),
     ("artifact.build_timeout_s", "600", "600"), ("artifact.build_timeout_s", "3600", "3600"),
     ("artifact.worker_max_turns", "5", "5"), ("artifact.worker_max_turns", "200", "200"),
 ])
@@ -16,8 +15,7 @@ def test_valid(db, key, raw, out):
 
 
 @pytest.mark.parametrize("key,raw", [
-    ("artifact.enabled", "maybe"), ("artifact.builds_per_day", "51"), ("artifact.build_cap_cents", "9"),
-    ("artifact.build_cap_cents", "5001"), ("artifact.build_timeout_s", "599"), ("artifact.build_timeout_s", "3601"),
+    ("artifact.enabled", "maybe"), ("artifact.build_timeout_s", "599"), ("artifact.build_timeout_s", "3601"),
     ("artifact.worker_max_turns", "4"), ("artifact.worker_max_turns", "201"),
 ])
 def test_invalid(db, key, raw):
@@ -27,10 +25,10 @@ def test_invalid(db, key, raw):
 
 async def test_seeds_and_kill_switch(db):
     s = svc(db)
-    keys = ("artifact.enabled", "artifact.builds_per_day", "artifact.build_cap_cents", "artifact.build_timeout_s", "artifact.worker_max_turns")
+    keys = ("artifact.enabled", "artifact.build_timeout_s", "artifact.worker_max_turns")
     assert all(k in KEYS for k in keys)
-    assert [await s.get(k) for k in keys] == ["on", "3", "200", "1800", "60"]
-    assert await s.artifact_enabled() and await s.artifact_int("artifact.builds_per_day") == 3
+    assert [await s.get(k) for k in keys] == ["on", "1800", "60"]
+    assert await s.artifact_enabled() and await s.artifact_int("artifact.build_timeout_s") == 1800
     await s.set("artifact.enabled", "off", "cli:test")
     assert not await s.artifact_enabled()
 

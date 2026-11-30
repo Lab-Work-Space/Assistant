@@ -59,6 +59,9 @@ class FakeProv:
                                                             "description": "Write the quarterly report for the team.",
                                                             "priority": card_fields()["priority"], "due": card_fields()["due"],
                                                             "value_thb": 500})
+        elif (last.role != "tool" and "Contribute your next message" in first and first.count("reply from") >= 3
+              and any(getattr(t, "name", "") == "brainstorm_end" for t in tools)):
+            call = ToolCall("b1", "brainstorm_end", {"reason": "enough"})  # no turn cap since TASK-067: the owner ends it
         elif last.role != "tool" and "NEEDAPPROVAL" in first:
             call = ToolCall("c2", "approval_request", {"title": "Use tool X", "summary": "Use tool X to finish the task.",
                                                              **card_fields()})

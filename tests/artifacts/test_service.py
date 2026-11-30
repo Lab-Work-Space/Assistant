@@ -30,9 +30,6 @@ async def test_refusals(e):
     assert (await e.ctx.db.fetchrow("SELECT action FROM audit_log WHERE scope='artifact'"))["action"] == "refuse"
     assert (await req(e, name="github")).error == "artifact_refused:name_reserved"
     assert (await req(e, name="a")).error == "artifact_refused:invalid_args"
-    e.budget.lvl = "stop"
-    assert (await req(e)).error == "artifact_refused:budget_exhausted"
-    e.budget.lvl = "ok"
     e.svc.backend = None
     assert (await req(e)).error == "artifact_refused:sandbox_unavailable"
     e.svc.backend = e.backend
@@ -57,19 +54,15 @@ def _head(m):
     return head
 
 
-async def test_daily_limit_is_per_department(e):
+async def test_no_daily_build_cap(e):  # TASK-067: builds are not counted per day
     e.settings.head = _head({"dev": "tek"})
-    await e.ctx.db.execute("INSERT INTO settings (key, value, updated_by) VALUES ('artifact.builds_per_day','1','cli:x')") \
-        if False else None
-    e.settings.artifact_int = _ints({"artifact.builds_per_day": 1})
-    assert (await req(e, name="aaa")).ok            # HQ
-    assert (await req(e, name="bbb")).error == "artifact_refused:daily_limit"
-    assert (await req(e, who="tek", name="ccc")).ok  # another department has its own count
+    for n in ("aaa", "bbb", "ccc", "ddd", "eee"):
+        assert (await req(e, name=n)).ok
+    assert (await req(e, who="tek", name="fff")).ok
 
 
 def _ints(over):
-    base = {"artifact.builds_per_day": 3, "artifact.build_cap_cents": 200, "artifact.build_timeout_s": 1800,
-            "artifact.worker_max_turns": 60}
+    base = {"artifact.build_timeout_s": 1800, "artifact.worker_max_turns": 60}
 
     async def f(k):
         return {**base, **over}[k]

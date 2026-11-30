@@ -71,20 +71,18 @@ async def test_tts_size_cap_and_text_cap_and_queue_cap(w):
     assert len(tts.calls) <= 6
 
 
-async def test_budget_stop_refuses_stt_and_tts_real_guard(wr):
+async def test_heavy_spend_never_refuses_stt_and_tts_real_guard(wr):  # TASK-067: usage is tracked, never a gate
     w = wr
     s = await started(w)
     sp, tts = speaker(w)
-    await w.db.execute("INSERT INTO budgets(agent_id, daily_limit_micro_usd, updated_by) VALUES('praw', 1000, 'cli:test')")
     await w.ctx.budget.record("praw", "google", "gemini-3.8-flash", NS(input_tokens=0, output_tokens=0), "stt", units=100000)
-    assert await w.ctx.budget.level("praw") == "stop"
+    assert w.ctx.budget.recent_micro(600) > 0
     await say(sp)
-    assert tts.calls == [] and w.vc.played == []      # TTS refused
+    assert len(tts.calls) == 1 and len(w.vc.played) == 1  # TTS still runs
     speak(w.vc.sink, U1, 30)
     await s.tick(); await asyncio.sleep(0); await asyncio.sleep(0)
-    assert w.stt.calls == []                          # STT refused
     await asyncio.sleep(0.05)
-    assert await w.mgr.record_start(w.mem[U1]) == "budget_exhausted"
+    assert len(w.stt.calls) == 1                          # STT still runs
 
 
 async def test_usage_rows_stt_and_tts_have_prefixless_price_keys_and_known_price(wr):

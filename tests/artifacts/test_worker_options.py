@@ -14,7 +14,7 @@ class Opts:
         self.kw = kw
 
 
-REQ = {"system": "S", "model": "claude-x", "max_turns": 7, "max_budget_usd": 1.5, "cwd": "/w", "cli_path": "/c"}
+REQ = {"system": "S", "model": "claude-x", "max_turns": 7, "cwd": "/w", "cli_path": "/c"}
 
 
 def test_options_are_the_pasted_ones():
@@ -23,9 +23,15 @@ def test_options_are_the_pasted_ones():
         "tools": ["Read", "Write", "Edit", "Glob", "Grep", "Bash"], "allowed_tools": ["Read", "Write", "Edit", "Glob", "Grep", "Bash"],
         "permission_mode": "dontAsk", "setting_sources": [], "strict_mcp_config": True, "mcp_servers": {}, "plugins": [],
         "system_prompt": {"type": "preset", "preset": "claude_code", "append": "S"}, "model": "claude-x", "max_turns": 7,
-        "max_budget_usd": 1.5, "cwd": "/w", "cli_path": "/c", "env": {}}
+        "cwd": "/w", "cli_path": "/c", "env": {}}
     for banned in ("WebSearch", "WebFetch", "Task", "NotebookEdit"):
         assert banned not in kw["tools"]
+
+
+def test_no_budget_option_and_sdk_default_is_unlimited():  # P-NB1 (TASK-067)
+    assert "max_budget_usd" not in W.build_options(REQ, Opts).kw
+    sdk = pytest.importorskip("claude_agent_sdk")
+    assert sdk.ClaudeAgentOptions().max_budget_usd is None
 
 
 def test_sandbox_option_is_never_set():

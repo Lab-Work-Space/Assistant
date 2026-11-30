@@ -64,8 +64,6 @@ class LessonService:
         persona = ctx.personas.get(pid) if per_day > 0 else None
         if per_day <= 0 or persona is None:
             return self._skip("off" if per_day <= 0 else "persona")
-        if await ctx.budget.level(pid) != "ok":
-            return self._skip("budget")
         if await ctx.db.fetchval(_COUNT, pid) >= per_day:
             return self._skip("cap")
         try:

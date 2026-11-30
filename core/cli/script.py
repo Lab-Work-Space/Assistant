@@ -2,7 +2,6 @@
 import asyncio
 import re
 import shlex
-from decimal import Decimal, InvalidOperation
 
 from core.cli.identity import actor_for
 from core.cli.sink import Out
@@ -28,11 +27,13 @@ class Session:
         persona = self.ctx.personas.get(self.agent)
         cid = self.thread or MAIN_CHANNEL
         orch, rec = self.ctx.task_service.orch, None
+        if self.ctx.loopguard is not None:
+            self.ctx.loopguard.human(cid)
         if self.thread:
             row = await orch.repo.by_thread(self.thread)
             rec = str(row["id"]) if row else None
             if not await orch.reserve_turn(self.thread):
-                self.out.line("[thread closed or turn limit reached]")
+                self.out.line("[thread closed]")
                 return
         res = await self.ctx.engine.run(AgentRequest(
             agent_id=self.agent, trigger="human_message", guild_id=GUILD, channel_id=cid, thread_id=self.thread,
@@ -59,11 +60,10 @@ class Session:
 
     async def _brainstorm(self, rest: str) -> None:
         t = shlex.split(rest)
-        turns = int(t.pop()) if t and t[-1].isdigit() else None
         if len(t) < 3:
-            return self.out.line("usage: /brainstorm <topic> <id> <id> [turns]")
+            return self.out.line("usage: /brainstorm <topic> <id> <id>")
         r = await self.ctx.task_service.orch.start(
-            guild_id=GUILD, channel_id=MAIN_CHANNEL, topic=t[0], participants=t[1:], turn_limit=turns,
+            guild_id=GUILD, channel_id=MAIN_CHANNEL, topic=t[0], participants=t[1:],
             caller=self.agent, kind="human", by_id=str(CLI_HUMAN_IDS[self.as_name]))
         self.out.line(f"brainstorm started thread={r['thread_id']}")
 
@@ -113,14 +113,6 @@ class Session:
                 o.line("no pending approvals")
         elif cmd in ("/approve", "/reject"):
             await self._decide(cmd[1:], rest)
-        elif cmd == "/budget":
-            a = rest.split()
-            try:
-                if len(a) != 3 or a[0] != "set":
-                    raise ValueError
-                o.line(await self.ctx.budget.set_limit(a[1], Decimal(a[2]), actor_for(self.as_name)))
-            except (ValueError, InvalidOperation):
-                o.line("usage: /budget set <agent> <usd>")
         elif cmd == "/jobs":
             rows = await self.ctx.db.fetch("SELECT id, kind, status FROM jobs ORDER BY created_at DESC, rowid DESC LIMIT 20")
             for r in rows:

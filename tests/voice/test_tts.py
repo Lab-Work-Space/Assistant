@@ -81,15 +81,10 @@ async def test_speaks_in_voice_text_chat_only(w):
     assert len(w.vc.played) == 1
 
 
-async def test_no_session_or_budget_stop_skips(w):
+async def test_no_session_skips(w):
     sp = await speaker(w)
     await say(sp, w)
     assert w.vc.played == []
-    await started(w)
-    w.budget.levels["praw"] = "stop"
-    await say(sp, w)
-    assert w.vc.played == [] and w.log.events("tts.skipped") == [{"reason": "budget"}]
-    assert not [r for r in w.budget.records if r["purpose"] == "tts"]
 
 
 async def test_bad_mime_and_size_cap_nothing_played(w):

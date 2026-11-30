@@ -47,7 +47,7 @@ def ws(tmp_path, monkeypatch):
 
 def payload(tmp_path, **kw):
     return {"code": CODE, "dept": "DEV", "requested_by": "tek", "persona_name": "Tek", "commit_email": "bot@users.noreply.github.com",
-            "model": "claude-x", "cap_cents": 300, "timeout_s": 2400, "max_turns": 80, "ws_max_mb": 500, "root": str(tmp_path / "data" / "workspaces"),
+            "model": "claude-x", "timeout_s": 2400, "max_turns": 80, "ws_max_mb": 500, "root": str(tmp_path / "data" / "workspaces"),
             "worker_venv": "/v", "sandbox_paths": {}, "goal": "Fix the bug please", "repo": "r", "owner": "o", "base": "main", "branch": BRANCH,
             "followup": False, "review": None, **kw}
 
@@ -150,14 +150,14 @@ def test_symlink_swapped_after_lstat_is_caught_on_the_index(ws, tmp_path, monkey
 
 
 def test_worker_failures_never_raise(ws, tmp_path):
-    for w, tok in ((lambda x: {"ok": False, "error": "budget_cap"}, "budget_cap"), (lambda x: {"ok": False}, "worker_failed"),
+    for w, tok in ((lambda x: {"ok": False}, "worker_failed"),
                    (lambda x: 1 / 0, "worker_failed")):
         r, _ = go(tmp_path, w)
         assert (r["status"], r["error"]) == ("failed", tok)
 
 
 def test_payload_and_preflight_refusals(ws, tmp_path, monkeypatch):
-    for kw in ({"branch": "main"}, {"code": "CT-X"}, {"root": "/tmp/elsewhere"}, {"cap_cents": 0}, {"commit_email": ""}, {"code": "CT-DEV-0002"}):
+    for kw in ({"branch": "main"}, {"code": "CT-X"}, {"root": "/tmp/elsewhere"}, {"commit_email": ""}, {"code": "CT-DEV-0002"}):
         with pytest.raises(JobError) as e:
             go(tmp_path, put("a"), **kw)
         assert e.value.code == "payload_invalid"
@@ -186,13 +186,13 @@ def test_real_worker_request_spec_and_env(ws, tmp_path, monkeypatch):
     assert r["status"] == "committed"
     sp, kw, env = seen["spec"], seen["kw"], seen["env"]
     assert sp.label == "code-task" and sp.write == (ws.src, ws.home, ws.tmp) and sp.api.key == KEY
-    assert sp.api.usage_path == ws.usage and sp.api.cap_micro_usd == 3_000_000 and sp.nofile == 1024 and sp.fsize_mb == 256
+    assert sp.api.usage_path == ws.usage and not hasattr(sp.api, "cap_micro_usd") and sp.nofile == 1024 and sp.fsize_mb == 256
     assert set(sp.hosts) == {"pypi.org", "files.pythonhosted.org", "registry.npmjs.org"}
     assert kw["cwd"] == ws.src and kw["watch"] == ws.ws and kw["limit"] == 500 << 20 and kw["timeout"] == 2100
     assert env["SETUPTOOLS_SCM_PRETEND_VERSION"] == "0.0.0" and env["HOME"] == ws.ws + "/home"
     assert not any("MCP_" in k or "GITHUB" in k for k in env) and "ghp_" not in json.dumps(env) and KEY not in json.dumps(env)
     req = json.loads(kw["stdin"])
-    assert req["cwd"] == ws.src and req["cli_path"] == "/cli/claude" and req["max_budget_usd"] == 3.0 and req["max_turns"] == 80
+    assert req["cwd"] == ws.src and req["cli_path"] == "/cli/claude" and "max_budget_usd" not in req and req["max_turns"] == 80
     assert "Do not run git" in req["system"] and KEY not in json.dumps(req) and "ghp_" not in json.dumps(req)
     p = req["prompt"]
     assert "run make test" in p and "please rename x" in p and '"followup": true' in p and "repo_conventions" in p and "pr_review" in p

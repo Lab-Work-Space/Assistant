@@ -1,5 +1,5 @@
-# AC-3: brainstorm, turn limit 4, speakers alternate (loop guard: no speaker twice in a row), summary on close
+# AC-3: brainstorm, no turn cap (TASK-067): the owner ends it after 3 earlier replies; speakers alternate, summary on close
 /agent praw
-/brainstorm launch-plan praw fahsai 4
+/brainstorm launch-plan praw fahsai
 /wait-idle 60
-/expect (?s)(?=.*praw\] reply from.*fahsai\] reply from.*praw\] reply from.*fahsai\] reply from)(?=.*Brainstorm closed)(?=.*Reason: turn_limit)(?=.*Turns: 4)
+/expect (?s)(?=.*praw\] reply from.*fahsai\] reply from.*praw\] reply from.*fahsai\] reply from)(?=.*Brainstorm closed)(?=.*Reason: owner_ended)

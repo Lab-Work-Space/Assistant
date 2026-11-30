@@ -11,8 +11,7 @@ PNG = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x0a\0\0\0\x0a" + b"0" * 10  # valid 
 
 
 class Budget:
-    def __init__(self, lv="ok"): self.lv, self.rec = lv, []
-    async def level(self, a): return self.lv
+    def __init__(self): self.rec = []
     async def record(self, *a, **k): self.rec.append(a)
 
 
@@ -47,9 +46,9 @@ class _CM:
     def __exit__(self, *a): return False
 
 
-def go(args, svc=None, ad=None, lv="ok", paid=True, model="google/gm"):
+def go(args, svc=None, ad=None, paid=True, model="google/gm"):
     svc, ad = svc or Svc(), ad or Ad()
-    app = NS(budget=Budget(lv), config=NS(default_cheap_model=model, gemini_paid_tier_confirmed=paid), providers={"google": ad})
+    app = NS(budget=Budget(), config=NS(default_cheap_model=model, gemini_paid_tier_confirmed=paid), providers={"google": ad})
     t = NS(agent=NS(id="p1"), run_id="r", tainted=False, urls=set(), attachments=())
     return svc, ad, app, t, lambda: asyncio.run(tool.run(args, NS(svc=svc, tctx=t, app=app)))
 
@@ -71,7 +70,7 @@ def test_invalid_source(args):
     assert e.value.token == "invalid_source"
 
 
-@pytest.mark.parametrize("kw,tok", [({"lv": "exhausted"}, "budget_exhausted"), ({"paid": False}, "paid_tier_not_confirmed"),
+@pytest.mark.parametrize("kw,tok", [({"paid": False}, "paid_tier_not_confirmed"),
                                     ({"model": "nope/x"}, "vision_unavailable")])
 def test_precheck_refuses_before_download(kw, tok):
     svc, ad, _, _, f = go({"attachment": "a1"}, **kw)
@@ -134,8 +133,8 @@ def test_preview_errors(monkeypatch, args, kw, tok):
 
 
 def test_preview_precheck_before_fetch(monkeypatch):
-    _, ad, _, _, f, seen = go_pv(monkeypatch, {"preview": "p1"}, lv="exhausted")
-    assert f().error == "budget_exhausted" and seen == [] and ad.calls == []
+    _, ad, _, _, f, seen = go_pv(monkeypatch, {"preview": "p1"}, paid=False)
+    assert f().error == "paid_tier_not_confirmed" and seen == [] and ad.calls == []
 
 
 def test_schema_preview_pattern():

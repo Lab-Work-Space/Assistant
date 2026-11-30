@@ -1,6 +1,6 @@
 """Job kind `code_task` (spec 3.3 step 5, 3.7, 3.8, 5.2; Gate 1 G060-01/05/06/10). Runs in the job subprocess with NO GitHub token.
 
-Payload (built by CodeService): code, dept, requested_by, persona_name, commit_email, model, cap_cents, timeout_s, max_turns,
+Payload (built by CodeService): code, dept, requested_by, persona_name, commit_email, model, timeout_s, max_turns,
   ws_max_mb, root, worker_venv, sandbox_paths, goal, repo, owner, base, branch, followup, review.
 Result: {status: committed|no_changes|checks_failed|failed, error, head_sha, files, summary, test_tail, flags, usage}.
 The worker key comes only from SECRETS (stdin line 1). Pre-flight problems raise JobError; after the worker starts the kind never raises.
@@ -26,13 +26,13 @@ def _validate(p: dict) -> SimpleNamespace:
     try:
         v = SimpleNamespace(
             code=p["code"], persona_name=str(p["persona_name"]), requested_by=str(p["requested_by"]), email=str(p["commit_email"]),
-            model=p.get("model"), cap_cents=int(p["cap_cents"]), timeout_s=int(p["timeout_s"]), max_turns=int(p["max_turns"]),
+            model=p.get("model"), timeout_s=int(p["timeout_s"]), max_turns=int(p["max_turns"]),
             ws_max_mb=int(p["ws_max_mb"]), root=p["root"], venv=p.get("worker_venv"), goal=str(p["goal"]), repo=str(p["repo"]),
             base=str(p["base"]), branch=p["branch"], followup=bool(p.get("followup")), review=p.get("review") or None)
     except (KeyError, TypeError, ValueError):
         raise JobError("payload_invalid")
     if not (isinstance(v.code, str) and _CODE.fullmatch(v.code) and isinstance(v.branch, str) and G.BRANCH_RE.fullmatch(v.branch)
-            and len(v.branch) <= 80 and isinstance(v.root, str) and os.path.isabs(v.root) and v.email and v.cap_cents > 0):
+            and len(v.branch) <= 80 and isinstance(v.root, str) and os.path.isabs(v.root) and v.email):
         raise JobError("payload_invalid")
     return v
 
@@ -54,18 +54,16 @@ async def _real_worker(x) -> dict:
     except (RuntimeError, ValueError):
         return {"ok": False, "error": "sandbox_unavailable"}
     spec = SandboxSpec(label="code-task", read=tuple(dict.fromkeys(reads)), write=(x.src, x.ws + "/home", x.ws + "/tmp"), hosts=PY_HOSTS + NPM_HOSTS,
-                       api=ApiForwardCfg(x.key, x.model, x.cap_cents * 10_000, x.usage_path),
+                       api=ApiForwardCfg(x.key, x.model, x.usage_path),
                        cpu_s=max(60, x.deadline), nofile=1024, fsize_mb=256)
     review = x.review
     req = {"system": prompts.SYSTEM_PROMPT,
            "prompt": prompts.build_prompt(x.goal, x.repo, x.base, x.branch, x.followup, x.conventions, review),
-           "model": x.model, "max_turns": x.max_turns, "max_budget_usd": x.cap_cents / 100, "cwd": x.src, "cli_path": cli}
+           "model": x.model, "max_turns": x.max_turns, "cwd": x.src, "cli_path": cli}
     env = {**worker_env(x.ws, x.venv, nd.prefix if nd else None), "SETUPTOOLS_SCM_PRETEND_VERSION": "0.0.0", "PYTHONDONTWRITEBYTECODE": "1"}
     r = await _sh(x.be, spec, py, ["-I", WORKER_MAIN], env, cwd=x.src, timeout=x.deadline,
                   stdin=(json.dumps(req) + "\n").encode(), watch=x.ws, limit=x.ws_max_mb << 20)
     x.meter = r.meter
-    if x.meter is not None and x.meter.cost_micro_usd >= x.cap_cents * 10_000:
-        return {"ok": False, "error": "budget_cap"}
     if r.oversize:
         return {"ok": False, "error": "workspace_too_large"}
     if r.timed_out:
@@ -114,7 +112,7 @@ async def acode(p: dict, progress, *, worker=None, env=None, backend=None, pin_f
     st = os.lstat(wt)
     if not stat.S_ISDIR(st.st_mode):
         raise JobError("payload_invalid")
-    x = SimpleNamespace(src_id=(st.st_dev, st.st_ino), be=be, key=key, model=v.model, venv=v.venv, ws=pth.ws, src=pth.src, wt=wt, usage_path=pth.usage, cap_cents=v.cap_cents,
+    x = SimpleNamespace(src_id=(st.st_dev, st.st_ino), be=be, key=key, model=v.model, venv=v.venv, ws=pth.ws, src=pth.src, wt=wt, usage_path=pth.usage,
                         max_turns=v.max_turns, ws_max_mb=v.ws_max_mb, meter=None, deadline=max(60, v.timeout_s - 300), pin_file=pin_file,
                         goal=v.goal, repo=v.repo, base=v.base, branch=v.branch, followup=v.followup, review=v.review,
                         conventions=K.read_conventions(wt))

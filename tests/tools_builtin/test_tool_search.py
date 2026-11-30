@@ -20,11 +20,8 @@ R = "https://vertexaisearch.cloud.google.com/grounding-api-redirect/AbC"
 
 
 class Budget:
-    def __init__(self, level="ok"):
-        self.lv, self.rec, self.order = level, [], []
-
-    async def level(self, aid):
-        return self.lv
+    def __init__(self):
+        self.rec, self.order = [], []
 
     async def record(self, *a, **k):
         self.order.append("record")
@@ -56,11 +53,11 @@ class _CM:
 
 @pytest.fixture(autouse=True)
 def _clean():
-    tool._RUNS.clear(), tool._HOUR.clear(), tool._DAY.clear()
+    tool._RUNS.clear()
 
 
-def mk(ad=None, level="ok", paid=True, model="google/gemini-3.8-flash", trigger="human_message", run="r1"):
-    b = Budget(level)
+def mk(ad=None, paid=True, model="google/gemini-3.8-flash", trigger="human_message", run="r1"):
+    b = Budget()
     app = NS(budget=b, config=NS(default_cheap_model=model, gemini_paid_tier_confirmed=paid),
              providers={"google": ad} if ad else {})
     return NS(app=app, svc=Svc(), tctx=NS(agent=NS(id="p1"), run_id=run, urls=set(), trigger=trigger, tainted=False)), b
@@ -173,20 +170,12 @@ async def test_caps():
         await go(mk(Ad(results=[]), run="r1")[0])
     assert x.value.token == "search_limit:run"
     tool._RUNS.clear()
-    for i in range(25):
-        await go(mk(Ad(results=[]), run=f"x{i}")[0])  # 25 + 5 = 30 for p1
-    with pytest.raises(ToolErr) as x:
-        await go(mk(Ad(results=[]), run="y")[0])
-    assert x.value.token == "search_limit:hour"
-    tool._HOUR.clear()
-    tool._DAY.extend([tool.time.monotonic()] * 200)
-    with pytest.raises(ToolErr) as x:
-        await go(mk(Ad(results=[]), run="z")[0])
-    assert x.value.token == "search_limit:day"
+    for i in range(300):  # TASK-067: no hour or day count cap, only PER_RUN
+        await go(mk(Ad(results=[]), run=f"x{i}")[0])
+    assert not hasattr(tool, "_HOUR") and not hasattr(tool, "_DAY") and not hasattr(tool, "PER_HOUR")
 
 
-@pytest.mark.parametrize("kw,tok", [(dict(level="fallback"), "budget_exhausted"), (dict(level="stop"), "budget_exhausted"),
-                                    (dict(paid=False), "search_unavailable"), (dict(model="anthropic/claude-haiku-5-5"), "search_unavailable"),
+@pytest.mark.parametrize("kw,tok", [(dict(paid=False), "search_unavailable"), (dict(model="anthropic/claude-haiku-5-5"), "search_unavailable"),
                                     (dict(model="google/gemini-9-x"), "search_unavailable"), (dict(model="bogus"), "search_unavailable")])
 async def test_refusals_never_call_adapter(kw, tok):
     ad = Ad()

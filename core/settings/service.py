@@ -10,12 +10,12 @@ THRESHOLD_DEFAULT = 10_000
 _INTS = {"approval.hq_threshold_thb": (1, 100_000_000), "approval.ttl_h": (1, 168),
          "approval.rate_per_day": (1, 100), "approval.ai_daily_max": (0, 200),
          "growth.lessons_per_day": (0, 50), "growth.overlay_max_chars": (500, 6000),
-         "mcp.calls_per_min": (1, 120), "mcp.writes_per_min": (1, 60), "mcp.calls_per_day": (10, 5000),
-         "artifact.builds_per_day": (0, 50), "artifact.build_cap_cents": (10, 5000),
+         "mcp.calls_per_min": (1, 120), "mcp.writes_per_min": (1, 60),
          "artifact.build_timeout_s": (600, 3600), "artifact.worker_max_turns": (5, 200),
-         "code.tasks_per_day": (0, 50), "code.task_cap_cents": (10, 5000), "code.task_timeout_s": (900, 3600),
-         "code.worker_max_turns": (5, 200), "code.workspace_max_mb": (50, 2000)}
-_CODE_SEEDS = {"code.enabled": "off", "code.tasks_per_day": "5", "code.task_cap_cents": "300",
+         "code.task_timeout_s": (900, 3600),
+         "code.worker_max_turns": (5, 200), "code.workspace_max_mb": (50, 2000),
+         "loop.repeat_max": (0, 8), "loop.human_gap_turns": (0, 10000), "loop.spend_10min_cents": (0, 1000000)}  # TASK-067
+_CODE_SEEDS = {"code.enabled": "off",
                "code.task_timeout_s": "2400", "code.worker_max_turns": "80", "code.workspace_max_mb": "500"}
 _TOOL_SEEDS = {k: "off" for k in ("tools.link.enabled", "tools.pdf.enabled", "tools.docs.enabled", "tools.image.enabled",
                                         "tools.code.enabled", "tools.cmd.enabled",
@@ -23,11 +23,13 @@ _TOOL_SEEDS = {k: "off" for k in ("tools.link.enabled", "tools.pdf.enabled", "to
                                         "tools.security_code.enabled", "tools.security_site.enabled",
                                         "tools.doc.enabled", "tools.search.enabled", "tools.calc.enabled",
                                         "tools.audio.enabled", "tools.screen.enabled", "tools.data.enabled")}  # Gate 1: all off until Gate 2
-_ART_SEEDS = {"artifact.enabled": "on", "artifact.builds_per_day": "3", "artifact.build_cap_cents": "200",
+_ART_SEEDS = {"artifact.enabled": "on",
               "artifact.build_timeout_s": "1800", "artifact.worker_max_turns": "60"}
+_LOOP_SEEDS = {"loop.repeat_max": "3", "loop.human_gap_turns": "0", "loop.spend_10min_cents": "1000"}
+_REM_SEEDS = {"reminders.enabled": "off", "reminders.task_due": "on", "reminders.digest_channel": "none"}  # TASK-066
 _CODES = tuple(DEPT_CODES[s].lower() for s in DEPT_SLUGS)
 # a list: register_dept extends it in place, so every importer sees new departments (TASK-033 R21)
-KEYS = [*_INTS, "approval.ai_enabled", "mcp.enabled", "artifact.enabled", "code.enabled", *_TOOL_SEEDS, *(f"approval.channel.{c}" for c in _CODES), *(f"approval.head.{c}" for c in _CODES)]
+KEYS = [*_INTS, "approval.ai_enabled", "mcp.enabled", "artifact.enabled", "code.enabled", *_TOOL_SEEDS, *_REM_SEEDS, *(f"approval.channel.{c}" for c in _CODES), *(f"approval.head.{c}" for c in _CODES)]
 
 
 def register_dept(slug: str, code: str) -> None:
@@ -72,14 +74,16 @@ class SettingsService:
             return "20"
         if key == "mcp.writes_per_min":
             return "6"
-        if key == "mcp.calls_per_day":
-            return "500"
+        if key in _LOOP_SEEDS:
+            return _LOOP_SEEDS[key]
         if key in _ART_SEEDS:
             return _ART_SEEDS[key]
         if key in _CODE_SEEDS:
             return _CODE_SEEDS[key]
         if key in _TOOL_SEEDS:
             return _TOOL_SEEDS[key]
+        if key in _REM_SEEDS:
+            return _REM_SEEDS[key]
         if key == "growth.lessons_per_day":
             return "3"
         if key == "growth.overlay_max_chars":
@@ -148,13 +152,20 @@ class SettingsService:
         if key in _INTS:
             s = raw.replace(",", "")
             lo, hi = _INTS[key]
-            if not _INT.fullmatch(s) or not lo <= int(s) <= hi:
+            if not _INT.fullmatch(s) or not lo <= int(s) <= hi or (key == "loop.repeat_max" and int(s) == 1):  # G067-04
                 raise bad
             return str(int(s))
-        if key in ("approval.ai_enabled", "mcp.enabled", "artifact.enabled", "code.enabled", *_TOOL_SEEDS):
+        if key in ("approval.ai_enabled", "mcp.enabled", "artifact.enabled", "code.enabled", "reminders.enabled", "reminders.task_due", *_TOOL_SEEDS):
             if raw.lower() not in ("on", "off"):
                 raise bad
             return raw.lower()
+        if key == "reminders.digest_channel":
+            low = raw.lower()
+            if low == "none":
+                return "none"
+            if low == "hq" or (raw.isdigit() and int(raw) == self.cfg.approval_channel_id):
+                raise bad
+            return self.validate_channel(raw)
         code = key.rsplit(".", 1)[1]
         if key.startswith("approval.channel."):
             return self.validate_channel(raw)

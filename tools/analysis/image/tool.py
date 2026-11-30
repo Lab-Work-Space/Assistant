@@ -10,7 +10,7 @@ ACCEPT = "image/png,image/jpeg,image/webp,image/gif,image/bmp,image/tiff,image/h
 SPEC = {
     "name": "analysis_image",
     "description": (
-        "Describe an image and transcribe its text. Source: one of url (link sent in this chat), attachment (a1..) or preview (p1..p3, a link-preview image). GIF/BMP/TIFF and large photos work; HEIC via Gemini only; no AVIF. Optional question. Returns untrusted text; costs model budget."),
+        "Describe an image and transcribe its text. Source: one of url (link sent in this chat), attachment (a1..) or preview (p1..p3, a link-preview image). GIF/BMP/TIFF and large photos work; HEIC via Gemini only; no AVIF. Optional question. Returns untrusted text; is paid."),
     "parameters": {"type": "object", "additionalProperties": False, "properties": {
     "url": {"type": "string", "minLength": 8, "maxLength": 2048},
     "attachment": {"type": "string", "pattern": "^a([1-9]|1[0-9]|20)$"},
@@ -32,7 +32,7 @@ async def run(args: dict, env) -> ToolResult:
         src = svc.pick_source(args, path_required=False)
         if src[0] == "workspace":
             raise ToolErr("invalid_source")
-    pre = await vision.precheck(env.app, tctx)  # budget/provider refusals must happen before any download
+    pre = await vision.precheck(env.app, tctx)  # provider refusals must happen before any download
     if isinstance(pre, ToolResult):
         return pre
     ref = None

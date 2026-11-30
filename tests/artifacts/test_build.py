@@ -68,7 +68,7 @@ def P(paths, backend):
 
     def make(type_="tool", **kw):
         pl = {"code": "ART-MKT-0001", "name": "demo", "type": type_, "purpose": "echo text back", "needs": {}, "timeout_s": 1800,
-              "build_cap_cents": 200, "max_turns": 10, "model": "m", "taken": [], "build_root": root, "version": 1, "dept": "MKT"}
+              "max_turns": 10, "model": "m", "taken": [], "build_root": root, "version": 1, "dept": "MKT"}
         pl.update(kw)
         return pl
     make.root, make.seen, make.backend = root, seen, backend
@@ -223,9 +223,9 @@ def test_secret_in_candidate_is_refused(P):
 def test_worker_failures_are_build_failed_with_usage(P):
     def w(x):
         x.meter = Meter(cost_micro_usd=2_000_000, input=1000, output=500, cache_creation=100, cache_read=1000, calls=4)
-        return {"ok": False, "error": "budget_cap"}
+        return {"ok": False, "error": "worker_failed"}
     r = go(P, None, worker=w)
-    assert r["status"] == "build_failed" and r["error"] == "budget_cap"
+    assert r["status"] == "build_failed" and r["error"] == "worker_failed"
     assert r["usage"] == {"input_tokens": 1000 + 125 + 100, "output_tokens": 500, "cost_micro_usd": 2_000_000, "calls": 4}
 
 
@@ -481,7 +481,7 @@ def test_b3_sigterm_kills_every_recorded_group(P, tmp_path):
 async def test_worker_env_never_holds_the_real_key(P, tmp_path):
     ws = tmp_path / "w"
     ws.mkdir()
-    spec = SandboxSpec("t-env", read=(), write=(str(ws),), hosts=B.PY_HOSTS, api=ApiForwardCfg(KEY, "m", 1_000_000, str(tmp_path / "u.json")))
+    spec = SandboxSpec("t-env", read=(), write=(str(ws),), hosts=B.PY_HOSTS, api=ApiForwardCfg(KEY, "m", str(tmp_path / "u.json")))
     env = B.worker_env(str(ws), "/v", None)
     assert not any(k.startswith(("PYTHON", "NODE_", "DYLD_", "LD_")) for k in env)
     r = await B._sh(P.backend, spec, "/usr/bin/env", [], env, cwd=str(ws), timeout=15)

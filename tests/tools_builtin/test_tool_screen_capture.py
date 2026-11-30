@@ -68,7 +68,6 @@ class Google:
 
 class Budget:
     def __init__(self): self.rec = []
-    async def level(self, a): return "ok"
     async def record(self, *a, **k): self.rec.append((a, k))
 
 

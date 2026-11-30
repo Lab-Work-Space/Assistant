@@ -72,16 +72,19 @@ async def test_optout_mid_session_with_inflight_and_queued_chunk_s1212_02(w):
     assert str(U2) not in t and "members:" + str(U1) in t
 
 
-async def test_optout_between_dequeue_and_request_is_rechecked(w):
+async def test_optout_between_attempts_is_rechecked(w):
+    from core.interfaces import ProviderError
     s = await started(w)
+    orig = w.stt.transcribe
 
-    async def hook():                                          # runs inside _process, after dequeue, before STT
-        w.budget.on_level = None
+    async def tr(pcm):                                         # opt-out lands while the first request is on the wire
         s.drop_user(U2)
-    w.budget.on_level = hook
+        return await orig(pcm)
+    w.stt.transcribe = tr
+    w.stt.err = ProviderError("timeout", retryable=True)
     speak(w.vc.sink, U2, 30)
     await s.tick(); await spin()
-    assert w.stt.calls == [] and s.segments == []
+    assert len(w.stt.calls) == 1 and s.segments == []          # the retry re-checks consent and is never sent
     await w.mgr.stop("command")
 
 

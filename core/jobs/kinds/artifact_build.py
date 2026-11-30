@@ -5,7 +5,7 @@ treated as hostile: the worker, the candidate copy, the install, the tests and t
 sandbox child with a process group that is recorded and killed from close(), a SIGTERM handler and atexit.
 
 Payload (built by ArtifactService.request, T5; the job has no database access):
-  code, name, type, purpose, needs, timeout_s, build_cap_cents, max_turns, model, taken (names already in artifacts),
+  code, name, type, purpose, needs, timeout_s, max_turns, model, taken (names already in artifacts),
   build_root (<data_dir>/artifacts/build), worker_venv, version, dept,
   sandbox_paths (dataclasses.asdict(get_backend().paths): the job env has no DATABASE_PATH to rebuild them).
 Result (JSON, small): {status: ready|checks_failed|build_failed, error, checks: [{id, ok, token}], manifest, part_manifests,
@@ -205,7 +205,7 @@ def _validate(p: dict) -> SimpleNamespace:
     try:
         v = SimpleNamespace(
             code=p["code"], name=p["name"], type=p["type"], purpose=str(p["purpose"]), needs=p.get("needs") or {},
-            timeout_s=int(p["timeout_s"]), cap_cents=int(p["build_cap_cents"]), max_turns=int(p["max_turns"]),
+            timeout_s=int(p["timeout_s"]), max_turns=int(p["max_turns"]),
             model=p.get("model"), taken=tuple(p.get("taken") or ()), root=p["build_root"], venv=p.get("worker_venv"),
             version=p.get("version"), dept=str(p.get("dept", "")))
     except (KeyError, TypeError, ValueError):
@@ -285,16 +285,14 @@ async def _real_worker(x) -> dict:
     except (RuntimeError, ValueError):
         return {"ok": False, "error": "sandbox_unavailable"}
     spec = SandboxSpec(label="artifact-build", read=tuple(dict.fromkeys(reads)), write=(x.ws,), hosts=PY_HOSTS + NPM_HOSTS,
-                       api=ApiForwardCfg(x.key, x.model, x.cap_cents * 10_000, x.usage_path),
+                       api=ApiForwardCfg(x.key, x.model, x.usage_path),
                        cpu_s=max(60, x.deadline), nofile=1024)
     req = {"system": prompts.system_prompt(x.type, x.name),
            "prompt": wrap_untrusted(json.dumps({"purpose": x.purpose, "needs": x.needs}), "artifact_request"),
-           "model": x.model, "max_turns": x.max_turns, "max_budget_usd": x.cap_cents / 100, "cwd": x.ws, "cli_path": cli}
+           "model": x.model, "max_turns": x.max_turns, "cwd": x.ws, "cli_path": cli}
     r = await _sh(x.be, spec, py, ["-I", WORKER_MAIN], worker_env(x.ws, x.venv, nd.prefix if nd else None), cwd=x.ws,
                   timeout=x.deadline, stdin=(json.dumps(req) + "\n").encode(), watch=x.ws)
     x.meter = r.meter
-    if x.meter is not None and x.meter.cost_micro_usd >= x.cap_cents * 10_000:
-        return {"ok": False, "error": "budget_cap"}
     if r.oversize:
         return {"ok": False, "error": "workspace_too_large"}
     if r.timed_out:
@@ -527,7 +525,7 @@ async def abuild(p: dict, progress, *, worker=None, env=None, osv=None, backend=
     ws, cand, run = D["ws"], D["cand"], D["run"]
     _mk(root, f"{ws}/home/.claude", f"{ws}/tmp", f"{ws}/out", f"{run}/home", f"{run}/tmp")
     x = SimpleNamespace(be=be, key=key, model=v.model, venv=v.venv, ws=ws, out=f"{ws}/out", cand=cand, run=run, code=v.code, name=v.name,
-                        type=v.type, purpose=v.purpose, needs=v.needs, cap_cents=v.cap_cents, max_turns=v.max_turns, meter=None,
+                        type=v.type, purpose=v.purpose, needs=v.needs, max_turns=v.max_turns, meter=None,
                         usage_path=os.path.join(root, f"{v.code}.usage.json"), deadline=max(60, v.timeout_s - 300), pin_file=pin_file)
     if worker is None:
         verify_pin(v.venv, pin_file)

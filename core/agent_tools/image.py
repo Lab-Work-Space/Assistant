@@ -14,8 +14,6 @@ def make_image_generate(app) -> ToolSpec:
         ad = app.providers.get("google")
         if ad is None:
             return ToolResult(ok=False, error="image_failed")
-        if await app.budget.level(ctx.agent.id) in ("fallback", "stop"):  # no cheaper image model
-            return ToolResult(ok=False, error="budget_exhausted")
         try:
             data = await ad.generate_image(model=model, prompt=a["prompt"], aspect=a.get("aspect", "1:1"),
                                            timeout_s=90.0)

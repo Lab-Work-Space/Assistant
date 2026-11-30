@@ -28,7 +28,6 @@ G = "https://vertexaisearch.cloud.google.com/grounding-api-redirect/"
 # ---------------------------------------------------------------- web_search: redirect pin (G063-01) and hygiene (G063-02)
 class _Budget:
     def __init__(self): self.rec = []
-    async def level(self, aid): return "ok"
     async def record(self, *a, **k): self.rec.append((a, k))
 
 
@@ -53,7 +52,7 @@ def _env(ad, trigger="human_message"):
 
 @pytest.fixture(autouse=True)
 def _clean_caps():
-    search._RUNS.clear(), search._HOUR.clear(), search._DAY.clear()
+    search._RUNS.clear()
 
 
 def _fetch(monkeypatch, loc=None, status=302, headers=None, calls=None):

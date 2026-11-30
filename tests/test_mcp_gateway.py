@@ -346,11 +346,10 @@ async def test_calls_per_min_counts_refusals_and_quiet_audit(env):
     assert r.error == "mcp_refused:rate_limited"
 
 
-async def test_daily_cap_seeded_from_audit(env):
-    await env.settings.set("mcp.calls_per_day", "10", "cli:admin")
-    for _ in range(10):
+async def test_no_daily_cap_even_with_many_audited_calls(env):  # TASK-067: only per-minute limits remain
+    for _ in range(600):
         await env.db.execute("INSERT INTO audit_log (scope, ref, action, actor) VALUES ('mcp','github:x','call','agent:praw')")
-    assert (await handle(env, "praw", "github", "read_echo", {})).error == "mcp_refused:rate_limited"
+    assert (await handle(env, "praw", "github", "read_echo", {})).ok
 
 
 async def test_run_cap_40(env):
@@ -618,17 +617,6 @@ async def test_write_that_outlives_its_budget_is_audited_as_tool_timeout(env):
     env.host.config = real_cfg
     assert r.error == "mcp_error:tool_timeout"
     assert [x["old_value"] for x in await audit(env, "call")] == ["error:tool_timeout"]
-
-
-async def test_daily_cap_seed_ages_out(env):
-    t = [1000.0]
-    env.gw.clock = lambda: t[0]
-    await env.settings.set("mcp.calls_per_day", "10", "cli:admin")
-    for _ in range(10):
-        await env.db.execute("INSERT INTO audit_log (scope, ref, action, actor) VALUES ('mcp','github:x','call','agent:praw')")
-    assert (await handle(env, "praw", "github", "read_echo", {})).error == "mcp_refused:rate_limited"
-    t[0] += 86401                                                    # the seeded calls are now older than 24 h
-    assert (await handle(env, "praw", "github", "read_echo", {})).ok
 
 
 async def test_initial_alias_boundary(env):

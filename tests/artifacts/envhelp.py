@@ -76,9 +76,8 @@ class Jobs:
 
 class Budget:
     def __init__(self):
-        self.recs, self.lvl = [], "ok"
+        self.recs = []
 
-    async def level(self, a): return self.lvl
     async def record(self, *a, **k): self.recs.append((a, k))
 
 

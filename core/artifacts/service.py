@@ -278,16 +278,10 @@ class ArtifactService:
         if row is not None and await self.ctx.db.fetchval(
                 "SELECT 1 FROM artifact_versions WHERE name=?1 AND status IN ('building','pending_approval','enabling')", name):
             return await refuse("build_in_progress")
-        if await self.ctx.budget.level(p.id) not in ("ok", "warn"):
-            return await refuse("budget_exhausted")
-        per_day, cap = await st.artifact_int("artifact.builds_per_day"), await st.artifact_int("artifact.build_cap_cents")
         timeout, turns = await st.artifact_int("artifact.build_timeout_s"), await st.artifact_int("artifact.worker_max_turns")
         dept, vid = code_of(p.dept), str(uuid.uuid4())
         try:
             async with self.ctx.db.transaction() as tx:
-                if await tx.fetchval("SELECT count(*) FROM artifact_versions WHERE dept=?1 AND created_at > "
-                                     "strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day')", dept) >= per_day:
-                    raise _Refused("daily_limit")
                 n = await tx.fetchval("INSERT INTO code_counters (kind, dept, last) VALUES ('artifact', ?1, 1) "
                                       "ON CONFLICT (kind, dept) DO UPDATE SET last = last + 1 RETURNING last", dept)
                 code = f"ART-{dept}-{n:04d}"
@@ -303,7 +297,7 @@ class ArtifactService:
             return await refuse(str(e))
         payload = {"code": code, "version_id": vid, "name": name, "type": typ, "version": ver, "purpose": purpose,
                    "needs": needs, "dept": dept, "requested_by": p.id, "update": bool(args.get("update")),
-                   "model": c.artifact_worker_model, "build_cap_cents": cap, "timeout_s": timeout, "max_turns": turns,
+                   "model": c.artifact_worker_model, "timeout_s": timeout, "max_turns": turns,
                    "taken": [r["name"] for r in await self.ctx.db.fetch("SELECT name FROM artifacts WHERE name != ?1", name)],  # not itself: its row exists already
                    "build_root": str(self.store.build), "worker_venv": venv,
                    "sandbox_paths": dataclasses.asdict(self.backend.paths) if hasattr(self.backend, "paths") else {}}

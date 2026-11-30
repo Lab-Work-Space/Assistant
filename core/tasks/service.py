@@ -51,8 +51,7 @@ class TaskService:
             mid = await port.sink_for(channel, ctx.agent).send_embed(self._embed(t))
             thread_id = await port.create_thread(channel, mid, f"{code} {t['title']}"[:100])
             row = await self.repo.link_task_thread(
-                t, thread_id=thread_id, embed_message_id=mid, kind=kind, by_id=by,
-                turn_limit=c.brainstorm_turn_limit, token_budget=c.brainstorm_token_budget)
+                t, thread_id=thread_id, embed_message_id=mid, kind=kind, by_id=by)
         except Exception as e:
             await self.repo.set_task(t["id"], "failed", "discord_error")
             self.ctx.log.write_log("tasks", "task.failed", "ERROR", task=code, exc_type=type(e).__name__)

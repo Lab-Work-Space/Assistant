@@ -261,18 +261,12 @@ async def test_refusals(e, tmp_path):
     assert [r["new_value"] for r in await e.audit("refuse")][-1] == "scope_denied"
     assert (await e.req("praw", repo="secret-repo", goal="Fix the login bug please")).ok
     assert await tok(task="CT-DEV-0099") == "task_not_found"
-    e.budget.lvl = "stop"
-    assert await tok(repo="app", goal="Fix the login bug please") == "budget_exhausted"
     assert await e.db.fetchval("SELECT count(*) FROM code_tasks") == 1  # only praw's
 
 
-async def test_daily_limit_busy_closed_and_dept_isolation(e):
-    await e.db.execute("INSERT INTO settings (key, value, updated_by) VALUES ('code.tasks_per_day','2','cli:x')")
-    assert (await e.req()).ok and (await e.req()).ok
-    assert (await e.req()).error == "code_refused:daily_limit"
-    assert (await e.req("praw", repo="x", goal="Do something useful here")).ok  # HQ counts separately
-    assert (await e.req(task="CT-DEV-0001")).error == "code_refused:daily_limit"
-    await e.db.execute("UPDATE settings SET value='9' WHERE key='code.tasks_per_day'")
+async def test_no_daily_limit_busy_closed_and_dept_isolation(e):
+    assert (await e.req()).ok and (await e.req()).ok and (await e.req()).ok  # TASK-067: no per-day count
+    assert (await e.req("praw", repo="x", goal="Do something useful here")).ok
     assert (await e.req(task="CT-DEV-0001")).error == "code_refused:task_busy"  # running
     for st, want in (("shipping", "task_busy"), ("cloning", "task_busy"), ("closed", "task_closed"), ("cancelled", "task_closed")):
         await e.db.execute("UPDATE code_tasks SET status=?1 WHERE code='CT-DEV-0001'", st)

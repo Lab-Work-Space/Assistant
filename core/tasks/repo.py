@@ -1,11 +1,8 @@
 """SQLite queries for tasks and brainstorm_threads (spec §11.7). Parameterised only."""
 import json
-from datetime import datetime
-from zoneinfo import ZoneInfo
-
-from core.db.sqlite import utc_text
-
 TERMINAL = ("closed", "aborted")
+# 0001 NOT NULL/CHECK columns, not enforced since TASK-067; drop at the next brainstorm_threads rebuild
+LEGACY_TURN_LIMIT, LEGACY_TOKEN_BUDGET = 50, 2**31 - 1
 
 
 class Repo:
@@ -27,7 +24,7 @@ class Repo:
     async def task_by_code(self, code):
         return await self.db.fetchrow("SELECT * FROM tasks WHERE code=?1", code)
 
-    async def link_task_thread(self, task, *, thread_id, embed_message_id, kind, by_id, turn_limit, token_budget):
+    async def link_task_thread(self, task, *, thread_id, embed_message_id, kind, by_id):
         """Set tasks.thread_id and insert the thread control row in one transaction."""
         async with self.db.transaction() as c:
             await c.execute("UPDATE tasks SET thread_id=?2, embed_message_id=?3, "
@@ -38,7 +35,7 @@ class Repo:
                 " owner_agent, participants, turn_limit, token_budget, initiated_by_kind, initiated_by_id)"
                 " VALUES ('task',?1,?2,?3,?4,?5,?6,json_array(?6),?7,?8,?9,?10) RETURNING *",
                 task["id"], task["guild_id"], task["origin_channel_id"], thread_id, task["title"],
-                task["assignee_agent"], turn_limit, token_budget, kind, by_id)
+                task["assignee_agent"], LEGACY_TURN_LIMIT, LEGACY_TOKEN_BUDGET, kind, by_id)
 
     async def set_task(self, task_id, status, report=None, *, only_from=("open", "in_progress")):
         return await self.db.fetchrow(
@@ -58,23 +55,15 @@ class Repo:
     async def by_thread(self, thread_id):
         return await self.db.fetchrow("SELECT * FROM brainstorm_threads WHERE thread_id=?1", thread_id)
 
-    async def create_brainstorm(self, *, guild_id, channel_id, topic, owner, participants, turn_limit, token_budget,
-                                kind, by_id, daily_max, tz, task_id=None):
-        """Returns the row, or None when an agent-initiated brainstorm hits the daily cap (BEGIN IMMEDIATE)."""
+    async def create_brainstorm(self, *, guild_id, channel_id, topic, owner, participants,
+                                kind, by_id, task_id=None):
         async with self.db.transaction() as c:
-            if kind == "agent":
-                start = datetime.now(ZoneInfo(tz)).replace(hour=0, minute=0, second=0, microsecond=0)
-                n = await c.fetchval(
-                    "SELECT count(*) FROM brainstorm_threads WHERE kind='brainstorm' AND initiated_by_kind='agent'"
-                    " AND created_at >= ?1", utc_text(start))
-                if n >= daily_max:
-                    return None
             return await c.fetchrow(
                 "INSERT INTO brainstorm_threads (kind, task_id, guild_id, parent_channel_id, topic, owner_agent,"
                 " participants, turn_limit, token_budget, initiated_by_kind, initiated_by_id)"
                 " VALUES ('brainstorm',?1,?2,?3,?4,?5,?6,?7,?8,?9,?10) RETURNING *",
-                task_id, guild_id, channel_id, topic, owner, json.dumps(list(participants)), turn_limit,
-                token_budget, kind, by_id)
+                task_id, guild_id, channel_id, topic, owner, json.dumps(list(participants)), LEGACY_TURN_LIMIT,
+                LEGACY_TOKEN_BUDGET, kind, by_id)
 
     async def set_thread(self, row_id, thread_id):
         await self.db.execute("UPDATE brainstorm_threads SET thread_id=?2 WHERE id=?1", row_id, thread_id)
@@ -85,10 +74,9 @@ class Repo:
             " WHERE id=?1 AND status IN ('open','summarising') RETURNING *", row_id, tokens)
 
     async def reserve_turn(self, row_id):
-        """Atomically take one turn if the thread is open and under its cap; None otherwise."""
+        """Atomically take one turn if the thread is open; None otherwise."""
         return await self.db.fetchrow(
-            "UPDATE brainstorm_threads SET turns_used=turns_used+1 WHERE id=?1 AND status='open'"
-            " AND turns_used < turn_limit RETURNING *", row_id)
+            "UPDATE brainstorm_threads SET turns_used=turns_used+1 WHERE id=?1 AND status='open' RETURNING *", row_id)
 
     async def add_tokens(self, row_id, tokens):
         return await self.db.fetchrow(

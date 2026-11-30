@@ -1,4 +1,4 @@
-"""021B-T: AC-2 delegation thread, AC-3 brainstorm thread, AC-6 attachment, AC-8 pull-user (thread/DM), /budget, notifier."""
+"""021B-T: AC-2 delegation thread, AC-3 brainstorm thread, AC-6 attachment, AC-8 pull-user (thread/DM), /budget view, loop notifier."""
 import asyncio
 
 import discord
@@ -35,23 +35,33 @@ async def test_delegation_thread_embed_and_own_identity(tmp_path, monkeypatch):
     await r.stop()
 
 
-async def test_brainstorm_turn_limit_summary_and_alternating_clients(tmp_path, monkeypatch):
+async def test_brainstorm_owner_ends_summary_and_alternating_clients(tmp_path, monkeypatch):
     r = await launch(tmp_path, monkeypatch, SMALL)
     orch = r.ctx.task_service.orch
-    res = await orch.start(guild_id=G, channel_id=ALLOWED, topic="Launch plan", participants=["praw", "tek"], turn_limit=3,
+    orig, seen = r.ctx.engine.run, [0]
+
+    async def run(req):  # no turn cap (TASK-067): the owner ends it after 3 turns, before the repeat breaker could pause it
+        res = await orig(req)
+        if req.trigger == "brainstorm_turn":
+            seen[0] += 1
+            if seen[0] == 3:
+                await orch.end(req.thread_record_id)
+        return res
+    r.ctx.engine.run = run
+    res = await orch.start(guild_id=G, channel_id=ALLOWED, topic="Launch plan", participants=["praw", "tek"],
                            caller="praw", kind="human", by_id=str(HUMAN))
-    await orch.wait_idle()
     th = res["thread_id"]
+    await orch.wait_idle()
     b = await r.ctx.db.fetchrow("SELECT status, close_reason, turns_used FROM brainstorm_threads WHERE thread_id=?1", th)
-    assert (b["status"], b["close_reason"], b["turns_used"]) == ("closed", "turn_limit", 3)
+    assert (b["status"], b["close_reason"]) == ("closed", "owner_ended") and b["turns_used"] == 3
     praw_t, tek_t = (r.world.clients[r.uid(p)].thread_texts(th) for p in ("praw", "tek"))
-    assert len(tek_t) == 1 and len(praw_t) >= 2                                   # praw, tek, praw, then praw's summary
+    assert len(tek_t) >= 1 and len(praw_t) >= 2                                   # praw, tek, praw, then praw's summary
     assert r.world.threads[th] == ALLOWED and any("Brainstorm closed" in str(m.embed.title) for _, c, m in r.world.all if m.embed is not None)
     await r.stop()
 
 
-async def test_task_thread_human_spam_is_bounded_by_turn_limit(tmp_path, monkeypatch):
-    r = await launch(tmp_path, monkeypatch, SMALL)                               # BRAINSTORM_TURN_LIMIT=3 (harness default)
+async def test_task_thread_human_followups_are_not_capped(tmp_path, monkeypatch):
+    r = await launch(tmp_path, monkeypatch, SMALL)
     t = await delegate(r)
     tid = t["thread_id"]
     th = r.world.clients[r.uid("praw")].get_channel(tid)
@@ -59,13 +69,9 @@ async def test_task_thread_human_spam_is_bounded_by_turn_limit(tmp_path, monkeyp
     for i in range(12):
         await r.say(tid, f"more more {i}", ch=th)
     await settle(0.8)
-    row = await r.ctx.db.fetchrow("SELECT status, close_reason, turns_used FROM brainstorm_threads WHERE thread_id=?1", tid)
-    assert row["status"] == "closed" and row["close_reason"] == "turn_limit", dict(row)
-    spent = r.prov.stream_calls - before
-    assert spent <= 3 + 1, spent                                                 # <= turn limit follow-ups + one summary, not 12
-    await r.say(tid, "even more after close", ch=th)                             # after close: nothing more
-    await settle()
-    assert r.prov.stream_calls - before == spent
+    row = await r.ctx.db.fetchrow("SELECT status, turns_used FROM brainstorm_threads WHERE thread_id=?1", tid)
+    assert row["status"] == "open" and row["turns_used"] >= 12, dict(row)
+    assert r.prov.stream_calls - before >= 12
     await r.stop()
 
 
@@ -108,51 +114,23 @@ async def test_pull_user_refuses_bot_self_and_outside(tmp_path, monkeypatch):
 
 
 # ---- /budget + notifier -------------------------------------------------------------------------------------------------
-async def test_budget_view_set_and_origin_rules(tmp_path, monkeypatch):
-    from core.discord.notifier import budget_set, budget_view
+async def test_budget_view_shows_spend_only(tmp_path, monkeypatch):
+    from core.discord.notifier import budget_view
     r = await launch(tmp_path, monkeypatch)                                          # all 20 personas
-    app = r.app
     i = r.interaction(ch=r.ch(ALLOWED), kind="command", user_id=HUMAN + 1)
-    await budget_view(app, i)
+    await budget_view(r.app, i)
     txt = i.out[0][1]
-    assert i.out[0][2] == {"ephemeral": True} and txt.count("/ $") == 21 and "praw: $0.00" in txt and "_gate" in txt
-    i = r.interaction(ch=r.ch(ALLOWED), kind="command", user_id=HUMAN + 1)           # non-approver cannot set
-    await budget_set(app, i, "praw", "5")
-    assert "approver" in i.out[0][1].lower() and i.out[0][2] == {"ephemeral": True}
-    i = r.interaction(ch=r.ch(ALLOWED), kind="command", user_id=HUMAN)               # approver sets
-    await budget_set(app, i, "praw", "5")
-    assert "set to $5.00" in i.out[0][1]
-    i = r.interaction(ch=r.ch(ALLOWED), kind="command", user_id=HUMAN)
-    await budget_view(app, i, "praw")
-    assert "/ $5.00" in i.out[0][1]
-    for bad_amount in ("0", "-1", "nan", "1001", "abc"):
-        i = r.interaction(ch=r.ch(ALLOWED), kind="command", user_id=HUMAN)
-        await budget_set(app, i, "praw", bad_amount)
-        assert i.out[0][1].startswith(("Invalid", "Amount")), (bad_amount, i.out)
-    i = r.interaction(ch=r.ch(ALLOWED), kind="command", user_id=HUMAN)
-    await budget_set(app, i, "nobody", "5")
-    assert i.out[0][1].startswith("Unknown")
-    # forged origins (G2-07): a component interaction, a bot user, another guild -> refused, limit unchanged
-    for mut in (dict(kind="component"), dict(bot=True)):
-        i = r.interaction(ch=r.ch(ALLOWED), user_id=HUMAN, **mut)
-        await budget_set(app, i, "praw", "999")
-        assert i.out[0][1] == strings.NOT_ALLOWED
-    i = r.interaction(ch=r.ch(ALLOWED), kind="command", user_id=HUMAN)
-    i.guild_id = 5
-    await budget_set(app, i, "praw", "999")
-    assert i.out[0][1] == strings.NOT_ALLOWED
-    i = r.interaction(ch=r.ch(ALLOWED), kind="command", user_id=HUMAN)
-    await budget_view(app, i, "praw")
-    assert "/ $5.00" in i.out[0][1]
+    assert i.out[0][2] == {"ephemeral": True} and txt.count(" today") == 21 and "praw: $0.00 today" in txt and "_gate" in txt
+    assert "/ $" not in txt and "%" not in txt
     await r.stop()
 
 
-async def test_budget_notice_posts_to_admin_channel_pinging_only_approver_role(tmp_path, monkeypatch):
+async def test_loop_notice_posts_to_admin_channel_pinging_only_approver_role(tmp_path, monkeypatch):
     r = await launch(tmp_path, monkeypatch, SMALL, DISCORD_BOT_TOKEN_SYSTEM="tok-system-dddddddddddddddd", DISCORD_APP_ID_SYSTEM=4242)
-    await r.ctx.budget.notifier("praw", "warn80", 800000, 1000000)
+    await r.ctx.loopguard.notifier(None, "spend")
     assert not r.ch(ADMIN).sent                                       # Praw never posts in #bot-log (12.14)
     m = r.system_client.get_channel(ADMIN).sent[-1]
-    assert "budget: praw reached 80%" in m.content and f"<@&{APPROVER_ROLE}>" in m.content
+    assert "loop breaker: spend in process-wide" in m.content and f"<@&{APPROVER_ROLE}>" in m.content
     assert [x.id for x in m.mentions.roles] == [APPROVER_ROLE] and m.mentions.everyone is False and not m.mentions.users
     await r.stop()
 

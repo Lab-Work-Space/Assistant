@@ -56,7 +56,7 @@ async def up():
 
 @pytest.fixture
 async def fwd(up, tmp_path):
-    f = ApiForward(ApiForwardCfg(KEY, MODEL, 10_000_000, str(tmp_path / "usage" / "u.json")), _upstream=up.url)
+    f = ApiForward(ApiForwardCfg(KEY, MODEL, str(tmp_path / "usage" / "u.json")), _upstream=up.url)
     await f.start()
     yield f
     await f.close()
@@ -134,22 +134,15 @@ async def test_f1_unknown_beta_refused_and_custom_tools_pass(fwd, up):
         P.ALLOWED_BETAS = saved
 
 
-async def test_cap_429_message(up, tmp_path):
-    f = ApiForward(ApiForwardCfg(KEY, MODEL, COST, str(tmp_path / "u.json")), _upstream=up.url)
+async def test_no_per_job_cap_past_the_old_cap_value_calls_are_forwarded_and_recorded(up, tmp_path):
+    """G067-01: the per-job cost cap is gone; every call is forwarded and metered, spend is bounded by the timeout only."""
+    f = ApiForward(ApiForwardCfg(KEY, MODEL, str(tmp_path / "u.json")), _upstream=up.url)
     await f.start()
-    assert (await post(f))[0] == 200
-    st, t = await post(f)
-    assert st == 429 and json.loads(t) == {"type": "error", "error": {"type": "rate_limit_error", "message": "build budget reached"}}
-    assert len(up.reqs) == 1
-    await f.close()
-
-
-async def test_f2_two_concurrent_requests_at_cap_minus_one(up, tmp_path):
-    up.delay = 0.3
-    f = ApiForward(ApiForwardCfg(KEY, MODEL, COST - 1, str(tmp_path / "u.json")), _upstream=up.url)
-    await f.start()
-    a, b = await asyncio.gather(post(f), post(f))
-    assert sorted((a[0], b[0])) == [200, 429] and len(up.reqs) == 1  # one in flight: overshoot is at most one response
+    for _ in range(4):  # the old cap in tests was one call's cost (COST)
+        assert (await post(f))[0] == 200
+    assert len(up.reqs) == 4 and f.meter.cost_micro_usd == 4 * COST and f.meter.calls == 4
+    assert json.loads((tmp_path / "u.json").read_text())["cost_micro_usd"] == 4 * COST
+    assert "cap_micro_usd" not in repr(f.cfg) and KEY not in repr(f.cfg)
     await f.close()
 
 
@@ -160,7 +153,7 @@ async def test_count_tokens_rate_limited_and_unmetered(fwd, up):
 
 
 async def test_upstream_down_gives_502(tmp_path):
-    f = ApiForward(ApiForwardCfg(KEY, MODEL, 10**9, str(tmp_path / "u.json")), _upstream="http://127.0.0.1:1")
+    f = ApiForward(ApiForwardCfg(KEY, MODEL, str(tmp_path / "u.json")), _upstream="http://127.0.0.1:1")
     await f.start()
     assert (await post(f))[0] == 502
     await f.close()
