@@ -44,6 +44,10 @@ class Guard:
             self._live[ref] = total_micro
             self.add_recent(d)
 
+    def forgive(self) -> None:
+        """/loop resume: past spend no longer counts toward R3 (G2T067-02); live meters keep counting from now."""
+        self._recent.clear()
+
     def recent_micro(self, window_s: float) -> int:
         now = time.monotonic()
         self._prune(now)

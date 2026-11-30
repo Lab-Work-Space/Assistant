@@ -38,6 +38,7 @@ class Commands:
 
     def __init__(self, app, mgr):
         self.app, self.mgr = app, mgr
+        self._play_lock = asyncio.Lock()  # G2T069-01: one join+queue at a time
 
     async def _say(self, i, code: str) -> None:
         await i.response.send_message(strings.voice_reply(code), ephemeral=True)
@@ -113,10 +114,13 @@ class Commands:
             env = types.SimpleNamespace(app=self.app.ctx, svc=svc, tctx=types.SimpleNamespace(
                 trigger="human_message", human_user_id=i.user.id, guild_id=i.guild_id, urls=urls, attachments=()))
             try:
-                r = await svc.tools["discord_music"][1].run(args, env)
-                msg = r.content
+                async with self._play_lock:
+                    msg = (await svc.tools["discord_music"][1].run(args, env)).content
             except ToolErr as e:
                 msg = strings.voice_reply(e.token)
+            except Exception as e:  # the interaction is already deferred: reply through followup
+                self.mgr.log("voice.command_failed", "ERROR", error=type(e).__name__)
+                msg = strings.voice_reply("internal_error")
             await i.followup.send(msg, ephemeral=True)
         await self._guard(i, run)
 

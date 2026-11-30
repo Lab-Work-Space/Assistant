@@ -650,3 +650,27 @@ def test_dl_child_search_is_ytsearch1_with_youtube_only(monkeypatch, capsys, tmp
         dl, seen = _dl(monkeypatch, tmp_path, {"query": q}, {"hits": [ok]})
         dl.main()
         assert "target" not in seen and json.loads(capsys.readouterr().out)["ok"] is False
+
+
+async def test_slash_play_serialised_and_errors_after_defer_use_followup(mw, tmp_path):  # G2T069-01
+    svc, _ = mk(tmp_path)
+    live, peak = 0, 0
+
+    class Slow:
+        async def run(self, args, env):
+            nonlocal live, peak
+            live += 1
+            peak = max(peak, live)
+            await asyncio.sleep(0.01)
+            live -= 1
+            if args.get("query") == "boom":
+                raise RuntimeError("x")
+            return NS(content="ok")
+    mw.ctx.tools_builtin = NS(tools={"discord_music": (None, Slow())}, url_ok=svc.url_ok)
+    cmds = ext.Commands(mw.app, mw.mgr)
+    a, b = inter2(mw.mem[U1]), inter2(mw.mem[U1])
+    await asyncio.gather(cmds.music_play(a, "x"), cmds.music_play(b, "y"))
+    assert peak == 1 and a.sent[-1] == ("ok", True)
+    c = inter2(mw.mem[U1])
+    await cmds.music_play(c, "boom")
+    assert c.sent[-1][1] is True and c.sent[-1][0].startswith("internal_error") and len(c.sent) == 2

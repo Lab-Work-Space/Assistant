@@ -275,3 +275,17 @@ def TargetError_():
 def test_extension_registered():
     from core.extensions import DISCORD_ONLY, EXTENSIONS
     assert EXTENSIONS.index("core.reminders.ext") == EXTENSIONS.index("core.tasks.ext") + 1 and "core.reminders.ext" in DISCORD_ONLY
+
+
+# -- G2T066-02: delivery re-check ------------------------------------------------------------------------
+async def test_digest_and_task_due_refuse_barred_channels_at_delivery(env):
+    await set_setting(env.db, "reminders.digest_channel", str(DIGEST_CH))
+    await create(env, tctx(env, channel_id=DIGEST_CH), text="in digest channel")
+    env.allowed.discard(DIGEST_CH)  # allowlist changed after the setting was saved
+    th = Channel(777000000000000011, parent=env.chans[SETTINGS_CH])
+    env.chans[th.id] = th
+    await task(env, "TSK-0001", "2026-12-01", thread=th.id)  # thread under the settings channel
+    await env.svc.tick(env.clock())
+    assert [m.target for m in env.sinks.out] == [TASKS]  # digest posted nowhere; task fell back to the tasks channel
+    th.parent_id = APPROVAL
+    assert env.svc._barred(th) and env.svc._barred(env.chans[SETTINGS_CH]) and not env.svc._barred(env.chans[TASKS])

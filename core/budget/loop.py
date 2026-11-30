@@ -34,6 +34,8 @@ class LoopGuard:
         self._scopes: OrderedDict[int, _Scope] = OrderedDict()
         self._wake = asyncio.Event()
         self._seen: dict[str, float] = {}  # job id -> last live meter cost (micro USD)
+        self._told = False  # the 'jobs cancelled during the pause' notice goes out once per pause
+        self._cancelled: set = set()  # running worker jobs already cancelled during the current global pause
         self._doomed: set = set()  # job ids queued at a global trip: cancelled when they start (G2T067-01)
         self._task: asyncio.Task | None = None
 
@@ -134,6 +136,9 @@ class LoopGuard:
     async def resume(self, actor_ref: str) -> None:
         self.global_rule = None
         self._doomed.clear()
+        self._cancelled.clear()
+        self._told = False
+        getattr(self.ctx.budget, "forgive", lambda: None)()
         for s in self._scopes.values():
             s.rule, s.streak = None, 0
             s.texts.clear()
@@ -171,10 +176,18 @@ class LoopGuard:
         live = set()
         for r in rows:
             live.add(r["id"])
-            if r["id"] in self._doomed:  # queued at the last global trip (G2T067-01)
+            if r["id"] in self._doomed or (self.global_rule is not None and r["id"] not in self._cancelled):
+                # queued at the last global trip (G2T067-01) or started during the pause (G2T067-03)
                 self._doomed.discard(r["id"])
+                self._cancelled.add(r["id"])
                 await self.ctx.jobs.cancel(r["id"])
                 self._log("loop.job_cancelled", "WARNING", job=r["id"], kind=r["kind"])
+                if not self._told and self.notifier:
+                    self._told = True
+                    try:
+                        await self.notifier(None, "jobs_cancelled")
+                    except Exception as e:
+                        self._log("loop.notice_failed", "ERROR", error=type(e).__name__)
             try:
                 pl = json.loads(r["payload"]) if isinstance(r["payload"], (str, bytes)) else r["payload"]
                 p = self._meter(r["kind"], pl)
@@ -196,6 +209,7 @@ class LoopGuard:
                 if r["status"] == "queued":  # G2T067-01: it would fill a freed slot; cancel it once running so its on_done still settles the build/task
                     self._doomed.add(r["id"])
                     continue
+                self._cancelled.add(r["id"])
                 await self.ctx.jobs.cancel(r["id"])
                 self._log("loop.job_cancelled", "WARNING", job=r["id"], kind=r["kind"])
         except Exception as e:

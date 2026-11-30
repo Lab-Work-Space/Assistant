@@ -17,7 +17,7 @@ from core.discord.allowlist import refuse
 from core.functions.logs.masking import mask_secrets
 from core.interfaces import Actor
 
-_RULE_TEXT = {"repeat", "human_gap", "spend"}  # G067-05: notice text comes only from this fixed set
+_RULE_TEXT = {"repeat", "human_gap", "spend", "jobs_cancelled"}  # G067-05: notice text comes only from this fixed set
 SCOPE_NOTICE = ("Agents paused here (loop breaker: {rule}). Post a text message to continue. / "
                 "หยุดเอเจนต์ชั่วคราว พิมพ์ข้อความเพื่อให้ทำงานต่อ")
 NOT_APPROVER = "Only the approver role can do this. / เฉพาะผู้อนุมัติเท่านั้น"

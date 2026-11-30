@@ -425,3 +425,34 @@ async def test_loop_paused_result_does_not_count_as_error_two_in_a_row_abort_onl
     repo = Repo()
     await Orchestrator(ctx, repo=repo)._loop(1, 777)
     assert state["n"] == 7 and repo.aborted == "error"  # 5 paused (ignored) + 2 real errors
+
+
+async def test_resume_forgives_past_spend_but_new_spend_trips():  # G2T067-02
+    lg, ctx = mk()
+    ctx.budget.add_recent(10_000_000)
+    await lg.check_spend()
+    assert lg.global_rule == "spend"
+    await lg.resume("discord:1")
+    await lg.check_spend()
+    assert lg.global_rule is None and ctx.budget.recent_micro(600) == 0
+    ctx.budget.add_recent(10_000_000)
+    await lg.check_spend()
+    assert lg.global_rule == "spend"
+
+
+async def test_worker_job_started_during_pause_is_cancelled_once_with_one_notice():  # G2T067-03
+    rows = [{"id": "j1", "kind": "code_task", "status": "running", "payload": "{}"}]
+    lg, ctx = mk(db=Db(rows))
+    await lg.poll_jobs()
+    assert ctx.jobs.cancelled == []  # no pause: left alone
+    await lg._trip(None, "spend", "worker", 0)
+    assert ctx.jobs.cancelled == ["j1"] and lg.notices == [(None, "spend")]  # running at trip: cancelled by the trip
+    ctx.db.rows.append({"id": "j2", "kind": "artifact_build", "status": "running", "payload": "{}"})
+    ctx.db.rows.append({"id": "j3", "kind": "code_task", "status": "running", "payload": "{}"})
+    await lg.poll_jobs()
+    await lg.poll_jobs()
+    assert ctx.jobs.cancelled == ["j1", "j2", "j3"]
+    assert lg.notices == [(None, "spend"), (None, "jobs_cancelled")]  # one notice per pause
+    await lg.resume("discord:1")
+    await lg.poll_jobs()
+    assert ctx.jobs.cancelled == ["j1", "j2", "j3"]

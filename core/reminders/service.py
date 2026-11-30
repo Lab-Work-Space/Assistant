@@ -204,8 +204,7 @@ class ReminderService:
             except Exception:
                 return err("target_not_allowed")
             ids = {ch.id, getattr(ch, "parent_id", None)}
-            if {cfg.approval_channel_id, cfg.admin_notify_channel_id, getattr(cfg, "settings_channel_id", None)} & (ids - {None}) \
-                    or not gate.channel_ok(ch):
+            if self._barred(ch):
                 return err("target_not_allowed")
         keep = []
         for u in mentions:
@@ -446,6 +445,13 @@ class ReminderService:
                 tok = error_token(e)[0]
             self._log("reminder.task_due", task=ref, ok=ok, error=tok)
 
+    def _barred(self, ch) -> bool:
+        """Approval/admin/settings channels (id or parent) are never targets; the gate allowlist decides the rest (G2T066-02)."""
+        cfg = self.ctx.config
+        ids = {ch.id, getattr(ch, "parent_id", None)} - {None}
+        return bool({cfg.approval_channel_id, cfg.admin_notify_channel_id, getattr(cfg, "settings_channel_id", None)} & ids) \
+            or not self.app.gate.channel_ok(ch)
+
     async def _post_task(self, t: dict, ref: str, today) -> bool:
         due = datetime.strptime(t["due"], "%Y-%m-%d").date()
         n = (today - due).days
@@ -463,7 +469,7 @@ class ReminderService:
         for i, cid in enumerate(targets):
             try:
                 ch = await self._channel(cid)
-                if getattr(getattr(ch, "guild", None), "id", None) != self.ctx.config.discord_guild_id or not self.app.gate.channel_ok(ch):
+                if getattr(getattr(ch, "guild", None), "id", None) != self.ctx.config.discord_guild_id or self._barred(ch):
                     raise _Permanent("target_not_allowed")
                 await self.ctx.sinks.for_channel(ch, persona).send_notice(text, ping)
                 return True
@@ -501,6 +507,8 @@ class ReminderService:
         try:
             async def post():
                 ch = await self._channel(int(dch))
+                if self._barred(ch):
+                    raise _Permanent("target_not_allowed")
                 sink = self.ctx.sinks.for_channel(ch, self.ctx.personas.get(self.ctx.config.intake_persona))
                 for part in split_message(body):
                     await sink.send_notice(part, ())

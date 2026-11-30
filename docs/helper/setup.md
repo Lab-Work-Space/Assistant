@@ -12,50 +12,51 @@ referenced_plan: "docs/plans/2026-11-23-phase1-plan.md"
 
 ## Contents
 
-- 1. Before you start — L64
-- 2. Secrets (environment only) — L70
-- 3. Process-only flag (CLI dev mode) — L82
-- 4. Required configuration (spec §5.7) — L95
-- 4.1 Runtime settings (TASK-031) — L124
-- 4.2 Reply streaming (STREAM_MODE) — L145
-- 5. Retention settings (spec §10.0) — L148
-- 6. Startup checks you will hit — L155
-  - 6.1 Live-test fixes you may hit (TASK-033 era) — L166
-- 7. Local run (CLI) — L169
-- 8. Native VPS deploy (spec §11.11, §11.18) — L185
-  - 8.1 Accounts (owner checklist, spec §11.18.2) — L189
-  - 8.2 Deploy or upgrade — L211
-  - 8.3 Editing the env file — L226
-  - 8.4 Weekly dependency scan (dev account) — L242
-  - 8.5 Restore a backup (spec §11.18.3) — L254
-  - 8.6 Restore the knowledge directory (spec §11.19.9) — L272
-  - 8.7 Restoring a Hostinger backup (spec §11.19.10) — L288
-- 9. Checks for a new environment — L298
-- 10. Company tools (Phase 2A, MCP) — L304
-  - 10.1 Install the pinned servers — L308
-  - 10.2 Env names (names only) — L322
-  - 10.3 Least privilege per service — L335
-  - 10.4 Google login (one time) — L342
-  - 10.5 Fill tool hashes into policy.toml — L353
-  - 10.6 Department scopes (`mcp/access.toml`, OWN-05) — L364
-  - 10.7 Status and kill switch — L373
-  - 10.8 Rate limits — L378
-- 11. Self-built artifacts (Phase 2B, v0.5.0) — L391
-  - 11.1 Install the worker — L395
-  - 11.2 Env names (names only) — L408
-  - 11.3 Settings and cost cap — L419
-  - 11.4 Approve and manage artifacts — L432
-  - 11.5 Known limits — L442
-- 12. Code tasks (Phase 3) — L448
-  - 12.1 Pre-enable checklist — L452
-  - 12.2 Env names (names only) — L476
-  - 12.3 Settings and limits — L487
-  - 12.4 Usage: who starts a task, the pull request and merge — L502
-  - 12.5 Turn it off — L515
-  - 12.6 Accepted residuals — L521
-- 13. Round 2-3 tools (Phase 3B) — L534
-  - 13.y Reminders and appointments (TASK-066) — L557
-- 14. Related documents — L573
+- 1. Before you start — L65
+- 2. Secrets (environment only) — L71
+- 3. Process-only flag (CLI dev mode) — L83
+- 4. Required configuration (spec §5.7) — L96
+- 4.1 Runtime settings (TASK-031) — L125
+- 4.2 Reply streaming (STREAM_MODE) — L146
+- 5. Retention settings (spec §10.0) — L149
+- 6. Startup checks you will hit — L156
+  - 6.1 Live-test fixes you may hit (TASK-033 era) — L167
+- 7. Local run (CLI) — L170
+- 8. Native VPS deploy (spec §11.11, §11.18) — L186
+  - 8.1 Accounts (owner checklist, spec §11.18.2) — L190
+  - 8.2 Deploy or upgrade — L212
+  - 8.3 Editing the env file — L227
+  - 8.4 Weekly dependency scan (dev account) — L243
+  - 8.5 Restore a backup (spec §11.18.3) — L255
+  - 8.6 Restore the knowledge directory (spec §11.19.9) — L273
+  - 8.7 Restoring a Hostinger backup (spec §11.19.10) — L289
+- 9. Checks for a new environment — L299
+- 10. Company tools (Phase 2A, MCP) — L305
+  - 10.1 Install the pinned servers — L309
+  - 10.2 Env names (names only) — L323
+  - 10.3 Least privilege per service — L336
+  - 10.4 Google login (one time) — L343
+  - 10.5 Fill tool hashes into policy.toml — L354
+  - 10.6 Department scopes (`mcp/access.toml`, OWN-05) — L365
+  - 10.7 Status and kill switch — L374
+  - 10.8 Rate limits — L379
+- 11. Self-built artifacts (Phase 2B, v0.5.0) — L392
+  - 11.1 Install the worker — L396
+  - 11.2 Env names (names only) — L409
+  - 11.3 Settings — L420
+  - 11.4 Approve and manage artifacts — L431
+  - 11.5 Known limits — L441
+- 12. Code tasks (Phase 3) — L447
+  - 12.1 Pre-enable checklist — L451
+  - 12.2 Env names (names only) — L475
+  - 12.3 Settings and limits — L486
+  - 12.4 Usage: who starts a task, the pull request and merge — L499
+  - 12.5 Turn it off — L512
+  - 12.6 Accepted residuals — L518
+- 13. Round 2-3 tools (Phase 3B) — L531
+  - 13.y Reminders and appointments (TASK-066) — L554
+  - 13.z Loop breaker (TASK-067) — L570
+- 14. Related documents — L588
 
 > Status (v0.2.0 release candidate): the owner pivoted to SQLite and a native systemd service on the Hostinger VPS (spec §11, `docs/specs/2026-11-23-phase1-spec-s11-sqlite-vps.md`). There is no Docker, Compose or Postgres. Deploy files live in `deploy/`. The Discord layer (one client per persona, System log bot, approvals routing) is built in code. It is not live on the VPS; the service is enabled only at B1-ENABLE.
 
@@ -177,7 +178,7 @@ bash scripts/dev-local.sh [--fake] [--script FILE]   # sources .env.local, unset
 Leave every `DISCORD_BOT_TOKEN*` unset. To run the Discord bot on the Mac instead, see [local-dev.md](local-dev.md). Dev venv: `python3.13 -m venv .venv && .venv/bin/pip install --require-hashes -r constraints/dev.lock`. No unhashed `pip install`.
 
 - Default identity is `--as user`, default agent is `DEFAULT_AGENT_ID` (`praw` by default).
-- Commands: `/agent`, `/as`, `/approvals`, `/approve`, `/reject`, `/budget set`, `/jobs`, `/cancel`, `/brainstorm`, `/wait-idle`, `/quit` (spec §10.15).
+- Commands: `/agent`, `/as`, `/approvals`, `/approve`, `/reject`, `/jobs`, `/cancel`, `/brainstorm`, `/wait-idle`, `/quit` (spec §10.15).
 - Script mode: `#` lines are comments; `/expect <regex>` checks printed output. Exit codes: 0 all passed, 1 failed expectation or agent failure, 2 startup refusal.
 - Approvals in the CLI use `cli:admin` only. `cli:user` gets `not_approver`.
 - The CLI refuses to run as the service user `employee` (spec §11.18.11).
@@ -416,18 +417,16 @@ scripts/artifact-worker-install.sh
 - An artifact that needs a secret reads it through a name of the form `ART_<NAME>_<KEY>` in `.env.local`. The card shows the name only. A value equal to a core secret (`MCP_*`, `DISCORD_BOT_TOKEN*`, `ANTHROPIC_API_KEY`, `ARTIFACT_WORKER_ANTHROPIC_KEY`) is refused (`secret_reuse`).
 - The sandboxed worker never sees the model key. A local forwarder adds it to each model request.
 
-### 11.3 Settings and cost cap
+### 11.3 Settings
 
 | Setting | Default | Range | Meaning |
 | :--- | :--- | :--- | :--- |
 | `artifact.enabled` | `on` | `on` or `off` | Switch for the artifact feature |
-| `artifact.builds_per_day` | 3 | 0 to 50 | Builds per department per day. Failed builds count |
-| `artifact.build_cap_cents` | 200 | 10 to 5000 | Cost cap for one build, in cents |
 | `artifact.build_timeout_s` | 1800 | 600 to 3600 | Wall-clock limit for one build |
 | `artifact.worker_max_turns` | 60 | 5 to 200 | Agent turns for one build |
 
-- Set them in the settings channel, for example `/setting set artifact.build_cap_cents 300`.
-- Spend is metered under the purpose `artifact_build`, and a failed build is still metered. The model proxy rejects a request with `max_tokens` above 128000 and more than 60 requests per minute.
+- Set them in the settings channel, for example `/setting set artifact.build_timeout_s 1800`.
+- There are no per-build or per-day cost caps. Spend is metered under the purpose `artifact_build` and watched by the loop breaker (section 13.z). The model proxy rejects a request with `max_tokens` above 128000 and more than 60 requests per minute.
 
 ### 11.4 Approve and manage artifacts
 
@@ -489,14 +488,12 @@ After every line is signed, run `/setting set code.enabled on` in the settings c
 | Setting | Default | Range | Meaning |
 | :--- | :--- | :--- | :--- |
 | `code.enabled` | `off` | `on` or `off` | Master switch. Checked when the tool is called; `off` refuses with `code_disabled` |
-| `code.tasks_per_day` | 5 | 0 to 50 | Runs per department per day. Follow-ups count too |
-| `code.task_cap_cents` | 300 | 10 to 5000 | Cost cap for one run, in cents |
 | `code.task_timeout_s` | 2400 | 900 to 3600 | Wall-clock limit for one run |
 | `code.worker_max_turns` | 80 | 5 to 200 | Agent turns for one run |
 | `code.workspace_max_mb` | 500 | 50 to 2000 | Workspace size limit |
 
-- Set them in the settings channel, for example `/setting set code.task_cap_cents 300`.
-- Spend is metered under the purpose `code_task` and charged to the requester.
+- Set them in the settings channel, for example `/setting set code.task_timeout_s 2400`.
+- There are no per-run or per-day cost caps. Spend is metered under the purpose `code_task`, charged to the requester and watched by the loop breaker (section 13.z).
 - Fixed limits, not settings: files ≤ 300, ≤ 1 MiB each, ≤ 5 MiB in total (spec §6). Clone concurrency is 2.
 
 ### 12.4 Usage: who starts a task, the pull request and merge
@@ -569,6 +566,24 @@ Spec: `docs/specs/2026-11-30-reminders-spec.md`. Gate 1: `docs/security/2026-11-
 - Remedies for R-R1: an approver runs `/remind cancel code:RM-n` with the code shown in each post (the owner then gets one DM), or `/setting set reminders.enabled off` stops all delivery.
 - In a channel where another human spoke recently the run is tainted, so a reminder with mentions is refused; ask again in a quiet context or set a self-only reminder. A link in the reminder text must be one the human wrote in their own message (a private or local address is refused).
 - Delivery is at-least-once: a crash or a timeout after Discord accepted the post can send it once more. Rows closed for more than 90 days and marks older than 35 days are purged daily.
+
+## 13.z Loop breaker (TASK-067)
+
+The loop breaker replaces the old spend and count caps. It only watches agent-to-agent turns (`brainstorm_turn`, `task_assigned`). A human message is never blocked.
+
+| Setting | Default | Range | Meaning |
+| :--- | :--- | :--- | :--- |
+| `loop.repeat_max` | 3 | 0, or 2 to 8 | R1: pause a thread or channel when this many agent replies in a row are near-duplicates. 0 is off. 1 is refused |
+| `loop.human_gap_turns` | 0 | 0 to 10000 | R2: pause after this many agent turns with no human message. 0 is off |
+| `loop.spend_10min_cents` | 1000 | 0 to 1000000 | R3: pause everything when spend in the last 10 minutes reaches this many cents. 0 is off |
+
+- R1 and R2 pause one thread or channel. Post a text message there to continue.
+- R3 is a global pause. Agent turns wait, and an approver gets a notice in the System channel. Running worker jobs (`artifact_build`, `code_task`) are cancelled at the trip.
+- Worker jobs that were queued at the trip, or that start while the pause is on, are cancelled when they start. The System channel is told once. Request them again after the pause is cleared.
+- `task_assigned` runs refused during a pause are not replayed, and the thread shows nothing. Assign the task again after the pause is cleared.
+- `/loop status` (approver role) shows the global pause, paused scopes and spend in the last 10 minutes.
+- `/loop resume` (approver role) clears every pause and forgives the spend counted so far. R3 then counts only new spend from that moment, so it does not trip again on the same past spend. If new spend reaches the threshold within 10 minutes, it trips again.
+- The state is in memory. A restart clears every pause and the 10-minute window.
 
 ## 14. Related documents
 
