@@ -23,6 +23,7 @@ from tests.voice.vfakes import G, U1, U2, VC_ID
 spec = importlib.util.spec_from_file_location("music_tool_unit", PROJECT_ROOT / "tools/discord/music/tool.py")
 tool = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(tool)
+tool.FIRST_WAIT_S = 0.3  # keep the "still downloading" path fast in tests
 CDN = "https://cdn.discordapp.com/attachments/1/2/f.mp3"
 
 
@@ -149,7 +150,7 @@ async def test_play_joins_queues_and_recording_blocks(mw, tmp_path):
     e, t = envo(mw, tmp_path)
     mw.mgr.music.prepare = fake_prepare
     r = await tool.run({"action": "play", "url": "https://x.example/s"}, e)
-    assert r.content == "queued #1" and mw.mgr.session is not None and mw.mgr.music.joined
+    assert r.content == "now playing #1: T1" and mw.mgr.session is not None and mw.mgr.music.joined
     other = NS(id=VC_ID + 1)
     mw.mem[U1].voice.channel = other
     with pytest.raises(ToolErr, match="voice_busy"):
@@ -173,7 +174,7 @@ async def test_source_rules(mw, tmp_path, monkeypatch):
     t.attachments = (AttachmentRef("a1", "big.mp3", "audio/mpeg", (25 << 20) + 1, CDN), AttachmentRef("a2", "ok.mp3", "audio/mpeg", 10, CDN))
     with pytest.raises(ToolErr, match="too_large"):
         await tool.run({"action": "play", "attachment": "a1"}, e)
-    assert (await tool.run({"action": "play", "attachment": "a2"}, e)).content == "queued #1"
+    assert (await tool.run({"action": "play", "attachment": "a2"}, e)).content.startswith("now playing #1")
 
 
 async def test_queue_caps_total_and_per_requester(mw, tmp_path):
@@ -267,7 +268,7 @@ async def test_play_flow_status_text_and_rechecks(mw, tmp_path):
     await tool.run({"action": "play", "url": "https://x.example/s"}, e)
     await tick()
     assert m.playing and len(mw.mvc.played) == 1 and isinstance(mw.mvc.played[0], OggOpusSource)
-    assert mw.vch.sent[0].content == "Now playing #1: T1\nUp next:\n1. #2: link"
+    assert mw.vch.sent[0].content == "Now playing #1: T1"  # #2 is queued after #1 started
     kw = mw.vch.sent_kw[0]
     assert kw["allowed_mentions"] is notice.NONE and kw["suppress_embeds"] is True
     assert (await tool.run({"action": "queue"}, e)).content.count("#") >= 2
@@ -536,9 +537,9 @@ async def test_volume_tool_command_and_queue_position(mw, tmp_path):
     m.prepare = slow
     with pytest.raises(ToolErr, match="nothing_playing"):
         await tool.run({"action": "volume", "level": 50}, e)
-    assert (await tool.run({"action": "play", "url": "https://x.example/s"}, e)).content == "queued #1"
+    assert (await tool.run({"action": "play", "url": "https://x.example/s"}, e)).content.startswith("queued #1, still downloading")
     await tick()
-    assert (await tool.run({"action": "play", "url": "https://x.example/s"}, e)).content == "queued #2 (1 ahead)"
+    assert (await tool.run({"action": "play", "url": "https://x.example/s"}, e)).content.startswith("queued #2 (1 ahead)")
     assert (await tool.run({"action": "volume", "level": 40}, e)).content == "volume 40%" and m.volume == 40
     assert (await tool.run({"action": "volume"}, e)).content == "volume 40%"
     assert m.set_volume(999) == vm.VOL_MAX and m.set_volume(-5) == 0
@@ -561,7 +562,7 @@ async def test_query_source_rules_and_queue(mw, tmp_path):
     with pytest.raises(ToolErr, match="invalid_source"):
         await tool.run({"action": "play", "query": "a", "url": "https://x.example/s"}, e)
     r = await tool.run({"action": "play", "query": "lofi beats"}, e)
-    assert r.content == "queued #1" and mw.mgr.music.queue[0].kind == "search" and mw.mgr.music.joined
+    assert r.content == "now playing #1: T1" and mw.mgr.music.now.kind == "search" and mw.mgr.music.joined
     assert len(tool.SPEC["description"]) <= 300 and "query" in tool.SPEC["parameters"]["properties"]
 
 
@@ -580,9 +581,9 @@ async def test_slash_play_query_url_and_errors(mw, tmp_path):
     mw.mgr.music.prepare = fake_prepare
     cmds = ext.Commands(mw.app, mw.mgr)
     await cmds.music_play(i := inter2(mw.mem[U1]), "daft punk")
-    assert i.sent[-1] == ("queued #1", True) and mw.mgr.music.joined and mw.mgr.music.queue[0].kind == "search"
+    assert i.sent[-1] == ("now playing #1: T1", True) and mw.mgr.music.joined and mw.mgr.music.now.kind == "search"
     await cmds.music_play(i := inter2(mw.mem[U1]), "HTTPS://evil.example/watch?v=1")  # human-authored: accepted for this call only
-    assert i.sent[-1][0].startswith("queued #2") and mw.mgr.music.queue[1].kind == "url"
+    assert i.sent[-1][0].startswith("queued #2") and mw.mgr.music.queue[0].kind == "url"
     await cmds.music_play(i := inter2(mw.mem[U1]), "https://127.0.0.1/x")
     assert i.sent[-1][0].startswith("ip_literal_refused") or i.sent[-1][0].startswith("bad_url")
     await cmds.music_play(i := inter2(mw.mem[U1]), "-oops")
@@ -694,3 +695,13 @@ async def test_slash_play_serialised_and_errors_after_defer_use_followup(mw, tmp
     c = inter2(mw.mem[U1])
     await cmds.music_play(c, "boom")
     assert c.sent[-1][1] is True and c.sent[-1][0].startswith("internal_error") and len(c.sent) == 2
+
+
+async def test_play_reports_real_failure_not_queued(mw, tmp_path):  # owner report: Praw said "queued" after "Could not play #1"
+    e, _ = envo(mw, tmp_path)
+
+    async def boom(item):
+        raise ToolErr("music_source_failed:extractor")
+    mw.mgr.music.prepare = boom
+    with pytest.raises(ToolErr, match="music_source_failed:extractor"):
+        await tool.run({"action": "play", "query": "Big Ass"}, e)

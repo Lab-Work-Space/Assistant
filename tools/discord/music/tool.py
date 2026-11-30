@@ -1,6 +1,7 @@
 """discord_music (TASK-062-M, spec r2 6, G062-09): play / skip / stop / queue / list_files in the voice channel of the requester.
 Built but OFF until the uid split (R-M1). The handler only validates and queues; download and transcode run later in MusicPlayer's
 worker through `_prepare`. No heavy imports at module level (F-R2): yt_dlp lives only in dl_child.py, ffmpeg only runs as a sandboxed child."""
+import asyncio
 import functools
 import importlib.util
 import json
@@ -22,6 +23,7 @@ DIR = os.path.dirname(os.path.abspath(__file__))
 DL_CHILD = os.path.join(DIR, "dl_child.py")
 MUSIC_DIR = str(PROJECT_ROOT / "music")
 EXTS = (".mp3", ".m4a", ".aac", ".ogg", ".opus", ".flac", ".wav", ".webm")
+FIRST_WAIT_S = 22  # under the 30 s tool timeout
 MAX_ATT, MAX_DL, MAX_S, MAX_OUT = 25 << 20, 200 << 20, 3600, 64 << 20  # 1 h tracks (owner 2026-11-30)
 _SRC = re.compile(r"^src\.[a-z0-9]{1,10}$")
 _SRC_ERR = re.compile(r"^music_source_failed:(extractor|unavailable|too_long|too_large|live|playlist|geo)$")
@@ -253,7 +255,18 @@ async def _play(args, env) -> ToolResult:
         raise ToolErr(e.token) from None
     _log(env, action="play", source_kind=kind, host=host, requester_id=env.tctx.human_user_id, queue_len=len(m.queue), error=None)
     ahead = len(m.queue) - 1 + (m.now is not None)
-    return ToolResult(ok=True, content=f"queued #{n}" + (f" ({ahead} ahead)" if ahead else ""))
+    if ahead:
+        return ToolResult(ok=True, content=f"queued #{n} ({ahead} ahead). Not downloaded yet: it is fetched when its turn comes, and the bot "
+                                           "posts 'Now playing' or 'Could not play' in the voice chat. Say it is queued, not that it plays.")
+    item = next((i for i in (m.now, *m.queue) if i is not None and i.id == n), None)
+    try:  # first in line: wait for the real outcome so the reply never claims a song that failed (owner report)
+        tok = await asyncio.wait_for(asyncio.shield(item.ready), FIRST_WAIT_S) if item is not None and item.ready is not None else None
+    except asyncio.TimeoutError:
+        return ToolResult(ok=True, content=f"queued #{n}, still downloading. Not confirmed: the bot posts 'Now playing' or 'Could not play' "
+                                           "in the voice chat. Say it is loading, not that it plays.")
+    if tok:
+        raise ToolErr(tok)
+    return ToolResult(ok=True, content=f"now playing #{n}: {item.title}")
 
 
 async def run(args: dict, env) -> ToolResult:

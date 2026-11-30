@@ -89,6 +89,11 @@ class QueueItem:
     ref: Any
     requester_id: int
     title: str = ""    # safe_title()d; replaced by the extractor title once known
+    ready: Any = None  # Future -> None once it starts playing, else the failure token (lets the tool answer truthfully)
+
+    def settle(self, tok: str | None) -> None:
+        if self.ready is not None and not self.ready.done():
+            self.ready.set_result(tok)
 
 
 class MusicPlayer:
@@ -113,7 +118,7 @@ class MusicPlayer:
         if len(self.queue) + (self.now is not None) >= MAX_QUEUE or len(mine) >= PER_REQUESTER:
             raise MusicError("queue_full")
         self._n += 1
-        self.queue.append(QueueItem(self._n, kind, ref, requester_id, safe_title(title)))
+        self.queue.append(QueueItem(self._n, kind, ref, requester_id, safe_title(title), asyncio.get_running_loop().create_future()))
         self._cancel_idle()
         if self._task is None or self._task.done():
             self._task = self.mgr._spawn(self._work())
@@ -140,6 +145,9 @@ class MusicPlayer:
 
     def clear(self) -> None:
         """Drop all state (stop, leave, disconnect): queue, prepares, the worker and the idle timer."""
+        for i in (*self.queue, self.now):
+            if i is not None:
+                i.settle("stopped")
         self.queue.clear()
         for t in (self._task, self._cur, self._ahead[1] if self._ahead else None):
             if t is not None and t is not asyncio.current_task():
@@ -220,6 +228,7 @@ class MusicPlayer:
                     item.title = safe_title(title)
                 if tok is None:
                     tok = await self._play(item, data)
+                item.settle(tok)  # _play settles None as soon as playback starts
                 if tok and tok != "skipped":
                     await self._say(f"Could not play #{item.id}: {tok}")
                 self._skipped = self.now = None
@@ -254,6 +263,7 @@ class MusicPlayer:
         self.playing = True
         try:
             s.vc.play(src, after=lambda e: loop.call_soon_threadsafe(done.set))
+            item.settle(None)
             self._ahead_start()
             nxt = self.up_next(5)
             await self._say("\n".join([f"Now playing #{item.id}: {item.title}"] + (["Up next:"] + nxt if nxt else []))[:1900])
