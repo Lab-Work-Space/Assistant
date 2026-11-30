@@ -117,3 +117,17 @@ def test_backslash_tail_probe():
     assert "TAIL" not in M("Authorization: abc\\TAIL")
     assert "TAIL" not in M("Bearer abc\\TAIL")
     assert "TAIL" not in M("postgresql://u:abc\\TAIL@h/d")
+
+
+def test_voice_debug_passes_only_dave_handshake_lines():
+    import logging
+    from core.functions.logs.logsystem import _DaveOnly
+    f = _DaveOnly()
+
+    def rec(level, msg):
+        return logging.LogRecord("discord.voice.gateway", level, "", 0, msg, (), None)
+    for unsafe in ("Voice websocket frame received: %s", "Sending voice websocket frame: %s.", "Unhandled op code: %s with data %s",
+                   "Sending MLS key package with data: %s", "Received IP discovery packet with data %s"):
+        assert not f.filter(rec(logging.DEBUG, unsafe)), unsafe   # whole frames: voice token, secret key
+    assert not f.filter(rec(logging.INFO, "Identifying ourselves: %s"))
+    assert f.filter(rec(logging.DEBUG, "Processed MLS welcome for transition %s")) and f.filter(rec(logging.WARNING, "x"))

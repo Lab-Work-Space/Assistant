@@ -127,4 +127,20 @@ def install_logging(log: Log, level: str = "INFO") -> MaskingHandler:
     root.setLevel(getattr(logging, str(level).upper(), logging.INFO))
     for n in LIBRARY_LOGGERS:
         logging.getLogger(n).setLevel(logging.WARNING)
+    for n in ("discord.voice.gateway", "discord.voice.state"):  # DAVE handshake trace; everything else stays at WARNING
+        lg = logging.getLogger(n)
+        lg.setLevel(logging.DEBUG)
+        if not any(isinstance(f, _DaveOnly) for f in lg.filters):
+            lg.addFilter(_DaveOnly())
     return h
+
+
+class _DaveOnly(logging.Filter):
+    """Below WARNING, pass only DAVE handshake templates. Other voice debug lines dump whole frames (voice token, secret key)."""
+    SAFE = ("Voice websocket binary frame received", "Sending voice websocket binary frame", "Received MLS External Sender",
+            "Applied MLS External Sender", "Processed MLS", "An exception occurred while processing a MLS", "Preparing for DAVE epoch",
+            "Executing DAVE transition", "Preparing to upgrade to a DAVE", "Upgrading to DAVE", "Upgraded voice session",
+            "Sending DAVE transition ready")
+
+    def filter(self, r: logging.LogRecord) -> bool:
+        return r.levelno >= logging.WARNING or (isinstance(r.msg, str) and r.msg.startswith(self.SAFE))
