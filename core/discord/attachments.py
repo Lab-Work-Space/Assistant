@@ -10,6 +10,7 @@ from core.interfaces import AttachmentRef
 
 DISCORD_CDN = ("cdn.discordapp.com", "media.discordapp.net")
 PREVIEW_HOSTS = ("media.discordapp.net", "images-ext-1.discordapp.net", "images-ext-2.discordapp.net")  # assumed until probe P-IM4
+PREVIEW_IMAGES = False  # owner has not accepted PREVIEW_HOSTS yet (G2T063-04): no p1.. refs until P-IM4 confirms the hosts
 MAX_REFS = 20
 MAX_PREVIEWS, PREVIEW_WAIT_S = 3, 1.5
 _LINK = re.compile(r"https?://", re.I)
@@ -68,7 +69,7 @@ def _preview_rows(srcs, images: list | None = None) -> list[str]:
                 return out
             site = _line(getattr(getattr(e, "provider", None), "name", ""), 80)
             title, desc = _line(getattr(e, "title", ""), 200), _line(getattr(e, "description", ""), 500)
-            img = _proxy(e) if images is not None else ""
+            img = _proxy(e) if images is not None and PREVIEW_IMAGES else ""
             tag = ""
             if img:
                 images.append(AttachmentRef(f"p{len(images) + 1}", "", "", 0, img))

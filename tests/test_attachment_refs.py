@@ -118,7 +118,8 @@ def emb_img(title="", site="", image=None, thumb=None):
     return types.SimpleNamespace(title=title, description="", provider=types.SimpleNamespace(name=site), image=image, thumbnail=thumb)
 
 
-async def test_preview_image_refs_from_proxy_url_only():
+async def test_preview_image_refs_from_proxy_url_only(monkeypatch):
+    monkeypatch.setattr(__import__('core.discord.attachments', fromlist=['x']), 'PREVIEW_IMAGES', True)
     ok = "https://images-ext-1.discordapp.net/external/abc/https/x.example/i.png"
     m = types.SimpleNamespace(content="", reference=None, embeds=[
         emb_img("Vid", "YouTube", image=_img(ok)),                       # row gets [image p1]
@@ -150,3 +151,14 @@ def test_call_sites_and_engine_carry_preview_refs():
     assert "previews=req.preview_refs" in (root / "agents/engine.py").read_text()
     from core.interfaces import AgentRequest, ToolContext
     assert AgentRequest.__dataclass_fields__["preview_refs"].default == () and ToolContext.__dataclass_fields__["previews"].default == ()
+
+
+
+async def test_preview_images_off_until_hosts_confirmed():
+    from core.discord import attachments as A
+    assert A.PREVIEW_IMAGES is False  # G2T063-04: owner has not accepted the assumed hosts
+    img = []
+    e = types.SimpleNamespace(title="t", description="", provider=None,
+                              image=types.SimpleNamespace(proxy_url="https://media.discordapp.net/x.png", url="https://o/x.png"), thumbnail=None)
+    m = types.SimpleNamespace(content="", embeds=[e], reference=None)
+    assert await previews(m, _nosleep, images=img) == ("t",) and img == []

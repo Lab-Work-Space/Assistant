@@ -474,7 +474,8 @@ needs_ff = pytest.mark.skipif(not (ROOT / ".tools/bin/ffmpeg").exists(), reason=
 
 
 # ---------------------------------------------------------------- previews: host refusal, origin never used
-def test_preview_proxy_url_gate():
+def test_preview_proxy_url_gate(monkeypatch):
+    monkeypatch.setattr(__import__('core.discord.attachments', fromlist=['x']), 'PREVIEW_IMAGES', True)
     from core.discord import attachments as at
     E = lambda u, o="https://origin.example/o.png": NS(image=NS(url=o, proxy_url=u), thumbnail=None, provider=None, title="t", description="")  # noqa: E731
     good = "https://media.discordapp.net/external/abc/https/o.png"
@@ -495,7 +496,8 @@ def test_preview_proxy_url_gate():
     assert img == []
 
 
-def test_preview_cap_is_three_and_ids_are_p1_p3():
+def test_preview_cap_is_three_and_ids_are_p1_p3(monkeypatch):
+    monkeypatch.setattr(__import__('core.discord.attachments', fromlist=['x']), 'PREVIEW_IMAGES', True)
     from core.discord import attachments as at
     E = lambda i: NS(image=NS(proxy_url=f"https://media.discordapp.net/x{i}"), thumbnail=None, provider=None, title=f"t{i}", description="")  # noqa: E731
     img: list = []
