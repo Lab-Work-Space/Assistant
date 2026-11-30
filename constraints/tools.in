@@ -1,7 +1,11 @@
-# Round 2-3 tool packages (TASK-062). Exact pins; the lock carries the hashes. Install: scripts/tools-install.sh
+# Round 2-3 tool packages (TASK-062; fpdf2, Pillow, fonttools, uharfbuzz added by TASK-063-D). Exact pins; the lock carries the hashes. Install: scripts/tools-install.sh
 # Lock: pip-compile --generate-hashes --strip-extras --pip-args "--only-binary=:all:" -o constraints/tools.lock constraints/tools.in
 # Bumps are reviewed commits plus pip-audit / OSV (spec 3.5). pins.verify reads these `name==version` lines.
 playwright==1.65.2
 yt-dlp==2026.11.23
 yt-dlp-ejs==0.8.0
 bandit==1.9.4
+fpdf2==2.9.0
+pillow==13.0.0
+fonttools==4.69.1
+uharfbuzz==0.57.0

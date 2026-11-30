@@ -20,7 +20,7 @@ from core.tools_builtin.service import ToolErr
 log = logging.getLogger(__name__)
 _CACHE: dict[str, tuple[tuple, str]] = {}
 _BIN = {"browser": "chromium", "ffmpeg": "ffmpeg", "deno": "deno"}   # name -> toml section
-_PKG = {"ytdlp": "yt-dlp", "bandit": "bandit", "playwright": "playwright"}  # name -> pinned distribution
+_PKG = {"ytdlp": "yt-dlp", "bandit": "bandit", "playwright": "playwright", "fpdf2": "fpdf2", "uharfbuzz": "uharfbuzz"}  # name -> pinned distribution
 
 
 def _plat() -> str:
