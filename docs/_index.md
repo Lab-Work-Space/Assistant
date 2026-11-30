@@ -934,6 +934,14 @@ Folder index: [specs/_index.md](specs/_index.md)
   - [9. Probes (all `assumed` until run)](specs/2026-11-29-phase3b-tools-spec.md#9-probes-all-assumed-until-run)
   - [10. Tests required, plus a check of existing assertions (sa rule 4)](specs/2026-11-29-phase3b-tools-spec.md#10-tests-required-plus-a-check-of-existing-assertions-sa-rule-4)
   - [11. Book chapters affected](specs/2026-11-29-phase3b-tools-spec.md#11-book-chapters-affected)
+- [Phase 3C — more built-in tools: images, documents, search, capture (design)](specs/2026-11-30-phase3c-tools-design.md) — After Phase 3B the team can read web pages, PDFs, Office files, images, code and archives, but it cannot produce files, cannot look anything
+  - [1. Intent](specs/2026-11-30-phase3c-tools-design.md#1-intent)
+  - [2. Goals, non-goals, anti-goals](specs/2026-11-30-phase3c-tools-design.md#2-goals-non-goals-anti-goals)
+  - [3. Rounds](specs/2026-11-30-phase3c-tools-design.md#3-rounds)
+  - [4. Design per tool](specs/2026-11-30-phase3c-tools-design.md#4-design-per-tool)
+  - [5. Approaches](specs/2026-11-30-phase3c-tools-design.md#5-approaches)
+  - [6. Calls made by the main thread](specs/2026-11-30-phase3c-tools-design.md#6-calls-made-by-the-main-thread)
+  - [7. Open owner questions](specs/2026-11-30-phase3c-tools-design.md#7-open-owner-questions)
 
 ## spikes
 
