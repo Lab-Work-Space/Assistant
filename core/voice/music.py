@@ -2,6 +2,7 @@
 is injected as `prepare` by the tool, so nothing here spawns a process. Audio is Ogg Opus bytes in memory, sent as-is."""
 import asyncio
 import io
+from array import array
 import time
 import unicodedata
 from collections import deque
@@ -16,6 +17,21 @@ from core.voice import notice
 
 MAX_QUEUE, PER_REQUESTER, IDLE_S, PLAY_SLACK_S, WAIT_FREE_S, MAX_PACKETS = 20, 5, 300, 30, 30, 900 * 50 + 500
 _HEADS = (b"OpusHead", b"OpusTags")
+VOL_MAX = 150  # percent; above 100 the gain is clipped, so louder than 150 only distorts
+
+
+def scale_pcm(pcm: bytes, gain: float) -> bytes:
+    """16-bit native-endian PCM (what the Opus decoder returns) times gain, clipped to int16."""
+    if gain == 1.0:
+        return pcm
+    a = array("h", pcm)
+    if gain < 1.0:
+        return array("h", [int(x * gain) for x in a]).tobytes()
+    return array("h", [max(-32768, min(32767, int(x * gain))) for x in a]).tobytes()
+
+
+def _codec():
+    return discord.opus.Decoder(), discord.opus.Encoder()
 
 
 class MusicError(Exception):
@@ -34,9 +50,12 @@ def safe_title(t, n: int = 100) -> str:
 
 
 class OggOpusSource(discord.AudioSource):
-    """Opus packets of an Ogg Opus file, 20 ms each (OpusHead / OpusTags header packets skipped, P-MU3)."""
+    """Opus packets of an Ogg Opus file, 20 ms each (OpusHead / OpusTags header packets skipped, P-MU3).
+    Packets pass through untouched at gain 1.0. Once the gain changes, every later packet is decoded, scaled and re-encoded
+    (the decoder keeps state, so it stays on for the rest of the track); `gain` is read per packet, so volume changes are live."""
 
-    def __init__(self, data: bytes):
+    def __init__(self, data: bytes, gain=None, codec=_codec):
+        self._gain, self._codec, self._dec, self._enc = gain, codec, None, None
         self.packets = [p for p in OggStream(io.BytesIO(data)).iter_packets() if p and not p.startswith(_HEADS)]
         if not self.packets or len(self.packets) > MAX_PACKETS:
             raise ValueError("bad_ogg")
@@ -46,7 +65,14 @@ class OggOpusSource(discord.AudioSource):
         if self._i >= len(self.packets):
             return b""
         self._i += 1
-        return self.packets[self._i - 1]
+        pkt = self.packets[self._i - 1]
+        g = self._gain() if self._gain else 1.0
+        if g == 1.0 and self._dec is None:
+            return pkt
+        if self._dec is None:
+            self._dec, self._enc = self._codec()
+        pcm = scale_pcm(self._dec.decode(pkt, fec=False), g)
+        return self._enc.encode(pcm, len(pcm) // 4)  # stereo int16: 4 bytes per sample frame
 
     def is_opus(self) -> bool:
         return True
@@ -79,6 +105,7 @@ class MusicPlayer:
         self._cur: asyncio.Task | None = None
         self._skipped: QueueItem | None = None
         self._idle: asyncio.Task | None = None
+        self.volume = 100                    # percent, kept across tracks for this process
 
     # -- commands (all synchronous state changes) ------------------------------------------------------
     def add(self, kind: str, ref, requester_id: int, title: str) -> int:
@@ -121,10 +148,14 @@ class MusicPlayer:
         self.now, self.playing, self.joined, self._skipped = None, False, False, None
         self._cancel_idle()
 
+    def set_volume(self, level: int) -> int:
+        self.volume = max(0, min(VOL_MAX, int(level)))
+        return self.volume
+
     def listing(self) -> str:
         rows = [f"Now playing #{self.now.id}: {self.now.title}"] if self.now else []
         rows += [f"#{i.id}: {i.title}" for i in self.queue]
-        return "\n".join(rows) or "queue is empty"
+        return "\n".join(rows + [f"Volume {self.volume}%"]) if rows else "queue is empty"
 
     # -- internals -------------------------------------------------------------------------------------
     def _vc(self):
@@ -192,7 +223,7 @@ class MusicPlayer:
     async def _play(self, item: QueueItem, data: bytes) -> str | None:
         s = self.mgr.session
         try:
-            src = OggOpusSource(data)
+            src = OggOpusSource(data, gain=lambda: self.volume / 100)
         except Exception:
             return "music_transcode_failed"
         for _ in range(WAIT_FREE_S * 2):   # a TTS reply may hold the voice client

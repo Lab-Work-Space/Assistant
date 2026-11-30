@@ -77,7 +77,7 @@ class Commands:
         await self._guard(i, run)
 
     async def _music(self, i, fn) -> None:
-        """/music skip|stop|queue: same in-channel rule as the tool, plus tools.music.enabled. Ephemeral, no model."""
+        """/music skip|stop|queue|volume: same in-channel rule as the tool, plus tools.music.enabled. Ephemeral, no model."""
         async def run():
             s = self.mgr.session
             if s is None:
@@ -102,6 +102,12 @@ class Commands:
     async def music_queue(self, i) -> None:
         async def fn(i):  # titles are already safe_title()d; no mentions can fire from an ephemeral reply
             await i.response.send_message(self.mgr.music.listing(), ephemeral=True)
+        await self._music(i, fn)
+
+    async def music_volume(self, i, level: int | None) -> None:
+        async def fn(i):
+            m = self.mgr.music
+            await i.response.send_message(f"volume {m.volume if level is None else m.set_volume(level)}%", ephemeral=True)
         await self._music(i, fn)
 
     async def record_start(self, i) -> None:
@@ -198,6 +204,10 @@ def register(app, mgr) -> Commands:
     @m.command(name="queue", description="Show the queue")
     async def mqueue(ctx):
         await cmds.music_queue(ctx.interaction)
+
+    @m.command(name="volume", description="Show or set the music volume (0-150%, applies right away)")
+    async def mvolume(ctx, level: discord.Option(int, "percent, 0-150", min_value=0, max_value=150, required=False)):
+        await cmds.music_volume(ctx.interaction, level)
 
     app.intake.add_application_command(g)
     app.intake.add_application_command(m)

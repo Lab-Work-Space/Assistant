@@ -28,8 +28,8 @@ _UNSAFE = ("Cc", "Cf", "Cs", "Co", "Cn")
 
 SPEC = {
     "name": 'discord_music',
-    "description": 'Play audio in the voice channel the requester is in, or skip, stop, list the queue or list local files. Source rule: a chat link, an attachment or a file in the music folder.',
-    "parameters": {'type': 'object', 'additionalProperties': False, 'required': ['action'], 'properties': {'action': {'type': 'string', 'enum': ['play', 'skip', 'stop', 'queue', 'list_files']}, 'url': {'type': 'string', 'minLength': 8, 'maxLength': 2048}, 'attachment': {'type': 'string', 'pattern': '^a([1-9]|1[0-9]|20)$'}, 'file': {'type': 'string', 'minLength': 1, 'maxLength': 256}}},
+    "description": 'Play audio in the voice channel the requester is in (play while something plays adds to the queue), or skip, stop, list the queue, set the volume (level 0-150 percent, live; no level = show it) or list local files. Source rule: a chat link, an attachment or a file in the music folder.',
+    "parameters": {'type': 'object', 'additionalProperties': False, 'required': ['action'], 'properties': {'action': {'type': 'string', 'enum': ['play', 'skip', 'stop', 'queue', 'volume', 'list_files']}, 'level': {'type': 'integer', 'minimum': 0, 'maximum': 150}, 'url': {'type': 'string', 'minLength': 8, 'maxLength': 2048}, 'attachment': {'type': 'string', 'pattern': '^a([1-9]|1[0-9]|20)$'}, 'file': {'type': 'string', 'minLength': 1, 'maxLength': 256}}},
     "class": 'read',
     "timeout_s": 30,
     "setting": 'tools.music.enabled',
@@ -244,7 +244,8 @@ async def _play(args, env) -> ToolResult:
     except MusicError as e:
         raise ToolErr(e.token) from None
     _log(env, action="play", source_kind=kind, host=host, requester_id=env.tctx.human_user_id, queue_len=len(m.queue), error=None)
-    return ToolResult(ok=True, content=f"queued #{n}")
+    ahead = len(m.queue) - 1 + (m.now is not None)
+    return ToolResult(ok=True, content=f"queued #{n}" + (f" ({ahead} ahead)" if ahead else ""))
 
 
 async def run(args: dict, env) -> ToolResult:
@@ -259,6 +260,11 @@ async def run(args: dict, env) -> ToolResult:
             m = mgr.music
             if action == "queue":
                 r = ToolResult(ok=True, content=wrap_untrusted(m.listing() if s is not None else "queue is empty", "file_text"))
+            elif action == "volume":
+                if s is None:
+                    raise ToolErr("nothing_playing")
+                lv = args.get("level")
+                r = ToolResult(ok=True, content=f"volume {m.volume if lv is None else m.set_volume(lv)}%")
             elif not (s is not None and (m.skip() if action == "skip" else m.stop())):
                 raise ToolErr("nothing_playing")
             else:

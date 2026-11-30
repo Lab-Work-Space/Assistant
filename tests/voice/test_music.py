@@ -443,7 +443,7 @@ async def test_music_commands(mw):
     assert out.sent[0][0].startswith("not_allowed") and mw.mgr.music.playing
     i = inter(mw.mem[U1])
     await cmds.music_queue(i)
-    assert i.sent[0] == ("Now playing #1: T1", True)
+    assert i.sent[0] == ("Now playing #1: T1\nVolume 100%", True)
     await cmds.music_skip(i := inter(mw.mem[U1]))
     assert i.sent[0][0].startswith("ok_music_skip") and i.sent[0][1] is True
     await tick()
@@ -464,7 +464,7 @@ def test_slash_group_registered(mw):
     mw.app.router = NS(register=lambda *a: None)
     ext.register(mw.app, mw.mgr)
     g = {c.name: c for c in cmds}
-    assert {x.name for x in g["music"].subcommands} == {"skip", "stop", "queue"}
+    assert {x.name for x in g["music"].subcommands} == {"skip", "stop", "queue", "volume"}
 
 
 def test_dl_child_options_never_verbose_and_errors_fixed(monkeypatch, capsys, tmp_path):  # G062-11
@@ -492,3 +492,60 @@ def test_dl_child_options_never_verbose_and_errors_fixed(monkeypatch, capsys, tm
     assert got["verbose"] is False and got["quiet"] and got["no_warnings"] and got["ignoreconfig"] and got["cachedir"] is False
     assert isinstance(got["logger"], dl._Mute) and got["proxy"] == f"http://tool:{tok}@127.0.0.1:4321"
     assert json.loads(out.out) == {"ok": False, "error": "music_source_failed:extractor"} and tok not in out.out + out.err
+
+
+# ---- queue position and volume
+def test_scale_pcm_gain_and_clip():
+    from array import array
+    pcm = array("h", [1000, -1000, 30000, -30000]).tobytes()
+    assert vm.scale_pcm(pcm, 1.0) is pcm
+    assert list(array("h", vm.scale_pcm(pcm, 0.5))) == [500, -500, 15000, -15000]
+    assert list(array("h", vm.scale_pcm(pcm, 1.5))) == [1500, -1500, 32767, -32768]
+    assert set(array("h", vm.scale_pcm(pcm, 0.0))) == {0}
+
+
+def test_ogg_source_volume_is_live_and_passthrough_at_100():
+    made = []
+
+    class Dec:
+        def decode(self, pkt, fec):
+            return b"\x10\x00" * 4  # 2 stereo frames of sample 16
+
+    class Enc:
+        def encode(self, pcm, frame_size):
+            made.append((pcm, frame_size))
+            return b"E"
+    g = [1.0]
+    src = OggOpusSource(ogg(4), gain=lambda: g[0], codec=lambda: (Dec(), Enc()))
+    first = src.read()
+    assert first != b"E" and not made                      # untouched at 100%
+    g[0] = 0.5
+    assert src.read() == b"E" and made[-1] == (b"\x08\x00" * 4, 2)
+    g[0] = 1.0
+    assert src.read() == b"E"                              # decoder stays on for the rest of the track
+
+
+async def test_volume_tool_command_and_queue_position(mw, tmp_path):
+    e, t = envo(mw, tmp_path)
+    m = mw.mgr.music
+    gate = asyncio.Event()
+
+    async def slow(item):
+        await gate.wait()
+        return ogg(), "t"
+    m.prepare = slow
+    with pytest.raises(ToolErr, match="nothing_playing"):
+        await tool.run({"action": "volume", "level": 50}, e)
+    assert (await tool.run({"action": "play", "url": "https://x.example/s"}, e)).content == "queued #1"
+    await tick()
+    assert (await tool.run({"action": "play", "url": "https://x.example/s"}, e)).content == "queued #2 (1 ahead)"
+    assert (await tool.run({"action": "volume", "level": 40}, e)).content == "volume 40%" and m.volume == 40
+    assert (await tool.run({"action": "volume"}, e)).content == "volume 40%"
+    assert m.set_volume(999) == vm.VOL_MAX and m.set_volume(-5) == 0
+    cmds = ext.Commands(mw.app, mw.mgr)
+    await cmds.music_volume(i := inter(mw.mem[U1]), 80)
+    assert i.sent[0] == ("volume 80%", True) and m.volume == 80
+    await cmds.music_volume(i := inter(NS(id=5, voice=NS(channel=None))), 10)
+    assert i.sent[0][0].startswith("not_allowed") and m.volume == 80
+    assert m.listing().endswith("Volume 80%")
+    m.clear()
