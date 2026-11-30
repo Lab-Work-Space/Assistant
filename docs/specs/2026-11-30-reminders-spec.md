@@ -503,3 +503,7 @@ data.md (0011, 24 tables), modules/core.md (`core/reminders/`, engine offer, `se
 - **OQ-6**: when an approver cancels someone else's reminder, DM the owner once with `RM-n was cancelled by an approver`; a failure is only logged (`reminder.cancel_notice_failed`). Applied in §3.8, §5.8, §6 (Privacy) and §7 (commands). Thai wording for this DM is not decided; the English text is used until the owner supplies it.
 - **OQ-7**: yes, add the weekday to the `Now:` line (`now.strftime('%Y-%m-%d %a %H:%M')`, §1). F-R9 records the current format without weekday.
 - **Owner decision 2026-11-30**: no per-person or per-day caps (already reflected in §3.1, §6 and §7).
+
+
+## 11. Gate 1 conditions (binding)
+Gate 1 (docs/security/2026-11-30-gate1-task066.md) approved with conditions G066-01..11; they override this spec where they differ, including the §5.1 DDL fixes (G066-09: `IS` comparisons for function CHECKs, integer-only mention_ids). Builders read that report's findings and its spec-correction notes before coding. Functional consequence the owner was told: in busy channels runs start tainted, so mentions are refused there (self-only reminders still work).

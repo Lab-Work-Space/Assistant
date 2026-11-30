@@ -1051,6 +1051,7 @@ Folder index: [specs/_index.md](specs/_index.md)
   - [7. Open questions (answers in §9)](specs/2026-11-30-no-budget-loop-breaker-spec.md#7-open-questions-answers-in-9)
   - [8. Book chapters affected](specs/2026-11-30-no-budget-loop-breaker-spec.md#8-book-chapters-affected)
   - [9. Main-thread answers (2026-11-30)](specs/2026-11-30-no-budget-loop-breaker-spec.md#9-main-thread-answers-2026-11-30)
+  - [10. Gate 1 conditions and owner re-confirmation (binding)](specs/2026-11-30-no-budget-loop-breaker-spec.md#10-gate-1-conditions-and-owner-re-confirmation-binding)
 - [Phase 3C round A — image gaps, doc_create, web_search, calc (spec, TASK-063)](specs/2026-11-30-phase3c-roundA-spec.md) — Plan ref: docs/specs/2026-11-30-phase3c-tools-design.md (approved 2026-11-30).
   - [0. Code facts that bind this round](specs/2026-11-30-phase3c-roundA-spec.md#0-code-facts-that-bind-this-round)
   - [1. Module and file layout (MOD-TOOLS / TASK-063)](specs/2026-11-30-phase3c-roundA-spec.md#1-module-and-file-layout-mod-tools--task-063)
@@ -1201,6 +1202,7 @@ Folder index: [specs/_index.md](specs/_index.md)
     - [8.2 Enable order (after Gate 2)](specs/2026-11-30-reminders-spec.md#82-enable-order-after-gate-2)
   - [9. Book chapters affected](specs/2026-11-30-reminders-spec.md#9-book-chapters-affected)
   - [10. Main-thread answers (2026-11-30)](specs/2026-11-30-reminders-spec.md#10-main-thread-answers-2026-11-30)
+  - [11. Gate 1 conditions (binding)](specs/2026-11-30-reminders-spec.md#11-gate-1-conditions-binding)
 
 ## spikes
 

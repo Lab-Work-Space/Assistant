@@ -300,3 +300,7 @@ modules/core.md (budget, engine, tasks), operations.md (settings, env names, /bu
 - OQ-6: accepted. A global spend pause also blocks task_assigned runs until a human posts or `/loop resume` runs.
 - OQ-7: removed settings rows stay inert, with no migration (§3.2).
 - Effect on drafted text: none beyond the owner decision above. The rule text in §3 to §6 already carries these answers.
+
+
+## 10. Gate 1 conditions and owner re-confirmation (binding)
+Gate 1 (docs/security/2026-11-30-gate1-task067.md) approved with conditions G067-01..08 and spec corrections; they override this spec where they differ. G067-01 corrected the per-job worst case (Bash inside a worker can call the proxy until the timeout: roughly $100–500 per job, estimated). Owner re-confirmed OQ-4 on 2026-11-30 with that figure and chose: no per-job cost cap, but the loop breaker's R3 must see running jobs — read each running job's meter (live usage, not only the end-of-job record) into the 10-minute spend window, and on a global trip cancel the running worker jobs (artifact_build, code_task) through the existing job cancel path, post the admin notice, and record usage as usual. Residuals R-1..R-4 in the Gate 1 report are accepted by the owner's decision.
