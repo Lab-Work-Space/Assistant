@@ -18,9 +18,14 @@ All notable changes. Versions are git tags; full release notes are on the GitHub
 ## 0.7.0
 - **Built-in tools (Phase 3B).** Trusted tools in `tools/`, offered by department from `tools/access.toml`. Every step that touches untrusted bytes runs in the macOS sandbox with time, size and memory caps, and output returns to the model wrapped as untrusted (taint set).
   - Round 1: `analysis_link`, `analysis_pdf` (vendored pypdf 7.2.0), `analysis_docs`, `analysis_image` and `analysis_code`. `cmd` is built but stays off until the worker uid split.
-  - Round 2: `browser_chrome` (headless Chromium via Playwright: read text or screenshot a public https page) and `compression` (zip, unzip and tar with zip-slip, symlink, member-count and size-bomb guards).
-  - Round 3: `discord_music` plays company files, chat attachments and links (yt-dlp, including YouTube) in a voice channel. `/music skip | stop | queue`. Owner decision: internal listening only.
+  - Round 2: `browser_chrome` (headless Chromium via Playwright: read text or screenshot a public https page) and `compression` (zip, unzip and tar with zip-slip, symlink, member-count and size-bomb guards). File names are UTF-8: Thai names survive create and extract (zip sets the UTF-8 flag, tar.gz uses PAX), zips without the UTF-8 flag are read as UTF-8 and then as Thai Windows cp874, and extracted text drops a UTF-8 BOM.
+  - Round 3: `discord_music` plays company files, chat attachments and links (yt-dlp, including YouTube) in a voice channel. Requests stack in a queue (20 tracks, 5 per person; the reply says how many are ahead). `/music skip | stop | queue | volume`; volume is 0–150% and changes the playing track right away. Owner decision: internal listening only.
   - `analysis_security` (chat links and files), `security_code` (secrets, OSV dependency lookups, bandit) and `security_site` (passive headers, TLS and DNS checks on owner-allowlisted domains only).
+- **Reading links.**
+  - Agents see Discord's link previews (site, title, description) as untrusted text. When a message has a link but no preview yet, it is fetched once more after 1.5 s.
+  - A Cloudflare bot check is reported as `blocked_by_bot_check` and is never solved or bypassed.
+  - A page that is only scripts tells the agent to say so and ask for a screenshot or the text.
+  - `analysis_link` also reads attached `.html`, `.txt`, `.md`, `.csv`, `.json` and `.xml` files. `raw=true` returns the source code, for HTML exported from a design tool whose content is built by scripts.
 - **Fetch safety.** A public-web proxy mode with a per-proxy token (Bearer or Basic) allows public unicast IPv4 only; the connected peer is re-checked after every redirect. URLs count only when they come from human messages.
 - **Sandbox.** The typed rule set (`mach`, `register`, `lookup_re`, `reads`, `shm`) replaces raw profile text. `.tools` and `.venv-tools` are refused as write paths.
 - **Pinned installer.** `scripts/tools-install.sh` with `constraints/tools.{in,lock,toml}`:
