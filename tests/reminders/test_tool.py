@@ -113,6 +113,7 @@ async def test_url_rule(env):  # G066-01c
     assert (await create(env, own, text="see https://example.com/a.")).ok
     assert (await create(env, tctx(env), text="see https://example.com/preview")).error == "url_not_in_message"
     assert (await create(env, tctx(env, urls={"http://10.0.0.1/x"}), text="http://10.0.0.1/x")).error == "url_not_in_message"
+    assert (await create(env, tctx(env), text="see HTTPS://evil.example/x")).error == "url_not_in_message"  # G2T066-01
 
 
 async def test_list_cancel_and_privacy(env):

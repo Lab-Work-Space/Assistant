@@ -293,7 +293,7 @@ async def test_removal_regression_overspent_persona_still_runs_on_its_model():
 # ---- worker jobs: live meter feed and cancel on global trip -----------------------------------------------------
 def _job(tmp_path, jid="j1", kind="artifact_build", code="ART-X-0001", cost=0):
     (tmp_path / f"{code}.usage.json").write_text(json.dumps({"cost_micro_usd": cost}))
-    return {"id": jid, "kind": kind, "payload": json.dumps({"code": code, "build_root": str(tmp_path)})}
+    return {"id": jid, "kind": kind, "status": "running", "payload": json.dumps({"code": code, "build_root": str(tmp_path)})}
 
 
 async def test_live_meter_moves_window_without_double_count_and_trips_cancels_jobs(tmp_path):
@@ -310,6 +310,28 @@ async def test_live_meter_moves_window_without_double_count_and_trips_cancels_jo
     # job end: usage recorded as usual, only the unseen rest enters the window
     await ctx.budget.record("praw", "anthropic", "claude-opus-5-5", Usage(1_000_000, 0), "artifact_build", ref="ART-X-0001")
     assert ctx.budget.recent_micro(600) == 11_000_000
+
+
+async def test_global_trip_cancels_queued_worker_jobs_once_they_start():  # G2T067-01
+    class StatusDb(Db):
+        async def fetch(self, sql, *a):
+            return [r for r in self.rows if f"'{r['status']}'" in sql and f"'{r['kind']}'" in sql]
+    rows = [{"id": "run", "kind": "code_task", "status": "running", "payload": "{}"},
+            {"id": "q", "kind": "artifact_build", "status": "queued", "payload": "{}"},
+            {"id": "q2", "kind": "code_task", "status": "queued", "payload": "{}"},
+            {"id": "other", "kind": "selftest", "status": "queued", "payload": "{}"}]
+    lg, ctx = mk(db=StatusDb(rows))
+    await lg._trip(None, "spend", "worker", 0)
+    assert ctx.jobs.cancelled == ["run"]  # queued rows are not cancelled directly: that would skip their on_done hook
+    rows[0]["status"], rows[1]["status"] = "cancelled", "running"  # the runner claims the queued job into the freed slot
+    await lg.poll_jobs()
+    assert ctx.jobs.cancelled == ["run", "q"]
+    await lg.poll_jobs()
+    assert ctx.jobs.cancelled == ["run", "q"]  # once only
+    await lg.resume("discord:1")  # resume forgives jobs still queued
+    rows[2]["status"] = "running"
+    await lg.poll_jobs()
+    assert ctx.jobs.cancelled == ["run", "q"]
 
 
 async def test_code_task_meter_is_read_from_the_job_root(tmp_path):

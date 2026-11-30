@@ -153,6 +153,7 @@ Folder index: [helper/_index.md](helper/_index.md)
     - [12.6 Accepted residuals](helper/setup.md#126-accepted-residuals)
   - [13. Round 2-3 tools (Phase 3B)](helper/setup.md#13-round-2-3-tools-phase-3b)
     - [13.x screen_capture (TASK-065, owner only)](helper/setup.md#13x-screen_capture-task-065-owner-only)
+    - [13.y Reminders and appointments (TASK-066)](helper/setup.md#13y-reminders-and-appointments-task-066)
   - [14. Related documents](helper/setup.md#14-related-documents)
 
 ## plans
@@ -724,6 +725,25 @@ Folder index: [security/_index.md](security/_index.md)
   - [7. Residuals carried forward](security/2026-11-30-gate2-task065.md#7-residuals-carried-forward)
   - [8. Evidence, missing context and files audited](security/2026-11-30-gate2-task065.md#8-evidence-missing-context-and-files-audited)
   - [9. Music enable check (2026-11-30)](security/2026-11-30-gate2-task065.md#9-music-enable-check-2026-11-30)
+- [Security Gate 2 — TASK-066 reminders, TASK-067 no budgets + loop breaker, TASK-069 music play/search](security/2026-11-30-gate2-task066-067.md) — **CONDITIONAL_APPROVE.** Every Gate 1 condition is built, and each one has a test (sections 2 and 3). No High or Critical finding. One Mediu
+  - [1. Verdict and what is live](security/2026-11-30-gate2-task066-067.md#1-verdict-and-what-is-live)
+  - [2. Gate 1 conditions G066-01..11](security/2026-11-30-gate2-task066-067.md#2-gate-1-conditions-g066-0111)
+  - [3. Gate 1 conditions G067-01..08 and spec §10](security/2026-11-30-gate2-task066-067.md#3-gate-1-conditions-g067-0108-and-spec-10)
+  - [4. Removal checks: category C and Guard.level](security/2026-11-30-gate2-task066-067.md#4-removal-checks-category-c-and-guardlevel)
+  - [5. Findings](security/2026-11-30-gate2-task066-067.md#5-findings)
+    - [G2T067-01 [Medium] [FIXED, live: commit and restart] Queued worker jobs start after a global trip](security/2026-11-30-gate2-task066-067.md#g2t067-01-medium-fixed-live-commit-and-restart-queued-worker-jobs-start-after-a-global-trip)
+    - [G2T067-02 [Low] `/loop resume` after a spend trip re-trips within about 15 s](security/2026-11-30-gate2-task066-067.md#g2t067-02-low-loop-resume-after-a-spend-trip-re-trips-within-about-15-s)
+    - [G2T067-03 [Low] Worker jobs started during a global pause are unwatched](security/2026-11-30-gate2-task066-067.md#g2t067-03-low-worker-jobs-started-during-a-global-pause-are-unwatched)
+    - [G2T067-04 [Low] [live: docs now] Operator docs for the loop breaker are missing and stale](security/2026-11-30-gate2-task066-067.md#g2t067-04-low-live-docs-now-operator-docs-for-the-loop-breaker-are-missing-and-stale)
+    - [G2T067-05 [Info] Audit row for `/loop resume` uses scope `setting`](security/2026-11-30-gate2-task066-067.md#g2t067-05-info-audit-row-for-loop-resume-uses-scope-setting)
+    - [G2T069-01 [Low] Slash `/music play` skips the tool service wrapper](security/2026-11-30-gate2-task066-067.md#g2t069-01-low-slash-music-play-skips-the-tool-service-wrapper)
+    - [G2T069-02 [Info] Search query and hits](security/2026-11-30-gate2-task066-067.md#g2t069-02-info-search-query-and-hits)
+    - [G2T066-01 [Low] [FIXED, not live] Uppercase-scheme links bypassed the URL rule](security/2026-11-30-gate2-task066-067.md#g2t066-01-low-fixed-not-live-uppercase-scheme-links-bypassed-the-url-rule)
+    - [G2T066-02 [Low, not live] Digest and task-due posts skip the full delivery re-check](security/2026-11-30-gate2-task066-067.md#g2t066-02-low-not-live-digest-and-task-due-posts-skip-the-full-delivery-re-check)
+  - [6. Fixed in this audit](security/2026-11-30-gate2-task066-067.md#6-fixed-in-this-audit)
+  - [7. Builder deviations assessed](security/2026-11-30-gate2-task066-067.md#7-builder-deviations-assessed)
+  - [8. Domain results](security/2026-11-30-gate2-task066-067.md#8-domain-results)
+  - [9. Evidence, missing context and files audited](security/2026-11-30-gate2-task066-067.md#9-evidence-missing-context-and-files-audited)
 
 ## specs
 

@@ -34,6 +34,7 @@ class LoopGuard:
         self._scopes: OrderedDict[int, _Scope] = OrderedDict()
         self._wake = asyncio.Event()
         self._seen: dict[str, float] = {}  # job id -> last live meter cost (micro USD)
+        self._doomed: set = set()  # job ids queued at a global trip: cancelled when they start (G2T067-01)
         self._task: asyncio.Task | None = None
 
     def _log(self, event: str, level: str = "INFO", **f) -> None:
@@ -132,6 +133,7 @@ class LoopGuard:
 
     async def resume(self, actor_ref: str) -> None:
         self.global_rule = None
+        self._doomed.clear()
         for s in self._scopes.values():
             s.rule, s.streak = None, 0
             s.texts.clear()
@@ -169,6 +171,10 @@ class LoopGuard:
         live = set()
         for r in rows:
             live.add(r["id"])
+            if r["id"] in self._doomed:  # queued at the last global trip (G2T067-01)
+                self._doomed.discard(r["id"])
+                await self.ctx.jobs.cancel(r["id"])
+                self._log("loop.job_cancelled", "WARNING", job=r["id"], kind=r["kind"])
             try:
                 pl = json.loads(r["payload"]) if isinstance(r["payload"], (str, bytes)) else r["payload"]
                 p = self._meter(r["kind"], pl)
@@ -185,7 +191,11 @@ class LoopGuard:
 
     async def _cancel_jobs(self) -> None:
         try:
-            for r in await self._running():
+            for r in await self.ctx.db.fetch("SELECT id, kind, status FROM jobs WHERE status IN ('running', 'queued') "
+                                             "AND kind IN ('artifact_build', 'code_task')"):
+                if r["status"] == "queued":  # G2T067-01: it would fill a freed slot; cancel it once running so its on_done still settles the build/task
+                    self._doomed.add(r["id"])
+                    continue
                 await self.ctx.jobs.cancel(r["id"])
                 self._log("loop.job_cancelled", "WARNING", job=r["id"], kind=r["kind"])
         except Exception as e:

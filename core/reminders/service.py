@@ -20,6 +20,7 @@ from core.reminders.rules import (BACKOFF_S, CLAIM_BATCH, DOW, DOW_TH, LATE_MARK
 from core.tools_builtin.net import _URL_RE, check_url
 
 CODE_RE = re.compile(r"^RM-([0-9]{1,9})$")
+_URL_ANY = re.compile(_URL_RE.pattern, re.I)  # G2T066-01: Discord links HTTPS:// too; the shared _URL_RE is case-sensitive
 DIGEST_MAX = 25
 _WD_TH = DOW_TH
 
@@ -178,7 +179,7 @@ class ReminderService:
         if first - now > MAX_AHEAD:
             return err("at_too_far")
         text = clean_text(a["text"])
-        for m in _URL_RE.findall(text):  # G066-01c: only links the human wrote, checked on the raw matches
+        for m in _URL_ANY.findall(text):  # G066-01c: only links the human wrote, checked on the raw matches
             try:
                 ok = check_url(m.rstrip(".,;:!?)]}'\""))[0] in tctx.urls
             except ValueError:
