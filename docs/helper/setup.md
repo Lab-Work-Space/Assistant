@@ -54,7 +54,7 @@ referenced_plan: "docs/plans/2026-11-23-phase1-plan.md"
   - 12.5 Turn it off — L514
   - 12.6 Accepted residuals — L520
 - 13. Round 2-3 tools (Phase 3B) — L533
-- 14. Related documents — L548
+- 14. Related documents — L556
 
 > Status (v0.2.0 release candidate): the owner pivoted to SQLite and a native systemd service on the Hostinger VPS (spec §11, `docs/specs/2026-11-23-phase1-spec-s11-sqlite-vps.md`). There is no Docker, Compose or Postgres. Deploy files live in `deploy/`. The Discord layer (one client per persona, System log bot, approvals routing) is built in code. It is not live on the VPS; the service is enabled only at B1-ENABLE.
 

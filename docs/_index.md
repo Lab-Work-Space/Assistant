@@ -152,6 +152,7 @@ Folder index: [helper/_index.md](helper/_index.md)
     - [12.5 Turn it off](helper/setup.md#125-turn-it-off)
     - [12.6 Accepted residuals](helper/setup.md#126-accepted-residuals)
   - [13. Round 2-3 tools (Phase 3B)](helper/setup.md#13-round-2-3-tools-phase-3b)
+    - [13.x screen_capture (TASK-065, owner only)](helper/setup.md#13x-screen_capture-task-065-owner-only)
   - [14. Related documents](helper/setup.md#14-related-documents)
 
 ## plans
@@ -1206,6 +1207,10 @@ Folder index: [test-reports/_index.md](test-reports/_index.md)
   - [Findings](test-reports/2026-11-30-task063-stage6.md#findings)
   - [Not covered](test-reports/2026-11-30-task063-stage6.md#not-covered)
   - [Files added and changed](test-reports/2026-11-30-task063-stage6.md#files-added-and-changed)
+- [TASK-065 probes (round C)](test-reports/2026-11-30-task065-probes.md) — The builder did not capture the owner's screen. Unit tests use a fake subprocess. Run these once before enabling `tools.screen.enabled`.
+  - [Screen capture (P-SC1..P-SC3) — NOT RUN (left for the owner; status `assumed`)](test-reports/2026-11-30-task065-probes.md#screen-capture-p-sc1p-sc3--not-run-left-for-the-owner-status-assumed)
+  - [Data (P-DA1, P-DA2) — run on generated fixtures; Excel GUI not driven](test-reports/2026-11-30-task065-probes.md#data-p-da1-p-da2--run-on-generated-fixtures-excel-gui-not-driven)
+  - [Audio (P-AU1, P-AU2)](test-reports/2026-11-30-task065-probes.md#audio-p-au1-p-au2)
 - [Phase 1 Slice A acceptance report (TASK-021A)](test-reports/phase1-sliceA.md) — TASK-021A acceptance via CLI script; DEFECT-1..2 | test, phase1
   - [Results (all rc=0 unless noted)](test-reports/phase1-sliceA.md#results-all-rc0-unless-noted)
   - [AC-10 secret grep](test-reports/phase1-sliceA.md#ac-10-secret-grep)

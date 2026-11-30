@@ -91,6 +91,10 @@ Up: [docs index](../_index.md)
   - [Findings](2026-11-30-task063-stage6.md#findings)
   - [Not covered](2026-11-30-task063-stage6.md#not-covered)
   - [Files added and changed](2026-11-30-task063-stage6.md#files-added-and-changed)
+- [TASK-065 probes (round C)](2026-11-30-task065-probes.md) — The builder did not capture the owner's screen. Unit tests use a fake subprocess. Run these once before enabling `tools.screen.enabled`.
+  - [Screen capture (P-SC1..P-SC3) — NOT RUN (left for the owner; status `assumed`)](2026-11-30-task065-probes.md#screen-capture-p-sc1p-sc3--not-run-left-for-the-owner-status-assumed)
+  - [Data (P-DA1, P-DA2) — run on generated fixtures; Excel GUI not driven](2026-11-30-task065-probes.md#data-p-da1-p-da2--run-on-generated-fixtures-excel-gui-not-driven)
+  - [Audio (P-AU1, P-AU2)](2026-11-30-task065-probes.md#audio-p-au1-p-au2)
 - [Phase 1 Slice A acceptance report (TASK-021A)](phase1-sliceA.md) — TASK-021A acceptance via CLI script; DEFECT-1..2 | test, phase1
   - [Results (all rc=0 unless noted)](phase1-sliceA.md#results-all-rc0-unless-noted)
   - [AC-10 secret grep](phase1-sliceA.md#ac-10-secret-grep)
