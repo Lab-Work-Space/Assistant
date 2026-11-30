@@ -368,6 +368,7 @@ Up: [docs index](../_index.md)
   - [Sources](2026-11-30-phase3c-roundA-spec.md#sources)
   - [Owner answers](2026-11-30-phase3c-roundA-spec.md#owner-answers)
   - [19. web_search on Google Search grounding (amends §9)](2026-11-30-phase3c-roundA-spec.md#19-web_search-on-google-search-grounding-amends-9)
+  - [20. Gate 1 conditions (binding)](2026-11-30-phase3c-roundA-spec.md#20-gate-1-conditions-binding)
 - [Phase 3C — more built-in tools: images, documents, search, capture (design)](2026-11-30-phase3c-tools-design.md) — After Phase 3B the team can read web pages, PDFs, Office files, images, code and archives, but it cannot produce files, cannot look anything
   - [1. Intent](2026-11-30-phase3c-tools-design.md#1-intent)
   - [2. Goals, non-goals, anti-goals](2026-11-30-phase3c-tools-design.md#2-goals-non-goals-anti-goals)

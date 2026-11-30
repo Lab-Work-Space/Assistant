@@ -17,6 +17,9 @@ MODULES = {
     "analysis_security": "tools/analysis/security/chat.py",
     "security_code": "tools/analysis/security/code.py",
     "security_site": "tools/analysis/security/site.py",
+    "doc_create": "tools/doc/create/tool.py",
+    "web_search": "tools/search/web/tool.py",
+    "calc": "tools/calc/tool.py",
 }
 _KEYS = {"name", "description", "parameters", "class", "timeout_s", "setting"}
 

@@ -28,3 +28,11 @@ depts = ["*"]
 depts = ["DEV", "IT"]
 [tools.security_site]
 depts = ["DEV", "IT"]
+
+# Phase 3C round A (TASK-063, owner OQ-2: everyone)
+[tools.doc_create]
+depts = ["*"]
+[tools.web_search]
+depts = ["*"]
+[tools.calc]
+depts = ["*"]

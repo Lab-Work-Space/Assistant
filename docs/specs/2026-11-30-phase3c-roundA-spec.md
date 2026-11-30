@@ -592,3 +592,8 @@ Answered 2026-11-30.
 19.5 Probes. P-WS1 is replaced by P-WS2 (`live_net`): grounding on the configured Gemini model returns chunks with redirect URIs; one redirect resolves with `max_redirects=0` to a 30x with `Location`; field names `grounding_chunks`, `grounding_supports`, `web_search_queries`, `search_entry_point` match the installed google-genai SDK; current per-query price.
 
 19.6 Tests. As §16 for web_search, with a fake Google adapter and a fake redirect fetch: redirect URIs never in output or `tctx.urls`; unresolved results dropped; suggestions line present; paid-tier false → `search_unavailable`; units = n_queries.
+
+
+## 20. Gate 1 conditions (binding)
+Gate 1 (docs/security/2026-11-30-gate1-task063.md) approved round A with conditions G063-01 to G063-09 and the corrections in its §8. They override this spec where they differ; builders read that report's §5 and §8 before coding. Decisions: OQ-5 — if P-IM1 fails, HEIC and AVIF are refused with `image_type` and a hint to send JPEG or PNG (no pillow-heif in round A); OQ-6 — `calc` joins UNTAINTED, provided G063-07 holds.
+Registration is done in the main thread (stub tools, `loader.MODULES`, `_TOOL_SEEDS`, `tools/access.toml`); builders replace the stub bodies and SPECs.

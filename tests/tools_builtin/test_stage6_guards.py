@@ -19,8 +19,8 @@ def test_access_toml_matches_spec_9_4():
 def test_fresh_process_startup_is_clean():
     """Spec 12 quality bar: loader failed == {}, no warnings (-W error), no heavy imports, no stderr."""
     code = ("import sys; from core.tools_builtin import loader; t, f = loader.load(); "
-            "assert f == {}, f; assert len(t) == 12; "
-            "assert not any(m in sys.modules for m in ('playwright', 'yt_dlp', 'bandit')); print('ok')")
+            "assert f == {}, f; assert len(t) == len(loader.MODULES); "
+            "assert not any(m in sys.modules for m in ('playwright', 'yt_dlp', 'bandit', 'fpdf', 'uharfbuzz', 'PIL')); print('ok')")
     r = subprocess.run([sys.executable, "-W", "error", "-c", code], cwd=ROOT, capture_output=True, text=True, timeout=60)
     assert (r.returncode, r.stdout.strip(), r.stderr) == (0, "ok", "")
 
