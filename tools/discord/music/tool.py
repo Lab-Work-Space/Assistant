@@ -1,4 +1,4 @@
-"""discord_music (TASK-062-M, spec r2 6, G062-09): play / skip / stop / queue / list_files in the requester's voice channel.
+"""discord_music (TASK-062-M, spec r2 6, G062-09): play / skip / stop / queue / list_files in the voice channel of the requester.
 Built but OFF until the uid split (R-M1). The handler only validates and queues; download and transcode run later in MusicPlayer's
 worker through `_prepare`. No heavy imports at module level (F-R2): yt_dlp lives only in dl_child.py, ffmpeg only runs as a sandboxed child."""
 import functools
@@ -12,6 +12,7 @@ import unicodedata
 
 from core.agents.untrusted import wrap_untrusted
 from core.config import PROJECT_ROOT
+from core.functions.logs.masking import mask_secrets
 from core.interfaces import ToolResult
 from core.tools_builtin import net, pins, run as trun, service
 from core.tools_builtin.service import ToolErr
@@ -28,8 +29,8 @@ _UNSAFE = ("Cc", "Cf", "Cs", "Co", "Cn")
 
 SPEC = {
     "name": 'discord_music',
-    "description": 'Play audio in the voice channel the requester is in (play while something plays adds to the queue), or skip, stop, list the queue, set the volume (level 0-150 percent, live; no level = show it) or list local files. Source rule: a chat link, an attachment or a file in the music folder.',
-    "parameters": {'type': 'object', 'additionalProperties': False, 'required': ['action'], 'properties': {'action': {'type': 'string', 'enum': ['play', 'skip', 'stop', 'queue', 'volume', 'list_files']}, 'level': {'type': 'integer', 'minimum': 0, 'maximum': 150}, 'url': {'type': 'string', 'minLength': 8, 'maxLength': 2048}, 'attachment': {'type': 'string', 'pattern': '^a([1-9]|1[0-9]|20)$'}, 'file': {'type': 'string', 'minLength': 1, 'maxLength': 256}}},
+    "description": 'Play audio in the voice channel of the requester (while playing it queues), or skip, stop, list the queue, set volume (0-150%, none = show) or list files. Source: query (song name, YouTube search), a chat link, an attachment or a music-folder file.',
+    "parameters": {'type': 'object', 'additionalProperties': False, 'required': ['action'], 'properties': {'action': {'type': 'string', 'enum': ['play', 'skip', 'stop', 'queue', 'volume', 'list_files']}, 'level': {'type': 'integer', 'minimum': 0, 'maximum': 150}, 'query': {'type': 'string', 'minLength': 1, 'maxLength': 200}, 'url': {'type': 'string', 'minLength': 8, 'maxLength': 2048}, 'attachment': {'type': 'string', 'pattern': '^a([1-9]|1[0-9]|20)$'}, 'file': {'type': 'string', 'minLength': 1, 'maxLength': 256}}},
     "class": 'read',
     "timeout_s": 30,
     "setting": 'tools.music.enabled',
@@ -118,7 +119,7 @@ def _env(rd, **x) -> dict:
     return {"PATH": "/usr/bin:/bin", "HOME": rd.home, "TMPDIR": rd.tmp, "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1", **x}
 
 
-async def _download(be, rd, url: str) -> tuple[str, str]:
+async def _download(be, rd, url: str, query: str | None = None) -> tuple[str, str]:
     """-> (title, path of the downloaded file). The host finds src.* itself and shape-checks the child's line (G062-09)."""
     from core.artifacts.toolhost import CA_BUNDLE
     from core.sandbox import runtime_reads
@@ -126,7 +127,8 @@ async def _download(be, rd, url: str) -> tuple[str, str]:
     pins.require("ytdlp")
     py = os.path.join(str(PROJECT_ROOT), ".venv-tools", "bin", "python")
     token = secrets.token_urlsafe(24)  # stdin only
-    cfg = {"url": url, "token": token, "out_dir": rd.dl, "max_s": MAX_S, "max_bytes": MAX_DL, "deno": deno}
+    cfg = {"query": query} if query is not None else {"url": url}
+    cfg |= {"token": token, "out_dir": rd.dl, "max_s": MAX_S, "max_bytes": MAX_DL, "deno": deno}
     env = _env(rd, DENO_DIR=os.path.join(rd.tmp, "deno"), DENO_NO_UPDATE_CHECK="1", SSL_CERT_FILE=CA_BUNDLE)
     st = await trun.child(be, rd, "tool.music.dl", py, ["-I", "-B", DL_CHILD], env, read=runtime_reads(py) + (DL_CHILD, deno, CA_BUNDLE),
                           timeout=120, cpu_s=90, cwd=rd.tmp, cap=8192, stdin=(json.dumps(cfg) + "\n").encode(), public_web=True,
@@ -162,8 +164,8 @@ async def _prepare(svc, item) -> tuple[bytes, str]:
         raise ToolErr("sandbox_unavailable")
     ff = pins.require("ffmpeg")
     with svc.rundir() as rd:
-        if item.kind == "url":
-            title, src = await _download(be, rd, item.ref)
+        if item.kind in ("url", "search"):
+            title, src = await _download(be, rd, item.ref, item.ref if item.kind == "search" else None)
             ff_read = (ff, rd.dl)
         elif item.kind == "attachment":
             r = await net.fetch(item.ref.url, rd.root, max_bytes=MAX_ATT, max_redirects=0, accept="*/*", allow_hosts=net.DISCORD_CDN, out_name="src")
@@ -183,7 +185,7 @@ async def _prepare(svc, item) -> tuple[bytes, str]:
         long = OggOpusSource(data).duration >= ffmpeg_args.MAX_S - 1
     except Exception:
         raise ToolErr("music_transcode_failed") from None
-    return data, title + (" (truncated to 15 min)" if long and item.kind != "url" else "")
+    return data, title + (" (truncated to 15 min)" if long and item.kind not in ("url", "search") else "")
 
 
 # ---- handler
@@ -214,11 +216,16 @@ async def _gate(env, music_needs_join: bool):
 
 
 async def _play(args, env) -> ToolResult:
-    srcs = [k for k in ("url", "attachment", "file") if args.get(k) is not None]
+    srcs = [k for k in ("query", "url", "attachment", "file") if args.get(k) is not None]
     if len(srcs) != 1:
         raise ToolErr("invalid_source")
     kind, v, host = srcs[0], args[srcs[0]], None
-    if kind == "url":
+    if kind == "query":
+        if not isinstance(v, str) or not 0 < len(v) <= 200 or v.startswith("-") or _esc(v)[1] or mask_secrets(v) != v:
+            raise ToolErr("invalid_query")
+        kind, ref, title = "search", v, v
+        pins.require("ytdlp"), pins.require("deno")
+    elif kind == "url":
         v = env.svc.url_ok(env.tctx, v)
         host, ref, title = net.check_url(v)[1], v, "link"
         pins.require("ytdlp"), pins.require("deno")

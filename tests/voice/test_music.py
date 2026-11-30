@@ -464,7 +464,7 @@ def test_slash_group_registered(mw):
     mw.app.router = NS(register=lambda *a: None)
     ext.register(mw.app, mw.mgr)
     g = {c.name: c for c in cmds}
-    assert {x.name for x in g["music"].subcommands} == {"skip", "stop", "queue", "volume"}
+    assert {x.name for x in g["music"].subcommands} == {"play", "skip", "stop", "queue", "volume"}
 
 
 def test_dl_child_options_never_verbose_and_errors_fixed(monkeypatch, capsys, tmp_path):  # G062-11
@@ -549,3 +549,104 @@ async def test_volume_tool_command_and_queue_position(mw, tmp_path):
     assert i.sent[0][0].startswith("not_allowed") and m.volume == 80
     assert m.listing().endswith("Volume 80%")
     m.clear()
+
+
+# ---- TASK-069: search by name and /music play
+async def test_query_source_rules_and_queue(mw, tmp_path):
+    e, t = envo(mw, tmp_path)
+    mw.mgr.music.prepare = fake_prepare
+    for bad in ("", "-x", "a\nb", "a‮b", "x" * 201, "sk-ant-api03-" + "A" * 40):
+        with pytest.raises(ToolErr, match="invalid_query"):
+            await tool.run({"action": "play", "query": bad}, e)
+    with pytest.raises(ToolErr, match="invalid_source"):
+        await tool.run({"action": "play", "query": "a", "url": "https://x.example/s"}, e)
+    r = await tool.run({"action": "play", "query": "lofi beats"}, e)
+    assert r.content == "queued #1" and mw.mgr.music.queue[0].kind == "search" and mw.mgr.music.joined
+    assert len(tool.SPEC["description"]) <= 300 and "query" in tool.SPEC["parameters"]["properties"]
+
+
+def inter2(user, guild_id=G):
+    sent = []
+
+    async def defer(ephemeral=False): sent.append(("defer", ephemeral))
+
+    async def send(text, ephemeral=False): sent.append((text, ephemeral))
+    return NS(user=user, guild_id=guild_id, response=NS(defer=defer, send_message=send), followup=NS(send=send), sent=sent)
+
+
+async def test_slash_play_query_url_and_errors(mw, tmp_path):
+    svc, _ = mk(tmp_path)
+    mw.ctx.tools_builtin = NS(tools=svc.tools, url_ok=svc.url_ok)
+    mw.mgr.music.prepare = fake_prepare
+    cmds = ext.Commands(mw.app, mw.mgr)
+    await cmds.music_play(i := inter2(mw.mem[U1]), "daft punk")
+    assert i.sent[-1] == ("queued #1", True) and mw.mgr.music.joined and mw.mgr.music.queue[0].kind == "search"
+    await cmds.music_play(i := inter2(mw.mem[U1]), "HTTPS://evil.example/watch?v=1")  # human-authored: accepted for this call only
+    assert i.sent[-1][0].startswith("queued #2") and mw.mgr.music.queue[1].kind == "url"
+    await cmds.music_play(i := inter2(mw.mem[U1]), "https://127.0.0.1/x")
+    assert i.sent[-1][0].startswith("ip_literal_refused") or i.sent[-1][0].startswith("bad_url")
+    await cmds.music_play(i := inter2(mw.mem[U1]), "-oops")
+    assert i.sent[-1][0].startswith("invalid_query: ")
+    mw.mem[U1].voice.channel = None
+    await cmds.music_play(i := inter2(mw.mem[U1]), "x")
+    assert i.sent[-1][0].startswith("not_in_voice")
+    mw.mem[U1].voice.channel = mw.vch
+    mw.mgr.session.recording = True
+    await cmds.music_play(i := inter2(mw.mem[U1]), "x")
+    assert i.sent[-1][0].startswith("recording_active: music cannot")
+    mw.ctx.settings = NS(tool_enabled=lambda k: asyncio.sleep(0, False))
+    await cmds.music_play(i := inter2(mw.mem[U1]), "x")
+    assert i.sent[-1][0].startswith("music_off")
+
+
+def _dl(monkeypatch, tmp_path, cfg, info):
+    import io
+    import json
+    import sys
+    import types
+    sp = importlib.util.spec_from_file_location("music_dl_child2", PROJECT_ROOT / "tools/discord/music/dl_child.py")
+    dl = importlib.util.module_from_spec(sp)
+    sp.loader.exec_module(dl)
+    seen = {}
+
+    class YDL:
+        def __init__(self, o): seen["opts"] = o
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+        def extract_info(self, target, download):
+            seen["target"] = target
+            if info.get("flat_first"):  # flat pass: only an id, judged by ie_key
+                assert seen["opts"]["match_filter"]({"id": "abc", "ie_key": "Youtube"}, incomplete=True) is None
+                assert seen["opts"]["match_filter"]({"id": "abc", "ie_key": "Generic"}, incomplete=True) == "rejected"
+                return {"_type": "playlist", "entries": []}
+            for h in info["hits"]:  # the match filter sees each hit before download
+                if (r := seen["opts"]["match_filter"](h)):
+                    return {"_type": "playlist", "entries": []}
+            (tmp_path / "src.webm").write_bytes(b"x")
+            return {"_type": "playlist", "entries": [info["hits"][0]]}
+    monkeypatch.setitem(sys.modules, "yt_dlp", types.SimpleNamespace(YoutubeDL=YDL))
+    monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:4321")
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({"token": "t", "out_dir": str(tmp_path), "max_s": 900, "max_bytes": 9, "deno": "/d", **cfg}) + "\n"))
+    return dl, seen
+
+
+def test_dl_child_search_is_ytsearch1_with_youtube_only(monkeypatch, capsys, tmp_path):
+    import json
+    ok = {"webpage_url": "https://www.youtube.com/watch?v=abc", "title": "T", "duration": 10, "extractor_key": "Youtube", "ext": "webm"}
+    dl, seen = _dl(monkeypatch, tmp_path, {"query": "lofi beats"}, {"hits": [ok]})
+    dl.main()
+    assert seen["target"] == "ytsearch1:lofi beats" and seen["opts"]["noplaylist"] and seen["opts"]["verbose"] is False
+    assert json.loads(capsys.readouterr().out)["ok"] is True
+    for h, tok in (({**ok, "webpage_url": "https://evil.example/v"}, "extractor"), ({**ok, "webpage_url": "http://youtu.be/x"}, "extractor"),
+                   ({**ok, "duration": 9999}, "too_long")):
+        dl, seen = _dl(monkeypatch, tmp_path, {"query": "q"}, {"hits": [h]})
+        dl.main()
+        assert json.loads(capsys.readouterr().out) == {"ok": False, "error": "music_source_failed:" + tok}
+    dl, seen = _dl(monkeypatch, tmp_path, {"query": "q"}, {"hits": [ok], "flat_first": True})
+    dl.main()
+    capsys.readouterr()
+    for q in ("-x", "a\nb", ""):  # never reaches yt-dlp
+        dl, seen = _dl(monkeypatch, tmp_path, {"query": q}, {"hits": [ok]})
+        dl.main()
+        assert "target" not in seen and json.loads(capsys.readouterr().out)["ok"] is False

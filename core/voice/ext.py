@@ -8,6 +8,8 @@ import discord
 
 from core.discord import strings
 from core.interfaces import Actor
+from core.tools_builtin import net
+from core.tools_builtin.service import ToolErr
 from core.voice.session import VoiceManager
 from core.voice.tts import Speaker
 
@@ -87,6 +89,35 @@ class Commands:
             if getattr(getattr(getattr(i.user, "voice", None), "channel", None), "id", None) != s.voice_channel.id:
                 return await self._say(i, "not_allowed")
             await fn(i)
+        await self._guard(i, run)
+
+    async def music_play(self, i, song: str) -> None:
+        """/music play song: an http(s) link (the human's own input counts as provenance for this call) or a YouTube search by name.
+        Same gates as the tool (it runs the tool's own handler), so the bot joins the caller's channel like the tool does."""
+        async def run():
+            if not await self.app.ctx.settings.tool_enabled("tools.music.enabled"):
+                return await self._say(i, "music_off")
+            svc = getattr(self.app.ctx, "tools_builtin", None)
+            if svc is None or "discord_music" not in svc.tools:
+                return await self._say(i, "music_unavailable")
+            await i.response.defer(ephemeral=True)
+            text, args, urls = song.strip(), {"action": "play"}, set()
+            if text[:8].lower() == "https://" or text[:7].lower() == "http://":
+                try:
+                    urls.add(net.check_url(text)[0])
+                except ValueError:
+                    return await i.followup.send(strings.voice_reply("bad_url"), ephemeral=True)
+                args["url"] = text
+            else:
+                args["query"] = text
+            env = types.SimpleNamespace(app=self.app.ctx, svc=svc, tctx=types.SimpleNamespace(
+                trigger="human_message", human_user_id=i.user.id, guild_id=i.guild_id, urls=urls, attachments=()))
+            try:
+                r = await svc.tools["discord_music"][1].run(args, env)
+                msg = r.content
+            except ToolErr as e:
+                msg = strings.voice_reply(e.token)
+            await i.followup.send(msg, ephemeral=True)
         await self._guard(i, run)
 
     async def music_skip(self, i) -> None:
@@ -192,6 +223,10 @@ def register(app, mgr) -> Commands:
         await cmds.optin(ctx.interaction)
 
     m = discord.SlashCommandGroup("music", "Music in the voice channel")
+
+    @m.command(name="play", description="Play a song by name (YouTube search) or from a link")
+    async def mplay(ctx, song: discord.Option(str, "song name or https link", min_length=1, max_length=2048)):
+        await cmds.music_play(ctx.interaction, song)
 
     @m.command(name="skip", description="Skip the current track")
     async def mskip(ctx):
