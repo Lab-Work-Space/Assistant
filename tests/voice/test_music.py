@@ -633,12 +633,12 @@ def _dl(monkeypatch, tmp_path, cfg, info):
     return dl, seen
 
 
-def test_dl_child_search_tries_five_youtube_hits(monkeypatch, capsys, tmp_path):
+def test_dl_child_search_tries_ten_youtube_hits(monkeypatch, capsys, tmp_path):
     import json
     ok = {"webpage_url": "https://www.youtube.com/watch?v=abc", "title": "T", "duration": 10, "extractor_key": "Youtube", "ext": "webm"}
     dl, seen = _dl(monkeypatch, tmp_path, {"query": "lofi beats"}, {"hits": [ok]})
     dl.main()
-    assert seen["target"] == "ytsearch5:lofi beats" and seen["opts"]["noplaylist"] and seen["opts"]["verbose"] is False
+    assert seen["target"] == "ytsearch10:lofi beats" and seen["opts"]["ignoreerrors"] == "only_download" and seen["opts"]["noplaylist"] and seen["opts"]["verbose"] is False
     assert seen["opts"]["max_downloads"] == 1
     assert json.loads(capsys.readouterr().out)["ok"] is True
     live = {**ok, "title": "LIVE", "is_live": True}  # owner report: the first hit was a live stream

@@ -63,6 +63,7 @@ def main() -> None:
 
     opts = {"format": "bestaudio/best", "noplaylist": True, "max_filesize": cfg["max_bytes"], "match_filter": match,
             "outtmpl": os.path.join(cfg["out_dir"], "src.%(ext)s"), "restrictfilenames": True, "max_downloads": 1,
+            "ignoreerrors": "only_download",  # a hit that fails to download (age gate, block) is skipped; the next hit is tried
             "proxy": f"http://tool:{cfg['token']}@127.0.0.1:{port}", "ignoreconfig": True, "cookiefile": None, "cachedir": False,
             "noprogress": True, "quiet": True, "no_warnings": True, "verbose": False, "logger": _Mute(), "socket_timeout": 20,
             "retries": 2, "postprocessors": [], "js_runtimes": {"deno": {"path": cfg["deno"]}},
@@ -73,8 +74,8 @@ def main() -> None:
         class MaxDownloadsReached(Exception):
             pass
     try:
-        with YoutubeDL(opts) as ydl:  # a search tries up to 5 hits and stops after the first accepted download
-            info = ydl.extract_info(f"ytsearch5:{q}" if q is not None else cfg["url"], download=True)
+        with YoutubeDL(opts) as ydl:  # a search tries up to 10 hits and stops after the first accepted download
+            info = ydl.extract_info(f"ytsearch10:{q}" if q is not None else cfg["url"], download=True)
     except MaxDownloadsReached:
         info = None
     except Exception as e:

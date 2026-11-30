@@ -38,7 +38,6 @@ def parse_mime(mime: str) -> int:
 
 
 _DISCORD = re.compile(r"<a?:\w+:\d+>|<[@#][!&]?\d+>|https?://\S+")
-TTS_PREFIX = "Read this aloud: "  # Gemini TTS answers 400 when it takes the input as a prompt to answer; a directive keeps it speech-only
 
 
 def speakable(text: str, limit: int) -> str:
@@ -102,7 +101,7 @@ class Speaker:
         if adapter is None:
             self._log("tts.skipped", reason="no_provider")
             return
-        out = await adapter.synthesize_speech(model=model, text=TTS_PREFIX + text, voice=c.tts_voice, timeout_s=self.timeout_s)
+        out = await adapter.synthesize_speech(model=model, text=text, voice=c.tts_voice, timeout_s=self.timeout_s)
         await self.ctx.budget.record(pid, prov or "google", model, Usage(), "tts", units=len(text), ref=f"tts:{uuid.uuid4()}")
         if out is None:
             return

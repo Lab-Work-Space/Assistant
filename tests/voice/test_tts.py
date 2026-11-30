@@ -204,14 +204,21 @@ async def test_google_adapter_stt_tts_additive():
             return NS(text="สวัสดี", usage_metadata=NS(prompt_token_count=5, candidates_token_count=2, thoughts_token_count=0,
                                                         response_token_count=None),
                       candidates=[NS(content=NS(parts=[part]), finish_reason=None)])
-    a = GoogleAdapter(client=NS(aio=NS(models=Models())))
+    import base64
+
+    class Interactions:
+        async def create(self, **kw):
+            calls.append(("tts", kw))
+            return NS(output_audio=NS(data=base64.b64encode(b"\x01\x02").decode(), mime_type="audio/l16; rate=24000; channels=1"))
+    a = GoogleAdapter(client=NS(aio=NS(models=Models())), tts_client=NS(aio=NS(interactions=Interactions())))
     text, usage = await a.transcribe_audio(model="m", audio=b"abc", mime="audio/wav", prompt="p", timeout_s=5)
     assert text == "สวัสดี" and usage.input_tokens == 5 and calls[0][1][0] == "p"
     assert calls[0][1][1].inline_data.mime_type == "audio/wav"
     out = await a.synthesize_speech(model="t", text="hi", voice="Kore", timeout_s=5)
-    assert out == (b"\x01\x02", "audio/L16;codec=pcm;rate=24000")
-    assert calls[1][2].response_modalities == ["AUDIO"]
-    assert calls[1][2].speech_config.voice_config.prebuilt_voice_config.voice_name == "Kore"
+    assert out == (b"\x01\x02", "audio/l16; rate=24000; channels=1")
+    kw = calls[1][1]  # Interactions API shape (generateContent rejects speechConfig since 2026-11)
+    assert kw["model"] == "t" and kw["input"][0]["content"][0]["text"] == "hi" and kw["response_format"]["mime_type"] == "audio/l16"
+    assert kw["generation_config"] == {"speech_config": [{"voice": "Kore"}]}
 
 
 def test_pcm_cap_derived_from_chars_with_ceiling():

@@ -1,5 +1,6 @@
 """Google adapter (spec 3.2). The token is GOOGLE_API_TOKEN, passed explicitly (not the SDK's default env name)."""
 import asyncio
+import base64
 
 from google import genai
 from google.genai import errors, types
@@ -57,8 +58,10 @@ def _usage(md) -> Usage:
 class GoogleAdapter:
     name = "google"
 
-    def __init__(self, api_token: str | None = None, client=None):
+    def __init__(self, api_token: str | None = None, client=None, tts_client=None):
         self._c = client or genai.Client(api_key=api_token)
+        # TTS moved to the Interactions API (v1beta); generateContent now rejects speechConfig (live 400, 2026-11-30)
+        self._tts = tts_client or (genai.Client(api_key=api_token, http_options={"api_version": "v1beta"}) if client is None else client)
 
     async def stream(self, *, model: str, system: str, messages: list[ChatMessage], tools: list[ToolSpec],
                      max_output_tokens: int, effort: Effort, timeout_s: float):
@@ -155,21 +158,24 @@ class GoogleAdapter:
         return r.text or "", _usage(r.usage_metadata)
 
     async def synthesize_speech(self, *, model: str, text: str, voice: str, timeout_s: float) -> tuple[bytes, str] | None:
-        """Additive (TASK-016). Returns (pcm bytes, inline_data.mime_type), or None when nothing was returned."""
-        cfg = types.GenerateContentConfig(
-            response_modalities=["AUDIO"],
-            speech_config=types.SpeechConfig(voice_config=types.VoiceConfig(
-                prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=voice))),
-            http_options=types.HttpOptions(timeout=int(max(timeout_s, 10) * 1000)))
+        """Interactions API TTS. Returns (16-bit mono PCM, mime like 'audio/l16; rate=24000; channels=1'), or None when no audio came back."""
         try:
-            r = await self._c.aio.models.generate_content(model=model, contents=text, config=cfg)
+            it = await asyncio.wait_for(self._tts.aio.interactions.create(
+                model=model,
+                input=[{"type": "user_input", "content": [{"type": "text", "text": text}]}],
+                response_format={"type": "audio", "mime_type": "audio/l16", "sample_rate": 24000},
+                generation_config={"speech_config": [{"voice": voice}]}), timeout=max(timeout_s, 10))
+        except asyncio.TimeoutError:
+            raise ProviderError("timeout", retryable=True) from None
         except Exception as e:
             raise map_error(e) from None
-        for cand in r.candidates or []:
-            for p in (cand.content.parts if cand.content and cand.content.parts else []):
-                if p.inline_data and p.inline_data.data:
-                    return p.inline_data.data, p.inline_data.mime_type or ""
-        return None
+        oa = getattr(it, "output_audio", None)
+        data = getattr(oa, "data", None) if oa is not None else None
+        if not data:
+            return None
+        if isinstance(data, str):
+            data = base64.b64decode(data)
+        return data, str(getattr(oa, "mime_type", "") or "audio/l16; rate=24000")
 
     async def list_models(self) -> set[str]:
         try:
