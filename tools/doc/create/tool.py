@@ -222,6 +222,8 @@ async def render_post(env, fmt: str, args: dict, name) -> ToolResult:
     registry schema, so the 1000-char cell limit is enforced here too."""
     t0, nblocks = time.monotonic(), 0
     try:
+        if fmt != args.get("format"):  # G2T065-04: callers pass both; they must agree
+            raise ToolErr("doc_content_mismatch")
         fmt, doc = _doc(args)
         nblocks = len(doc.get("blocks") or doc.get("slides") or doc.get("sheets") or [])
         if not isinstance(name, str) or not FILENAME.fullmatch(name):

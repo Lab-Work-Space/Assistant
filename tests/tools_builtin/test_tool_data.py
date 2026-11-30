@@ -320,6 +320,15 @@ def test_sniffer_adversarial_inputs_are_fast(tmp_path):
         assert time.monotonic() - t0 < 2
 
 
+def test_pivot_many_distinct_index_values_is_linear():  # Gate 2 G2T065-01: the index list was quadratic (40k rows took 6.6 s)
+    rows = [[str(i), "x", "1"] for i in range(100_000)]
+    t0 = time.monotonic()
+    with ch.decimal.localcontext(ch.CTX):
+        _, out = ch.apply(1, {"op": "pivot", "index": "a", "pivot_column": "b", "fn": "sum", "column": "c"}, ["a", "b", "c"], rows, {"skipped": 0})
+    assert len(out) == 100_000 and out[:2] == [["0", "1"], ["1", "1"]]
+    assert time.monotonic() - t0 < 2
+
+
 def test_caps(tmp_path):
     assert err(tmp_path, ("a," * 200 + "b\n1\n").encode()) == "data_too_large:cols"
     assert err(tmp_path, b"a\n" + b"1\n" * 200_001) == "data_too_large:rows"

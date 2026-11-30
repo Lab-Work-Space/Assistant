@@ -40,7 +40,7 @@ NUM = r"[+-]?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?"
 def num(s):
     if isinstance(s, Decimal):
         return s
-    t = s.strip().translate(THAI_DIGITS).replace(" ", "").replace(" ", "")
+    t = s.strip().translate(THAI_DIGITS).replace(" ", "").replace("\u00a0", "")
     neg = len(t) > 2 and t[0] == "(" and t[-1] == ")"
     if neg:
         t = t[1:-1]
@@ -276,7 +276,7 @@ def nfc(s) -> str:
 
 
 def fl(s) -> str:
-    return re.sub(r"[\x00-\x1f\x7f  ]+", " ", s)
+    return re.sub(r"[\x00-\x1f\x7f\u2028\u2029]+", " ", s)
 
 
 def col(cols, name) -> int:
@@ -465,14 +465,13 @@ def apply(i, op, cols, rows, st):
             bad(i)
         ii, pi = col(cols, op["index"]), col(cols, op["pivot_column"])
         ci = col(cols, op["column"]) if op.get("column") else None
-        pv, cells, ix = [], {}, []
+        pv, cells, ix = [], {}, {}  # ix: insertion-ordered set; a list made 200k distinct index values quadratic (G2T065)
         for r in rows:
             if r[pi] not in pv:
                 pv.append(r[pi])
                 if len(pv) > 50:
                     raise Refuse("data_pivot_too_wide")
-            if r[ii] not in ix:
-                ix.append(r[ii])
+            ix.setdefault(r[ii], None)
             cells.setdefault((r[ii], r[pi]), []).append(r)
         return [cols[ii]] + uniq([p or "(empty)" for p in pv]), \
             [[x] + [cell_of(op["fn"], ci, cells[(x, p)], st) if (x, p) in cells else "" for p in pv] for x in ix]

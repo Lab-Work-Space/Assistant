@@ -678,6 +678,15 @@ Folder index: [security/_index.md](security/_index.md)
   - [10. Audited files (md5)](security/2026-11-30-gate2-task063.md#10-audited-files-md5)
   - [Sources](security/2026-11-30-gate2-task063.md#sources)
   - [Follow-up (2026-11-30, main thread)](security/2026-11-30-gate2-task063.md#follow-up-2026-11-30-main-thread)
+- [Security Gate 2 — TASK-065 Phase 3C round C (analysis_audio, screen_capture, data_analyze)](security/2026-11-30-gate2-task065.md) — **PASS with conditions.** All eleven Gate 1 conditions are implemented as stated, along with the §15 build notes. Two problems were found an
+  - [1. Verdict and enable gates](security/2026-11-30-gate2-task065.md#1-verdict-and-enable-gates)
+  - [2. Gate 1 conditions G065-01..11](security/2026-11-30-gate2-task065.md#2-gate-1-conditions-g065-0111)
+  - [3. Supply chain: ffmpeg 9.1 advisory check (G065-06)](security/2026-11-30-gate2-task065.md#3-supply-chain-ffmpeg-91-advisory-check-g065-06)
+  - [4. Findings G2T065-xx](security/2026-11-30-gate2-task065.md#4-findings-g2t065-xx)
+  - [5. Fixed in this audit](security/2026-11-30-gate2-task065.md#5-fixed-in-this-audit)
+  - [6. Domain results](security/2026-11-30-gate2-task065.md#6-domain-results)
+  - [7. Residuals carried forward](security/2026-11-30-gate2-task065.md#7-residuals-carried-forward)
+  - [8. Evidence, missing context and files audited](security/2026-11-30-gate2-task065.md#8-evidence-missing-context-and-files-audited)
 
 ## specs
 
