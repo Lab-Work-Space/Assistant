@@ -596,4 +596,5 @@ Answered 2026-11-30.
 
 ## 20. Gate 1 conditions (binding)
 Gate 1 (docs/security/2026-11-30-gate1-task063.md) approved round A with conditions G063-01 to G063-09 and the corrections in its §8. They override this spec where they differ; builders read that report's §5 and §8 before coding. Decisions: OQ-5 — if P-IM1 fails, HEIC and AVIF are refused with `image_type` and a hint to send JPEG or PNG (no pillow-heif in round A); OQ-6 — `calc` joins UNTAINTED, provided G063-07 holds.
+Stale (2026-11-30): the OQ-5 decision above no longer applies to HEIC. HEIC goes raw to paid-tier Gemini (14 MiB cap); AVIF stays refused. See `docs/security/2026-11-30-gate2-task063.md` G2T063-01.
 Registration is done in the main thread (stub tools, `loader.MODULES`, `_TOOL_SEEDS`, `tools/access.toml`); builders replace the stub bodies and SPECs.
