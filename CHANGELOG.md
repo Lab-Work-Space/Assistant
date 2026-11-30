@@ -41,7 +41,7 @@ Unreleased: Phase 3C round A (TASK-063). All new switches are seeded off.
     - owner acknowledgement of HEIC (with EXIF/GPS) going to Gemini
     - opening the Office samples in Word, Excel and PowerPoint (P-DC1)
     - a live Google grounding probe (P-WS2) and owner sign-off on the Google grounding terms (OR-1) and on queries going to Google (R-A1)
-- **Quality.** 3332 tests pass with 0 warnings (round A alone: 3118). Tester mutation check: 38 of 39 mutants killed; the remaining one is equivalent.
+- **Quality.** 3333 tests pass, 18 skipped, 0 warnings on dd13a8e (round A alone: 3118). Tester mutation check: 38 of 39 mutants killed; the remaining one is equivalent.
 - **Round C (TASK-065).**
   - `analysis_audio` transcribes audio attachments up to 15 minutes, Thai and English. Audio is converted in the sandbox (format and codec whitelists, 900 s cap), sent to paid-tier Gemini in 5-minute chunks, and billed as stt seconds.
   - `screen_capture` captures the Mac's screen.
