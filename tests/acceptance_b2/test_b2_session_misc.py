@@ -140,7 +140,7 @@ async def test_no_file_created_during_session(w):
 
 
 # -- ffmpeg / process / move grep -------------------------------------------------------------------------------
-ALLOWED_FFMPEG = {"core/tools_builtin/pins.py", "scripts/tools-install.sh", "tools/discord/music/ffmpeg_args.py", "tools/discord/music/tool.py"}
+ALLOWED_FFMPEG = {"core/tools_builtin/pins.py", "core/tools_builtin/imgconv.py", "scripts/tools-install.sh", "tools/discord/music/ffmpeg_args.py", "tools/discord/music/tool.py"}
 
 
 def test_repo_code_has_no_ffmpeg_subprocess_or_move():

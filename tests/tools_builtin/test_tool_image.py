@@ -7,7 +7,7 @@ from core.interfaces import ProviderError
 from core.tools_builtin.service import BuiltinTools, ToolErr
 from tools.analysis.image import tool
 
-PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 20
+PNG = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x0a\0\0\0\x0a" + b"0" * 10  # valid 10x10 IHDR: normalise passes small PNGs through
 
 
 class Budget:
@@ -43,7 +43,7 @@ class Svc:
 
 
 class _CM:
-    def __enter__(self): return None
+    def __enter__(self): return NS(root="/r")
     def __exit__(self, *a): return False
 
 
@@ -60,7 +60,7 @@ def test_happy_attachment_and_url():
         r = f()
         assert r.ok and r.content.startswith('<untrusted source="image_text"') and t.tainted
         kw = svc.fetched[0][1]
-        assert kw["max_bytes"] == 10 << 20 and "image/png" in kw["accept"] and svc.fetched[0][0][0] in ("url", "attachment")
+        assert kw["max_bytes"] == 20 << 20 and "image/png" in kw["accept"] and "image/tiff" in kw["accept"] and "image/avif" in kw["accept"] and svc.fetched[0][0][0] in ("url", "attachment")
         assert ad.calls[0]["prompt"].endswith("what?") and len(app.budget.rec) == 1
 
 
@@ -87,7 +87,7 @@ def test_fetch_errors_pass_through():
 
 
 def test_bad_type_no_provider_call():
-    _, ad, _, _, f = go({"attachment": "a1"}, svc=Svc(body=b"GIF89a....."))
+    _, ad, _, _, f = go({"attachment": "a1"}, svc=Svc(body=b"\0\0\0\0....."))
     r = f()
     assert r.error == "image_type" and ad.calls == []
 
@@ -97,3 +97,48 @@ def test_vision_failed_and_blocked_record_rules():
     assert f().error == "vision_failed" and app.budget.rec == [] and not t.tainted
     _, _, app, t, f = go({"attachment": "a1"}, ad=Ad(text=" "))
     assert f().error == "vision_blocked" and len(app.budget.rec) == 1
+
+
+# ---- preview source (TASK-063 spec 4/5)
+PV = (NS(id="p1", filename="", content_type="", size=0, url="https://media.discordapp.net/x.png"),)
+
+
+def go_pv(mp, args, previews=PV, fetch_ok=True, **kw):
+    svc, ad, app, t, f = go(args, **kw)
+    t.previews = previews
+    seen = []
+
+    async def fetch(url, root, **k):
+        seen.append((url, k))
+        return {"ok": True} if fetch_ok is True else {"ok": False, "error": fetch_ok}
+    mp.setattr(tool.net, "fetch", fetch)
+    return svc, ad, app, t, f, seen
+
+
+def test_preview_fetch_uses_proxy_hosts_only(monkeypatch):
+    svc, ad, app, t, f, seen = go_pv(monkeypatch, {"preview": "p1"})
+    r = f()
+    assert r.ok and svc.fetched == [] and t.urls == set()
+    (url, k), = seen
+    assert url == PV[0].url and k["max_redirects"] == 0 and k["allow_hosts"] == tool.net.PREVIEW_HOSTS and k["max_bytes"] == 20 << 20
+    assert "urls" not in k  # never joins the human-chat provenance set
+
+
+@pytest.mark.parametrize("args,kw,tok", [({"preview": "p2"}, {}, "preview_not_found"),
+                                         ({"preview": "p1", "attachment": "a1"}, {}, "invalid_source"),
+                                         ({"preview": "p1"}, {"fetch_ok": "fetch_failed"}, "fetch_failed")])
+def test_preview_errors(monkeypatch, args, kw, tok):
+    with pytest.raises(ToolErr) as e:
+        go_pv(monkeypatch, args, **kw)[4]()
+    assert e.value.token == tok
+
+
+def test_preview_precheck_before_fetch(monkeypatch):
+    _, ad, _, _, f, seen = go_pv(monkeypatch, {"preview": "p1"}, lv="exhausted")
+    assert f().error == "budget_exhausted" and seen == [] and ad.calls == []
+
+
+def test_schema_preview_pattern():
+    import re
+    pat = tool.SPEC["parameters"]["properties"]["preview"]["pattern"]
+    assert re.fullmatch(pat, "p3") and not re.fullmatch(pat, "p4") and tool.SPEC["timeout_s"] == 100

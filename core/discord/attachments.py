@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 from core.interfaces import AttachmentRef
 
 DISCORD_CDN = ("cdn.discordapp.com", "media.discordapp.net")
+PREVIEW_HOSTS = ("media.discordapp.net", "images-ext-1.discordapp.net", "images-ext-2.discordapp.net")  # assumed until probe P-IM4
 MAX_REFS = 20
 MAX_PREVIEWS, PREVIEW_WAIT_S = 3, 1.5
 _LINK = re.compile(r"https?://", re.I)
@@ -46,7 +47,20 @@ def _line(v, n: int) -> str:
     return "".join(c for c in t if unicodedata.category(c) not in ("Cc", "Cf"))[:n]
 
 
-def _preview_rows(srcs) -> list[str]:
+def _proxy(e) -> str:
+    """Discord's own proxy copy of the embed image. The origin `url` is never used (SSRF, IP leak)."""
+    for k in ("image", "thumbnail"):
+        u = str(getattr(getattr(e, k, None), "proxy_url", "") or "")
+        try:
+            p = urlsplit(u)
+            if p.scheme == "https" and p.hostname in PREVIEW_HOSTS and p.username is None and p.port is None:
+                return u
+        except ValueError:
+            pass
+    return ""
+
+
+def _preview_rows(srcs, images: list | None = None) -> list[str]:
     out: list[str] = []
     for src in srcs:
         for e in getattr(src, "embeds", None) or ():
@@ -54,15 +68,21 @@ def _preview_rows(srcs) -> list[str]:
                 return out
             site = _line(getattr(getattr(e, "provider", None), "name", ""), 80)
             title, desc = _line(getattr(e, "title", ""), 200), _line(getattr(e, "description", ""), 500)
-            if title or desc:
-                out.append(" | ".join(x for x in (site, title, desc) if x))
+            img = _proxy(e) if images is not None else ""
+            tag = ""
+            if img:
+                images.append(AttachmentRef(f"p{len(images) + 1}", "", "", 0, img))
+                tag = f"[image p{len(images)}]"
+            if title or desc or tag:
+                out.append(" | ".join(x for x in (site, title, desc, tag) if x))
     return out
 
 
-async def previews(m, sleep=asyncio.sleep) -> tuple[str, ...]:
+async def previews(m, sleep=asyncio.sleep, images: list | None = None) -> tuple[str, ...]:
     """Link previews Discord built for links in the message (and the replied-to one): site, title, description. The text comes
     from the linked site, so it is untrusted. Discord adds a preview by editing the message a moment later, so a message with
-    a link and no preview yet is fetched once more after PREVIEW_WAIT_S."""
+    a link and no preview yet is fetched once more after PREVIEW_WAIT_S. With `images` (a list) the proxied preview images are
+    appended as AttachmentRef p1..p3 and each row says [image pN]."""
     cur = m
     if not getattr(m, "embeds", None) and _LINK.search(str(getattr(m, "content", "") or "")):
         await sleep(PREVIEW_WAIT_S)
@@ -74,4 +94,4 @@ async def previews(m, sleep=asyncio.sleep) -> tuple[str, ...]:
     res = getattr(getattr(m, "reference", None), "resolved", None)
     if res is not None and hasattr(res, "embeds"):
         srcs.append(res)
-    return tuple(_preview_rows(srcs))
+    return tuple(_preview_rows(srcs, images))

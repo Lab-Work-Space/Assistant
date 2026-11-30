@@ -5,9 +5,9 @@ import pytest
 
 from core.interfaces import ProviderError
 from core.provider.google.adapter import GoogleAdapter
-from core.tools_builtin import vision
+from core.tools_builtin import imgconv, vision
 
-PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 20
+PNG = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x0a\0\0\0\x0a" + b"0" * 10  # valid 10x10 IHDR: normalise passes small PNGs through
 
 
 class Budget:
@@ -44,7 +44,7 @@ def tctx():
 def test_sniff():
     assert vision.sniff(PNG) == "image/png" and vision.sniff(b"\xff\xd8\xff\xe0") == "image/jpeg"
     assert vision.sniff(b"RIFF\0\0\0\0WEBPx") == "image/webp" and vision.sniff(b"\0\0\0\x18ftypheic") == "image/heic"
-    assert vision.sniff(b"GIF89a") is None and vision.sniff(b"<svg") is None
+    assert vision.sniff(b"\0\0\0\0") is None and vision.sniff(b"<svg") is None  # GIF/BMP/TIFF sniffing lives in test_imgconv
 
 
 async def test_describe_ok_records_vision_and_taints():
@@ -74,7 +74,7 @@ async def test_refusals(kw, tok):
 
 async def test_bad_type_failed_blocked():
     e = env(Ad())
-    assert (await vision.describe(e, tctx(), b"GIF89a")).error == "image_type" and not e.budget.rec
+    assert (await vision.describe(e, tctx(), b"\0\0\0\0")).error == "image_type" and not e.budget.rec
     e = env(Ad(err=ProviderError("timeout")))
     assert (await vision.describe(e, tctx(), PNG)).error == "vision_failed" and not e.budget.rec  # nothing billed
     e, t = env(Ad(text="  ")), tctx()
@@ -111,12 +111,21 @@ async def test_unconfirmed_gemini_falls_back_to_anthropic():
     assert len(g.calls) == 1 and len(an.calls) == 1  # confirmed -> Gemini
 
 
-async def test_anthropic_only_and_refusals():
+async def test_anthropic_only_and_refusals(monkeypatch):
     e = env(None, model="google/gm")
     e.providers["anthropic"] = an = Ad()
     assert (await vision.describe(e, tctx(), PNG)).ok and len(an.calls) == 1
-    assert (await vision.describe(e, tctx(), b"\0\0\0\x18ftypheic")).error == "image_type"
-    assert (await vision.describe(e, tctx(), PNG + b"0" * vision.ANTHROPIC_MAX)).error == "image_type"
+    r = await vision.describe(e, tctx(), b"\0\0\0\x18ftypheic")  # OQ-5: HEIC/AVIF refused with a hint (sips is black under the sandbox)
+    assert r.error == "image_type" and "JPEG or PNG" in r.content and len(an.calls) == 1
+    seen = []
+
+    async def fake_norm(image, log=None):  # oversize/GIF go through normalise; the provider gets its output
+        seen.append(len(image))
+        return b"\xff\xd8\xff\xe0small", "image/jpeg"
+    monkeypatch.setattr(vision.imgconv, "normalise", fake_norm)
+    assert (await vision.describe(e, tctx(), PNG + b"0" * imgconv.MAX_OUT)).ok
+    assert seen == [len(PNG) + imgconv.MAX_OUT] and an.calls[-1]["mime"] == "image/jpeg" and an.calls[-1]["image"].endswith(b"small")
+    monkeypatch.undo()
     assert (await vision.describe(env(None), tctx(), PNG)).error == "vision_unavailable"
 
 
@@ -151,3 +160,24 @@ async def test_confirmed_gemini_quota_falls_back_to_claude(code, fell_back):
         assert a[1:3] == ("anthropic", "claude-sonnet-5-5")
     else:
         assert (r.ok, r.error) == (False, "vision_failed") and not e.budget.rec
+
+
+
+HEIC = b"\0\0\0\x18ftypheic" + b"0" * 40
+
+
+async def test_heic_goes_straight_to_gemini_and_never_to_claude():
+    g, an = Ad("g text"), Ad("claude text")
+    e = env(g, paid=True)
+    e.providers["anthropic"] = an
+    r = await vision.describe(e, tctx(), HEIC)
+    assert r.ok and g.calls[0]["mime"] == "image/heic" and g.calls[0]["image"] == HEIC and not an.calls
+    g2 = Ad(err=ProviderError("rate_limited"))
+    e = env(g2, paid=True)
+    e.providers["anthropic"] = an
+    r = await vision.describe(e, tctx(), HEIC)
+    assert (r.ok, r.error) == (False, "vision_failed") and "JPEG or PNG" in r.content and not an.calls
+    e = env(None)  # Claude only: refused with the hint, nothing sent
+    e.providers["anthropic"] = an
+    r = await vision.describe(e, tctx(), HEIC)
+    assert r.error == "image_type" and "JPEG or PNG" in r.content and not an.calls

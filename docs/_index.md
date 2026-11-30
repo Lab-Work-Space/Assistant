@@ -1113,6 +1113,8 @@ Folder index: [test-reports/_index.md](test-reports/_index.md)
   - [Not covered](test-reports/2026-11-30-task062-stage6.md#not-covered)
 - [TASK-063 probes (round A)](test-reports/2026-11-30-task063-probes.md) — Status: PENDING for the main thread (live). The test environment has no Gemini key (`GOOGLE_API_TOKEN` is not in the process environment) an
   - [web_search (P-WS2)](test-reports/2026-11-30-task063-probes.md#web_search-p-ws2)
+  - [doc_create (P-DC2, P-DC1, supply chain)](test-reports/2026-11-30-task063-probes.md#doc_create-p-dc2-p-dc1-supply-chain)
+  - [image gaps (P-IM1, P-IM2, P-IM3, P-IM4)](test-reports/2026-11-30-task063-probes.md#image-gaps-p-im1-p-im2-p-im3-p-im4)
 - [Phase 1 Slice A acceptance report (TASK-021A)](test-reports/phase1-sliceA.md) — TASK-021A acceptance via CLI script; DEFECT-1..2 | test, phase1
   - [Results (all rc=0 unless noted)](test-reports/phase1-sliceA.md#results-all-rc0-unless-noted)
   - [AC-10 secret grep](test-reports/phase1-sliceA.md#ac-10-secret-grep)

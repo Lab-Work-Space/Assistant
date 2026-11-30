@@ -149,6 +149,7 @@ class ToolContext:
     thread_record_id: str | None = None
     approval_id: str | None = None  # server-set, only on approval_review runs
     attachments: tuple = ()
+    previews: tuple = ()
     urls: set = field(default_factory=set)
     tainted: bool = False
     offered: list | None = None  # server-set: the run's live `allowed` list (R-CTX); None when tools_override is used
@@ -205,6 +206,7 @@ class AgentRequest:
     max_output_tokens: int | None = None
     tools_override: tuple[str, ...] | None = None
     attachments: tuple = ()
+    preview_refs: tuple = ()  # AttachmentRef p1..p3: proxied preview images (analysis_image preview=pN)
     link_previews: tuple = ()  # Discord's previews of links in the message (site text: untrusted, taints the run)
     human_context: tuple = ()  # texts of context entries written by humans (G061-04); persona lines never
     start_tainted: bool = False  # G061-06: attachments, other humans' lines or a tainted persona reply

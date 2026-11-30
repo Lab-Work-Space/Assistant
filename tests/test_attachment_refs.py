@@ -108,3 +108,45 @@ async def test_previews_no_link_no_wait_and_fetch_failure_is_quiet():
     assert await previews(m, _nosleep) == ()
     many = types.SimpleNamespace(content="", embeds=[emb(str(i)) for i in range(9)], reference=None)
     assert len(await previews(many, _nosleep)) == 3
+
+
+def _img(proxy=None, url="https://origin.example/o.png"):
+    return types.SimpleNamespace(proxy_url=proxy, url=url)
+
+
+def emb_img(title="", site="", image=None, thumb=None):
+    return types.SimpleNamespace(title=title, description="", provider=types.SimpleNamespace(name=site), image=image, thumbnail=thumb)
+
+
+async def test_preview_image_refs_from_proxy_url_only():
+    ok = "https://images-ext-1.discordapp.net/external/abc/https/x.example/i.png"
+    m = types.SimpleNamespace(content="", reference=None, embeds=[
+        emb_img("Vid", "YouTube", image=_img(ok)),                       # row gets [image p1]
+        emb_img("", "X", thumb=_img("https://media.discordapp.net/t.png")),  # image-only row, site first
+        emb_img("Origin", "", image=_img(None)),                          # origin url is never used
+        emb_img("Evil", "", image=_img("https://media.discordapp.net.evil.example/p.png")),
+    ])
+    img: list = []
+    rows = await previews(m, _nosleep, images=img)
+    assert rows == ("YouTube | Vid | [image p1]", "X | [image p2]", "Origin")
+    assert [(r.id, r.url, r.size, r.filename) for r in img] == [("p1", ok, 0, ""), ("p2", "https://media.discordapp.net/t.png", 0, "")]
+
+
+async def test_preview_image_host_and_scheme_refused_and_images_none_unchanged():
+    bad = ["http://media.discordapp.net/a.png", "https://media.discordapp.net:8443/a.png", "https://u@media.discordapp.net/a.png",
+           "https://cdn.discordapp.com/a.png", "https://evil.example/a.png"]
+    m = types.SimpleNamespace(content="", reference=None, embeds=[emb_img(f"t{i}", image=_img(u)) for i, u in enumerate(bad)])
+    img: list = []
+    assert await previews(m, _nosleep, images=img) == ("t0", "t1", "t2") and img == []
+    ok = types.SimpleNamespace(content="", reference=None, embeds=[emb_img("t", image=_img("https://media.discordapp.net/a.png"))])
+    assert await previews(ok, _nosleep) == ("t",)  # images=None: text rows only, no tag
+
+
+def test_call_sites_and_engine_carry_preview_refs():
+    root = Path(__file__).resolve().parents[1] / "core"
+    for f in ("gate/reply_gate.py", "discord/client.py", "discord/threads.py"):
+        t = (root / f).read_text()
+        assert "images=" in t and "preview_refs=tuple(img)" in t, f
+    assert "previews=req.preview_refs" in (root / "agents/engine.py").read_text()
+    from core.interfaces import AgentRequest, ToolContext
+    assert AgentRequest.__dataclass_fields__["preview_refs"].default == () and ToolContext.__dataclass_fields__["previews"].default == ()

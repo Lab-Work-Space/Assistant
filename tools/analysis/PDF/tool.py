@@ -1,17 +1,24 @@
 """analysis_pdf (TASK-061 wave 4, spec 3.5.2). Parsing runs in `child.py` (sandboxed, no network, vendored pypdf)."""
+import asyncio
 import os
+import re
+import time
 
 from core.agents.untrusted import wrap_untrusted
+from core.code.checks import read_under
 from core.interfaces import ToolResult
+from core.tools_builtin import vision
 from core.tools_builtin.service import ToolErr
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MAX_BYTES = 20 << 20
+OCR_PROMPT = "Transcribe all text on this scanned page exactly, keep line order."
+_OCR_FILE = re.compile(r"^p[0-9]{1,6}\.(jpg|tif|png)$")
 
 SPEC = {
     "name": "analysis_pdf",
     "description": (
-        "Read the text of a PDF. Source: exactly one of url (a link sent in this chat), attachment (a1.. from the attachment list) or workspace plus path (a code-task tree). Returns untrusted text; page_start and page_end select pages."),
+        "Read the text of a PDF. Source: one of url (link sent in this chat), attachment (a1..) or workspace plus path. Untrusted text; page_start/page_end select pages. Scanned PDF: ocr=true reads up to 3 page images with the vision model (costs budget)."),
     "parameters": {"type": "object", "additionalProperties": False, "properties": {
     "url": {"type": "string", "minLength": 8, "maxLength": 2048},
     "attachment": {"type": "string", "pattern": "^a([1-9]|1[0-9]|20)$"},
@@ -21,9 +28,10 @@ SPEC = {
     "max_chars": {"type": "integer", "minimum": 1000, "maximum": 40000},
     "page_start": {"type": "integer", "minimum": 1, "maximum": 100000},
     "page_end": {"type": "integer", "minimum": 1, "maximum": 100000},
+    "ocr": {"type": "boolean"},
     }},
     "class": "read",
-    "timeout_s": 75,
+    "timeout_s": 130,
     "setting": "tools.pdf.enabled",
 }
 
@@ -36,6 +44,8 @@ async def run(args: dict, env) -> ToolResult:
     b = args.get("page_end", a + 49)
     if b < a:
         raise ToolErr("invalid_arguments")
+    if args.get("ocr"):
+        return await _ocr(svc, env, kind, v, a, b)
     with svc.rundir() as rd:
         if kind == "workspace":
             wt = await svc.workspace_tree(tctx, v[0])
@@ -47,7 +57,9 @@ async def run(args: dict, env) -> ToolResult:
                               read=(root,), timeout=65, cpu_s=60)
     text = out.get("text", "")
     if not text.strip():
-        return ToolResult(ok=True, content=wrap_untrusted(f"pages_total: {out['pages_total']}\nno text layer (scanned PDF?)", "file_text"))
+        return ToolResult(ok=True, content=wrap_untrusted(f"pages_total: {out['pages_total']}\nno text layer (scanned PDF?)\n"
+                                                   "call again with ocr=true to read page images with the vision model "
+                                                   "(costs budget, up to 3 pages per call)", "file_text"))
     head = f"pages: {out['page_from']}-{out['last_page']} of {out['pages_total']}"
     if out.get("title"):
         head += f"\ntitle: {out['title']}"
@@ -61,3 +73,47 @@ async def run(args: dict, env) -> ToolResult:
         tail = f"\n[more pages: call again with page_start={out['last_page'] + 1}]"
     return ToolResult(ok=True, content=wrap_untrusted(f"{head}\n---\n{body}{tail}", "file_text"),
                       data={"pages_total": out["pages_total"], "pages_read": out["pages_read"]})
+
+
+async def _ocr(svc, env, kind, v, a, b) -> ToolResult:
+    """Scanned pages: the child extracts at most OCR_PAGES page images to R/work; each goes through vision.describe (own budget check)."""
+    tctx, t0 = env.tctx, time.monotonic()
+    pre = await vision.precheck(env.app, tctx)  # before any fetch
+    if isinstance(pre, ToolResult):
+        return pre
+    with svc.rundir(work=True) as rd:
+        if kind == "workspace":
+            root, rel = await svc.workspace_tree(tctx, v[0]), svc.rel_path(v[1])
+        else:
+            await svc.fetch(tctx, rd, (kind, v), max_bytes=MAX_BYTES, accept="application/pdf")
+            root, rel = rd.dl, "body"
+        out = await svc.parse(rd, HERE, "pdf_images", "", {"root": root, "rel": rel, "page_start": a, "page_end": b, "work": rd.work},
+                              read=(root,), timeout=30, cpu_s=25, fsize_mb=21)
+        rows = out.get("ocr") or []
+        jobs = []
+        for r in rows[:3]:
+            f = r.get("file")
+            data = read_under(rd.work, (f,), (20 << 20) + 1, binary=True) if isinstance(f, str) and _OCR_FILE.fullmatch(f) else None
+            if data is not None and len(data) <= 20 << 20:
+                jobs.append((r["page"], data))
+            else:
+                r["skip"] = r.get("skip") or "unsupported_image"
+        res = await asyncio.gather(*(vision.describe(env.app, tctx, d, OCR_PROMPT) for _, d in jobs))
+    done = dict(zip((p for p, _ in jobs), res))
+    lines = [f"pages_total: {out['pages_total']}"]
+    for r in rows[:3]:
+        p = r["page"]
+        if p in done:
+            x = done[p]
+            lines.append(f"page {p} (OCR):\n{x.content}" if x.ok else f"page {p}: skipped ({x.error})")
+        else:
+            lines.append(f"page {p}: skipped ({r.get('skip') or 'unsupported_image'})")
+    log = getattr(env.app, "log", None)
+    if log is not None:  # counts only: never page text or names
+        log.write_log("tools", "tools.ocr", pages_scanned=out["pages_total"], pages_ocr=sum(x.ok for x in done.values()),
+                      skipped_n=len(rows[:3]) - len(done), ms=int((time.monotonic() - t0) * 1000), error="")
+    if not rows:
+        lines.append("no textless pages in this range (use ocr=false to read the text layer)")
+    if out.get("next_page"):
+        lines.append(f"[more pages: call again with ocr=true and page_start={out['next_page']}]")
+    return ToolResult(ok=True, content="\n".join(lines), data={"pages_total": out["pages_total"], "pages_ocr": len(done)})

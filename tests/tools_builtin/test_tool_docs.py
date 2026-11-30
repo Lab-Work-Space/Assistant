@@ -187,3 +187,92 @@ async def test_tool_workspace_docx(tmp_path):
     (tmp_path / "r.docx").write_bytes(DOCX)
     res = await tool.run({"workspace": "CT-DEV-0001", "path": "r.docx"}, env(Svc(tmp_path, ws=str(tmp_path))))
     assert "format: docx" in res.content and "Hello world" in res.content
+
+
+# ---- embedded media (TASK-063 spec 7)
+from types import SimpleNamespace as NS  # noqa: E402
+
+from core.interfaces import ToolResult  # noqa: E402
+
+PNG = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR" + b"0" * 30
+MEDIA_DOCX = zipb({"word/document.xml": f'<w:document {W}><w:body/></w:document>', "word/media/image2.jpg": b"\xff\xd8\xff\xe0" + b"j" * 20,
+                   "word/media/image1.png": PNG, "word/media/sh‮ot.emf": b"\x01\0\0\0" + b"e" * 20, "word/media/x.bin": b"hello world 12345678",
+                   "ppt/media/": b""})
+
+
+def media_child(tmp_path, kind, **ex):
+    (tmp_path / "f").write_bytes(MEDIA_DOCX)
+    w = tmp_path / "work"
+    w.mkdir(exist_ok=True)
+    return child(D, kind, {"root": str(tmp_path), "rel": "f", "work": str(w), **ex})
+
+
+def test_media_list_sorted_typed_and_escaped(tmp_path):
+    t = media_child(tmp_path, "media_list")["text"].splitlines()
+    assert t[0] == f"m1 png {len(PNG)} bytes word/media/image1.png" and t[1].startswith("m2 jpeg 24 bytes word/media/image2.jpg")
+    assert t[2] == "m3 emf 24 bytes word/media/sh\\u202eot.emf [unsafe_name]" and t[3] == "m4 unknown 20 bytes word/media/x.bin" and len(t) == 4
+    (tmp_path / "f").write_bytes(DOCX)
+    assert child(D, "media_list", {"root": str(tmp_path), "rel": "f"})["text"] == "no embedded media"
+
+
+def test_media_get_writes_work_file_and_bounds_index(tmp_path):
+    o = media_child(tmp_path, "media_get", index=2)
+    assert o == {"ok": True, "file": "media.bin", "bytes": 24} and (tmp_path / "work" / "media.bin").read_bytes().startswith(b"\xff\xd8\xff")
+    for i in (0, 5, 501):
+        with pytest.raises(ToolErr) as e:
+            media_child(tmp_path, "media_get", index=i)
+        assert e.value.token == "media_not_found"
+
+
+def test_media_list_cap_500_and_non_zip(tmp_path):
+    (tmp_path / "f").write_bytes(zipb({"word/document.xml": "<d/>", **{f"word/media/i{n:04d}.png": PNG for n in range(520)}}))
+    t = child(D, "media_list", {"root": str(tmp_path), "rel": "f"})
+    assert t["text"].count("\n") == 500 and t["text"].endswith("[list truncated: 520 media files, first 500 shown]") and t["count"] == 520
+    (tmp_path / "f").write_bytes(b"plain text")
+    with pytest.raises(ToolErr) as e:
+        child(D, "media_list", {"root": str(tmp_path), "rel": "f"})
+    assert e.value.token == "unsupported_type"
+
+
+def test_media_get_bomb_refused(tmp_path):
+    (tmp_path / "f").write_bytes(zipb({"word/document.xml": "<d/>", "word/media/a.png": b"\0" * (3 << 20)}))
+    w = tmp_path / "w"
+    w.mkdir()
+    with pytest.raises(ToolErr) as e:
+        child(D, "media_get", {"root": str(tmp_path), "rel": "f", "index": 1, "work": str(w)})
+    assert e.value.token == "zip_bomb" and not list(w.iterdir())
+
+
+def _vision(monkeypatch, level="ok"):
+    calls = []
+
+    async def pre(app, tctx):
+        return ("a", "m", object()) if level == "ok" else ToolResult(ok=False, error="budget_exhausted")
+
+    async def describe(app, tctx, image, question=""):
+        calls.append((image[:4], question))
+        return ToolResult(ok=True, content="<untrusted>pic</untrusted>")
+    monkeypatch.setattr(tool.vision, "precheck", pre)
+    monkeypatch.setattr(tool.vision, "describe", describe)
+    return calls
+
+
+async def test_tool_media_list_is_free_and_get_describes(tmp_path, monkeypatch):
+    calls = _vision(monkeypatch, level="stop")  # list never touches the provider or the budget
+    s = Svc(tmp_path, data=MEDIA_DOCX)
+    res = await tool.run({"url": "https://example.com/a.docx", "media": "list"}, env(s))
+    assert res.ok and "m1 png" in res.content and "file_text" in res.content and calls == []
+    assert (await tool.run({"url": "https://example.com/a.docx", "media": "m1"}, env(s))).error == "budget_exhausted"
+    calls = _vision(monkeypatch)
+    res = await tool.run({"url": "https://example.com/a.docx", "media": "m2", "question": "what?"}, env(s))
+    assert res.ok and calls == [(b"\xff\xd8\xff\xe0", "what?")]
+    with pytest.raises(ToolErr) as e:
+        await tool.run({"url": "https://example.com/a.docx", "media": "m9"}, env(s))
+    assert e.value.token == "media_not_found"
+
+
+def test_media_schema():
+    import re
+    pat = tool.SPEC["parameters"]["properties"]["media"]["pattern"]
+    assert all(re.fullmatch(pat, x) for x in ("list", "m1", "m999")) and not any(re.fullmatch(pat, x) for x in ("m0", "m1000", "x", "m01"))
+    assert tool.SPEC["parameters"]["properties"]["question"]["maxLength"] == 500

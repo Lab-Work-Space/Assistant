@@ -9,7 +9,7 @@ import time
 from urllib.parse import urlsplit
 
 from core.artifacts.toolhost import CA_BUNDLE as SSL_CERT, base_python
-from core.discord.attachments import DISCORD_CDN  # noqa: F401  (spec 1 names it here; one definition)
+from core.discord.attachments import DISCORD_CDN, PREVIEW_HOSTS  # noqa: F401  (spec 1 names them here; one definition)
 from core.functions.logs.masking import mask_secrets
 from core.sandbox import SandboxSpec, get_backend, runtime_reads
 from core.sandbox.proxy import is_ip_literal

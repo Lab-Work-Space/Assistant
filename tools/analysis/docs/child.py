@@ -7,6 +7,7 @@ import os
 import re
 import stat
 import sys
+import unicodedata
 import xml.etree.ElementTree as ET
 import zipfile
 import zlib
@@ -16,6 +17,7 @@ MAX_BYTES, MAX_ENTRIES = 20 << 20, 5000
 PER_MEMBER, TOTAL, RATIO, RATIO_MIN = 32 << 20, 128 << 20, 200, 256 << 10
 MAX_ROWS, MAX_COLS = 2000, 50
 SHEET = re.compile(r"^xl/worksheets/sheet([0-9]{1,2})\.xml$")
+MEDIA_DIRS, MAX_MEDIA, MEDIA_CAP = ("word/media/", "ppt/media/", "xl/media/", "Pictures/"), 500, 20 << 20
 SLIDE = re.compile(r"^ppt/slides/slide([0-9]{1,3})\.xml$")
 
 
@@ -276,9 +278,64 @@ def work(x: dict) -> dict:
     return {"ok": True, "text": s[:want], "format": fmt}
 
 
+# ---- embedded media (TASK-063 spec 7): kinds media_list and media_get
+_MAGIC = ((b"\x89PNG\r\n\x1a\n", "png"), (b"\xff\xd8\xff", "jpeg"), (b"GIF8", "gif"), (b"BM", "bmp"), (b"II*\0", "tiff"), (b"MM\0*", "tiff"),
+          (b"\xd7\xcd\xc6\x9a", "wmf"), (b"\x01\0\0\0", "emf"))
+
+
+def kind_of(h: bytes) -> str:
+    for m, t in _MAGIC:
+        if h.startswith(m):
+            return t
+    if h[:4] == b"RIFF" and h[8:12] == b"WEBP":
+        return "webp"
+    if h[4:8] == b"ftyp":
+        return "heic" if h[8:12] not in (b"avif", b"avis") else "avif"
+    return "svg" if h.lstrip()[:5] in (b"<?xml", b"<svg ") else "unknown"
+
+
+def esc(n: str) -> tuple[str, bool]:  # G062-03: control and format characters are shown escaped
+    out = "".join(f"\\u{ord(c):04x}" if unicodedata.category(c) in ("Cc", "Cf", "Cs", "Co", "Cn") else c for c in n)
+    return out, out != n
+
+
+def members(z: Zip) -> list[str]:
+    return sorted(n for n in z.names if n.startswith(MEDIA_DIRS) and not n.endswith("/"))
+
+
+def media(x: dict, kind: str) -> dict:
+    try:
+        b = read_file(x["root"], x["rel"])
+    except OSError:
+        return {"ok": False, "error": "not_found"}
+    if b[:4] != b"PK\x03\x04":
+        return {"ok": False, "error": "unsupported_type"}
+    z = Zip(b)
+    ms = members(z)
+    if kind == "media_get":
+        i = int(x["index"])
+        if not 1 <= i <= min(len(ms), MAX_MEDIA):
+            return {"ok": False, "error": "media_not_found"}
+        data = z.read(ms[i - 1], cap=MEDIA_CAP)
+        fd = os.open(os.path.join(x["work"], "media.bin"), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        return {"ok": True, "file": "media.bin", "bytes": len(data)}
+    rows = []
+    for i, n in enumerate(ms[:MAX_MEDIA], 1):
+        with z.zf.open(z.zf.getinfo(n)) as f:
+            head = f.read(16)  # magic only
+        e, unsafe = esc(n)
+        rows.append(f"m{i} {kind_of(head)} {z.zf.getinfo(n).file_size} bytes {e}" + (" [unsafe_name]" if unsafe else ""))
+    if len(ms) > MAX_MEDIA:
+        rows.append(f"[list truncated: {len(ms)} media files, first {MAX_MEDIA} shown]")
+    return {"ok": True, "text": "\n".join(rows) or "no embedded media", "count": len(ms)}
+
+
 if __name__ == "__main__":
     try:
-        res = work(json.loads(sys.stdin.readline())["extra"])
+        req = json.loads(sys.stdin.readline())
+        res = media(req["extra"], req["kind"]) if req["kind"] in ("media_list", "media_get") else work(req["extra"])
     except Refuse as e:
         res = {"ok": False, "error": e.token}
     except (zipfile.BadZipFile, ET.ParseError, expat.ExpatError, zlib.error, NotImplementedError, RuntimeError, EOFError, UnicodeError):

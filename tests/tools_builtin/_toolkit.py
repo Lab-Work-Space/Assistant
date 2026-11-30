@@ -19,7 +19,9 @@ class Svc:
         d = self.tmp / "rd"
         shutil.rmtree(d, ignore_errors=True)
         (d / "dl").mkdir(parents=True)
-        return _Ctx(NS(root=str(d), dl=str(d / "dl"), home=str(d), tmp=str(d)))
+        if work:
+            (d / "work").mkdir()
+        return _Ctx(NS(root=str(d), dl=str(d / "dl"), home=str(d), tmp=str(d), work=str(d / "work") if work else None))
 
     async def fetch(self, tctx, rd, source, *, max_bytes, accept="*/*"):
         (self.tmp / "rd" / "dl" / "body").write_bytes(self.data)

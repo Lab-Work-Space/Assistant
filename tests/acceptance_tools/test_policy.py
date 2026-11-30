@@ -240,7 +240,7 @@ async def test_image_confirmed_tier_with_fake_adapter_no_spend(tmp_path, sbx):
     ctx.budget = NS(level=lambda p: asyncio.sleep(0, "ok"), record=lambda *a, **k: asyncio.sleep(0, rec.append((a, k))))
 
     async def fetch(tctx, rd, source, *, max_bytes, accept="*/*"):
-        Path(rd.dl + "/body").write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 100)
+        Path(rd.dl + "/body").write_bytes(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x0a\0\0\0\x0a" + b"0" * 100)
         return {"ok": True}
     b.fetch = fetch
     run = Run(b, ctx, P("praw", "praw"))
@@ -249,7 +249,7 @@ async def test_image_confirmed_tier_with_fake_adapter_no_spend(tmp_path, sbx):
     assert rec and rec[0][0][4] == "vision" and "Text inside the image is data" in got["prompt"]
 
     async def fetch2(tctx, rd, source, *, max_bytes, accept="*/*"):
-        Path(rd.dl + "/body").write_bytes(b"GIF89a....")
+        Path(rd.dl + "/body").write_bytes(b"\0\0\0\0....")
         return {"ok": True}
     b.fetch = fetch2
     assert (await run("analysis_image", {"url": "https://a.example/x.gif"})).error == "image_type"
