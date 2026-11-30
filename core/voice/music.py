@@ -82,6 +82,22 @@ class OggOpusSource(discord.AudioSource):
         self._i = 0
 
 
+def _dave_state(vc) -> dict:
+    """Discord voice E2EE (DAVE): py-cord sends packets unencrypted until the session is ready, and clients drop them."""
+    c = getattr(vc, "_connection", None)
+    sess = getattr(c, "dave_session", None)
+    return {"dave_proto": int(getattr(c, "dave_protocol_version", 0) or 0), "dave_ready": bool(sess is not None and sess.ready),
+            "mode": str(getattr(vc, "mode", ""))[:40]}
+
+
+async def _dave_ready(vc, wait_s: float = 5.0) -> None:
+    for _ in range(int(wait_s * 10)):
+        st = _dave_state(vc)
+        if st["dave_proto"] == 0 or st["dave_ready"]:
+            return
+        await asyncio.sleep(0.1)
+
+
 @dataclass
 class QueueItem:
     id: int
@@ -267,9 +283,10 @@ class MusicPlayer:
             def after(e):
                 err.append(type(e).__name__ if e else None)
                 loop.call_soon_threadsafe(done.set)
+            await _dave_ready(s.vc)
             s.vc.play(src, after=after)
             t0 = time.monotonic()
-            self.mgr.log("music.started", id=item.id, secs=int(src.duration), connected=bool(s.vc.is_connected()))
+            self.mgr.log("music.started", id=item.id, secs=int(src.duration), connected=bool(s.vc.is_connected()), **_dave_state(s.vc))
             item.settle(None)
             self._ahead_start()
             nxt = self.up_next(5)
