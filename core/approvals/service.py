@@ -21,6 +21,13 @@ async def _no_classify(card, aid):
     return None  # no classifier wired: fail closed to HQ
 
 
+
+def _is_owner(cfg, actor) -> bool:
+    """screen_capture approve gate: an explicit owner id is required; unset never matches."""
+    owner = getattr(cfg, "owner_discord_user_id", None)
+    return owner is not None and actor.ref == f"discord:{owner}"
+
+
 class NullPresenter:
     """Used until the Discord (013B) or CLI (025) presenter is set via set_presenter."""
 
@@ -328,7 +335,7 @@ class PgApprovalService:
                 " AND (kind != 'artifact_enable' OR json_extract(payload,'$.artifact.grant_rev') = ?5)"
                 " AND (kind != 'screen_capture' OR ?2 = 'rejected' OR ?6 = 1)"  # G065-02: any approver may reject, only the owner approves
                 " AND (status='pending' OR (decided_by GLOB 'agent:*' AND status IN ('approved','rejected') AND status != ?2))"
-                " RETURNING *", aid, _STATUS[action], actor.ref, actor.kind, expect, int(actor.ref == f"discord:{getattr(self.cfg, 'owner_discord_user_id', None)}"))
+                " RETURNING *", aid, _STATUS[action], actor.ref, actor.kind, expect, int(_is_owner(self.cfg, actor)))
             if r is not None and r["overridden_from"]:
                 await tx.execute(_AUDIT, r["code"], "override", "decided_by", r["overridden_from"], actor.ref, actor.ref)
             elif r is not None:

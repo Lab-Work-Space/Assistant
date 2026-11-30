@@ -3,7 +3,7 @@
 All notable changes. Versions are git tags; full release notes are on the GitHub Releases page of the repository.
 
 ## Contents
-- [0.8.0](#080) — Phase 3C round A: images, documents, search, calc (unreleased)
+- [0.8.0](#080) — Phase 3C rounds A and C: images, documents, search, calc, audio, screen capture, data (unreleased)
 - [0.7.0](#070) — built-in tools (Phase 3B)
 - [0.6.0](#060) — code tasks (Phase 3A) and secret scrubbing
 - [0.5.1](#051) — live smoke fixes
@@ -41,8 +41,28 @@ Unreleased: Phase 3C round A (TASK-063). All new switches are seeded off.
     - owner acknowledgement of HEIC (with EXIF/GPS) going to Gemini
     - opening the Office samples in Word, Excel and PowerPoint (P-DC1)
     - a live Google grounding probe (P-WS2) and owner sign-off on the Google grounding terms (OR-1) and on queries going to Google (R-A1)
-- **Quality.** 3118 tests pass with 0 warnings. Tester mutation check: 38 of 39 mutants killed; the remaining one is equivalent.
-- **Deferred to round B:** `diagram` (Mermaid in the pinned Chromium) and web-page screenshots with description.
+- **Quality.** 3332 tests pass with 0 warnings (round A alone: 3118). Tester mutation check: 38 of 39 mutants killed; the remaining one is equivalent.
+- **Round C (TASK-065).**
+  - `analysis_audio` transcribes audio attachments up to 15 minutes, Thai and English. Audio is converted in the sandbox (format and codec whitelists, 900 s cap), sent to paid-tier Gemini in 5-minute chunks, and billed as stt seconds.
+  - `screen_capture` captures the Mac's screen.
+    - Only the owner (`OWNER_DISCORD_USER_ID`, holding the approver role) may ask, in an allowlisted channel, from a run that is not tainted.
+    - Every capture needs an HQ card. Anyone may reject; only the owner may approve.
+    - The capture happens after approval and the image is posted to the requesting channel.
+    - The optional description is Gemini-only. Migration 0010 adds the approval kind.
+  - `data_analyze` analyses CSV, TSV and Excel files.
+    - Exact decimals, Thai digits and baht amounts.
+    - Dates from Excel and from text, including BE years and Thai month names, grouped by day, week, month, quarter or year.
+    - Operations: filter, group, pivot, sort and describe.
+    - Optional xlsx export through doc_create.
+  - `/setting view` now splits long lists instead of cutting them at 2000 characters.
+  - Gate 1 passed with conditions G065-01..11. Gate 2 passed with conditions; G2T065-01..05 are fixed. ffmpeg 9.1 was checked against current advisories.
+  - Company docs search was dropped by the owner, who keeps the existing knowledge tools.
+- **Deferred to the VPS phase:**
+  - worker uid split, then browser, music and cmd
+  - `diagram` and charts
+  - web-page screenshots with description
+  - YouTube captions
+  - a Linux HEIC path
 
 ## 0.7.0
 - **Built-in tools (Phase 3B).** Trusted tools in `tools/`, offered by department from `tools/access.toml`. Every step that touches untrusted bytes runs in the macOS sandbox with time, size and memory caps, and output returns to the model wrapped as untrusted (taint set).
