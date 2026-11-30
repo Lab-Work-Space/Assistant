@@ -276,7 +276,7 @@ def nfc(s) -> str:
 
 
 def fl(s) -> str:
-    return re.sub(r"[\x00-\x1f\x7f\u2028\u2029]+", " ", s)
+    return re.sub(r"[\x00-\x1f\x7f\x85\u2028\u2029]+", " ", s)
 
 
 def col(cols, name) -> int:
