@@ -323,6 +323,7 @@ Up: [docs index](../_index.md)
   - [9. Book chapters affected](2026-11-30-agent-huddle-spec.md#9-book-chapters-affected)
   - [10. Owner answers (2026-11-30)](2026-11-30-agent-huddle-spec.md#10-owner-answers-2026-11-30)
   - [11. Main-thread decisions (2026-11-30)](2026-11-30-agent-huddle-spec.md#11-main-thread-decisions-2026-11-30)
+  - [12. Gate 1 conditions (binding)](2026-11-30-agent-huddle-spec.md#12-gate-1-conditions-binding)
 - [Remove budgets and count caps; loop breaker (spec, TASK-067)](2026-11-30-no-budget-loop-breaker-spec.md) — Plan ref: none (TASK-067, Stage 3). Owner decision 2026-11-30: remove spending budgets and per-day and count caps; keep usage tracking; add 
   - [1. Scope and module identifier](2026-11-30-no-budget-loop-breaker-spec.md#1-scope-and-module-identifier)
   - [2. Actors and boundaries](2026-11-30-no-budget-loop-breaker-spec.md#2-actors-and-boundaries)
