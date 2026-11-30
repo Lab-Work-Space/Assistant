@@ -3,7 +3,7 @@ import dataclasses
 import types
 from pathlib import Path
 
-from core.discord.attachments import refs
+from core.discord.attachments import previews, refs
 from core.interfaces import AgentRequest, AppContext, AttachmentRef, ToolContext
 
 CDN = "https://cdn.discordapp.com/attachments/1/2/"
@@ -72,3 +72,39 @@ def test_all_three_call_sites_pass_attachments():
     root = Path(__file__).resolve().parents[1] / "core"
     for f in ("gate/reply_gate.py", "discord/client.py", "discord/threads.py"):
         assert "refs(" in (root / f).read_text(), f
+
+
+
+# ---- Discord link previews
+def emb(title="", desc="", site=""):
+    return types.SimpleNamespace(title=title, description=desc, provider=types.SimpleNamespace(name=site))
+
+
+async def _nosleep(s):
+    _nosleep.waited = s
+
+
+async def test_previews_from_message_reply_and_late_edit():
+    m = types.SimpleNamespace(content="see https://x.example", embeds=[emb("LabWorkspace หน้าเว็บบริษัท", "Design\ncanvas\u200b", "Claude Design")],
+                              reference=types.SimpleNamespace(resolved=types.SimpleNamespace(embeds=[emb("Old", "", "")])))
+    assert await previews(m, _nosleep) == ("Claude Design | LabWorkspace หน้าเว็บบริษัท | Design canvas", "Old")
+    _nosleep.waited = None
+    late = types.SimpleNamespace(embeds=[emb("Later", "d")])
+
+    async def fetch(i):
+        assert i == 7
+        return late
+    m = types.SimpleNamespace(id=7, content="https://x.example", embeds=[], reference=None, channel=types.SimpleNamespace(fetch_message=fetch))
+    assert await previews(m, _nosleep) == ("Later | d",) and _nosleep.waited == 1.5
+
+
+async def test_previews_no_link_no_wait_and_fetch_failure_is_quiet():
+    _nosleep.waited = None
+    assert await previews(types.SimpleNamespace(content="hi", embeds=[], reference=None), _nosleep) == () and _nosleep.waited is None
+
+    async def boom(i):
+        raise RuntimeError("403")
+    m = types.SimpleNamespace(id=1, content="http://x", embeds=[], reference=None, channel=types.SimpleNamespace(fetch_message=boom))
+    assert await previews(m, _nosleep) == ()
+    many = types.SimpleNamespace(content="", embeds=[emb(str(i)) for i in range(9)], reference=None)
+    assert len(await previews(many, _nosleep)) == 3

@@ -15,7 +15,7 @@ from core.tools_builtin.service import ToolErr
 DIR = os.path.dirname(os.path.abspath(__file__))
 CHILD = os.path.join(DIR, "child.py")
 MAX_SHOT = 8 << 20
-_ERR = {"nav_timeout", "nav_failed", "https_only", "screenshot_too_large", "browser_crashed"}
+_ERR = {"nav_timeout", "nav_failed", "https_only", "screenshot_too_large", "browser_crashed", "blocked_by_bot_check"}
 
 SPEC = {
     "name": 'browser_chrome',

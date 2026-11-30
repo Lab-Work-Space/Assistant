@@ -71,6 +71,8 @@ def main() -> None:
                 except PwTimeout:
                     pass
                 page.wait_for_timeout(min(max(int(cfg.get("wait_ms", 1500)), 0), 10000))
+                if page.evaluate("!!(window._cf_chl_opt || document.querySelector('script[src*=\"/cdn-cgi/challenge-platform/\"]'))"):
+                    return _out({"ok": False, "error": "blocked_by_bot_check"})  # never solved or bypassed
                 o = {"ok": True, "status": resp.status if resp else 0, "final_url": page.url, "title": (page.title() or "")[:300],
                      "text": "", "total": 0, "end": 0, "links": [], "shot": "", "shot_v": ""}
                 if cfg["action"] == "screenshot":

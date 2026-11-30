@@ -17,9 +17,13 @@ DOCS = ("application/vnd.openxmlformats-officedocument.", "application/vnd.oasis
 SPEC = {
     "name": "analysis_link",
     "description": (
-        "Read a web page whose link was sent in this conversation. Returns its text as untrusted data. Only http/https links that appear in the chat can be opened. For PDFs, Office files or images use analysis_pdf, analysis_docs or analysis_image."),
-    "parameters": {"type": "object", "additionalProperties": False, "required": ["url"], "properties": {
+        "Read a web page (url: a link sent in this chat) or an attached .html/.txt/.md/.csv/.json/.xml file (attachment: a1..)."
+        " Returns untrusted text. raw=true returns the source code, for HTML exported from a design or app. PDFs, Office files,"
+        " images: other analysis tools."),
+    "parameters": {"type": "object", "additionalProperties": False, "properties": {
     "url": {"type": "string", "minLength": 8, "maxLength": 2048},
+    "attachment": {"type": "string", "pattern": "^a([1-9]|1[0-9]|20)$"},
+    "raw": {"type": "boolean"},
     "offset": {"type": "integer", "minimum": 0, "maximum": 10000000},
     "max_chars": {"type": "integer", "minimum": 1000, "maximum": 40000},
     }},
@@ -27,6 +31,19 @@ SPEC = {
     "timeout_s": 60,
     "setting": "tools.link.enabled",
 }
+
+
+ATT_HTML, ATT_TEXT = (".html", ".htm", ".xhtml"), (".txt", ".md", ".markdown", ".csv", ".json", ".xml", ".log")
+
+
+def att_route(filename: str, ct: str) -> str:
+    """Attachments: the file name decides first (the CDN often serves .html as text/plain or octet-stream), then the type."""
+    n = filename.lower()
+    if n.endswith(ATT_HTML):
+        return "html"
+    if n.endswith(ATT_TEXT):
+        return "text"
+    return route(ct)
 
 
 def route(ct: str) -> str:
@@ -45,13 +62,23 @@ def route(ct: str) -> str:
 async def run(args: dict, env) -> ToolResult:
     svc, tctx = env.svc, env.tctx
     offset, mc = args.get("offset", 0), args.get("max_chars", 12000)
+    src = svc.pick_source(args)
     with svc.rundir() as rd:
-        r = await svc.fetch(tctx, rd, ("url", args["url"]), max_bytes=4 << 20, accept=ACCEPT)
+        r = await svc.fetch(tctx, rd, src, max_bytes=4 << 20, accept=ACCEPT)
         ct = str(r.get("content_type") or "").lower()
-        kind = route(ct)
+        if src[0] == "attachment":
+            ref = next(a for a in tctx.attachments if a.id == src[1])  # fetch already proved it exists
+            kind = att_route(ref.filename, ct)
+            r["final_url"] = ""
+        else:
+            kind = route(ct)
+        if args.get("raw"):
+            kind = "text"  # the source itself, whitespace-squashed, still untrusted
         out = await svc.parse(rd, DIR, kind, os.path.join(rd.dl, "body"),
                               {"final_url": str(r.get("final_url") or ""), "offset": offset, "max_chars": mc})
     meta = out.get("meta") if isinstance(out.get("meta"), dict) else {}
+    if meta.get("bot_check") is True:
+        raise ToolErr("blocked_by_bot_check")
     total, end = int(meta.get("total", 0)), int(meta.get("end", 0))
     links = []
     for u in out.get("links") or []:
@@ -65,12 +92,16 @@ async def run(args: dict, env) -> ToolResult:
             break
     tctx.urls.update(links)
     text = str(out.get("text", ""))
-    head = f"title: {str(meta.get('title', ''))[:300]}\nurl: {r.get('final_url', '')}\ncontent_type: {ct}\n---\n"
+    where = f"url: {r.get('final_url', '')}" if src[0] == "url" else f"attachment: {src[1]}"
+    head = f"title: {str(meta.get('title', ''))[:300]}\n{where}\ncontent_type: {ct}\n---\n"
     body = text
     if end < total:
         body += f"\n[truncated: chars {offset}-{end} of {total}; call again with offset={end}]"
-    if total == 0 or len(text.strip()) < 40 and offset == 0:
-        body += "\n[hint: little text found; the page may need a browser]"
+    if (total == 0 or len(text.strip()) < 40 and offset == 0) and src[0] == "attachment" and not args.get("raw"):
+        body += "\n[hint: little text found; the file builds its content with scripts. Call again with raw=true to read its source.]"
+    elif total == 0 or len(text.strip()) < 40 and offset == 0:
+        body += ("\n[hint: little text found. The page builds its content with JavaScript or needs a sign-in, so it cannot be read"
+                 " this way. Tell the user plainly and ask for a screenshot or the text; browser_chrome may work if it is offered.]")
     if links:
         body += "\nlinks:\n" + "\n".join(links)
     return ToolResult(ok=True, content=wrap_untrusted(head + body, "web_page"), data={"links": links})

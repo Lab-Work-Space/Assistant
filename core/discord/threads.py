@@ -6,7 +6,7 @@ import asyncio
 import discord
 
 from core.discord import strings
-from core.discord.attachments import refs
+from core.discord.attachments import previews, refs
 from core.discord.approver import actor_from_interaction
 from core.discord.buttons import build_view, make_custom_id
 from core.discord.embeds import mask_embed
@@ -142,7 +142,8 @@ async def task_followup(app, message) -> bool:
                 channel_id=ch.id, thread_id=ch.id, human_user_id=message.author.id, text=message.content, origin="discord",
                 human_actor=Actor("discord", str(message.author.id), message.author.display_name),
                 author_name=message.author.display_name, sink=app.ctx.sinks.for_channel(ch, persona),
-                thread_record_id=str(row["id"]), attachments=(att := refs(message)), start_tainted=bool(att)))
+                thread_record_id=str(row["id"]), attachments=(att := refs(message)), link_previews=await previews(message),
+                start_tainted=bool(att)))
             used = res.usage.input_tokens + res.usage.output_tokens
         except Exception as e:
             app.log.write_log("tasks", "task.followup_failed", "ERROR", exc_type=type(e).__name__)

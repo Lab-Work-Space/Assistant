@@ -205,6 +205,7 @@ class AgentRequest:
     max_output_tokens: int | None = None
     tools_override: tuple[str, ...] | None = None
     attachments: tuple = ()
+    link_previews: tuple = ()  # Discord's previews of links in the message (site text: untrusted, taints the run)
     human_context: tuple = ()  # texts of context entries written by humans (G061-04); persona lines never
     start_tainted: bool = False  # G061-06: attachments, other humans' lines or a tainted persona reply
     system_extra: str = ""

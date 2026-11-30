@@ -57,6 +57,8 @@ class H(http.server.BaseHTTPRequestHandler):
             self.send_response(200); self.send_header("Content-Encoding", "br"); self.end_headers(); self.wfile.write(b"x")
         elif p == "/404":
             self.send_response(404); self.end_headers()
+        elif p == "/cf":  # Cloudflare bot check
+            self.send_response(403); self.send_header("cf-mitigated", "challenge"); self.end_headers()
         else:
             self.send_response(200); self.send_header("Content-Type", "text/plain; charset=utf-8"); self.end_headers(); self.wfile.write(b"hello")
 
@@ -106,7 +108,8 @@ def test_child_ok_and_redirect(origin, tmp_path):
 
 
 @pytest.mark.parametrize("path,err", [("/redir-priv", "host_refused"), ("/redir-ip", "host_refused"), ("/loop", "too_many_redirects"),
-                                      ("/bomb", "too_large"), ("/br", "unsupported_encoding"), ("/404", "http_error:404")])
+                                      ("/bomb", "too_large"), ("/br", "unsupported_encoding"), ("/404", "http_error:404"),
+                                      ("/cf", "blocked_by_bot_check")])
 def test_child_errors(origin, tmp_path, path, err):
     assert go(origin, path, tmp_path, max_bytes=1_000_000)["error"] == err
 

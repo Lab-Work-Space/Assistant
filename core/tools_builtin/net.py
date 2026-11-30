@@ -19,7 +19,8 @@ BAD_SUFFIX = ("localhost", ".local", ".internal", ".arpa", ".home", ".lan")
 _URL_RE = re.compile(r"https?://[^\s<>\"'`]+")
 _PORTS = {"https": 443, "http": 80}
 FETCH_ERRORS = frozenset({"fetch_blocked", "fetch_failed", "fetch_timeout", "tls_error", "too_large", "too_many_redirects",
-                          "bad_redirect", "unsupported_encoding", "bad_url", "ip_literal_refused", "host_refused", "bad_port"})
+                          "bad_redirect", "unsupported_encoding", "bad_url", "ip_literal_refused", "host_refused", "bad_port",
+                          "blocked_by_bot_check"})
 OUT_RE = re.compile(r"^[a-z0-9_][a-z0-9_.]{0,31}$")
 EXTRA_OK = frozenset({"chain", "headers", "cert", "any_status"})
 # G062-06(2): stdout cap; covers 64 header pairs of \xff-escaped JSON plus chain and cert. Bigger output fails closed (fetch_failed)

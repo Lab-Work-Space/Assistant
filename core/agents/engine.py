@@ -108,7 +108,7 @@ class Engine:
                            thread_id=req.thread_id, trigger=req.trigger, human_user_id=req.human_user_id,
                            sink=sink, origin=req.origin, human_actor=req.human_actor,
                            thread_record_id=req.thread_record_id, approval_id=req.approval_id,
-                           attachments=req.attachments, tainted=req.start_tainted)
+                           attachments=req.attachments, tainted=req.start_tainted or bool(req.link_previews))
         # G061-04 / G2T061-01: human-authored text only. Other triggers carry persona or MCP text (approval title, task, replay output)
         tctx.urls = urls_in(req.text, *req.human_context) if req.trigger == "human_message" else set()
         src = _SOURCE.get(req.trigger, "chat")
@@ -117,6 +117,8 @@ class Engine:
         if req.attachments:  # one wrapper: filenames are attacker-controlled
             text += "\n\n[attachments]\n" + "\n".join(
                 f"{a.id}: {a.filename} ({a.content_type or 'unknown type'}, {a.size} bytes)" for a in req.attachments)
+        if req.link_previews:  # site-written text; same wrapper, and the run starts tainted
+            text += "\n\n[link previews made by Discord]\n" + "\n".join(req.link_previews)
         body.append(wrap_untrusted(text, src, str(req.human_user_id or ""), req.author_name))
         msgs = [ChatMessage("user", "\n".join(body))]
         allowed = self.ctx.tools.for_agent(persona, req.tools_override) if self.ctx.tools else []

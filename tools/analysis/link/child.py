@@ -28,11 +28,14 @@ class X(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.base, self.out, self.links, self.title, self.meta = base, [], [], "", []
         self.skip, self.depth, self.head, self.in_title = None, 0, False, False
+        self.bot_check = False
 
     def handle_starttag(self, tag, attrs):
         if self.skip:
             self.depth += tag == self.skip
             return
+        if tag == "script" and "/cdn-cgi/challenge-platform/" in str(dict(attrs).get("src") or ""):
+            self.bot_check = True  # Cloudflare bot check page, not the site's content
         if tag in DROP:
             self.skip, self.depth = tag, 1
             return
@@ -89,18 +92,18 @@ def main():
     with open(req["input"], "rb") as f:
         raw = f.read(4 << 20)
     s = decode(raw)
-    title, links = "", []
+    title, links, bot = "", [], False
     if req["kind"] == "html":
         p = X(ex.get("final_url", ""))
         p.feed(s)
         p.close()
-        title, links = squash(p.title)[:300], p.links
+        title, links, bot = squash(p.title)[:300], p.links, p.bot_check
         s = "\n".join(m for m in p.meta if m) + "\n" + "".join(p.out)
     text = squash(s)
     off, mc = int(ex.get("offset", 0)), int(ex.get("max_chars", 12000))
     sl = text[off:off + mc]
     print(json.dumps({"ok": True, "text": sl, "links": links,
-                      "meta": {"title": title, "total": len(text), "start": off, "end": min(off + mc, len(text))}}))
+                      "meta": {"bot_check": bot, "title": title, "total": len(text), "start": off, "end": min(off + mc, len(text))}}))
 
 
 try:

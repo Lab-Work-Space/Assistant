@@ -145,6 +145,8 @@ def run(cfg):
                 url = urljoin(url, loc)
                 continue
             if not 200 <= resp.status < 300:
+                if (resp.getheader("cf-mitigated") or "").strip().lower() == "challenge":
+                    raise Fail("blocked_by_bot_check")  # Cloudflare bot check: never solved or bypassed
                 raise Fail("http_error:%03d" % resp.status)
             fd = os.open(cfg["out"], os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
             n = 0
