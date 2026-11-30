@@ -1036,6 +1036,7 @@ Folder index: [specs/_index.md](specs/_index.md)
   - [4. Design per tool](specs/2026-11-30-phase3c-tools-design.md#4-design-per-tool)
   - [5. Approaches](specs/2026-11-30-phase3c-tools-design.md#5-approaches)
   - [6. Calls made by the main thread](specs/2026-11-30-phase3c-tools-design.md#6-calls-made-by-the-main-thread)
+  - [6a. Owner decision 2026-11-30: no uid split on the Mac](specs/2026-11-30-phase3c-tools-design.md#6a-owner-decision-2026-11-30-no-uid-split-on-the-mac)
   - [7. Open owner questions](specs/2026-11-30-phase3c-tools-design.md#7-open-owner-questions)
 
 ## spikes

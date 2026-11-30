@@ -74,6 +74,13 @@ Anti-goals:
 - Host screen capture is owner-only with a card every time, and is documented as macOS-only.
 - Dashboards are built from MCP data, never by logging in to a web UI.
 
+## 6a. Owner decision 2026-11-30: no uid split on the Mac
+The owner will do the worker uid split on the VPS (final phase), not on this Mac. Round B (uid split, enabling browser/music/cmd, web screenshots, `diagram`) moves to the VPS phase. Round C goes ahead now without anything that needs the split:
+- `analysis_audio` for audio attachments (YouTube captions need yt-dlp, which stays off with music until the split);
+- `knowledge_search` over company documents;
+- `screen_capture` of the Mac (owner only, HQ card each time; macOS only);
+- `data_analyze` for CSV/Excel as tables and numbers; charts wait for `diagram` on the VPS.
+
 ## 7. Open owner questions
 
 - `web_search` provider and budget (candidates: Gemini grounding with Google Search or Anthropic web search on the existing keys, or a separate search API).
