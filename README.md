@@ -1,6 +1,6 @@
 <div align="center">
 
-# 🏢 Employee
+# 🏢 Assistant
 
 ### An AI software company that lives in your Discord server
 
