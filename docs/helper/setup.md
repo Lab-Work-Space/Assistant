@@ -54,9 +54,9 @@ referenced_plan: "docs/plans/2026-11-23-phase1-plan.md"
   - 12.5 Turn it off — L512
   - 12.6 Accepted residuals — L518
 - 13. Round 2-3 tools (Phase 3B) — L531
-  - 13.y Reminders and appointments (TASK-066) — L554
-  - 13.z Loop breaker (TASK-067) — L570
-- 14. Related documents — L588
+  - 13.y Reminders and appointments (TASK-066) — L555
+  - 13.z Loop breaker (TASK-067) — L571
+- 14. Related documents — L589
 
 > Status (v0.2.0 release candidate): the owner pivoted to SQLite and a native systemd service on the Hostinger VPS (spec §11, `docs/specs/2026-11-23-phase1-spec-s11-sqlite-vps.md`). There is no Docker, Compose or Postgres. Deploy files live in `deploy/`. The Discord layer (one client per persona, System log bot, approvals routing) is built in code. It is not live on the VPS; the service is enabled only at B1-ENABLE.
 
@@ -540,6 +540,7 @@ scripts/tools-install.sh   # idempotent; PYTHON=/path/to/python3.11+ to choose o
 - Each archive's sha256 is checked before unpacking; an empty pin prints the computed hash and exits non-zero. chromium (pinned `none`, ad-hoc signed), ffmpeg and deno must pass `codesign --verify --strict` and an exact `TeamIdentifier=` match with the pinned `signer_team`; ffmpeg may link only `/usr/lib` and `/System` and must list `libopus`.
 - The chromium revision must equal `browsers.json` inside the pinned Playwright wheel; the script aborts otherwise. Bumps (Playwright, yt-dlp, deno, ffmpeg) are reviewed commits plus a pip-audit or OSV run. Playwright bundles its own Node driver (v26.13.1 at Playwright 1.65.2) with a separate CVE stream: check Node CVEs at every Playwright bump; never `yt-dlp -U`.
 - Music files for `discord_music file` go in `music/` (git-ignored).
+- Music (`tools.music.enabled`) was enabled on 2026-11-30 with the owner accepting R-M1 (download and transcode children run as the bot's uid until the VPS uid split). It also needs `VOICE_ENABLED=true` in `.env.local`, otherwise every call answers `voice_disabled`. `/music play song:` takes a name (YouTube search) or a link; deno runs player JS with `--jitless`.
 - Probe results: `docs/test-reports/2026-11-29-task062-probes.md`.
 - `doc_create` (TASK-063): `.docx`, `.xlsx` and `.pptx` need only the stdlib; PDF needs the four packages above in `.venv-tools` (`not_installed:fpdf2` otherwise) and the committed Sarabun fonts in `tools/doc/create/fonts/` (SIL OFL, sha256 asserted by a test). The package pins carry an OSV check at each bump; probes in `docs/test-reports/2026-11-30-task063-probes.md`. Open the OOXML samples in Word, Excel and PowerPoint once (P-DC1) before enabling `tools.doc.enabled`.
 

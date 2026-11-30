@@ -3,6 +3,7 @@
 All notable changes. Versions are git tags; full release notes are on the GitHub Releases page of the repository.
 
 ## Contents
+- [Unreleased](#unreleased) — reminders, no budgets with a loop breaker, music for everyone
 - [0.8.0](#080) — Phase 3C rounds A and C: images, documents, search, calc, audio, screen capture, data
 - [0.7.0](#070) — built-in tools (Phase 3B)
 - [0.6.0](#060) — code tasks (Phase 3A) and secret scrubbing
@@ -15,6 +16,27 @@ All notable changes. Versions are git tags; full release notes are on the GitHub
 - [0.3.0](#030) — growth system
 - [0.2.0](#020) — AI team on Discord
 - [0.1.0](#010) — core engine
+
+## Unreleased
+- **Reminders and appointments (TASK-066).**
+  - Any persona can set reminders from plain Thai or English, one-off or recurring (daily, weekdays, weekly, monthly).
+  - Commands: `/remind list` and `/remind cancel`.
+  - Daily notes for tasks due today, tomorrow or already overdue; an optional morning digest.
+  - Mentions only of people tagged in the message; never @everyone or roles. Seeded off (`reminders.enabled`).
+  - The owner signed off residuals R-R1 and R-R6.
+- **No budgets or count caps (TASK-067).** Usage is still recorded and `/budget view` shows spend.
+  - Removed: spending levels, per-job cost caps, and per-day or count caps (builds, code tasks, MCP calls per day, brainstorm turns, task follow-ups, web search per hour and per day).
+  - A loop breaker pauses agent turns instead:
+    - on repetition;
+    - optionally on a no-human streak;
+    - on spend above `loop.spend_10min_cents` (default $10 per 10 minutes, including live worker jobs, which it cancels).
+  - A human message or `/loop resume` continues. Every security limit is kept.
+- **Music for everyone (TASK-069).** `tools.music.enabled` is on; the owner accepted R-M1.
+  - `/music play song:` takes a YouTube search term or a link.
+  - deno runs player JavaScript without JIT.
+  - Needs `VOICE_ENABLED=true`.
+- **Fixes.** `/setting view` splits long lists.
+- **Quality.** 3415 tests pass, 0 warnings. Gate 1 and Gate 2 passed with conditions, all fixed. Stage 6 passed.
 
 ## 0.8.0
 Phase 3C rounds A and C (TASK-063, TASK-065). All new switches are seeded off.

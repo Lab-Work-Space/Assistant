@@ -1342,6 +1342,13 @@ Folder index: [test-reports/_index.md](test-reports/_index.md)
   - [5. ACCEPTANCE: partially met (code met; two live checks are still the owner's)](test-reports/2026-11-30-task065-stage6.md#5-acceptance-partially-met-code-met-two-live-checks-are-still-the-owners)
   - [6. Defects and gaps](test-reports/2026-11-30-task065-stage6.md#6-defects-and-gaps)
   - [7. Not run](test-reports/2026-11-30-task065-stage6.md#7-not-run)
+- [TASK-066/067/069 stage 6 test and acceptance report](test-reports/2026-11-30-task066-067-069-stage6.md) — 1 Results · 2 Gate 2 and G066/G067 conditions to tests · 3 Exploratory results · 4 Acceptance · 5 Defects and gaps · 6 Not run
+  - [1. Results (literal)](test-reports/2026-11-30-task066-067-069-stage6.md#1-results-literal)
+  - [2. Conditions to tests](test-reports/2026-11-30-task066-067-069-stage6.md#2-conditions-to-tests)
+  - [3. Exploratory (new tests, tests/stage6_066/)](test-reports/2026-11-30-task066-067-069-stage6.md#3-exploratory-new-tests-testsstage6_066)
+  - [4. Acceptance: met](test-reports/2026-11-30-task066-067-069-stage6.md#4-acceptance-met)
+  - [5. Defects and gaps](test-reports/2026-11-30-task066-067-069-stage6.md#5-defects-and-gaps)
+  - [6. Not run](test-reports/2026-11-30-task066-067-069-stage6.md#6-not-run)
 - [Phase 1 Slice A acceptance report (TASK-021A)](test-reports/phase1-sliceA.md) — TASK-021A acceptance via CLI script; DEFECT-1..2 | test, phase1
   - [Results (all rc=0 unless noted)](test-reports/phase1-sliceA.md#results-all-rc0-unless-noted)
   - [AC-10 secret grep](test-reports/phase1-sliceA.md#ac-10-secret-grep)

@@ -1,7 +1,7 @@
 ---
 title: "Reminders and appointments (spec, TASK-066)"
 date: 2026-11-30
-status: "ready for Gate 1"
+status: "built (Gate 1 and Gate 2 passed with conditions; owner sign-off 2026-11-30)"
 design: docs/specs/2026-11-30-reminders-design.md
 ---
 
