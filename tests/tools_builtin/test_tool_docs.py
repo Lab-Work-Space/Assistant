@@ -249,7 +249,7 @@ def _vision(monkeypatch, level="ok"):
     async def pre(app, tctx):
         return ("a", "m", object()) if level == "ok" else ToolResult(ok=False, error="budget_exhausted")
 
-    async def describe(app, tctx, image, question=""):
+    async def describe(app, tctx, image, question="", deadline=None):
         calls.append((image[:4], question))
         return ToolResult(ok=True, content="<untrusted>pic</untrusted>")
     monkeypatch.setattr(tool.vision, "precheck", pre)

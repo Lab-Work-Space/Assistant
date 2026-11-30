@@ -1,5 +1,6 @@
 """analysis_docs (TASK-061 wave 4, spec 3.5.3). Sniff routing and parsing run in `child.py` (sandboxed, stdlib only)."""
 import os
+import time
 
 from core.agents.untrusted import wrap_untrusted
 from core.code.checks import read_under
@@ -26,7 +27,7 @@ SPEC = {
     "question": {"type": "string", "maxLength": 500},
     }},
     "class": "read",
-    "timeout_s": 60,
+    "timeout_s": 130,
     "setting": "tools.docs.enabled",
 }
 
@@ -60,6 +61,7 @@ def _log(env, action, count, nbytes, error=""):
 
 
 async def _media(svc, env, kind, v, media, question) -> ToolResult:
+    t0 = time.monotonic()
     tctx, get = env.tctx, media != "list"
     if get:  # budget and provider refusals come before any fetch
         pre = await vision.precheck(env.app, tctx)
@@ -83,7 +85,7 @@ async def _media(svc, env, kind, v, media, question) -> ToolResult:
         if data is None or len(data) > MEDIA_CAP:
             err = "parse_failed"
             raise ToolErr(err)
-        r = await vision.describe(env.app, tctx, data, question)  # EMF/WMF/SVG have no decoder: image_type
+        r = await vision.describe(env.app, tctx, data, question, deadline=t0 + SPEC["timeout_s"] - 5)  # EMF/WMF/SVG have no decoder: image_type
         err = r.error or ""
         _log(env, "get", 1, len(data), err)
         return r

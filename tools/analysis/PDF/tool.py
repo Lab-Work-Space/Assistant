@@ -75,6 +75,27 @@ async def run(args: dict, env) -> ToolResult:
                       data={"pages_total": out["pages_total"], "pages_read": out["pages_read"]})
 
 
+_SKIPS = {"unsupported_image", "no_image", "too_large"}
+
+
+def _ocr_rows(out: dict, a: int, b) -> list[dict]:
+    """G2T063-02: child fields reach unwrapped content, so keep only int pages in range and fixed skip tokens."""
+    if not isinstance(out.get("pages_total"), int) or isinstance(out.get("pages_total"), bool):
+        raise ToolErr("parse_failed")
+    if out.get("next_page") is not None and (not isinstance(out["next_page"], int) or isinstance(out["next_page"], bool)):
+        out["next_page"] = None
+    hi = b if isinstance(b, int) else out["pages_total"]
+    rows = []
+    for r in out.get("ocr") or []:
+        p = r.get("page") if isinstance(r, dict) else None
+        if not isinstance(p, int) or isinstance(p, bool) or not a <= p <= hi:
+            continue
+        if "skip" in r and r["skip"] not in _SKIPS:
+            r = {**r, "skip": "unsupported_image"}
+        rows.append(r)
+    return rows
+
+
 async def _ocr(svc, env, kind, v, a, b) -> ToolResult:
     """Scanned pages: the child extracts at most OCR_PAGES page images to R/work; each goes through vision.describe (own budget check)."""
     tctx, t0 = env.tctx, time.monotonic()
@@ -89,7 +110,7 @@ async def _ocr(svc, env, kind, v, a, b) -> ToolResult:
             root, rel = rd.dl, "body"
         out = await svc.parse(rd, HERE, "pdf_images", "", {"root": root, "rel": rel, "page_start": a, "page_end": b, "work": rd.work},
                               read=(root,), timeout=30, cpu_s=25, fsize_mb=21)
-        rows = out.get("ocr") or []
+        rows = _ocr_rows(out, a, b)
         jobs = []
         for r in rows[:3]:
             f = r.get("file")
@@ -98,7 +119,7 @@ async def _ocr(svc, env, kind, v, a, b) -> ToolResult:
                 jobs.append((r["page"], data))
             else:
                 r["skip"] = r.get("skip") or "unsupported_image"
-        res = await asyncio.gather(*(vision.describe(env.app, tctx, d, OCR_PROMPT) for _, d in jobs))
+        res = await asyncio.gather(*(vision.describe(env.app, tctx, d, OCR_PROMPT, deadline=t0 + SPEC["timeout_s"] - 5) for _, d in jobs))
     done = dict(zip((p for p, _ in jobs), res))
     lines = [f"pages_total: {out['pages_total']}"]
     for r in rows[:3]:

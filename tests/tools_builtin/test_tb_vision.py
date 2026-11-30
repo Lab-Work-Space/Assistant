@@ -181,3 +181,15 @@ async def test_heic_goes_straight_to_gemini_and_never_to_claude():
     e.providers["anthropic"] = an
     r = await vision.describe(e, tctx(), HEIC)
     assert r.error == "image_type" and "JPEG or PNG" in r.content and not an.calls
+
+
+
+async def test_deadline_skips_claude_retry():
+    import time as _t
+    g, an = Ad(err=ProviderError("rate_limited")), Ad("claude text")
+    e = env(g, paid=True)
+    e.providers["anthropic"] = an
+    r = await vision.describe(e, tctx(), PNG, deadline=_t.monotonic() + 10)
+    assert r.error == "vision_failed" and not an.calls and not e.budget.rec
+    r = await vision.describe(e, tctx(), PNG, deadline=_t.monotonic() + 100)
+    assert r.ok and len(an.calls) == 1
