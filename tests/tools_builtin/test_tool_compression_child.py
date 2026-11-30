@@ -159,3 +159,53 @@ def test_create_limits(tmp_path):
     with pytest.raises(ToolErr) as e:
         child(D, "create", {**base, "rels": ["r", "r2"]})
     assert e.value.token == "too_large"
+
+
+# ---- UTF-8 and Thai names (owner: compression must support UTF-8)
+def _flagless_zip(raw_name: bytes, body: bytes) -> bytes:
+    """A zip whose name bytes are stored without the UTF-8 flag (old Windows / some tools)."""
+    ph = b"A" * (len(raw_name) - 4) + b".txt"
+    data = zipb([(ph.decode(), body)])
+    assert data.count(ph) == 2  # local header + central directory
+    return data.replace(ph, raw_name)
+
+
+@pytest.mark.parametrize("raw", ["รายงาน.txt".encode(), "รายงาน.txt".encode("cp874"), "über.txt".encode()])
+def test_flagless_zip_names_decode_utf8_then_thai(tmp_path, raw):
+    want = raw.decode("utf-8") if raw != "รายงาน.txt".encode("cp874") else "รายงาน.txt"
+    o = run(tmp_path, "list", _flagless_zip(raw, "สวัสดี".encode()))
+    assert o["text"].splitlines()[1] == f"f 18 {want}" and o["flags"] == []
+    assert run(tmp_path, "extract", member=want)["text"] == "สวัสดี"
+
+
+def test_thai_names_in_flagged_zip_and_tar(tmp_path):
+    for data in (zipb([("โฟลเดอร์/ไฟล์.txt", "ข้อความ".encode())]), tarb([reg("โฟลเดอร์/ไฟล์.txt", "ข้อความ".encode())], "gz")):
+        o = run(tmp_path, "list", data)
+        assert o["text"].splitlines()[1] == "f 21 โฟลเดอร์/ไฟล์.txt" and o["flags"] == []
+        assert run(tmp_path, "extract", member="โฟลเดอร์/ไฟล์.txt")["text"] == "ข้อความ"
+    b = io.BytesIO()
+    with tarfile.open(fileobj=b, mode="w", format=tarfile.GNU_FORMAT, encoding="cp874") as t:
+        ti = tarfile.TarInfo("ไทย.txt")
+        ti.size = 2
+        t.addfile(ti, io.BytesIO(b"ok"))
+    assert run(tmp_path, "list", b.getvalue())["text"].splitlines()[1] == "f 2 ไทย.txt"
+
+
+def test_extract_utf8_bom_is_dropped(tmp_path):
+    assert run(tmp_path, "extract", zipb([("b.txt", "﻿สวัสดี".encode())]), member="b.txt")["text"] == "สวัสดี"
+
+
+@pytest.mark.parametrize("fmt", ["zip", "tar.gz"])
+def test_create_keeps_thai_names(tmp_path, fmt):
+    (tmp_path / "a").write_bytes(b"x")
+    (tmp_path / "work").mkdir()
+    long = "ก" * 100  # 300 UTF-8 bytes: too long for a plain ustar header
+    child(D, "create", {"root": str(tmp_path), "rels": ["a", "a"], "names": ["รายงาน.txt", long], "format": fmt, "work": str(tmp_path / "work")})
+    out = (tmp_path / "work" / ("archive.zip" if fmt == "zip" else "archive.tar.gz")).read_bytes()
+    if fmt == "zip":
+        z = zipfile.ZipFile(io.BytesIO(out))
+        assert z.namelist() == ["รายงาน.txt", long] and all(i.flag_bits & 0x800 for i in z.infolist())
+    else:
+        assert tarfile.open(fileobj=io.BytesIO(out)).getnames() == ["รายงาน.txt", long]
+    lines = run(tmp_path, "list", out)["text"].splitlines()
+    assert lines[1:] == ["f 1 รายงาน.txt", f"f 1 {long}"]

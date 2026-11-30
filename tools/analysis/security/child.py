@@ -64,6 +64,33 @@ def esc(s: str) -> str:
                    else c for c in s for o in (ord(c),))
 
 
+def legacy_name(raw: bytes, fallback: str) -> str:
+    """Name bytes stored without a UTF-8 marker: UTF-8 if they decode as UTF-8 (macOS, Linux, newer Windows), else Thai
+    Windows cp874 when that yields only ASCII and Thai letters, else the reader's own decoding."""
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        pass
+    t = raw.decode("cp874", "replace")
+    return t if all(ord(c) < 128 or 0x0E00 <= ord(c) <= 0x0E7F for c in t) else fallback
+
+
+def zip_name(i) -> str:
+    if i.flag_bits & 0x800:  # UTF-8 flag set: zipfile already decoded it right
+        return i.filename
+    try:
+        return legacy_name(i.filename.encode("cp437"), i.filename)
+    except UnicodeEncodeError:
+        return i.filename
+
+
+def tar_name(n: str) -> str:
+    """tarfile decodes names as UTF-8 with surrogateescape; surrogates mean the bytes were not UTF-8."""
+    if not any(0xDC80 <= ord(c) <= 0xDCFF for c in n):
+        return n
+    return legacy_name(n.encode("utf-8", "surrogateescape"), n)
+
+
 def bad_path(n: str) -> bool:
     if not n or len(n) > MAX_NAME or "\0" in n or "\\" in n or n[0] == "/" or re.match(r"[A-Za-z]:", n):
         return True
@@ -196,14 +223,14 @@ class Arc:
             enc, n, head = bool(i.flag_bits & 1), 0, b""
             if typ == "f" and not enc:
                 n, head = self._zread(i)
-            yield Row(i.filename, typ, n, head, i, ["encrypted"] if enc else [])
+            yield Row(zip_name(i), typ, n, head, i, ["encrypted"] if enc else [])
 
     def _tar(self):
         while (m := self.tf.next()) is not None:
             if m.size > MAX_MEMBER_REAL:
                 raise Refuse("zip_bomb")
             typ = "d" if m.isdir() else "l" if m.issym() else "h" if m.islnk() else "f" if m.isreg() else "c"
-            yield Row(m.name, typ, m.size, self.tf.extractfile(m).read(512) if typ == "f" else b"", m)
+            yield Row(tar_name(m.name), typ, m.size, self.tf.extractfile(m).read(512) if typ == "f" else b"", m)
 
     def scan(self):
         for r in (self._zip() if self.zf else self._tar()):
