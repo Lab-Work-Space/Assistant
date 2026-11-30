@@ -112,8 +112,9 @@ def _doc(args: dict) -> tuple[str, dict]:
             if not isinstance(s, dict):
                 raise ToolErr("doc_content_mismatch")
             n = clean(s.get("name"))
-            if not SHEET_NAME.fullmatch(n) or n.strip() == "" or n[0] == "'" or n[-1] == "'" or n.casefold() in seen:
-                raise ToolErr("doc_bad_sheet_name")  # Excel also refuses a leading or trailing apostrophe
+            if not SHEET_NAME.fullmatch(n) or n.strip() == "" or n[0] == "'" or n[-1] == "'" or n.casefold() in seen \
+                    or n.casefold() == "history":
+                raise ToolErr("doc_bad_sheet_name")  # Excel also refuses a leading or trailing apostrophe and the reserved "History"
             seen.add(n.casefold())
             sheets.append({"name": n, "header": s.get("header") is True, "rows": [[clean(c) for c in _strs(r, 50)] for r in _strs(s.get("rows"), 5000)]})
         doc["sheets"] = sheets

@@ -365,3 +365,9 @@ def test_pdf_id_is_sha256_of_input(pdf_env):
     b = go(pdf_env, format="pdf", blocks=BLOCKS[:2])[1]
     ida, idb = (re.search(rb"/ID \[<([0-9A-F]{32})><\1>\]", x) for x in (a, b))
     assert ida and idb and ida.group(1) != idb.group(1)
+
+
+
+def test_reserved_history_sheet_name_refused(tmp_path):
+    with pytest.raises(ToolErr, match="doc_bad_sheet_name"):
+        go(tmp_path, format="xlsx", sheets=[{"name": "History", "rows": [["a"]]}])

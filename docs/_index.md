@@ -1141,7 +1141,7 @@ Folder index: [test-reports/_index.md](test-reports/_index.md)
   - [Mutants](test-reports/2026-11-30-task063-stage6.md#mutants)
   - [Findings](test-reports/2026-11-30-task063-stage6.md#findings)
   - [Not covered](test-reports/2026-11-30-task063-stage6.md#not-covered)
-  - [Commands](test-reports/2026-11-30-task063-stage6.md#commands)
+  - [Files added and changed](test-reports/2026-11-30-task063-stage6.md#files-added-and-changed)
 - [Phase 1 Slice A acceptance report (TASK-021A)](test-reports/phase1-sliceA.md) — TASK-021A acceptance via CLI script; DEFECT-1..2 | test, phase1
   - [Results (all rc=0 unless noted)](test-reports/phase1-sliceA.md#results-all-rc0-unless-noted)
   - [AC-10 secret grep](test-reports/phase1-sliceA.md#ac-10-secret-grep)

@@ -205,3 +205,11 @@ async def test_png_attempt_killed_by_size_cap_falls_back_to_jpeg(fake, monkeypat
     monkeypatch.setattr(trun, "child", child)
     out, mime = await imgconv.normalise(b"BM" + b"0" * 20)
     assert mime == "image/jpeg" and [c.rsplit("/", 1)[1] for c in calls] == ["out.png", "out.jpg"]
+
+
+
+def test_mif1_with_avif_compatible_brand_is_avif():
+    from core.tools_builtin import imgconv
+    avif = (24).to_bytes(4, "big") + b"ftypmif1" + b"\0\0\0\0" + b"miafavif" + b"0" * 20
+    heic = (24).to_bytes(4, "big") + b"ftypmif1" + b"\0\0\0\0" + b"heicmiaf" + b"0" * 20
+    assert imgconv.sniff(avif) == "image/avif" and imgconv.sniff(heic) == "image/heic"

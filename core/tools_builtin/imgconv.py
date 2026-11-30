@@ -34,9 +34,15 @@ def sniff(b: bytes) -> str | None:
     if b[:4] == b"RIFF" and b[8:12] == b"WEBP":
         return "image/webp"
     if b[4:8] == b"ftyp":
-        if b[8:12] in _HEIC:
+        major = b[8:12]
+        if major in (b"mif1", b"msf1"):  # generic HEIF major brand: the compatible brands say whether it is AVIF
+            size = min(int.from_bytes(b[0:4], "big"), len(b), 256)
+            compat = {b[i:i + 4] for i in range(16, size - 3, 4)}
+            if compat & {b"avif", b"avis"}:
+                return "image/avif"
+        if major in _HEIC:
             return "image/heic"
-        if b[8:12] in (b"avif", b"avis"):
+        if major in (b"avif", b"avis"):
             return "image/avif"
     return None
 

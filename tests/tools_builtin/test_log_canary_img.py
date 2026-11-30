@@ -46,7 +46,7 @@ async def test_ocr_and_docs_media_logs(tmp_path, monkeypatch):
     async def pre(app, tctx):
         return ("a", "m", object())
 
-    async def describe(app, tctx, image, question=""):
+    async def describe(app, tctx, image, question="", deadline=None):
         return ToolResult(ok=True, content="x")
     monkeypatch.setattr(docs.tool.vision, "precheck", pre)
     monkeypatch.setattr(docs.tool.vision, "describe", describe)
