@@ -36,3 +36,11 @@ depts = ["*"]
 depts = ["*"]
 [tools.calc]
 depts = ["*"]
+
+# Phase 3C round C (TASK-065)
+[tools.analysis_audio]
+depts = ["*"]
+[tools.screen_capture]
+depts = ["HQ"]  # owner-only is enforced by Discord user id and the HQ card, whatever this row says
+[tools.data_analyze]
+depts = ["*"]

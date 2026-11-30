@@ -411,6 +411,7 @@ Up: [docs index](../_index.md)
   - [13. Book chapters affected](2026-11-30-phase3c-roundC-spec.md#13-book-chapters-affected)
   - [14. Owner answers (2026-11-30)](2026-11-30-phase3c-roundC-spec.md#14-owner-answers-2026-11-30)
     - [14.1 Drafting decisions to confirm at Gate 1](2026-11-30-phase3c-roundC-spec.md#141-drafting-decisions-to-confirm-at-gate-1)
+  - [15. Gate 1 conditions (binding)](2026-11-30-phase3c-roundC-spec.md#15-gate-1-conditions-binding)
 - [Phase 3C — more built-in tools: images, documents, search, capture (design)](2026-11-30-phase3c-tools-design.md) — After Phase 3B the team can read web pages, PDFs, Office files, images, code and archives, but it cannot produce files, cannot look anything
   - [1. Intent](2026-11-30-phase3c-tools-design.md#1-intent)
   - [2. Goals, non-goals, anti-goals](2026-11-30-phase3c-tools-design.md#2-goals-non-goals-anti-goals)

@@ -21,7 +21,8 @@ _TOOL_SEEDS = {k: "off" for k in ("tools.link.enabled", "tools.pdf.enabled", "to
                                         "tools.code.enabled", "tools.cmd.enabled",
                                         "tools.browser.enabled", "tools.compression.enabled", "tools.music.enabled", "tools.security.enabled",
                                         "tools.security_code.enabled", "tools.security_site.enabled",
-                                        "tools.doc.enabled", "tools.search.enabled", "tools.calc.enabled")}  # Gate 1: all off until Gate 2
+                                        "tools.doc.enabled", "tools.search.enabled", "tools.calc.enabled",
+                                        "tools.audio.enabled", "tools.screen.enabled", "tools.data.enabled")}  # Gate 1: all off until Gate 2
 _ART_SEEDS = {"artifact.enabled": "on", "artifact.builds_per_day": "3", "artifact.build_cap_cents": "200",
               "artifact.build_timeout_s": "1800", "artifact.worker_max_turns": "60"}
 _CODES = tuple(DEPT_CODES[s].lower() for s in DEPT_SLUGS)

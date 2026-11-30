@@ -17,7 +17,7 @@ import pytest
 
 from core.agents import engine
 from core.interfaces import ProviderError, Usage
-from core.tools_builtin import imgconv, net, vision
+from core.tools_builtin import imgconv, loader, net, vision
 from core.tools_builtin.service import ToolErr
 from tools.search.web import tool as search
 
@@ -514,7 +514,7 @@ def test_preview_row_text_cannot_forge_a_preview_tag():
 
 
 # ---------------------------------------------------------------- loader / process isolation
-def test_clean_startup_15_tools_no_heavy_imports_no_output():
+def test_clean_startup_all_tools_no_heavy_imports_no_output():
     code = ("import sys, warnings, logging\n"
             "warnings.simplefilter('error')\n"
             "from core.tools_builtin import loader\n"
@@ -525,7 +525,8 @@ def test_clean_startup_15_tools_no_heavy_imports_no_output():
     p = subprocess.run([sys.executable, "-W", "error", "-c", code], cwd=ROOT, capture_output=True, text=True, timeout=120)
     assert p.returncode == 0 and p.stderr == "", p.stderr
     l1, l2 = p.stdout.strip().splitlines()
-    assert l1 == "15 {} 15 {'off'}" and l2 == "[]", p.stdout
+    n = len(loader.MODULES)
+    assert l1 == f"{n} {{}} {n} {{'off'}}" and l2 == "[]", p.stdout
 
 
 def test_access_rows_for_new_tools_are_open_to_every_department():

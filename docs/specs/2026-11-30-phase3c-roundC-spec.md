@@ -617,3 +617,8 @@ These follow from the answers above and are not in the owner's words:
 - §6.3a adds the 1904 date system (`date1904`) and treats a `m` token as a date only when there is no `h` or `s` token.
 - §6.4 sort uses date order only when every non-empty cell of the column is a date.
 - Dates are refused as filter values unless strict ISO.
+
+
+## 15. Gate 1 conditions (binding)
+Gate 1 (docs/security/2026-11-30-gate1-task065.md) approved round C with conditions G065-01 to G065-11; they override this spec where they differ, and builders read that report's findings and §7 corrections before coding. Decisions: G-Q1 (unsandboxed screencapture) accepted; G-Q2 (TCC grant to the launcher) accepted as an owner-signed residual; G-Q3 (stt units = seconds) accepted. Main-thread call for G065-03: the screen_capture describe step is Gemini-only (no Anthropic fallback). G065-01 consequence the owner must know: a capture request is refused when the run is tainted (other people's messages or untrusted tool output in context).
+Registration is done in the main thread (stub tools, `loader.MODULES`, `_TOOL_SEEDS` (18), `tools/access.toml`); builders replace the stub bodies and SPECs.

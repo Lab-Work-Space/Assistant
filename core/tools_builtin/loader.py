@@ -20,6 +20,9 @@ MODULES = {
     "doc_create": "tools/doc/create/tool.py",
     "web_search": "tools/search/web/tool.py",
     "calc": "tools/calc/tool.py",
+    "analysis_audio": "tools/analysis/audio/tool.py",
+    "screen_capture": "tools/screen/capture/tool.py",
+    "data_analyze": "tools/analysis/data/tool.py",
 }
 _KEYS = {"name", "description", "parameters", "class", "timeout_s", "setting"}
 
