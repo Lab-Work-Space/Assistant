@@ -745,6 +745,7 @@ Folder index: [security/_index.md](security/_index.md)
   - [7. Builder deviations assessed](security/2026-11-30-gate2-task066-067.md#7-builder-deviations-assessed)
   - [8. Domain results](security/2026-11-30-gate2-task066-067.md#8-domain-results)
   - [9. Evidence, missing context and files audited](security/2026-11-30-gate2-task066-067.md#9-evidence-missing-context-and-files-audited)
+  - [Owner sign-off (2026-11-30)](security/2026-11-30-gate2-task066-067.md#owner-sign-off-2026-11-30)
 
 ## specs
 
