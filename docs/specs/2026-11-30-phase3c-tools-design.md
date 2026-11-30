@@ -43,9 +43,9 @@ Anti-goals:
 
 | Round | Content | Depends on |
 |---|---|---|
-| A | Image gaps 1–4 (normalise and convert, OCR of scanned PDFs, images in Office files, link-preview images), `doc_create`, `web_search`, `calc`, `diagram` | nothing |
-| B | Worker uid split; then enable `browser_chrome`, `discord_music`, `cmd` (after the binary CVE check); image gap 5 (web screenshot + describe) | uid split |
-| C | `screen_capture` of the bot host (owner only, HQ card), `data_analyze` (CSV/Excel with charts, and MCP data rendered as dashboard images), `analysis_audio` (attachments and YouTube captions), `knowledge_search` | A (chart renderer), B for anything that needs the browser |
+| A | Image gaps 1–4 (normalise and convert, OCR of scanned PDFs, images in Office files, link-preview images), `doc_create`, `web_search` (Google Search grounding, owner OQ-1), `calc` | nothing |
+| B | Worker uid split; then enable `browser_chrome`, `discord_music`, `cmd` (after the binary CVE check); image gap 5 (web screenshot + describe); `diagram` (moved from A, owner OQ-3) | uid split |
+| C | `screen_capture` of the bot host (owner only, HQ card), `data_analyze` (CSV/Excel with charts, and MCP data rendered as dashboard images), `analysis_audio` (attachments and YouTube captions), `knowledge_search` | B (chart renderer = `diagram` on chromium, owner OQ-3) |
 
 ## 4. Design per tool
 
