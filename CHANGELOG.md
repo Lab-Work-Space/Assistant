@@ -3,6 +3,7 @@
 All notable changes. Versions are git tags; full release notes are on the GitHub Releases page of the repository.
 
 ## Contents
+- [0.8.0](#080) — Phase 3C round A: images, documents, search, calc (unreleased)
 - [0.7.0](#070) — built-in tools (Phase 3B)
 - [0.6.0](#060) — code tasks (Phase 3A) and secret scrubbing
 - [0.5.1](#051) — live smoke fixes
@@ -14,6 +15,34 @@ All notable changes. Versions are git tags; full release notes are on the GitHub
 - [0.3.0](#030) — growth system
 - [0.2.0](#020) — AI team on Discord
 - [0.1.0](#010) — core engine
+
+## 0.8.0
+Unreleased: Phase 3C round A (TASK-063). All new switches are seeded off.
+- **Every image can be read.**
+  - GIF, BMP, TIFF and oversized photos are converted in the sandbox (first frame, size capped) before the vision call.
+  - HEIC goes straight to paid-tier Gemini. The Claude fallback and AVIF are refused with a hint to send JPEG or PNG.
+  - `analysis_pdf ocr=true` reads up to 3 scanned pages per call.
+  - `analysis_docs media=list|m<i>` lists and reads images inside Word, PowerPoint and Excel files.
+  - `analysis_image preview=p1..p3` reads Discord link-preview images, from Discord's proxy hosts only.
+- **`doc_create`.** Creates docx, xlsx, pptx and Thai PDF files and posts them to chat.
+  - Office files are written by a sandboxed stdlib writer: no formulas, macros or external links, and the bytes are deterministic.
+  - PDFs use pinned fpdf2 and uharfbuzz with the Sarabun fonts.
+  - Text is masked before rendering.
+- **`web_search`.** Google Search through Gemini grounding (paid tier only).
+  - Google redirect links are resolved by one pinned request; only checked origin URLs are shown and can then be opened with `analysis_link`.
+  - Caps: 5 per run, 30 per agent per hour, 200 per day.
+  - Cost is recorded under the new budget purpose `search` (migration 0009).
+- **`calc`.** Exact decimal arithmetic, VAT add and remove, withholding tax at 1/2/3/5%, discount chains and compound interest, rounded half-up to the satang. No code is executed; calc does not taint a run.
+- **Security.**
+  - Gate 1 passed with conditions G063-01..09.
+  - Gate 2 passed with conditions; G2T063-01..03 are fixed.
+  - Before enabling:
+    - Discord preview hosts (P-IM4 or owner acceptance)
+    - owner acknowledgement of HEIC (with EXIF/GPS) going to Gemini
+    - opening the Office samples in Word, Excel and PowerPoint (P-DC1)
+    - a live Google grounding probe (P-WS2) and owner sign-off on the Google grounding terms (OR-1) and on queries going to Google (R-A1)
+- **Quality.** 3118 tests pass with 0 warnings. Tester mutation check: 38 of 39 mutants killed; the remaining one is equivalent.
+- **Deferred to round B:** `diagram` (Mermaid in the pinned Chromium) and web-page screenshots with description.
 
 ## 0.7.0
 - **Built-in tools (Phase 3B).** Trusted tools in `tools/`, offered by department from `tools/access.toml`. Every step that touches untrusted bytes runs in the macOS sandbox with time, size and memory caps, and output returns to the model wrapped as untrusted (taint set).
