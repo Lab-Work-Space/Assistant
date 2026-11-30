@@ -1111,6 +1111,13 @@ Folder index: [specs/_index.md](specs/_index.md)
   - [6. Calls made by the main thread](specs/2026-11-30-phase3c-tools-design.md#6-calls-made-by-the-main-thread)
   - [6a. Owner decision 2026-11-30: no uid split on the Mac](specs/2026-11-30-phase3c-tools-design.md#6a-owner-decision-2026-11-30-no-uid-split-on-the-mac)
   - [7. Open owner questions](specs/2026-11-30-phase3c-tools-design.md#7-open-owner-questions)
+- [Reminders and appointments (design)](specs/2026-11-30-reminders-design.md) — The team has no way to note an appointment and be reminded in Discord. Google Calendar (via MCP) can hold events, but its alerts go to email
+  - [1. Intent](specs/2026-11-30-reminders-design.md#1-intent)
+  - [2. Goals, non-goals, anti-goals](specs/2026-11-30-reminders-design.md#2-goals-non-goals-anti-goals)
+  - [3. Approaches](specs/2026-11-30-reminders-design.md#3-approaches)
+  - [4. Design](specs/2026-11-30-reminders-design.md#4-design)
+  - [5. Defaults chosen by the main thread](specs/2026-11-30-reminders-design.md#5-defaults-chosen-by-the-main-thread)
+  - [6. Left to the spec](specs/2026-11-30-reminders-design.md#6-left-to-the-spec)
 
 ## spikes
 
