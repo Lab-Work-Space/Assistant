@@ -545,6 +545,14 @@ scripts/tools-install.sh   # idempotent; PYTHON=/path/to/python3.11+ to choose o
 - Probe results: `docs/test-reports/2026-11-29-task062-probes.md`.
 - `doc_create` (TASK-063): `.docx`, `.xlsx` and `.pptx` need only the stdlib; PDF needs the four packages above in `.venv-tools` (`not_installed:fpdf2` otherwise) and the committed Sarabun fonts in `tools/doc/create/fonts/` (SIL OFL, sha256 asserted by a test). The package pins carry an OSV check at each bump; probes in `docs/test-reports/2026-11-30-task063-probes.md`. Open the OOXML samples in Word, Excel and PowerPoint once (P-DC1) before enabling `tools.doc.enabled`.
 
+### 13.x screen_capture (TASK-065, owner only)
+
+- Set `OWNER_DISCORD_USER_ID` in `.env.local` (your Discord user id; not a /setting key). Unset: the tool refuses (`owner_not_configured`) and nobody can approve a card.
+- The owner must also hold the `APPROVER_ROLE_ID` role: the tool wrapper and `decide` both check the role before the owner id. Other approvers can reject a screen card but not approve it.
+- Grant Screen Recording (System Settings > Privacy & Security > Screen & System Audio Recording) to the app that launches the bot: Terminal or iTerm for `scripts/dev-discord.sh`, the python binary under launchd. That grant covers every process that app starts; a dedicated launcher app is better. Revoke it in the same pane.
+- A capture denied by TCC may return the wallpaper and menu bar, not a black image, so the blank check (`len(png) * 50 < w * h`) is not a denial detector until probe P-SC2 calibrates it.
+- A request is refused when the run is tainted, in a DM, or in a channel outside the allowlist. Anything on screen is posted unmasked; the owner approves the act, not the content. Enable `tools.screen.enabled` last (after probes P-SC1 and P-SC2).
+
 ## 14. Related documents
 
 - Architecture: `docs/development/architecture.md`

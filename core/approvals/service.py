@@ -326,18 +326,22 @@ class PgApprovalService:
                 "UPDATE approvals SET status=?2, decided_by=?3, decided_at=" + NOW + ", overridden_from = "
                 "CASE WHEN status='pending' THEN NULL ELSE decided_by END WHERE id=?1 AND origin=?4 AND expires_at > " + NOW +
                 " AND (kind != 'artifact_enable' OR json_extract(payload,'$.artifact.grant_rev') = ?5)"
+                " AND (kind != 'screen_capture' OR ?2 = 'rejected' OR ?6 = 1)"  # G065-02: any approver may reject, only the owner approves
                 " AND (status='pending' OR (decided_by GLOB 'agent:*' AND status IN ('approved','rejected') AND status != ?2))"
-                " RETURNING *", aid, _STATUS[action], actor.ref, actor.kind, expect)
+                " RETURNING *", aid, _STATUS[action], actor.ref, actor.kind, expect, int(actor.ref == f"discord:{getattr(self.cfg, 'owner_discord_user_id', None)}"))
             if r is not None and r["overridden_from"]:
                 await tx.execute(_AUDIT, r["code"], "override", "decided_by", r["overridden_from"], actor.ref, actor.ref)
             elif r is not None:
                 await tx.execute(_AUDIT, r["code"], "decide", "status", "pending", r["status"], actor.ref)
         if r is None:
-            cur = await self.pool.fetchrow("SELECT status, origin, kind, expires_at > " + NOW + " AS live FROM approvals WHERE id=?1", aid)
+            cur = await self.pool.fetchrow("SELECT code, status, origin, kind, expires_at > " + NOW + " AS live FROM approvals WHERE id=?1", aid)
             if cur is None:
                 return Decision("not_found")
             if cur["origin"] != actor.kind:
                 return deny("origin_mismatch")
+            if cur["kind"] == "screen_capture" and cur["status"] == "pending" and cur["live"]:
+                await self.pool.execute(_AUDIT, cur["code"], "refuse", "status", "pending", "owner_only", actor.ref)
+                return deny("owner_only")
             if cur["status"] == "pending" and cur["live"] and cur["kind"] == "artifact_enable":
                 return Decision("stale")  # the card the approver clicked is older than the stored grant
             return Decision("already_decided" if cur["status"] != "pending" else "expired")

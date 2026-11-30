@@ -27,7 +27,7 @@ _SPEC: dict[str, tuple[type, object]] = {
     "ARTIFACT_WORKER_VENV": (str, str(PROJECT_ROOT / ".venv-artifact-worker")),
     "DISCORD_GUILD_ID": (int, _REQ), "APPROVAL_CHANNEL_ID": (int, _REQ),
     "ADMIN_NOTIFY_CHANNEL_ID": (int, _REQ), "TASKS_CHANNEL_ID": (int, _REQ),
-    "SETTINGS_CHANNEL_ID": (int, _OPT), "APPROVER_ROLE_ID": (int, _OPT), "APPROVER_ROLE_NAME": (str, "AI-Admin"),
+    "SETTINGS_CHANNEL_ID": (int, _OPT), "APPROVER_ROLE_ID": (int, _OPT), "OWNER_DISCORD_USER_ID": (int, _OPT), "APPROVER_ROLE_NAME": (str, "AI-Admin"),
     "DEFAULT_CHEAP_MODEL": (str, _REQ), "REPLY_TIER2_MODEL": (str, _REQ), "IMAGE_MODEL": (str, _REQ),
     "TTS_MODEL": (str, _REQ), "TTS_VOICE": (str, _REQ), "STT_PROVIDER": (str, _REQ), "STT_MODEL": (str, _REQ),
     "DEFAULT_AGENT_ID": (str, "praw"), "NOTE_AGENT_ID": (str, "praw"), "APP_TIMEZONE": (str, "Asia/Bangkok"),

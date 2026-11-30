@@ -23,3 +23,9 @@ def _init(ctx) -> None:
     for s in svc._specs.values():
         ctx.tools.register(s)
     ctx.tools_builtin = svc
+    if getattr(ctx, "approvals", None) is not None and "screen_capture" in svc.tools:
+        try:  # G065-10: its own try, so a failing registration never switches off the other built-ins
+            mod = svc.tools["screen_capture"][1]
+            ctx.approvals.register_handler("screen_capture", lambda row: mod.on_decision(svc, row))
+        except Exception as e:
+            log.warning("tools.handler_register_failed %s", type(e).__name__)
