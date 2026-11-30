@@ -41,6 +41,10 @@ class Policy:
 class Resp:
     def __init__(self):
         self.said = []
+        self.followup = types.SimpleNamespace(send=self._follow)
+
+    async def _follow(self, text, ephemeral=False):
+        self.said.append((text, ephemeral))
 
     async def send_message(self, text, ephemeral=False):
         self.said.append((text, ephemeral))
@@ -51,8 +55,9 @@ class Resp:
 
 def inter(w, uid=HUMAN, ch=None, typ=CMD, guild=G):
     ch = ch or w.ch["allowed"]
+    r = Resp()
     return types.SimpleNamespace(type=typ, user=types.SimpleNamespace(id=uid, bot=False, display_name="x"), guild_id=guild, channel=ch,
-                                 channel_id=ch.id, response=Resp())
+                                 channel_id=ch.id, response=r, followup=r.followup)
 
 
 def said(i):
@@ -241,7 +246,9 @@ async def test_setting_refusals_and_changes(w):
     assert said(i) == "approval.hq_threshold_thb = 5000 (db)"
     i = inter(w, APPROVER, ch=sch)
     await K.setting_view(w.app, i)
-    assert all(k in said(i) for k in ("approval.ttl_h", "approval.head.fin")) and i.response.said[0][1] is True
+    text = "\n".join(t for t, _ in i.response.said)
+    assert all(k in text for k in ("approval.ttl_h", "approval.head.fin", "tools.data.enabled")) and all(e for _, e in i.response.said)
+    assert all(len(t) <= 2000 for t, _ in i.response.said)
     i = inter(w, APPROVER, ch=sch)
     await K.setting_reset(w.app, i, "approval.hq_threshold_thb")
     assert "reset to 10000" in said(i) and await w.e.ctx.settings.threshold() == 10000

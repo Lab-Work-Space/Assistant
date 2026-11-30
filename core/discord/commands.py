@@ -8,6 +8,7 @@ import discord
 from core.discord.allowlist import refuse
 from core.discord.approver import actor_from_interaction
 from core.discord.notifier import _origin_ok
+from core.discord.split import split_message
 from core.functions.logs.masking import mask_secrets
 from core.settings.service import KEYS, SettingsError
 from core.tasks.brainstorm import ThreadError
@@ -148,7 +149,10 @@ async def _setting_gate(app, interaction, cmd: str, key: str | None):
 async def setting_view(app, interaction, key: str | None = None) -> None:
     if await _setting_gate(app, interaction, "setting_view", key):
         rows = await app.ctx.settings.view(key)
-        await _say(interaction, "\n".join(f"{k} = {v} ({src})" for k, v, src in rows))
+        parts = split_message(mask_secrets("\n".join(f"{k} = {v} ({src})" for k, v, src in rows)))
+        await _say(interaction, parts[0] if parts else "")
+        for p in parts[1:]:  # the full list passed Discord's 2000-char cap once tools.* grew; nothing is cut
+            await interaction.followup.send(p, ephemeral=True)
 
 
 async def setting_set(app, interaction, key: str, value: str) -> None:
