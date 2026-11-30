@@ -262,15 +262,27 @@ class MusicPlayer:
         loop, done = asyncio.get_running_loop(), asyncio.Event()
         self.playing = True
         try:
-            s.vc.play(src, after=lambda e: loop.call_soon_threadsafe(done.set))
+            err: list = []
+
+            def after(e):
+                err.append(type(e).__name__ if e else None)
+                loop.call_soon_threadsafe(done.set)
+            s.vc.play(src, after=after)
+            t0 = time.monotonic()
+            self.mgr.log("music.started", id=item.id, secs=int(src.duration), connected=bool(s.vc.is_connected()))
             item.settle(None)
             self._ahead_start()
             nxt = self.up_next(5)
             await self._say("\n".join([f"Now playing #{item.id}: {item.title}"] + (["Up next:"] + nxt if nxt else []))[:1900])
             try:
                 await asyncio.wait_for(done.wait(), src.duration + PLAY_SLACK_S)
+                end = "skipped" if self._skipped is item else "done"
             except asyncio.TimeoutError:
                 s.vc.stop()
+                end = "timeout"
+            # an early end with error= is the player thread failing (the after callback used to drop it)
+            self.mgr.log("music.ended", "WARNING" if err and err[0] else "INFO", id=item.id, end=end, error=err[0] if err else None,
+                         played_s=int(time.monotonic() - t0), secs=int(src.duration))
         except discord.ClientException:
             return "voice_busy"
         finally:
