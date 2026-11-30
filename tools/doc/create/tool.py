@@ -214,13 +214,20 @@ async def _pdf(rd, doc: dict) -> None:
 
 
 async def run(args: dict, env) -> ToolResult:
-    t0, fmt, nblocks = time.monotonic(), str(args.get("format")), 0
+    return await render_post(env, str(args.get("format")), args, args.get("filename", "document"))
+
+
+async def render_post(env, fmt: str, args: dict, name) -> ToolResult:
+    """Everything after schema validation (G065-08): clean + mask, render, post-check, send_file. Callers other than `run` bypass the
+    registry schema, so the 1000-char cell limit is enforced here too."""
+    t0, nblocks = time.monotonic(), 0
     try:
         fmt, doc = _doc(args)
         nblocks = len(doc.get("blocks") or doc.get("slides") or doc.get("sheets") or [])
-        name = args.get("filename", "document")
         if not isinstance(name, str) or not FILENAME.fullmatch(name):
             raise ToolErr("doc_content_mismatch")
+        if any(len(c) > 1000 for s in doc.get("sheets", ()) for r in s["rows"] for c in r):
+            raise ToolErr("doc_too_large")
         from core.code.checks import read_under  # late: heavy import chain
         with env.svc.rundir(work=True) as rd:
             if fmt == "pdf":
