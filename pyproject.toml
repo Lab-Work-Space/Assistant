@@ -6,6 +6,7 @@ requires-python = ">=3.12"
 # TASK-016 may append exactly one STT client dependency line.
 dependencies = [
   "py-cord[voice]==2.8.1",
+  "davey==0.1.7",  # py-cord 2.8.1 never calls davey 0.2 prepare/execute_transition: DAVE stays not ready, audio is dropped
   "anthropic",
   "google-genai",
   "pyyaml",
