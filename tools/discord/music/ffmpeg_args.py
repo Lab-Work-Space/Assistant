@@ -1,7 +1,7 @@
 """Argv for the sandboxed ffmpeg child (spec r2 6.5, VERBATIM). Pure data: no imports, no subprocess (P-MU2; F-R11)."""
 
-MAX_S = 900
-MAX_OUT = 32 << 20
+MAX_S = 3600  # owner 2026-11-30: long mixes; 1 h of 128k Opus is about 58 MB
+MAX_OUT = 64 << 20
 FORMATS = "mov,mp4,m4a,3gp,matroska,webm,ogg,mp3,wav,flac,aac"
 CODECS = "mp3,mp3float,aac,aac_fixed,opus,libopus,vorbis,flac,alac,pcm_s16le,pcm_s24le,pcm_f32le"
 

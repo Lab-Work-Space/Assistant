@@ -39,43 +39,60 @@ def main() -> None:
         return _bad("extractor")
     from yt_dlp import YoutubeDL  # late: only this child imports it (F-R2)
     rej: list[str] = []
+    accepted: dict = {}
 
     def match(info, *, incomplete=False):
-        if q is not None and info.get("_type") not in ("playlist", "multi_video"):  # search hits: https on YouTube only
+        if info.get("_type") in ("playlist", "multi_video"):
+            return None
+        why = None
+        if q is not None:  # search hits: https on YouTube only; a flat first pass may carry only an id, judged by ie_key
             raw = str(info.get("webpage_url") or info.get("url") or "")
-            u = urlsplit(raw)  # a flat first pass (incomplete) may carry only an id: judge it by ie_key, the full pass by its URL
+            u = urlsplit(raw)
             if (raw or not incomplete) and (u.scheme != "https" or (u.hostname or "").lower() not in YT_HOSTS) or info.get("ie_key") not in (None, "Youtube"):
-                rej.append("extractor")
-        if rej:
-            pass
-        elif info.get("is_live") or info.get("live_status") in ("is_live", "is_upcoming"):
-            rej.append("live")
-        elif isinstance(info.get("duration"), (int, float)) and info["duration"] > cfg["max_s"]:
-            rej.append("too_long")
-        return "rejected" if rej else None
+                why = "extractor"
+        if why is None and (info.get("is_live") or info.get("live_status") in ("is_live", "is_upcoming")):
+            why = "live"
+        elif why is None and isinstance(info.get("duration"), (int, float)) and info["duration"] > cfg["max_s"]:
+            why = "too_long"
+        if why:  # this hit is skipped; with a search the next hit is tried
+            rej.append(why)
+            return "rejected"
+        if not incomplete:
+            accepted.update(title=info.get("title"), duration=info.get("duration"), extractor=info.get("extractor_key"))
+        return None
 
     opts = {"format": "bestaudio/best", "noplaylist": True, "max_filesize": cfg["max_bytes"], "match_filter": match,
-            "outtmpl": os.path.join(cfg["out_dir"], "src.%(ext)s"), "restrictfilenames": True,
+            "outtmpl": os.path.join(cfg["out_dir"], "src.%(ext)s"), "restrictfilenames": True, "max_downloads": 1,
             "proxy": f"http://tool:{cfg['token']}@127.0.0.1:{port}", "ignoreconfig": True, "cookiefile": None, "cachedir": False,
             "noprogress": True, "quiet": True, "no_warnings": True, "verbose": False, "logger": _Mute(), "socket_timeout": 20,
             "retries": 2, "postprocessors": [], "js_runtimes": {"deno": {"path": cfg["deno"]}},
             "extractor_args": {"youtube-ejs": {"jitless": ["true"]}}}  # G2M-01: deno V8 lags Chrome fixes; no JIT for player JS
     try:
-        with YoutubeDL(opts) as ydl:
-            info = ydl.extract_info("ytsearch1:" + q if q is not None else cfg["url"], download=True)
+        from yt_dlp.utils import MaxDownloadsReached
+    except ImportError:  # test doubles of yt_dlp
+        class MaxDownloadsReached(Exception):
+            pass
+    try:
+        with YoutubeDL(opts) as ydl:  # a search tries up to 5 hits and stops after the first accepted download
+            info = ydl.extract_info(f"ytsearch5:{q}" if q is not None else cfg["url"], download=True)
+    except MaxDownloadsReached:
+        info = None
     except Exception as e:
         return _bad(_classify(str(e)))
-    if rej:
-        return _bad(rej[0])
-    if q is not None and isinstance(info, dict) and info.get("_type") == "playlist":  # ytsearch1 wraps its single hit
-        info = next(iter(info.get("entries") or []), None)
-    if not isinstance(info, dict) or info.get("_type") in ("playlist", "multi_video"):
+    if q is not None and isinstance(info, dict) and info.get("_type") == "playlist":
+        info = next((e for e in (info.get("entries") or []) if isinstance(e, dict)), None) or {}
+    if q is None and isinstance(info, dict) and info.get("_type") in ("playlist", "multi_video"):
         return _bad("playlist")
     got = [n for n in os.listdir(cfg["out_dir"]) if n.startswith("src.")]
-    if not got:  # max_filesize skips silently
+    info = info if isinstance(info, dict) else {}
+    if not got:  # every hit rejected, or max_filesize skipped silently
+        if rej:
+            return _bad(rej[0])
         return _bad("too_large" if (info.get("filesize") or info.get("filesize_approx") or 0) > cfg["max_bytes"] else "extractor")
-    print(json.dumps({"ok": True, "title": str(info.get("title") or "")[:200], "duration": info.get("duration") or 0,
-                      "extractor": str(info.get("extractor_key") or "")[:40], "ext": str(info.get("ext") or "")[:10]}))
+    title = accepted.get("title") or info.get("title") or ""
+    print(json.dumps({"ok": True, "title": str(title)[:200], "duration": accepted.get("duration") or info.get("duration") or 0,
+                      "extractor": str(accepted.get("extractor") or info.get("extractor_key") or "")[:40],
+                      "ext": got[0].rsplit(".", 1)[-1][:10]}))
 
 
 if __name__ == "__main__":

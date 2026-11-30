@@ -217,3 +217,9 @@ async def test_google_adapter_stt_tts_additive():
 def test_pcm_cap_derived_from_chars_with_ceiling():
     assert max_pcm_bytes(100, 24000) == int(100 * 0.12 * 24000 * 2) < max_pcm_bytes(1000, 24000) <= MAX_PCM_BYTES
     assert max_pcm_bytes(10**9, 48000) == MAX_PCM_BYTES
+
+
+
+def test_speakable_drops_emoji_mentions_and_links():
+    t = speakable("หนูเปิดให้แล้วค่ะ 🎵✨ <@123456789012345678> ดู <#123456789012345678> <:wave:123456789012345678> https://x.test/a พี่ 👍🏽", 200)
+    assert t == "หนูเปิดให้แล้วค่ะ ดู พี่"

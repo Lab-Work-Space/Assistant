@@ -22,7 +22,7 @@ DIR = os.path.dirname(os.path.abspath(__file__))
 DL_CHILD = os.path.join(DIR, "dl_child.py")
 MUSIC_DIR = str(PROJECT_ROOT / "music")
 EXTS = (".mp3", ".m4a", ".aac", ".ogg", ".opus", ".flac", ".wav", ".webm")
-MAX_ATT, MAX_DL, MAX_S, MAX_OUT = 25 << 20, 100 << 20, 900, 32 << 20
+MAX_ATT, MAX_DL, MAX_S, MAX_OUT = 25 << 20, 200 << 20, 3600, 64 << 20  # 1 h tracks (owner 2026-11-30)
 _SRC = re.compile(r"^src\.[a-z0-9]{1,10}$")
 _SRC_ERR = re.compile(r"^music_source_failed:(extractor|unavailable|too_long|too_large|live|playlist|geo)$")
 _UNSAFE = ("Cc", "Cf", "Cs", "Co", "Cn")
@@ -131,8 +131,8 @@ async def _download(be, rd, url: str, query: str | None = None) -> tuple[str, st
     cfg |= {"token": token, "out_dir": rd.dl, "max_s": MAX_S, "max_bytes": MAX_DL, "deno": deno}
     env = _env(rd, DENO_DIR=os.path.join(rd.tmp, "deno"), DENO_NO_UPDATE_CHECK="1", SSL_CERT_FILE=CA_BUNDLE)
     st = await trun.child(be, rd, "tool.music.dl", py, ["-I", "-B", DL_CHILD], env, read=runtime_reads(py) + (DL_CHILD, deno, CA_BUNDLE),
-                          timeout=120, cpu_s=90, cwd=rd.tmp, cap=8192, stdin=(json.dumps(cfg) + "\n").encode(), public_web=True,
-                          proxy_token=token, rules="deno", fsize_mb=110, nofile=256)
+                          timeout=300, cpu_s=240, cwd=rd.tmp, cap=8192, stdin=(json.dumps(cfg) + "\n").encode(), public_web=True,
+                          proxy_token=token, rules="deno", fsize_mb=210, nofile=256)
     if st.memory:
         raise ToolErr("music_source_failed:too_large")
     if st.timed_out:
@@ -176,8 +176,8 @@ async def _prepare(svc, item) -> tuple[bytes, str]:
             src = _music_file(item.ref)
             title, ff_read = item.ref, (ff, src)
         out = os.path.join(rd.dl, "out.ogg")
-        st = await trun.child(be, rd, "tool.music.ff", ff, ffmpeg_args.argv(ff, src, out)[1:], _env(rd), read=ff_read, timeout=100, cpu_s=120,
-                              cwd=rd.tmp, fsize_mb=34, rules="")
+        st = await trun.child(be, rd, "tool.music.ff", ff, ffmpeg_args.argv(ff, src, out)[1:], _env(rd), read=ff_read, timeout=300, cpu_s=300,
+                              cwd=rd.tmp, fsize_mb=66, rules="")
         data = None if st.timed_out or st.memory or st.rc != 0 else read_under(rd.dl, ("out.ogg",), MAX_OUT + 1, binary=True)
     if not data or len(data) > MAX_OUT or not data.startswith(b"OggS") or b"OpusHead" not in data[:64]:
         raise ToolErr("music_transcode_failed")

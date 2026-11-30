@@ -254,7 +254,7 @@ def test_duplicate_names_fold_nfc_casefold(mdir, monkeypatch):
 def test_ffmpeg_argv_verbatim():
     a = tool._ffargs().argv("F", "IN", "OUT")
     assert a[:7] == ["F", "-nostdin", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file"]
-    assert a[a.index("-t") + 1] == "900" and a[a.index("-fs") + 1] == str(32 << 20) and a[-3:] == ["-f", "ogg", "OUT"]
+    assert a[a.index("-t") + 1] == "3600" and a[a.index("-fs") + 1] == str(64 << 20) and a[-3:] == ["-f", "ogg", "OUT"]
     assert "-i" in a and a[a.index("-i") + 1] == "IN" and "-map_metadata" in a and "libopus" in a
 
 
@@ -620,24 +620,35 @@ def _dl(monkeypatch, tmp_path, cfg, info):
                 assert seen["opts"]["match_filter"]({"id": "abc", "ie_key": "Youtube"}, incomplete=True) is None
                 assert seen["opts"]["match_filter"]({"id": "abc", "ie_key": "Generic"}, incomplete=True) == "rejected"
                 return {"_type": "playlist", "entries": []}
-            for h in info["hits"]:  # the match filter sees each hit before download
-                if (r := seen["opts"]["match_filter"](h)):
-                    return {"_type": "playlist", "entries": []}
-            (tmp_path / "src.webm").write_bytes(b"x")
-            return {"_type": "playlist", "entries": [info["hits"][0]]}
+            for f in tmp_path.glob("src.*"):  # each call starts with an empty out dir, as in production
+                f.unlink()
+            for h in info["hits"]:  # like yt-dlp: rejected hits are skipped; max_downloads=1 stops after the first download
+                if seen["opts"]["match_filter"](h) is None:
+                    (tmp_path / "src.webm").write_bytes(b"x")
+                    return {"_type": "playlist", "entries": [h]}
+            return {"_type": "playlist", "entries": []}
     monkeypatch.setitem(sys.modules, "yt_dlp", types.SimpleNamespace(YoutubeDL=YDL))
     monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:4321")
     monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({"token": "t", "out_dir": str(tmp_path), "max_s": 900, "max_bytes": 9, "deno": "/d", **cfg}) + "\n"))
     return dl, seen
 
 
-def test_dl_child_search_is_ytsearch1_with_youtube_only(monkeypatch, capsys, tmp_path):
+def test_dl_child_search_tries_five_youtube_hits(monkeypatch, capsys, tmp_path):
     import json
     ok = {"webpage_url": "https://www.youtube.com/watch?v=abc", "title": "T", "duration": 10, "extractor_key": "Youtube", "ext": "webm"}
     dl, seen = _dl(monkeypatch, tmp_path, {"query": "lofi beats"}, {"hits": [ok]})
     dl.main()
-    assert seen["target"] == "ytsearch1:lofi beats" and seen["opts"]["noplaylist"] and seen["opts"]["verbose"] is False
+    assert seen["target"] == "ytsearch5:lofi beats" and seen["opts"]["noplaylist"] and seen["opts"]["verbose"] is False
+    assert seen["opts"]["max_downloads"] == 1
     assert json.loads(capsys.readouterr().out)["ok"] is True
+    live = {**ok, "title": "LIVE", "is_live": True}  # owner report: the first hit was a live stream
+    dl, seen = _dl(monkeypatch, tmp_path, {"query": "song"}, {"hits": [live, {**ok, "title": "Song"}]})
+    dl.main()
+    out = json.loads(capsys.readouterr().out)
+    assert out["ok"] is True and out["title"] == "Song"
+    dl, seen = _dl(monkeypatch, tmp_path, {"query": "song"}, {"hits": [live, {**live, "title": "L2"}]})
+    dl.main()
+    assert json.loads(capsys.readouterr().out) == {"ok": False, "error": "music_source_failed:live"}
     for h, tok in (({**ok, "webpage_url": "https://evil.example/v"}, "extractor"), ({**ok, "webpage_url": "http://youtu.be/x"}, "extractor"),
                    ({**ok, "duration": 9999}, "too_long")):
         dl, seen = _dl(monkeypatch, tmp_path, {"query": "q"}, {"hits": [h]})

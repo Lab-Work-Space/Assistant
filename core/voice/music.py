@@ -15,7 +15,7 @@ from discord.oggparse import OggStream
 from core.functions.logs.masking import mask_secrets
 from core.voice import notice
 
-MAX_QUEUE, PER_REQUESTER, IDLE_S, PLAY_SLACK_S, WAIT_FREE_S, MAX_PACKETS = 20, 5, 300, 30, 30, 900 * 50 + 500
+MAX_QUEUE, PER_REQUESTER, IDLE_S, PLAY_SLACK_S, WAIT_FREE_S, MAX_PACKETS = 20, 5, 300, 30, 30, 3600 * 50 + 500
 _HEADS = (b"OpusHead", b"OpusTags")
 VOL_MAX = 150  # percent; above 100 the gain is clipped, so louder than 150 only distorts
 

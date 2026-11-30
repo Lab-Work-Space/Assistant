@@ -63,7 +63,8 @@ async def test_tts_size_cap_and_text_cap_and_queue_cap(w):
     await started(w)
     sp, tts = speaker(w, size=MAX_PCM_BYTES + 2)
     await say(sp, "x" * 5000)
-    assert w.vc.played == [] and len(tts.calls[0][1]) <= w.cfg.tts_max_chars
+    from core.voice.tts import TTS_PREFIX
+    assert w.vc.played == [] and tts.calls[0][1].startswith(TTS_PREFIX) and len(tts.calls[0][1]) <= w.cfg.tts_max_chars + len(TTS_PREFIX)
     sp, tts = speaker(w)
     for i in range(12):                               # burst: queue capped at 5 (+1 being synthesised)
         await sp.after_reply(G, U1, persona("praw"), f"msg {i}", VC_ID)
