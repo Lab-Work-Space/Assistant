@@ -78,13 +78,18 @@ def main() -> None:
     except ImportError:  # test doubles of yt_dlp
         class MaxDownloadsReached(Exception):
             pass
-    try:
-        with YoutubeDL(opts) as ydl:  # a search tries up to 10 hits and stops after the first accepted download
-            info = ydl.extract_info(f"ytsearch10:{q}" if q is not None else cfg["url"], download=True)
-    except MaxDownloadsReached:
-        info = None
-    except Exception as e:
-        return _bad(_classify(str(e)), "exc:" + type(e).__name__)
+    # YouTube returns no hits at all for some plain names it filters (e.g. "Big Ass"); "<name> song" finds them.
+    targets = [f"ytsearch10:{q}", f"ytsearch10:{q} song"] if q is not None else [cfg["url"]]
+    for target in targets:
+        try:
+            with YoutubeDL(opts) as ydl:  # a search tries up to 10 hits and stops after the first accepted download
+                info = ydl.extract_info(target, download=True)
+        except MaxDownloadsReached:
+            info = None
+        except Exception as e:
+            return _bad(_classify(str(e)), "exc:" + type(e).__name__)
+        if q is None or rej or not isinstance(info, dict) or info.get("entries"):
+            break
     if q is not None and isinstance(info, dict) and info.get("_type") == "playlist":
         info = next((e for e in (info.get("entries") or []) if isinstance(e, dict)), None) or {}
     if q is None and isinstance(info, dict) and info.get("_type") in ("playlist", "multi_video"):

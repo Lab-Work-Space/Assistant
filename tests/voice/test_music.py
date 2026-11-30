@@ -616,6 +616,9 @@ def _dl(monkeypatch, tmp_path, cfg, info):
 
         def extract_info(self, target, download):
             seen["target"] = target
+            seen.setdefault("targets", []).append(target)
+            if info.get("only") and not target.endswith(info["only"]):  # YouTube filters some plain names to zero hits
+                return {"_type": "playlist", "entries": []}
             if info.get("flat_first"):  # flat pass: only an id, judged by ie_key
                 assert seen["opts"]["match_filter"]({"id": "abc", "ie_key": "Youtube"}, incomplete=True) is None
                 assert seen["opts"]["match_filter"]({"id": "abc", "ie_key": "Generic"}, incomplete=True) == "rejected"
@@ -654,6 +657,12 @@ def test_dl_child_search_tries_ten_youtube_hits(monkeypatch, capsys, tmp_path):
         dl, seen = _dl(monkeypatch, tmp_path, {"query": "q"}, {"hits": [h]})
         dl.main()
         assert json.loads(capsys.readouterr().out)["error"] == "music_source_failed:" + tok
+    dl, seen = _dl(monkeypatch, tmp_path, {"query": "Big Ass"}, {"hits": [ok], "only": " song"})  # owner report: zero hits, then retried
+    dl.main()
+    assert seen["targets"] == ["ytsearch10:Big Ass", "ytsearch10:Big Ass song"] and json.loads(capsys.readouterr().out)["ok"] is True
+    dl, seen = _dl(monkeypatch, tmp_path, {"query": "song"}, {"hits": [live]})  # rejections never trigger the retry
+    dl.main()
+    assert len(seen["targets"]) == 1 and json.loads(capsys.readouterr().out)["error"] == "music_source_failed:live"
     dl, seen = _dl(monkeypatch, tmp_path, {"query": "q"}, {"hits": [ok], "flat_first": True})
     dl.main()
     capsys.readouterr()
