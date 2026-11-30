@@ -267,7 +267,7 @@ async def test_play_flow_status_text_and_rechecks(mw, tmp_path):
     await tool.run({"action": "play", "url": "https://x.example/s"}, e)
     await tick()
     assert m.playing and len(mw.mvc.played) == 1 and isinstance(mw.mvc.played[0], OggOpusSource)
-    assert mw.vch.sent[0].content == "Now playing #1: T1"
+    assert mw.vch.sent[0].content == "Now playing #1: T1\nUp next:\n1. #2: link"
     kw = mw.vch.sent_kw[0]
     assert kw["allowed_mentions"] is notice.NONE and kw["suppress_embeds"] is True
     assert (await tool.run({"action": "queue"}, e)).content.count("#") >= 2
@@ -424,7 +424,7 @@ async def test_tts_skips_while_music_plays(mw):
 def inter(user):
     sent = []
 
-    async def send_message(text, ephemeral=False):
+    async def send_message(text, ephemeral=False, **kw):
         sent.append((text, ephemeral))
     return NS(user=user, guild_id=G, response=NS(send_message=send_message), sent=sent)
 
@@ -443,7 +443,7 @@ async def test_music_commands(mw):
     assert out.sent[0][0].startswith("not_allowed") and mw.mgr.music.playing
     i = inter(mw.mem[U1])
     await cmds.music_queue(i)
-    assert i.sent[0] == ("Now playing #1: T1\nVolume 100%", True)
+    assert i.sent[0] == ("🎵 Now playing #1: T1\nVolume 100%", False)  # public: everyone sees the queue
     await cmds.music_skip(i := inter(mw.mem[U1]))
     assert i.sent[0][0].startswith("ok_music_skip") and i.sent[0][1] is True
     await tick()
@@ -491,7 +491,7 @@ def test_dl_child_options_never_verbose_and_errors_fixed(monkeypatch, capsys, tm
     out = capsys.readouterr()
     assert got["verbose"] is False and got["quiet"] and got["no_warnings"] and got["ignoreconfig"] and got["cachedir"] is False
     assert isinstance(got["logger"], dl._Mute) and got["proxy"] == f"http://tool:{tok}@127.0.0.1:4321"
-    assert json.loads(out.out) == {"ok": False, "error": "music_source_failed:extractor"} and tok not in out.out + out.err
+    assert json.loads(out.out) == {"ok": False, "error": "music_source_failed:extractor", "why": "exc:RuntimeError"} and tok not in out.out + out.err
 
 
 # ---- queue position and volume
@@ -648,12 +648,12 @@ def test_dl_child_search_tries_ten_youtube_hits(monkeypatch, capsys, tmp_path):
     assert out["ok"] is True and out["title"] == "Song"
     dl, seen = _dl(monkeypatch, tmp_path, {"query": "song"}, {"hits": [live, {**live, "title": "L2"}]})
     dl.main()
-    assert json.loads(capsys.readouterr().out) == {"ok": False, "error": "music_source_failed:live"}
+    assert json.loads(capsys.readouterr().out) == {"ok": False, "error": "music_source_failed:live", "why": "rej:live2"}
     for h, tok in (({**ok, "webpage_url": "https://evil.example/v"}, "extractor"), ({**ok, "webpage_url": "http://youtu.be/x"}, "extractor"),
                    ({**ok, "duration": 9999}, "too_long")):
         dl, seen = _dl(monkeypatch, tmp_path, {"query": "q"}, {"hits": [h]})
         dl.main()
-        assert json.loads(capsys.readouterr().out) == {"ok": False, "error": "music_source_failed:" + tok}
+        assert json.loads(capsys.readouterr().out)["error"] == "music_source_failed:" + tok
     dl, seen = _dl(monkeypatch, tmp_path, {"query": "q"}, {"hits": [ok], "flat_first": True})
     dl.main()
     capsys.readouterr()

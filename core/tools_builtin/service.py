@@ -56,9 +56,9 @@ _ATT = re.compile(r"^a([1-9]|1[0-9]|20)$")
 class ToolErr(Exception):
     """Carries a fixed error token (spec 5.4); the wrapper turns it into ToolResult(ok=False, error=token)."""
 
-    def __init__(self, token: str):
+    def __init__(self, token: str, detail: str = ""):
         super().__init__(token)
-        self.token = token
+        self.token, self.detail = token, detail  # detail: fixed diagnostic words for logs only, never user or exception text
 
 
 class BuiltinTools:

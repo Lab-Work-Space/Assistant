@@ -142,16 +142,17 @@ async def _download(be, rd, url: str, query: str | None = None) -> tuple[str, st
         if not isinstance(o, dict) or not isinstance(o.get("ok"), bool):
             raise ValueError
         if not o["ok"]:
-            e = o.get("error")
-            raise ToolErr(e if isinstance(e, str) and _SRC_ERR.fullmatch(e) else "music_source_failed:extractor")
+            e, why = o.get("error"), o.get("why")
+            why = why if isinstance(why, str) and re.fullmatch(r"[A-Za-z0-9_:,]{0,120}", why) else ""
+            raise ToolErr(e if isinstance(e, str) and _SRC_ERR.fullmatch(e) else "music_source_failed:extractor", why)
         if not isinstance(o.get("title"), str) or not isinstance(o.get("duration"), (int, float)) or not isinstance(o.get("extractor"), str):
             raise ValueError
     except (ValueError, IndexError):
-        raise ToolErr("music_source_failed:extractor") from None
+        raise ToolErr("music_source_failed:extractor", f"bad_child_output:rc{st.rc}") from None
     names = [n for n in os.listdir(rd.dl) if _SRC.fullmatch(n)]
     p = os.path.join(rd.dl, names[0]) if len(names) == 1 else ""
     if not p or not (s := os.lstat(p)) or not stat.S_ISREG(s.st_mode) or s.st_nlink != 1:
-        raise ToolErr("music_source_failed:extractor")
+        raise ToolErr("music_source_failed:extractor", f"files:{len(names)}")
     return o["title"][:200], p
 
 

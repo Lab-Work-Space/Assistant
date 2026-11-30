@@ -152,10 +152,16 @@ class MusicPlayer:
         self.volume = max(0, min(VOL_MAX, int(level)))
         return self.volume
 
+    def up_next(self, limit: int = 10) -> list[str]:
+        q = list(self.queue)
+        rows = [f"{n}. #{i.id}: {i.title}" for n, i in enumerate(q[:limit], 1)]
+        return rows + ([f"... and {len(q) - limit} more"] if len(q) > limit else [])
+
     def listing(self) -> str:
-        rows = [f"Now playing #{self.now.id}: {self.now.title}"] if self.now else []
-        rows += [f"#{i.id}: {i.title}" for i in self.queue]
-        return "\n".join(rows + [f"Volume {self.volume}%"]) if rows else "queue is empty"
+        rows = [f"🎵 Now playing #{self.now.id}: {self.now.title}"] if self.now else []
+        nxt = self.up_next()
+        rows += (["Up next:"] + nxt) if nxt else []
+        return "\n".join(rows + [f"Volume {self.volume}%"])[:1900] if rows else "queue is empty"
 
     # -- internals -------------------------------------------------------------------------------------
     def _vc(self):
@@ -186,7 +192,8 @@ class MusicPlayer:
             raise
         except Exception as e:
             tok = getattr(e, "token", None)
-            self.mgr.log("music.prepare_failed", "WARNING", error=tok or type(e).__name__, ms=int((time.monotonic() - t0) * 1000))
+            self.mgr.log("music.prepare_failed", "WARNING", error=tok or type(e).__name__, why=str(getattr(e, "detail", "") or "")[:120],
+                         ms=int((time.monotonic() - t0) * 1000))
             return None, None, tok if isinstance(tok, str) else "music_failed"
 
     def _ahead_start(self) -> None:
@@ -248,7 +255,8 @@ class MusicPlayer:
         try:
             s.vc.play(src, after=lambda e: loop.call_soon_threadsafe(done.set))
             self._ahead_start()
-            await self._say(f"Now playing #{item.id}: {item.title}")
+            nxt = self.up_next(5)
+            await self._say("\n".join([f"Now playing #{item.id}: {item.title}"] + (["Up next:"] + nxt if nxt else []))[:1900])
             try:
                 await asyncio.wait_for(done.wait(), src.duration + PLAY_SLACK_S)
             except asyncio.TimeoutError:

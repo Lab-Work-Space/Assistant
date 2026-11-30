@@ -10,6 +10,7 @@ from core.discord import strings
 from core.interfaces import Actor
 from core.tools_builtin import net
 from core.tools_builtin.service import ToolErr
+from core.voice import notice
 from core.voice.session import VoiceManager
 from core.voice.tts import Speaker
 
@@ -135,8 +136,8 @@ class Commands:
         await self._music(i, fn)
 
     async def music_queue(self, i) -> None:
-        async def fn(i):  # titles are already safe_title()d; no mentions can fire from an ephemeral reply
-            await i.response.send_message(self.mgr.music.listing(), ephemeral=True)
+        async def fn(i):  # public so everyone in the room sees it; titles are safe_title()d and mentions are off
+            await i.response.send_message(self.mgr.music.listing(), allowed_mentions=notice.NONE, suppress_embeds=True)
         await self._music(i, fn)
 
     async def music_volume(self, i, level: int | None) -> None:

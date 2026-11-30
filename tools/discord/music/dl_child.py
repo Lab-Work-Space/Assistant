@@ -2,6 +2,7 @@
 stdin: one JSON line {url | query, token, out_dir, max_s, max_bytes, deno} (query = YouTube search by name, passed only as data); the proxy port comes from HTTPS_PROXY. stdout: last line
 {ok, title, duration, extractor, ext} or {ok: false, error: <fixed token>}. Never verbose (yt-dlp prints the proxy URL, which holds the token)."""
 import json
+import re
 import os
 import sys
 import unicodedata
@@ -15,8 +16,12 @@ class _Mute:
     warning = error = info = debug
 
 
-def _bad(tok: str) -> None:
-    print(json.dumps({"ok": False, "error": "music_source_failed:" + tok}))
+_WHY = re.compile(r"^[A-Za-z0-9_:,]{0,120}$")
+
+
+def _bad(tok: str, why: str = "") -> None:
+    """`why` is a diagnostic made of class names and fixed words only (never exception text: it can hold the proxy URL)."""
+    print(json.dumps({"ok": False, "error": "music_source_failed:" + tok, "why": why if _WHY.fullmatch(why) else "invalid"}))
 
 
 def _classify(msg: str) -> str:
@@ -33,10 +38,10 @@ def main() -> None:
     cfg = json.loads(sys.stdin.readline())
     q = cfg.get("query")
     if q is not None and (not isinstance(q, str) or not 0 < len(q) <= 200 or q.startswith("-") or any(unicodedata.category(c) in ("Cc", "Cf", "Cs", "Co", "Cn") for c in q)):
-        return _bad("extractor")
+        return _bad("extractor", "bad_query")
     port = urlsplit(os.environ.get("HTTPS_PROXY", "")).port
     if not port:
-        return _bad("extractor")
+        return _bad("extractor", "no_proxy_port")
     from yt_dlp import YoutubeDL  # late: only this child imports it (F-R2)
     rej: list[str] = []
     accepted: dict = {}
@@ -79,17 +84,20 @@ def main() -> None:
     except MaxDownloadsReached:
         info = None
     except Exception as e:
-        return _bad(_classify(str(e)))
+        return _bad(_classify(str(e)), "exc:" + type(e).__name__)
     if q is not None and isinstance(info, dict) and info.get("_type") == "playlist":
         info = next((e for e in (info.get("entries") or []) if isinstance(e, dict)), None) or {}
     if q is None and isinstance(info, dict) and info.get("_type") in ("playlist", "multi_video"):
         return _bad("playlist")
-    got = [n for n in os.listdir(cfg["out_dir"]) if n.startswith("src.")]
+    got = [n for n in os.listdir(cfg["out_dir"]) if re.fullmatch(r"src\.[a-z0-9]{1,10}", n)]  # never a .part left by a skipped hit
     info = info if isinstance(info, dict) else {}
     if not got:  # every hit rejected, or max_filesize skipped silently
+        counts = {}
+        for r in rej:
+            counts[r] = counts.get(r, 0) + 1
         if rej:
-            return _bad(rej[0])
-        return _bad("too_large" if (info.get("filesize") or info.get("filesize_approx") or 0) > cfg["max_bytes"] else "extractor")
+            return _bad(rej[0], "rej:" + ",".join(f"{k}{v}" for k, v in counts.items()))
+        return _bad("too_large" if (info.get("filesize") or info.get("filesize_approx") or 0) > cfg["max_bytes"] else "extractor", "no_file")
     title = accepted.get("title") or info.get("title") or ""
     print(json.dumps({"ok": True, "title": str(title)[:200], "duration": accepted.get("duration") or info.get("duration") or 0,
                       "extractor": str(accepted.get("extractor") or info.get("extractor_key") or "")[:40],
