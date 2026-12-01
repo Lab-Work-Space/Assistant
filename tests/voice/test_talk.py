@@ -528,3 +528,11 @@ async def test_debug_transcript_only_for_the_chosen_user_and_near_miss_has_no_te
     assert nm[0]["nearest"] == "praw" and nm[0]["ratio"] >= 60
     assert MARK not in json.dumps(w.log.records if hasattr(w.log, "records") else [d, *nm], ensure_ascii=False)
     await w.mgr.stop("command", leave=True)
+
+
+@pytest.mark.parametrize("text,want", [
+    ("หวัดดีพราว พราวได้ยินไหม", ("praw", "พราวได้ยินไหม")), ("สวัสดีครับ พราว ช่วยหน่อย", ("praw", "ช่วยหน่อย")),
+    ("สวัสดี พราว", ("praw", "")), ("สวัสดี", None), ("หวัดดีทุกคน", None)])
+def test_greeting_may_open_a_call(text, want):  # live 2026-12-01: "หวัดดีพราว ..." got no answer
+    from tests.voice.vfakes import _people
+    assert talk.address(text, NS(all=_people), "") == want

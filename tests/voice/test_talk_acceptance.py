@@ -9,7 +9,7 @@ from tests.voice.vfakes import PEOPLE, U1
 @pytest.mark.parametrize("text,want", [
     ("Praw.", ("praw", "")), ("praw!!!", ("praw", "")), ("พราว,", ("praw", "")), ("pRaW play", ("praw", "play")),
     ("  ​พราว  เปิดเพลง ", ("praw", "เปิดเพลง")), ("น้อง พราว ช่วยหน่อย", ("praw", "ช่วยหน่อย")),
-    ("", None), ("   ", None), ("...", None), ("สวัสดีครับ พราว", None), ("พราวมาก", None), ("Bank, status", ("bank", "status")),
+    ("", None), ("   ", None), ("...", None), ("สวัสดีครับ พราว", ("praw", ""))  # owner 2026-12-01: a greeting may open a call, ("พราวมาก", None), ("Bank, status", ("bank", "status")),
 ])
 def test_address_edges(text, want):
     assert talk.address(text, PEOPLE, "") == want

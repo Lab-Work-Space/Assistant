@@ -89,4 +89,13 @@ def test_quiet_audio_never_starts_a_chunk_and_does_not_extend_speech():  # alway
     sink.write(data(), NS(id=1))
     t[0] = 9.0
     sink.write(NS(pcm=bytes(FRAME_BYTES)), NS(id=1))          # quiet after speech: buffered, last_ts unchanged
-    assert ss.last_ts[1] == 7.0 and len(ss.buffers[1]) == 1280
+    assert ss.last_ts[1] == 7.0 and len(ss.buffers[1]) == 640 + 1280  # pre-roll frame + loud + quiet
+
+
+def test_preroll_keeps_the_soft_onset_before_speech():  # live: "พราว" lost its onset and STT heard "อ่าว"
+    ss = session({1}, {1}); sink = ConsentSink(ss)
+    for _ in range(20):
+        sink.write(NS(pcm=bytes(FRAME_BYTES)), NS(id=1))      # quiet: not a chunk yet
+    assert not ss.buffers.get(1)
+    sink.write(data(), NS(id=1))
+    assert len(ss.buffers[1]) == 640 * 15 + 640                # 300 ms pre-roll + the loud frame

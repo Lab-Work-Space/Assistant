@@ -66,11 +66,26 @@ def _unvoc(s: str) -> str | None:
     return _lstrip(s[i:]) if 0 < i < len(s) and s[:i].casefold() in VOCATIVES else None
 
 
+GREETINGS = ("หวัดดี", "สวัสดี")  # "หวัดดีพราว ..." / "สวัสดี พราว ...": a greeting may open a call, glued or not
+
+
+def _ungreet(s: str) -> str | None:
+    for g in GREETINGS:
+        if s.startswith(g):
+            rest = s[len(g):]
+            for p in ("ครับ", "ค่ะ", "คะ", "จ้า"):
+                if rest.startswith(p):
+                    rest = rest[len(p):]
+            rest = _lstrip(rest)
+            return rest or None
+    return None
+
+
 def address(text: str, personas, suffix: str) -> tuple[str, str] | None:
     """(persona id, body) when the utterance starts with a persona name, else None. body may be empty (name only)."""
     base = _lstrip(" ".join(_ZW.sub("", unicodedata.normalize("NFC", text)).split()))
     names = _names(personas, suffix)
-    for b in (base, _unvoc(base)):
+    for b in (base, _unvoc(base), _ungreet(base)):
         for n, pid in names if b else ():
             if b[:len(n)].casefold() != n:
                 continue
@@ -102,7 +117,7 @@ def glued_start(text: str, personas, suffix: str) -> tuple[str, str] | None:
     if address(text, personas, suffix) is not None:
         return None
     base = _lstrip(" ".join(_ZW.sub("", unicodedata.normalize("NFC", text)).split()))
-    for b in (base, _unvoc(base)):
+    for b in (base, _unvoc(base), _ungreet(base)):
         for n, pid in _names(personas, suffix) if b else ():
             if not n.isascii() and b[:len(n)].casefold() == n and len(b) > len(n):
                 return pid, _lstrip(b[len(n):])

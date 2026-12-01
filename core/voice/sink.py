@@ -1,6 +1,9 @@
 import threading  # noqa: F401  (session.lock is a threading.Lock)
 import discord
+from collections import deque
 from core.voice.pycord_patch import _n
+
+PREROLL_FRAMES = 15  # 300 ms of quiet audio kept before speech starts
 from core.voice.pcm import to_stt_pcm, voiced
 
 DEFAULT_USER_CAP = 30 * 32000 * 2  # VOICE_CHUNK_S default x 16 kHz mono s16le x 2 (S1212-07)
@@ -45,11 +48,15 @@ class ConsentSink(discord.sinks.Sink):
                     ov[uid] = ov.get(uid, 0) + 1
                 return
             loud = voiced(pcm)
+            pre = s.__dict__.setdefault("preroll", {}).setdefault(uid, deque(maxlen=PREROLL_FRAMES))
             if not buf and not loud:
-                _n("sink_quiet_skip")  # an always-on mic: quiet audio never starts a chunk
+                pre.append(pcm)  # an always-on mic: quiet audio never starts a chunk, but its tail is kept
+                _n("sink_quiet_skip")
                 return
             if not buf:
                 s.first_ts[uid] = s.clock()
+                buf += b"".join(pre)  # live 2026-12-01: the soft onset of "พราว" was cut and STT heard "อ่าว"
+                pre.clear()
             buf += pcm
             if loud:  # end of speech = VOICE_SILENCE_FLUSH_MS without a loud frame, even if packets keep coming
                 s.last_ts[uid] = s.clock()
