@@ -21,10 +21,12 @@ from core.interfaces import AgentRequest, ProviderError, Usage
 from core.voice import notice, pycord_patch
 from core.voice.music import MusicPlayer
 from core.voice.sink import ConsentSink
+from core.voice.talkers import Talkers
 from core.voice.pcm import has_speech
 from core.voice.stt import BYTES_PER_S, make_stt, seconds_of
 
 STT_TIMEOUT_S, DRAIN_TIMEOUT_S, GUARD_S, MAX_DROPS, SPEAKER_SLOTS = 60, 120, 60, 3, 25
+FOLLOW_GAP_S, FOLLOW_MAX_PER_HOUR = 30, 10  # G1T072-07a: follow moves are at least 30 s apart and capped per hour
 _NOW = "strftime('%Y-%m-%dT%H:%M:%fZ','now')"
 _HEAD = re.compile(r"^## ", re.M)
 _LEAD = re.compile(r"^[#\s]+")
@@ -77,8 +79,9 @@ def build_body(summary: str, segs: list[Segment], ids: set[int]) -> str:
 
 
 class VoiceSession:
-    def __init__(self, mgr, guild, voice_channel, started_by: int):
+    def __init__(self, mgr, guild, voice_channel, started_by: int, origin: str = "command"):
         c = mgr.ctx.config
+        self.origin = origin  # "command" | "tool" | "follow": only a follow session may be moved by the follow logic
         self.mgr, self.guild, self.voice_channel, self.started_by, self.clock = mgr, guild, voice_channel, started_by, mgr.clock
         self.vc = None
         self.chunk_bytes = c.voice_chunk_s * BYTES_PER_S
@@ -123,10 +126,10 @@ class VoiceSession:
     def present(self) -> list:
         return [m for m in self.voice_channel.members if not getattr(m, "bot", False)]
 
-    async def play(self, source) -> None:
+    async def play(self, source, vc=None) -> None:
         done = asyncio.Event()
         loop = asyncio.get_running_loop()
-        self.vc.play(source, after=lambda e: loop.call_soon_threadsafe(done.set))
+        (vc or self.vc).play(source, after=lambda e: loop.call_soon_threadsafe(done.set))
         await asyncio.wait_for(done.wait(), 300)
 
     def is_allowed(self, uid: int) -> bool:
@@ -323,6 +326,13 @@ class VoiceManager:
         self.reask = notice.Reask(ctx, clock)
         self.bg: list[asyncio.Task] = []
         self.music = MusicPlayer(self)
+        self.talkers = Talkers(self)
+        self.follow_mute: set[int] = set()  # channels where a human ended Praw's session while a founder was in them
+        self._last_move, self._moves = None, []  # clock of the last follow move; clocks of the moves in the last hour
+        self._follow_task: asyncio.Task | None = None  # at most one pending _follow_next
+        self._follow_lock = asyncio.Lock()  # G1T072-04: one lock across decide -> stop -> join
+        self._founder_state, self._rate_said = None, None
+        self.founder_role_id: int | None = None
 
     @property
     def stt(self):
@@ -364,7 +374,7 @@ class VoiceManager:
             return "target_not_allowed"
         return None
 
-    async def join(self, member, notes: bool = False) -> str | None:
+    async def join(self, member, notes: bool = False, origin: str = "command") -> str | None:
         vch = self._vchan(member)
         if vch is None:
             return "not_in_voice"
@@ -374,7 +384,7 @@ class VoiceManager:
             return "voice_busy"
         if not self.opus_ok:
             return "opus_not_loaded"
-        s = self.session = VoiceSession(self, vch.guild, vch, member.id)
+        s = self.session = VoiceSession(self, vch.guild, vch, member.id, origin)
         try:
             s.vc = await vch.connect()
         except Exception as ex:
@@ -540,6 +550,7 @@ class VoiceManager:
 
     # -- listeners -------------------------------------------------------------------------------------
     async def on_voice_state(self, member, before, after) -> None:
+        await self._follow(member, before, after)
         s = self.session
         if s is None:
             return
@@ -562,6 +573,122 @@ class VoiceManager:
             s.allowed.discard(member.id)
         if not s.present():
             await self.stop("empty", leave=True)
+        elif self.is_founder(member):
+            self._schedule_next()  # a founder left Praw's channel: she may be needed elsewhere
+
+    # -- founder follow (TASK-072) ---------------------------------------------------------------------
+    def resolve_founder(self, guild) -> None:
+        """G1T072-03 / owner sign-off: the role is matched by NAME but resolved once (ready, role events). Exactly one
+        match that is neither managed nor @everyone, else follow is off and one admin line is posted per state change."""
+        name = self.ctx.config.founder_role_name
+        name = name if name.strip() else ""  # blank = follow off (an empty env value is the default, so off needs a blank)
+        hits = [r for r in guild.roles if r.name == name] if name else []
+        ok = len(hits) == 1 and not hits[0].managed and hits[0].id != guild.id
+        self.founder_role_id = hits[0].id if ok else None
+        state = "on" if ok else ("off" if not name else "missing" if not hits else "invalid")
+        if state == self._founder_state:
+            return
+        self._founder_state = state
+        if state in ("missing", "invalid"):
+            self.log("voice.founder_role_missing" if state == "missing" else "voice.founder_role_invalid", "WARNING", matches=len(hits))
+            self._spawn(self.admin(f"voice.founder_role_{state} matches={len(hits)} follow=off"))
+        elif ok:
+            self._schedule_next()
+
+    def is_founder(self, m) -> bool:
+        rid = self.founder_role_id
+        return rid is not None and not getattr(m, "bot", False) and any(getattr(r, "id", None) == rid for r in getattr(m, "roles", ()))
+
+    def _founders(self, ch) -> list:
+        return sorted((m for m in ch.members if self.is_founder(m)), key=lambda m: m.id)
+
+    def _busy(self, s) -> str | None:
+        """Why Praw's session may not be moved (None = movable)."""
+        if s is None:
+            return None
+        if self.music.playing or self.music.queue or self.music.now is not None:
+            return "busy_music"
+        if s.recording:
+            return "busy_notes"
+        if s.origin != "follow":
+            return "manual"
+        return "founder_present" if any(self.is_founder(m) for m in s.present()) else None
+
+    def _skip(self, member, ch, reason: str) -> None:
+        self.log("voice.follow_skipped", user=member.id, channel=ch.id, reason=reason)
+
+    def _schedule_next(self, delay: float = 0) -> None:
+        if self._follow_task is None or self._follow_task.done():
+            self._follow_task = self._spawn(self._follow_next(delay))
+
+    async def _follow(self, member, before, after) -> None:
+        try:
+            if self.founder_role_id is None or not self.is_founder(member):
+                return
+            old, x = before.channel, after.channel
+            if old is not None and (x is None or x.id != old.id) and not self._founders(old):
+                self.follow_mute.discard(old.id)  # the mute lasts until the founder leaves that channel
+            if x is None or getattr(old, "id", None) == x.id:
+                return
+            async with self._follow_lock:
+                await self._move(member, x)
+        except Exception as e:
+            self.log("voice.follow_failed", "WARNING", user=member.id, reason=type(e).__name__)
+
+    async def _follow_next(self, delay: float = 0) -> None:
+        try:
+            if delay:
+                await self.sleep(delay)
+            self._follow_task = None  # a new request may queue while this one runs
+            async with self._follow_lock:
+                if self.founder_role_id is None or self._busy(self.session) is not None:
+                    return
+                g = self.app.intake.get_guild(self.ctx.config.discord_guild_id)
+                best = None
+                for ch in (g.voice_channels if g is not None else ()):
+                    fs = self._founders(ch)
+                    if fs and ch.id not in self.follow_mute and self._check_channel(ch) is None and (best is None or (len(fs), -ch.id) > (len(best[1]), -best[0].id)):
+                        best = (ch, fs)
+                if best is not None:
+                    await self._move(best[1][0], best[0])
+        except Exception as e:
+            self.log("voice.follow_failed", "WARNING", reason=type(e).__name__)
+
+    async def _move(self, member, x) -> None:
+        """Decide, stop, join. Called with _follow_lock held."""
+        s = self.session
+        if s is not None and s.voice_channel.id == x.id:
+            return
+        if getattr(self._vchan(member), "id", None) != x.id:  # G2T072-01: a stale event; join() uses the member's channel now
+            return self._skip(member, x, "stale")
+        if self._check_channel(x):
+            return self._skip(member, x, "target_not_allowed")
+        if x.id in self.follow_mute:
+            return self._skip(member, x, "muted")
+        if (why := self._busy(s)):
+            return self._skip(member, x, why)
+        now = self.clock()
+        self._moves = [t for t in self._moves if now - t < 3600]
+        if len(self._moves) >= FOLLOW_MAX_PER_HOUR:  # G1T072-07a: follow pauses for the hour, one admin line
+            self._skip(member, x, "rate")
+            if self._rate_said is None or now - self._rate_said >= 3600:
+                self._rate_said = now
+                await self.admin(f"voice.follow_paused rate>{FOLLOW_MAX_PER_HOUR}/h")
+            return
+        if self._last_move is not None and now - self._last_move < FOLLOW_GAP_S:
+            return self._schedule_next(FOLLOW_GAP_S - (now - self._last_move))
+        self._last_move = now  # before the first await
+        self._moves.append(now)
+        if s is not None:
+            await self.stop("follow_move", leave=True)
+            if getattr(self._vchan(member), "id", None) != x.id or x.id in self.follow_mute:  # G2T072-01: moved during the stop
+                self._skip(member, x, "stale")
+                return self._schedule_next()
+        err = await self.join(member, origin="follow")
+        if err:
+            self.log("voice.follow_failed", "WARNING", user=member.id, channel=x.id, reason=err)
+        else:
+            self.log("voice.follow_joined", user=member.id, channel=x.id)
 
     async def _late_join(self, s: VoiceSession, member) -> None:
         uid, db, c, notes = member.id, self.ctx.db, self.ctx.config, s.recording
@@ -625,11 +752,16 @@ class VoiceManager:
             s.cancel_tasks(all_=True)
             if leave:
                 self.session = None
+                if reason in ("command", "disconnected") and self._founders(s.voice_channel):
+                    self.follow_mute.add(s.voice_channel.id)  # a human ended it: no follow back in while that founder stays
                 try:
                     if s.vc is not None:
                         await s.vc.disconnect()
                 except Exception:
                     pass
+                await self.talkers.close_all("session_end")
+                if reason != "follow_move":
+                    self._schedule_next()
             else:
                 s.reset_capture()  # stays connected for TTS
 

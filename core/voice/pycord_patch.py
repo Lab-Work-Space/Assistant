@@ -82,8 +82,25 @@ def _safe_decode(orig):
     return _decode_packet
 
 
+INTAKE_ID = None  # callable -> the intake client's user id; None (or an unknown id) = recording refused
+
+
+def _guard(orig):
+    """G1T072-01: only the intake client's voice connection may record; persona (talker) connections never do."""
+    def start_recording(self, *a, **k):
+        want = INTAKE_ID() if INTAKE_ID is not None else None
+        if want is None or getattr(getattr(getattr(self, "client", None), "user", None), "id", None) != want:
+            raise RuntimeError("recording_not_allowed")
+        return orig(self, *a, **k)
+    start_recording.__wrapped__ = orig
+    return start_recording
+
+
 def apply() -> bool:
-    """Idempotent. Returns False (and patches nothing) on any other py-cord version."""
+    """Idempotent. The recording guard is installed on any py-cord version; the receive fixes only on 2.8.1."""
+    from discord.voice.client import VoiceClient
+    if not hasattr(VoiceClient.start_recording, "__wrapped__"):
+        VoiceClient.start_recording = VoiceClient.start_listening = _guard(VoiceClient.start_recording)
     if discord.__version__ != VERSION:
         _log.warning("pycord_patch skipped: py-cord %s, patch is for %s", discord.__version__, VERSION)
         return False

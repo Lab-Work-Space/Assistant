@@ -3,7 +3,7 @@
 All notable changes. Versions are git tags; full release notes are on the GitHub Releases page of the repository.
 
 ## Contents
-- [Unreleased](#unreleased) — reminders, no budgets with a loop breaker, music for everyone, department huddles, voice talk, brainstorm memory
+- [Unreleased](#unreleased) — reminders, no budgets with a loop breaker, music for everyone, department huddles, voice talk, brainstorm memory, voice own accounts
 - [0.8.0](#080) — Phase 3C rounds A and C: images, documents, search, calc, audio, screen capture, data
 - [0.7.0](#070) — built-in tools (Phase 3B)
 - [0.6.0](#060) — code tasks (Phase 3A) and secret scrubbing
@@ -18,6 +18,11 @@ All notable changes. Versions are git tags; full release notes are on the GitHub
 - [0.1.0](#010) — core engine
 
 ## Unreleased
+- **Voice: one person, one account (TASK-072).**
+  - A persona that answers in voice joins with its own bot account and speaks with its own voice (`voice:` in the persona file); up to `VOICE_MAX_PERSONA_LINKS` accounts at once, leaving after `VOICE_PERSONA_IDLE_MIN` minutes without speaking. If an account cannot join, Praw speaks with that persona's voice.
+  - Only Praw records: a runtime guard refuses recording on any other account.
+  - Praw follows members with the Discord role `FOUNDER_ROLE_NAME` (default "Founder") into allowlisted voice channels, with the consent notice before any capture; follow is off when no role or several roles have that name.
+  - Voice transcripts name the persona that actually answered. Voice talk writes a transcript file instead of posting 🎙️ lines; silent chunks never reach STT; voice turns are answered by voice only.
 - **Brainstorm memory (TASK-071).** Brainstorms and huddles stop going in circles.
   - Each turn sees the speaker's own earlier messages and a board (agreed, still debated, open questions, who proposed what) that a cheap model updates after every round; the board also feeds the summary.
   - A persona with nothing new passes (`brainstorm_pass`) and posts nothing; a round where everyone passes closes with the owner's summary.

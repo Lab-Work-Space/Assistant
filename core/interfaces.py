@@ -56,6 +56,7 @@ class Persona:
     fragments: tuple[str, ...]
     body: str
     path: str
+    voice: str | None = None  # Gemini TTS prebuilt voice name; None = TTS_VOICE
 
 
 class PersonaRegistry(Protocol):

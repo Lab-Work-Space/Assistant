@@ -10,6 +10,7 @@ effort: medium
 tools: ["knowledge_*", "task_create", "task_update", "brainstorm_start", "brainstorm_end", "approval_request", "respond"]
 traits: [warm, empathetic, discreet, friendly]
 color: "#BA68C8"
+voice: Sulafat
 fragments: [delegation, asking, approval-request, report-format]
 ---
 # ฟ้าใส (fahsai)

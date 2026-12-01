@@ -249,3 +249,42 @@ def test_notice_text_terms():
         assert k in th
     g = strings.voice_notice_text("google-stt")
     assert "Google Cloud terms" in g and "train" not in g
+
+
+
+# ---- Gate 2 TASK-072 regressions (security fixes G2T072-01, G2T072-03)
+async def test_follow_never_enters_a_muted_channel_when_the_founder_moves_during_the_stop(w):
+    from tests.voice.test_own_accounts import enter, follow_world, founder, skips, tick
+    follow_world(w)
+    w.vch.members = []
+    f = founder(w, U3, None)
+    f.voice = NS(channel=w.c3)  # a stale event: it says c2, the founder is already in c3
+    await w.mgr._follow(f, NS(channel=None), NS(channel=w.c2))
+    assert w.mgr.session is None and skips(w) == ["stale"]
+    f.voice = NS(channel=None)
+    await enter(w, f, w.c2)
+    assert w.mgr.session.voice_channel is w.c2
+    w.clock.t += 100
+    w.mgr.follow_mute.add(w.c3.id)
+    stop = w.mgr.stop
+
+    async def stop_then_founder_moves(reason, leave=False):
+        await stop(reason, leave)
+        w.vch.members.remove(f)
+        w.c3.members.append(f)
+        f.voice = NS(channel=w.c3)  # into the muted channel while Praw was leaving
+    w.mgr.stop = stop_then_founder_moves
+    await enter(w, f, w.vch)
+    await tick()
+    assert w.mgr.session is None and skips(w)[-1] == "stale"
+
+
+async def test_failed_talker_connect_disconnects_the_half_open_client(w):
+    from tests.voice.test_own_accounts import PVC, talk_world
+    from tests.voice.test_tts import say, speaker
+    talk_world(w, ["kawin"], err=RuntimeError("x"))
+    g = w.app.client_for("kawin").get_guild(0)
+    ghost = g.voice_client = PVC(w.pch["kawin"])
+    await started(w)
+    await say(await speaker(w), w, pid="kawin")
+    assert ghost.disc == 1 and len(w.vc.played) == 1

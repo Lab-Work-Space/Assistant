@@ -24,7 +24,7 @@ from core.interfaces import Actor, AgentRequest
 
 STAGGER_S = 0.5
 SETTLE_TIMEOUT_S = 120
-UNGATED = {"on_ready", "on_application_command_error"}  # no channel in the event; everything else goes through listen()
+UNGATED = {"on_ready", "on_application_command_error", "on_guild_role_create", "on_guild_role_update", "on_guild_role_delete"}  # no channel in the event; everything else goes through listen()
 
 
 class Refusal(Exception):
@@ -49,7 +49,7 @@ def make_bot(config, intake: bool):
     if intake:
         return discord.Bot(intents=make_intents(), debug_guilds=[config.discord_guild_id],
                            allowed_mentions=discord.AllowedMentions.none())  # guild-scoped commands (12.2)
-    return discord.Bot(intents=discord.Intents(guilds=True), member_cache_flags=discord.MemberCacheFlags.none(),
+    return discord.Bot(intents=discord.Intents(guilds=True, voice_states=True), member_cache_flags=discord.MemberCacheFlags.none(),
                        chunk_guilds_at_startup=False, max_messages=10, allowed_mentions=discord.AllowedMentions.none())
 
 

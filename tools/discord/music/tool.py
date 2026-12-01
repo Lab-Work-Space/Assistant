@@ -208,7 +208,7 @@ async def _gate(env, music_needs_join: bool):
         raise ToolErr("not_in_voice")
     s = mgr.session
     if s is None and music_needs_join:
-        err = await mgr.join(member)  # reuses the allowlist and channel checks
+        err = await mgr.join(member, origin="tool")  # reuses the allowlist and channel checks
         if err:
             raise ToolErr(err if err in ("not_in_voice", "voice_busy", "opus_not_loaded") else "not_in_voice")
         mgr.music.joined = True

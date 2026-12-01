@@ -44,7 +44,7 @@ _SPEC: dict[str, tuple[type, object]] = {
     "VOICE_TMP_DIR": (str, "/tmp/employee-voice"), "VOICE_NOTICE_DELAY_S": (int, 10), "VOICE_CHUNK_S": (int, 30),
     "VOICE_ENABLED": (bool, False), "GEMINI_PAID_TIER_CONFIRMED": (bool, False), "VOICE_LIVE_CAPTURE": (bool, False), "VOICE_DEBUG_TRANSCRIPT_USER": (int, 0), "VOICE_SILENCE_FLUSH_MS": (int, 1500),
     "VOICE_MIN_SEGMENT_MS": (int, 500), "VOICE_MAX_PENDING_CHUNKS": (int, 6),
-    "VOICE_MAX_SESSION_MIN": (int, 120), "TTS_MAX_CHARS": (int, 1000), "APPROVAL_TTL_H": (int, 24),
+    "VOICE_MAX_SESSION_MIN": (int, 120), "FOUNDER_ROLE_NAME": (str, "Founder"), "VOICE_PERSONA_IDLE_MIN": (int, 10), "VOICE_MAX_PERSONA_LINKS": (int, 4), "TTS_MAX_CHARS": (int, 1000), "APPROVAL_TTL_H": (int, 24),
     "DM_MAX_PER_HOUR_PER_AGENT": (int, 20), "PULL_MAX_PER_TARGET": (int, 3),
     "KNOWLEDGE_MEETINGS_RETENTION_DAYS": (int, 90), "TASKS_RETENTION_DAYS": (int, 180),
     "CHANNEL_ALLOWLIST": (str, ""), "ROLLOUT_MODE": (str, "coexist"), "PERSONA_NAME_SUFFIX": (str, ""),
@@ -216,6 +216,8 @@ def _check_bounds(c) -> None:
     need(5 <= c.voice_max_session_min <= 240, "bounds:VOICE_MAX_SESSION_MIN")
     need(5 <= c.voice_notice_delay_s <= 60, "bounds:VOICE_NOTICE_DELAY_S")
     need(not c.voice_live_capture or c.voice_enabled, "bounds:VOICE_LIVE_CAPTURE")
+    need(1 <= c.voice_persona_idle_min <= 120, "bounds:VOICE_PERSONA_IDLE_MIN")
+    need(0 <= c.voice_max_persona_links <= 19, "bounds:VOICE_MAX_PERSONA_LINKS")
     if c.voice_enabled:
         need(c.stt_provider in ("gemini", "google-stt"), "stt_provider_invalid")
         need(c.stt_provider != "google-stt" or bool(c.google_stt_api_key), "missing:GOOGLE_STT_API_KEY")

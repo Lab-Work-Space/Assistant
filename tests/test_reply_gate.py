@@ -297,6 +297,19 @@ async def test_voice_turn_reply_is_spoken_only(tmp_path, db, speakable):  # owne
         assert ("write", "answer") in logs and spoken == []           # too long / music: text only, not spoken
 
 
+async def test_voice_hold_fallback_text_is_posted_through_the_answering_persona(tmp_path, db):  # TASK-072: its own account, not Praw's
+    g, app, ctx, prov, eng = make(tmp_path, db)
+    ctx.engine, seen, spoken = SpeakEng(), [], []
+    ctx.sinks = types.SimpleNamespace(for_channel=lambda ch, p: seen.append(p.id) or RecSink([]), for_dm=None)
+
+    async def after_reply(guild, uid, persona, text, ch, fallback=None):
+        spoken.append(fallback)
+    ctx.voice = types.SimpleNamespace(can_speak=lambda t: True, after_reply=after_reply)
+    await g.dispatch(app, M("เปิดเพลง X"), "tek", "voice_name", voice=True)
+    await spoken[0]()
+    assert seen == ["tek", "tek"]  # the run's sink and the fallback post both belong to the answering persona
+
+
 async def test_typed_turn_still_posts_and_speaks(tmp_path, db):
     g, app, ctx, prov, eng = make(tmp_path, db)
     ctx.engine, logs, spoken = SpeakEng(), [], []

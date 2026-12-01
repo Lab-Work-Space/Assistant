@@ -152,7 +152,7 @@ def make_world(tmp_path, db, **env):
     async def admin_line(t): admin.append(t)
     gate = Gate(bot, cfg, log)
     gate.approver_role_id = APPROVER_ROLE
-    app = NS(gate=gate, intake=NS(user=NS(id=BOT)), _admin_line=admin_line, ctx=ctx, cfg=cfg, log=log, ready=asyncio.Event())
+    app = NS(gate=gate, intake=NS(user=NS(id=BOT)), intake_persona="praw", client_for=lambda pid: object(), _admin_line=admin_line, ctx=ctx, cfg=cfg, log=log, ready=asyncio.Event())
 
     async def sleep(s):
         if s == 1:

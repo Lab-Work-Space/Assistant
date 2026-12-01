@@ -119,17 +119,23 @@ TALK_LINE = ("Voice talk: what you say until you pause (up to 30 s) is read; if 
              "บรรทัดที่เขียนไปแล้วจะยังอยู่แม้คุณ opt out")
 
 
+# TASK-072 G1T072-06 (owner sign-off 2026-12-01): the talk notice says Praw may join by herself. Kept short: the late-joiner
+# copy of the notice (with its link) must stay within Discord's 2000 characters.
+FOLLOW_EN = "Praw may join on her own to follow a Founder."
+FOLLOW_TH = "พราวอาจเข้ามาเองเพื่อติดตาม Founder"
+
+
 def voice_talk_notice_text(provider: str) -> str:
     """Talk-only notice: the same Google, paid-tier and outside-Thailand disclosure, no notes or retention sentence."""
     svc_en, svc_th, g_en, g_th = _google(provider)
     return (f"This voice channel is in voice talk mode. We keep audio only in memory and delete our copy right after each "
             f"piece (up to 30 s, cut at your pauses) is transcribed. The audio is sent to {svc_en} for transcription and "
             f"processed outside Thailand at a location Google chooses. {g_en} "
-            f"Use Opt out or /voice optout to be excluded.\n"
+            f"Use Opt out or /voice optout to be excluded. {FOLLOW_EN}\n"
             f"ช่องเสียงนี้อยู่ในโหมดคุยด้วยเสียง เราเก็บเสียงในหน่วยความจำเท่านั้น และลบสำเนาของเราทันทีหลังถอดเสียงแต่ละช่วง "
             f"(ไม่เกิน 30 วินาที ตัดที่จังหวะที่คุณหยุดพัก) เสียงจะถูกส่งไปยัง {svc_th} เพื่อถอดเสียง "
             f"และประมวลผลนอกประเทศไทยในตำแหน่งที่ Google เลือก {g_th} "
-            f"กด Opt out หรือ /voice optout เพื่อไม่ถูกถอดเสียง\n" + TALK_LINE)
+            f"กด Opt out หรือ /voice optout เพื่อไม่ถูกถอดเสียง {FOLLOW_TH}\n" + TALK_LINE)
 
 
 REASK_TEXT = ("Earlier opt-out choices may have been lost in a restore. If you want to opt out, please do so again now. "

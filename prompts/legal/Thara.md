@@ -10,6 +10,7 @@ effort: high
 tools: ["knowledge_*", "task_create", "task_update", "brainstorm_start", "brainstorm_end", "approval_request", "respond"]
 traits: [rigorous, measured, formal, fair]
 color: "#8D6E63"
+voice: Despina
 fragments: [delegation, asking, approval-request, report-format]
 ---
 # ธารา (thara)

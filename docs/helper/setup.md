@@ -16,47 +16,47 @@ referenced_plan: "docs/plans/2026-11-23-phase1-plan.md"
 - 2. Secrets (environment only) — L71
 - 3. Process-only flag (CLI dev mode) — L83
 - 4. Required configuration (spec §5.7) — L96
-- 4.1 Runtime settings (TASK-031) — L127
-- 4.2 Reply streaming (STREAM_MODE) — L148
-- 5. Retention settings (spec §10.0) — L151
-- 6. Startup checks you will hit — L158
-  - 6.1 Live-test fixes you may hit (TASK-033 era) — L169
-- 7. Local run (CLI) — L172
-- 8. Native VPS deploy (spec §11.11, §11.18) — L188
-  - 8.1 Accounts (owner checklist, spec §11.18.2) — L192
-  - 8.2 Deploy or upgrade — L214
-  - 8.3 Editing the env file — L229
-  - 8.4 Weekly dependency scan (dev account) — L245
-  - 8.5 Restore a backup (spec §11.18.3) — L257
-  - 8.6 Restore the knowledge directory (spec §11.19.9) — L275
-  - 8.7 Restoring a Hostinger backup (spec §11.19.10) — L291
-- 9. Checks for a new environment — L301
-- 10. Company tools (Phase 2A, MCP) — L307
-  - 10.1 Install the pinned servers — L311
-  - 10.2 Env names (names only) — L325
-  - 10.3 Least privilege per service — L338
-  - 10.4 Google login (one time) — L345
-  - 10.5 Fill tool hashes into policy.toml — L356
-  - 10.6 Department scopes (`mcp/access.toml`, OWN-05) — L367
-  - 10.7 Status and kill switch — L376
-  - 10.8 Rate limits — L381
-- 11. Self-built artifacts (Phase 2B, v0.5.0) — L394
-  - 11.1 Install the worker — L398
-  - 11.2 Env names (names only) — L411
-  - 11.3 Settings — L422
-  - 11.4 Approve and manage artifacts — L433
-  - 11.5 Known limits — L443
-- 12. Code tasks (Phase 3) — L449
-  - 12.1 Pre-enable checklist — L453
-  - 12.2 Env names (names only) — L477
-  - 12.3 Settings and limits — L488
-  - 12.4 Usage: who starts a task, the pull request and merge — L501
-  - 12.5 Turn it off — L514
-  - 12.6 Accepted residuals — L520
-- 13. Round 2-3 tools (Phase 3B) — L533
-  - 13.y Reminders and appointments (TASK-066) — L557
-  - 13.z Loop breaker (TASK-067) — L573
-- 14. Related documents — L608
+- 4.1 Runtime settings (TASK-031) — L130
+- 4.2 Reply streaming (STREAM_MODE) — L151
+- 5. Retention settings (spec §10.0) — L154
+- 6. Startup checks you will hit — L161
+  - 6.1 Live-test fixes you may hit (TASK-033 era) — L172
+- 7. Local run (CLI) — L175
+- 8. Native VPS deploy (spec §11.11, §11.18) — L191
+  - 8.1 Accounts (owner checklist, spec §11.18.2) — L195
+  - 8.2 Deploy or upgrade — L217
+  - 8.3 Editing the env file — L232
+  - 8.4 Weekly dependency scan (dev account) — L248
+  - 8.5 Restore a backup (spec §11.18.3) — L260
+  - 8.6 Restore the knowledge directory (spec §11.19.9) — L278
+  - 8.7 Restoring a Hostinger backup (spec §11.19.10) — L294
+- 9. Checks for a new environment — L304
+- 10. Company tools (Phase 2A, MCP) — L310
+  - 10.1 Install the pinned servers — L314
+  - 10.2 Env names (names only) — L328
+  - 10.3 Least privilege per service — L341
+  - 10.4 Google login (one time) — L348
+  - 10.5 Fill tool hashes into policy.toml — L359
+  - 10.6 Department scopes (`mcp/access.toml`, OWN-05) — L370
+  - 10.7 Status and kill switch — L379
+  - 10.8 Rate limits — L384
+- 11. Self-built artifacts (Phase 2B, v0.5.0) — L397
+  - 11.1 Install the worker — L401
+  - 11.2 Env names (names only) — L414
+  - 11.3 Settings — L425
+  - 11.4 Approve and manage artifacts — L436
+  - 11.5 Known limits — L446
+- 12. Code tasks (Phase 3) — L452
+  - 12.1 Pre-enable checklist — L456
+  - 12.2 Env names (names only) — L480
+  - 12.3 Settings and limits — L491
+  - 12.4 Usage: who starts a task, the pull request and merge — L504
+  - 12.5 Turn it off — L517
+  - 12.6 Accepted residuals — L523
+- 13. Round 2-3 tools (Phase 3B) — L536
+  - 13.y Reminders and appointments (TASK-066) — L560
+  - 13.z Loop breaker (TASK-067) — L576
+- 14. Related documents — L611
 
 > Status (v0.2.0 release candidate): the owner pivoted to SQLite and a native systemd service on the Hostinger VPS (spec §11, `docs/specs/2026-11-23-phase1-spec-s11-sqlite-vps.md`). There is no Docker, Compose or Postgres. Deploy files live in `deploy/`. The Discord layer (one client per persona, System log bot, approvals routing) is built in code. It is not live on the VPS; the service is enabled only at B1-ENABLE.
 
@@ -118,6 +118,9 @@ These names are required by spec §5.7. Which of them the CLI requires is not st
 | `TTS_VOICE` | Text-to-speech voice name. |
 | `STT_PROVIDER` | Speech-to-text provider. Value to be set by the Slice B build (TASK-016). |
 | `STT_MODEL` | Speech-to-text model id. |
+| `FOUNDER_ROLE_NAME` | Voice only. Default `Founder`. Praw follows members holding this role into allowlisted voice channels. The name must match exactly one role that is neither managed nor `@everyone`; zero or several matches turn follow off and post an admin line. An empty env value means the default; a blank (spaces only) value turns follow off. |
+| `VOICE_PERSONA_IDLE_MIN` | Voice only. Default `10`, range 1..120. Minutes a persona stays in the voice channel after it last spoke. |
+| `VOICE_MAX_PERSONA_LINKS` | Voice only. Default `4`, range 0..19. Personas that speak with their own Discord account at once (a link younger than 60 s is never evicted). `0` makes every reply speak through Praw. Give each persona role Connect and Speak as overwrites on the allowlisted voice channels only. |
 | `GEMINI_PAID_TIER_CONFIRMED` | Voice only. Default `false`. With `STT_PROVIDER=gemini`, live recording and STT refuse (`paid_tier_not_confirmed`) until you set `true` after confirming billing is active on the Google Cloud project (free tier lets Google use audio to improve products; spec §12.12.23). |
 
 The defaults for all other settings (agent limits, timeouts, budgets, voice, job runner, paths) are in spec §5.7. Do not copy them here; check that table when you change a value.

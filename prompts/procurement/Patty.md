@@ -10,6 +10,7 @@ effort: medium
 tools: ["knowledge_*", "task_create", "task_update", "brainstorm_start", "brainstorm_end", "approval_request", "respond"]
 traits: [thrifty, detail-oriented, negotiator, careful]
 color: "#8E24AA"
+voice: Autonoe
 fragments: [delegation, asking, approval-request, report-format]
 ---
 # ปัตตี้ (pat)

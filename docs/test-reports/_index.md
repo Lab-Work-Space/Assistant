@@ -117,6 +117,13 @@ Up: [docs index](../_index.md)
   - [Exploratory](2026-12-01-task070-voice-talk.md#exploratory)
   - [Defects](2026-12-01-task070-voice-talk.md#defects)
   - [Not verified](2026-12-01-task070-voice-talk.md#not-verified)
+- [TASK-072 acceptance: voice own accounts](2026-12-01-task072-voice-own-accounts.md) — CONDITIONAL_PASS. All offline requirements are covered and green. Conditions: live probes P-VO1..3 and G1T072-02 (DAVE with talkers) are sti
+  - [Verdict](2026-12-01-task072-voice-own-accounts.md#verdict)
+  - [Requirement to test to result](2026-12-01-task072-voice-own-accounts.md#requirement-to-test-to-result)
+  - [Exploratory cases (all pass, W file)](2026-12-01-task072-voice-own-accounts.md#exploratory-cases-all-pass-w-file)
+  - [Defects and residuals](2026-12-01-task072-voice-own-accounts.md#defects-and-residuals)
+  - [Real command output](2026-12-01-task072-voice-own-accounts.md#real-command-output)
+  - [Not verifiable offline](2026-12-01-task072-voice-own-accounts.md#not-verifiable-offline)
 - [Phase 1 Slice A acceptance report (TASK-021A)](phase1-sliceA.md) — TASK-021A acceptance via CLI script; DEFECT-1..2 | test, phase1
   - [Results (all rc=0 unless noted)](phase1-sliceA.md#results-all-rc0-unless-noted)
   - [AC-10 secret grep](phase1-sliceA.md#ac-10-secret-grep)

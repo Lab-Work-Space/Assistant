@@ -11,6 +11,10 @@ from core.functions.logs.masking import mask_secrets
 from core.interfaces import Usage
 from core.voice.pcm import MonoPcmSource
 
+# the 30 Gemini prebuilt voices; a persona's `voice:` frontmatter must be one of these
+TTS_VOICES = frozenset("Zephyr Puck Charon Kore Fenrir Leda Orus Aoede Callirrhoe Autonoe Enceladus Iapetus Umbriel Algieba Despina "
+                       "Erinome Algenib Rasalgethi Laomedeia Achernar Alnilam Schedar Gacrux Pulcherrima Achird Zubenelgenubi "
+                       "Vindemiatrix Sadachbia Sadaltager Sulafat".split())
 RATES = (8000, 12000, 16000, 24000, 48000)  # S1212-10 allowlist (all divide 48000)
 MAX_PCM_CEILING = 6_000_000                # hard ceiling per reply, S1212-10 (about 125 s at 24 kHz mono)
 SEC_PER_CHAR = 0.12                         # generous speech pace (~8 chars/s)
@@ -121,7 +125,9 @@ class Speaker:
         if adapter is None:
             self._log("tts.skipped", reason="no_provider")
             return
-        out = await adapter.synthesize_speech(model=model, text=text, voice=c.tts_voice, timeout_s=self.timeout_s)
+        p = self.ctx.personas.get(pid)
+        voice = p.voice if p is not None and p.voice else c.tts_voice
+        out = await adapter.synthesize_speech(model=model, text=text, voice=voice, timeout_s=self.timeout_s)
         await self.ctx.budget.record(pid, prov or "google", model, Usage(), "tts", units=len(text), ref=f"tts:{uuid.uuid4()}")
         if out is None:
             return
@@ -137,5 +143,12 @@ class Speaker:
         if self.mgr.music.playing:  # second check, right before play (music may have started during synthesis)
             self._log("tts.skipped", reason="music")
             return
-        await s.play(TtsSource(pcm, rate))
+        vc = await self.mgr.talkers.get(pid)  # the persona's own account, or None: Praw speaks with the persona's voice
+        if vc is None and pid != self.mgr.app.intake_persona:
+            self._log("voice.persona_fallback", persona=pid, reason=self.mgr.talkers.reason)
+        if self.mgr.session is not s or s.stopping or not s.connected() or self.mgr.music.playing:  # a connect can take 10 s
+            self._log("tts.skipped", reason="music" if self.mgr.music.playing else "stopped")
+            return
+        await s.play(TtsSource(pcm, rate), vc)
+        self.mgr.talkers.touch(pid)
         return True

@@ -726,6 +726,7 @@ async def test_join_and_leave_actions(mw, tmp_path):  # owner 2026-12-01: "à¸žà¸
     e, _ = envo(mw, tmp_path)
     r = await tool.run({"action": "join"}, e)
     assert r.ok and mw.mgr.session is not None and mw.mgr.music.joined is False  # no music idle-leave
+    assert mw.mgr.session.origin == "tool"  # TASK-072: a follow move never replaces it
     assert "listening is off" in r.content  # the mw fixture turns live capture off
     assert (await tool.run({"action": "leave"}, e)).content == "left the voice channel" and mw.mgr.session is None
     with pytest.raises(ToolErr, match="not_in_voice"):

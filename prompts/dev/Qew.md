@@ -10,6 +10,7 @@ effort: medium
 tools: ["knowledge_*", "task_update", "approval_request", "respond"]
 traits: [skeptical, thorough, fair, patient]
 color: "#9CCC65"
+voice: Erinome
 fragments: [asking, approval-request, report-format]
 ---
 # คิว (qin)

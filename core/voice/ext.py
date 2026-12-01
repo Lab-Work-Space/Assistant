@@ -258,7 +258,8 @@ def setup_discord(app) -> None:
     mgr = app.ctx.voice_manager
     mgr.app = app
     mgr.opus_ok = load_opus()
-    pycord_patch.apply()  # receive fixes for py-cord 2.8.1 (DAVE order, one bad packet)
+    pycord_patch.INTAKE_ID = lambda: getattr(getattr(app.intake, "user", None), "id", None)  # G1T072-01: only the intake records
+    pycord_patch.apply()  # recording guard + receive fixes for py-cord 2.8.1 (DAVE order, one bad packet)
     register(app, mgr)
     app.router.register("rec", make_button_handler(app, mgr))
     app.listen("on_voice_state_update", mgr.on_voice_state, probe=_probe(mgr))
@@ -266,10 +267,22 @@ def setup_discord(app) -> None:
     async def startup() -> None:
         try:
             await app.ready.wait()
-            await mgr.recover()
+            await mgr.recover()  # G2T072-02: before any follow can open a session row that recover() would mark failed
+            g = app.intake.get_guild(app.cfg.discord_guild_id)
+            if g is not None:
+                mgr.resolve_founder(g)
+            mgr._schedule_next()  # once at startup: follow a founder who is already in voice (counts toward the hourly cap)
             if not mgr.opus_ok:
                 mgr.log("voice.disabled", "ERROR", reason="opus_not_loaded")
                 await mgr.admin("voice_disabled:opus_not_loaded")
         except Exception as e:
             mgr.log("voice.startup_failed", "ERROR", error=type(e).__name__)
+    def role_event(role) -> None:
+        if getattr(getattr(role, "guild", None), "id", None) == app.cfg.discord_guild_id:
+            mgr.resolve_founder(role.guild)
+
+    async def on_role(*roles) -> None:  # the update event carries (before, after): the guild is the same
+        role_event(roles[-1])
+    for ev in ("on_guild_role_create", "on_guild_role_update", "on_guild_role_delete"):
+        app._ungated(ev, on_role, app.intake_persona)
     mgr._spawn(startup())

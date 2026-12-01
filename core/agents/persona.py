@@ -7,6 +7,7 @@ from pathlib import Path
 import yaml
 
 from core.interfaces import Persona
+from core.voice.tts import TTS_VOICES
 
 log = logging.getLogger(__name__)
 
@@ -65,13 +66,17 @@ def _parse(path: Path, root: Path, default_cheap: str, known_tools: set[str] | N
     for f in frags:
         if not (root / "_fragments" / f"{f}.md").is_file():
             raise ValueError(f"fragment:{f}")
+    voice = fm.get("voice")
+    if voice is not None and voice not in TTS_VOICES:  # custom voice ids are out of scope
+        log.warning("persona.voice_unknown id=%s", pid)
+        voice = None
     if known_tools is not None:
         for t in tools:
             if not t.endswith("*") and t not in known_tools:
                 log.warning("persona.unknown_tool id=%s tool=%s", pid, t)
     return Persona(id=pid, name=name, aliases=aliases, role=role, dept=dept, model=model, cheap_model=cheap,
                    effort=effort, tools=tools, traits=traits, color=int(color[1:], 16), avatar_url=avatar,
-                   fragments=frags, body=m.group(2), path=str(path))
+                   fragments=frags, body=m.group(2), path=str(path), voice=voice)
 
 
 class FilePersonaRegistry:

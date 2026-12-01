@@ -168,14 +168,14 @@ async def test_other_guild_is_left_at_startup(tmp_path, monkeypatch):
 
 
 async def test_intents_and_listeners_only_intake_reads_messages(tmp_path, monkeypatch):
-    """S1210-06 / spec 12.10: non-intake clients: guilds intent only, no message content, no members, no DM or message listener."""
+    """S1210-06 / spec 12.10: non-intake clients: guilds and voice_states intents only (TASK-072: connect to speak), no message content, no members, no DM or message listener."""
     from core.config import Config
     from core.discord.client import make_bot
     r = await launch(tmp_path, monkeypatch, SMALL)
     cfg = Config.load(r.env)
     intake, other = make_bot(cfg, True), make_bot(cfg, False)
     assert intake.intents.message_content and intake.intents.members
-    assert other.intents.guilds and not other.intents.message_content and not other.intents.members and not other.intents.dm_messages
+    assert other.intents.guilds and other.intents.voice_states and not other.intents.message_content and not other.intents.members and not other.intents.dm_messages
     assert intake.allowed_mentions.everyone is False and other.allowed_mentions.everyone is False and not other.allowed_mentions.users
     for pid in ("tek", "fahsai"):
         names = sorted(n for n, _ in r.world.clients[r.uid(pid)].listeners)
