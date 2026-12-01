@@ -1,4 +1,5 @@
 """Fakes for the voice tests (no network, no real tokens, no real voice connection)."""
+from core.voice.session import FLUSH_TICK_S
 import asyncio
 import types
 from types import SimpleNamespace as NS
@@ -155,7 +156,7 @@ def make_world(tmp_path, db, **env):
     app = NS(gate=gate, intake=NS(user=NS(id=BOT)), intake_persona="praw", client_for=lambda pid: object(), _admin_line=admin_line, ctx=ctx, cfg=cfg, log=log, ready=asyncio.Event())
 
     async def sleep(s):
-        if s == 1:
+        if s in (1, FLUSH_TICK_S):
             await asyncio.Event().wait()  # flusher: tests drive session.tick() by hand
         await asyncio.sleep(0)
     mgr = VoiceManager(ctx, clock=clock, sleep=sleep)

@@ -1,4 +1,5 @@
 """TASK-072: personas speak with their own accounts (talkers), per-persona voices, founder follow, recording guard."""
+from core.voice.session import FLUSH_TICK_S
 import asyncio
 import dataclasses
 from pathlib import Path
@@ -101,7 +102,7 @@ def talk_world(w, pids, **kw):
     async def sleep(s):
         if s == w.cfg.voice_persona_idle_min * 60:
             await w.idle.wait()
-        elif s == 1:
+        elif s in (1, FLUSH_TICK_S):
             await asyncio.Event().wait()
         await asyncio.sleep(0)
     w.mgr.sleep = sleep

@@ -78,6 +78,7 @@ def build_body(summary: str, segs: list[Segment], ids: set[int]) -> str:
             + "\n".join(f"- {names[u]} [{u}]" for u in sorted(names)) + "\n## Transcript\n" + "\n".join(lines))
 
 
+FLUSH_TICK_S = 0.25
 LISTENING_LINE = "พราวมาแล้วค่ะ เรียกชื่อแล้วพูดได้เลยนะคะ"
 
 
@@ -222,7 +223,7 @@ class VoiceSession:
 
     async def flusher(self) -> None:
         while True:
-            await self.mgr.sleep(1)
+            await self.mgr.sleep(FLUSH_TICK_S)  # owner 2026-12-01: a 1 s tick added up to 1 s per voice turn
             try:
                 await self.tick()
             except Exception as e:
