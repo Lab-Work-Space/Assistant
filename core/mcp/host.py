@@ -58,7 +58,7 @@ OAUTH_RE = re.compile(r"accounts\.google\.com/o/oauth2")
 LITERAL_ENV = {"github": {"GITHUB_TOOLSETS"}, "clickup": {"CLICKUP_MCP_MODE"},
                "google": {"WORKSPACE_MCP_CREDENTIALS_DIR", "WORKSPACE_ATTACHMENT_DIR",
                           "WORKSPACE_MCP_DISABLE_LOCAL_FILES", "ALLOWED_FILE_DIRS"},
-               "hostinger": set()}
+               "hostinger": set(), "search": {"SEARXNG_URL"}}
 FORBIDDEN_ENV = re.compile(r"^(?:(?:NODE_|PYTHON|LD_|DYLD_)|(?:API_BASE_URL|API_HEADERS|OAUTH_ISSUER|DEBUG)$)")
 BASE_KEYS = {"PATH", "HOME", "SHELL", "USER", "LOGNAME", "LANG"}
 _TOP = {"name", "enabled", "command", "args", "call_timeout_s", "rate_per_min", "max_concurrency", "pin", "env",
@@ -150,11 +150,14 @@ def load_server(path: Path | str) -> ServerConfig:
     sb = d.get("sandbox")
     if sb is not None:
         hosts, write = sb.get("hosts", []) if isinstance(sb, dict) else None, sb.get("write", ["{svc_data}"]) if isinstance(sb, dict) else None
-        if (not isinstance(sb, dict) or set(sb) - {"hosts", "write"}
+        lp = sb.get("local_ports", []) if isinstance(sb, dict) else None
+        if (not isinstance(sb, dict) or set(sb) - {"hosts", "write", "local_ports"}
+                or not isinstance(lp, list) or len(lp) > 2  # G1T074-05: below the ephemeral range, no bools, unique
+                or not all(type(x) is int and 1024 <= x <= 32767 for x in lp) or len(set(lp)) != len(lp)
                 or not isinstance(hosts, list) or not all(isinstance(h, str) and HOST_RE.fullmatch(h) for h in hosts)
                 or not isinstance(write, list) or not write or not all(isinstance(w, str) and WRITE_RE.fullmatch(w) for w in write)):
             raise ServerConfigError("bad_sandbox")
-        sb = {"hosts": tuple(hosts), "write": tuple(write)}
+        sb = {"hosts": tuple(hosts), "write": tuple(write), "local_ports": tuple(lp)}
     return ServerConfig(name=name, enabled=bool(d.get("enabled", False)), command=cmd, args=tuple(args),
                         call_timeout_s=timeout, rate_per_min=int(d.get("rate_per_min", 60)), max_concurrency=conc,
                         literals=literals, secrets=secrets, pin=d.get("pin") or {},
@@ -596,7 +599,8 @@ class McpHost:
         try:
             reads = await asyncio.to_thread(runtime_reads, cmd)  # G2-06: cached, and never on the loop
             spec = SandboxSpec(label=f"mcp.{cfg.name}", read=(str(cfg.root), *reads, *extra), write=write,
-                               hosts=tuple(cfg.sandbox["hosts"]), wildcard_ok=not art)
+                               hosts=tuple(cfg.sandbox["hosts"]), wildcard_ok=not art,
+                               local_ports=() if art else tuple(cfg.sandbox.get("local_ports", ())))
             return await self.sandbox.wrap(spec, cmd, args, env)
         except RuntimeError:  # otool failed
             raise NotConfigured("sandbox_unavailable") from None

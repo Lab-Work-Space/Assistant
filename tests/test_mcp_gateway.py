@@ -3,9 +3,11 @@ Covers spec ATs 3,4,5,7,8,9,11,12,14,18 for the gateway plus Gate 1 G040-01/05/0
 import asyncio
 import http.server
 import json
+import sys
 import threading
 import tomllib
 import types
+from pathlib import Path
 
 import pytest
 
@@ -102,24 +104,39 @@ class Env:
     pass
 
 
-async def make_env(tmp_path, db, *, enabled_hosts=True):
+SEARCH_SERVER = str(Path(__file__).resolve().parents[1] / "mcp" / "search" / "server.py")
+SEARCH_POLICY = Path(__file__).resolve().parents[1] / "mcp" / "search" / "policy.toml"
+
+
+async def make_env(tmp_path, db, *, enabled_hosts=True, search_url=None, search_rate=100):
     root = tmp_path / "mcp_root"
     write_cfg(root, name="github", log="gh.log")
     write_cfg(root, name="hostinger", log="hs.log")
+    svcs = ("github", "hostinger") + (("search",) if search_url else ())
+    if search_url:  # the real mcp/search/server.py child, unwrapped, pointed at a fake SearXNG
+        d = root / "search"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "server.toml").write_text(f'name = "search"\nenabled = true\ncommand = "{sys.executable}"\nargs = ["-B", "{SEARCH_SERVER}"]\n'
+                                       f'call_timeout_s = 12\nrate_per_min = {search_rate}\n[env]\nSEARXNG_URL = "{search_url}"\n')
     raw = McpHost(root, tmp_path / "data", Log(), {}, environ=ENV, hash_fn=sha)
     await raw.start()
-    for s in ("github", "hostinger"):
+    for s in svcs:
         assert await raw.wait_state(s) == "running"
     hs = {n: sha(d) for n, d in raw.live_tools("github").items()}
     hh = {n: sha(d) for n, d in raw.live_tools("hostinger").items()}
+    sp = tomllib.loads(SEARCH_POLICY.read_text()) if search_url else None
+    if sp:
+        sp["tools"]["web_search"]["tool_sha256"] = sha(raw.live_tools("search")["web_search"])
     await raw.stop()
     pols = {"github": P.parse_policy(tomllib.loads(GH.format(**hs))), "hostinger": P.parse_policy(tomllib.loads(HS.format(**hh)))}
+    if sp:
+        pols["search"] = P.parse_policy(sp)
     pols = {k: v.tools for k, v in pols.items()}
     e = Env()
     e.log, e.root, e.db = ELog(), root, db
     e.host = McpHost(root, tmp_path / "data", e.log, pols, environ=ENV, hash_fn=sha, ping_s=30)
     await e.host.start()
-    for s in ("github", "hostinger"):
+    for s in svcs:
         assert await e.host.wait_state(s) == "running"
     cfg = types.SimpleNamespace(approval_ttl_h=24, discord_guild_id=1, admin_notify_channel_id=3, settings_channel_id=None)
     e.settings = SettingsService(db, cfg, e.log, REG)
@@ -133,7 +150,8 @@ async def make_env(tmp_path, db, *, enabled_hosts=True):
                                     engine=e.engine)
     e.ctx = AppContext(config=cfg, log=e.log, db=db, personas=REG, surface="cli", approver_policy=Policy(),
                        tools=Registry(e.log), engine=e.engine, approvals=e.approvals, settings=e.settings)
-    e.gw = Gateway(e.ctx, e.host, pols, P.parse_access(ACCESS), environ=ENV)
+    acc = {**ACCESS, "services": {**ACCESS["services"], **({"search": {"depts": ["*"]}} if search_url else {})}}
+    e.gw = Gateway(e.ctx, e.host, pols, P.parse_access(acc), environ=ENV)
     e.gw.generic = lambda row: _noop()
     e.ctx.mcp = e.gw
     e.ctx.tools.register(e.gw.use_spec())

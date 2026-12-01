@@ -1,0 +1,59 @@
+[Unit]
+Description=SearXNG, local search backend for the web search MCP (TASK-074; loopback only)
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=exec
+User=searxng
+Group=searxng
+WorkingDirectory=/opt/searxng/src
+# The settings file carries no secret; the secret is in /etc/searxng/searxng.env (root:searxng 0640), read by systemd as root.
+# SearXNG runs from the pinned checkout (PYTHONPATH), never pip-installed: no setup.py runs on the host.
+Environment=SEARXNG_SETTINGS_PATH=/etc/searxng/settings.yml PYTHONPATH=/opt/searxng/src PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+EnvironmentFile=/etc/searxng/searxng.env
+# G1T074-07: fail closed on a missing or short secret ($$ is a literal $ for systemd).
+ExecStartPre=/bin/sh -c '[ "$${#SEARXNG_SECRET}" -ge 32 ]'
+ExecStart=/opt/searxng/venv/bin/python -m searx.webapp
+# Queries must not reach any log: no stdout/stderr, so no journal line (G1T074-09).
+StandardOutput=null
+StandardError=null
+Restart=on-failure
+RestartSec=5s
+UMask=0077
+MemoryMax=512M
+CPUQuota=40%
+TasksMax=64
+Nice=10
+LimitCORE=0
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RemoveIPC=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+SystemCallErrorNumber=EPERM
+# shortcut: werkzeug dev server (single process); upgrade to granian if load grows.
+
+[Install]
+WantedBy=multi-user.target

@@ -3,6 +3,8 @@ import re
 import subprocess
 from pathlib import Path
 
+import pytest
+
 DEPLOY = Path(__file__).resolve().parents[1] / "deploy"
 FORBIDDEN = re.compile(r"ufw (default|allow|--force|enable)|sshd_config|20auto-upgrades|51employee|"
                        r"unattended|needrestart|try-reload-or-restart ssh|timedatectl|hostnamectl")
@@ -37,6 +39,7 @@ SHA = "a" * 40
 LOGGER = '#!/bin/sh\necho "$(basename "$0") $*" >> "$STUB_LOG"\n'
 STUBS = {  # name -> extra shell after the log line
     "git": 'case "$*" in *rev-parse*) echo $SHA;; esac',
+    "runuser": 'case "$*" in *rev-parse*) echo $SHA;; esac',
     "id": '[ "$1" = -u ] && echo 1000; exit 0',
     "grep": 'case "$*" in *os-release*) exit 0;; esac; exit 1',
     "dpkg-query": '[ -f "$STUB_DIR/drift" ] && echo "newpkg 1"; exit 0',
@@ -46,11 +49,17 @@ NOOPS = ("apt-get chown chmod install rm useradd systemctl python3.13 runuser sw
          "sha256sum timedatectl needrestart apt-listchanges").split()
 
 
-def _run(tmp_path, *flags, fail=False, drift=False):
+def _run(tmp_path, *flags, fail=False, drift=False, pin=SHA, sx_env=None):
     stubs = tmp_path / "bin"
     (tmp_path / "snap").mkdir(exist_ok=True)
     (tmp_path / "venv/bin").mkdir(parents=True, exist_ok=True)
     stubs.mkdir(exist_ok=True)
+    (tmp_path / "sxdeploy").mkdir(exist_ok=True)  # TASK-074 step 7b reads PIN from here under the test hook
+    (tmp_path / "sxdeploy/PIN").write_text(pin + "\n")
+    (tmp_path / "sx").mkdir(exist_ok=True)
+    (tmp_path / "sxetc").mkdir(exist_ok=True)
+    if sx_env is not None:
+        (tmp_path / "sxetc/searxng.env").write_text(sx_env)
     for n in {*STUBS, *NOOPS}:
         (stubs / n).write_text(LOGGER + STUBS.get(n, "") + "\n")
         (stubs / n).chmod(0o755)

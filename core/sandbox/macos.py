@@ -309,6 +309,9 @@ class MacosBackend:
             raise ValueError("sandbox_path_invalid")
         if spec.hosts and spec.public_web:
             raise ValueError("sandbox_spec_invalid")
+        if spec.local_ports and (not spec.wildcard_ok or spec.public_web or len(spec.local_ports) > 2  # G1T074-05
+                                 or not all(type(p) is int and 1024 <= p <= 32767 for p in spec.local_ports)):
+            raise ValueError("sandbox_spec_invalid")
         if spec.rules and spec.rules not in EXTRA:
             raise ValueError("sandbox_spec_invalid")
         extra = EXTRA.get(spec.rules)
@@ -318,9 +321,9 @@ class MacosBackend:
         wr = self._check_paths("write", spec.write)
         read = [("subpath" if os.path.isdir(p) else "literal", p) for p in rd]
         deny = self._deny(spec.label)
-        build_profile(read, wr, [], deny, extra=extra)  # validate before opening any listener
+        build_profile(read, wr, list(spec.local_ports), deny, extra=extra)  # validate before opening any listener
         proxy = api = None
-        ports: list[int] = []
+        ports: list[int] = list(spec.local_ports)
         env = {k: v for k, v in env.items() if not k.upper().endswith("_PROXY")}
         try:
             if spec.hosts or spec.public_web:

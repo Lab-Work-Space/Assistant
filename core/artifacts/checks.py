@@ -15,7 +15,7 @@ import tomllib
 from core.artifacts import manifest as M
 from core.functions.logs.masking import mask_secrets
 
-RESERVED = frozenset("github clickup google hostinger list use mcp skill artifact art".split())
+RESERVED = frozenset("github clickup google hostinger search list use mcp skill artifact art".split())
 _FORBIDDEN_NAMES = {".git", ".npmrc", ".pnpmfile.cjs", "pip.conf", "pip.ini", ".pypirc", "sitecustomize.py", "usercustomize.py"}
 _FORBIDDEN_PREFIX = (".env", ".yarnrc")
 LIM_TOTAL, LIM_FILES, LIM_FILE = 1 << 20, 200, 256 * 1024

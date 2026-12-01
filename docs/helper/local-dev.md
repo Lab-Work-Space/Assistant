@@ -17,6 +17,7 @@ Run the agents from a terminal (the CLI, no Discord), or run the Discord bot on 
   - [Run with MCP](#run-with-mcp)
   - [Proxy](#proxy)
   - [Fake server and tests](#fake-server-and-tests)
+  - [Web search (SearXNG)](#web-search-searxng)
 - [Self-built artifacts on the Mac](#self-built-artifacts-on-the-mac)
   - [Run a build](#run-a-build)
   - [Tests](#tests)
@@ -101,6 +102,30 @@ no_proxy='*' PYTHONPATH=. .venv/bin/pytest -q tests/test_mcp_*.py tests/test_mig
 ```
 
 - The test files are `tests/test_mcp_policy.py`, `test_mcp_host.py`, `test_mcp_gateway.py`, `test_mcp_replay.py`, `test_mcp_commands.py`, `test_mcp_configs.py`, `test_mcp_masking.py` and `test_mcp_settings.py`.
+
+### Web search (SearXNG)
+The `search` MCP service needs SearXNG on `127.0.0.1:18888` (not 8888, which Jupyter uses). Install outside the repo, once (hashed wheels only, SearXNG runs from the pinned checkout):
+
+```sh
+SX=~/.local/share/employee-dev/searxng; PIN=$(cat deploy/searxng/PIN)
+git clone --no-checkout https://github.com/searxng/searxng "$SX/src"
+git -C "$SX/src" checkout --detach "$PIN" && test "$(git -C "$SX/src" rev-parse HEAD)" = "$PIN"
+python3 -m venv "$SX/venv" && "$SX/venv/bin/pip" install --require-hashes --only-binary=:all: -r deploy/searxng/requirements.lock
+scripts/mcp-install.sh search
+```
+
+Before the first start, scan both venvs with a fresh DB (`grype db update`, then `grype dir:"$SX/venv"` and `grype dir:mcp/search/.venv`) plus a positive control (a known-bad pin such as `jinja2==2.10` is reported). An unpatched HIGH or CRITICAL blocks enabling search.
+
+Start (needs a secret of at least 32 characters; without `SEARXNG_SECRET` SearXNG refuses to start; output goes to /dev/null because it would show queries):
+
+```sh
+SEC="$(openssl rand -hex 32)"  # never start with an empty secret: SearXNG accepts "" and its image-proxy HMAC becomes forgeable
+[ "${#SEC}" -ge 32 ] && cd "$SX/src" && SEARXNG_SETTINGS_PATH="<repo>/deploy/searxng/settings.yml" SEARXNG_SECRET="$SEC" PYTHONPATH="$PWD" "$SX/venv/bin/python" -m searx.webapp >/dev/null 2>&1 &
+curl -s 'http://127.0.0.1:18888/search?q=test&format=json' | head -c 200   # health
+pkill -f searx.webapp                                                       # stop
+```
+
+Replace `<repo>` with the repo path. Then start the bot as usual (`mcp.enabled` on). On the Mac, a browser page using DNS rebinding or another local user can search through this instance (nothing is stored). The search tests use a fake SearXNG and need no instance: `tests/test_mcp_search_server.py`, `tests/test_mcp_search_gateway.py`, `tests/test_install_searxng.py`.
 
 ## Self-built artifacts on the Mac
 Owner setup (worker install, env names, settings, cost cap) is in [setup.md §11](setup.md#11-self-built-artifacts-phase-2b-v050). The build runs only on macOS, inside `sandbox-exec`. This section covers running it here.

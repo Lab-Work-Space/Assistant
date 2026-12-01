@@ -3,7 +3,7 @@
 All notable changes. Versions are git tags; full release notes are on the GitHub Releases page of the repository.
 
 ## Contents
-- [Unreleased](#unreleased) — reminders, no budgets with a loop breaker, music for everyone, department huddles, voice talk, brainstorm memory, voice own accounts
+- [Unreleased](#unreleased) — reminders, no budgets with a loop breaker, music for everyone, department huddles, voice talk, brainstorm memory, voice own accounts, web search MCP
 - [0.8.0](#080) — Phase 3C rounds A and C: images, documents, search, calc, audio, screen capture, data
 - [0.7.0](#070) — built-in tools (Phase 3B)
 - [0.6.0](#060) — code tasks (Phase 3A) and secret scrubbing
@@ -18,6 +18,8 @@ All notable changes. Versions are git tags; full release notes are on the GitHub
 - [0.1.0](#010) — core engine
 
 ## Unreleased
+- **Web search MCP (TASK-074).** Personas search the open web through a self-hosted SearXNG (no paid API): new MCP server `search` with a read-only `web_search` tool for every persona; result links can then be read with `analysis_link`. Queries with detected secrets or hidden control characters are refused, results are untrusted and taint the run, nothing about queries is logged. Works on macOS now; the VPS needs the Linux sandbox (TASK-075). SearXNG on 127.0.0.1:18888, systemd unit installed but not started.
+- **Voice reliability.** Praw no longer follows founders by default (`VOICE_FOUNDER_FOLLOW`) and can join a room she is told; Gemini outages no longer stop listening or lose replies; replies start sooner (pipelined speech, short answers, fast model).
 - **Voice: one person, one account (TASK-072).**
   - A persona that answers in voice joins with its own bot account and speaks with its own voice (`voice:` in the persona file); up to `VOICE_MAX_PERSONA_LINKS` accounts at once, leaving after `VOICE_PERSONA_IDLE_MIN` minutes without speaking. If an account cannot join, Praw speaks with that persona's voice.
   - Only Praw records: a runtime guard refuses recording on any other account.

@@ -15,6 +15,9 @@ depts = ["FIN", "HR", "MKT", "SAL", "OPS", "IT", "LEG", "PRC", "SUP", "DAT", "DS
 depts = ["FIN", "HR", "MKT", "SAL", "OPS", "IT", "LEG", "PRC", "SUP", "DAT", "DSN", "PRD", "DEV"]
 [services.hostinger]
 depts = ["IT"]
+# TASK-074: read-only web search for every persona ("*" only works alone and only for a service whose tools are all read; G1T074-01).
+[services.search]
+depts = ["*"]
 
 
 # OWN-05 (owner, PLACEHOLDER): write scopes per department. EMPTY LIST = NO WRITE for that head on that service (secure default).

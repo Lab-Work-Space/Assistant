@@ -21,9 +21,11 @@ if [ "$PLAN" = true ]; then
 fi
 set -euo pipefail
 SNAP=/var/lib/employee-install; VENV=/opt/employee/venv
+SX=/opt/searxng; SXETC=/etc/searxng; SXDEPLOY=/opt/employee/app/deploy/searxng  # TASK-074 step 7b; test hook below overrides, never the caller env
 if [ "$(id -u)" != 0 ]; then  # test hook (tests/test_install_plan.py): honoured only for non-root AND when the test var is set
   [ -n "${EMPLOYEE_INSTALL_TEST_DIR:-}" ] || { echo "must_run_as_root" >&2; exit 1; }
   SNAP="$EMPLOYEE_INSTALL_TEST_DIR/snap"; VENV="$EMPLOYEE_INSTALL_TEST_DIR/venv"
+  SX="$EMPLOYEE_INSTALL_TEST_DIR/sx"; SXETC="$EMPLOYEE_INSTALL_TEST_DIR/sxetc"; SXDEPLOY="$EMPLOYEE_INSTALL_TEST_DIR/sxdeploy"
 fi
 cd /  # python -c below puts the cwd on sys.path; never run root Python from a caller-chosen directory
 
@@ -123,6 +125,34 @@ systemctl daemon-reload
 systemd-analyze verify /etc/systemd/system/employee.service /etc/systemd/system/employee-backup.service /etc/systemd/system/employee-backup.timer
 if [ -f /opt/employee/app/core/__main__.py ]; then systemctl enable --now employee.service; fi
 if [ -f /var/lib/employee/employee.db ]; then systemctl enable --now employee-backup.timer; fi
+
+# Step 7b: SearXNG for the web search MCP (TASK-074, G1T074-07/08). Source at the full-SHA PIN (no git pull), dependencies from the hashed
+# wheel lock, run from the checkout (never pip-installed), everything under /opt/searxng as user searxng. The unit is installed but NOT
+# started: the owner enables it after the grype scan of both venvs (docs/helper/setup.md) and the R-S1 sign-off.
+PIN="$(tr -d '[:space:]' < "$SXDEPLOY/PIN")"
+case "$PIN" in *[!0-9a-f]*) PIN="" ;; esac
+[ "${#PIN}" -eq 40 ] || { echo "searxng_pin_bad" >&2; exit 1; }
+id searxng >/dev/null 2>&1 || useradd --system --user-group --home-dir /opt/searxng --no-create-home --shell /usr/sbin/nologin searxng
+install -d -o searxng -g searxng -m 0750 "$SX"
+install -d -o root -g searxng -m 0750 "$SXETC"
+[ -d "$SX/src/.git" ] || runuser -u searxng -- git clone --no-checkout https://github.com/searxng/searxng "$SX/src"
+runuser -u searxng -- git -C "$SX/src" fetch origin "$PIN"
+runuser -u searxng -- git -C "$SX/src" checkout --detach "$PIN"
+[ "$(runuser -u searxng -- git -C "$SX/src" rev-parse HEAD)" = "$PIN" ] || { echo "searxng_pin_mismatch" >&2; exit 1; }
+runuser -u searxng -- sh -c 'rm -rf "$1/venv" && python3.13 -m venv "$1/venv"' sh "$SX"
+runuser -u searxng -- "$SX/venv/bin/pip" install --no-cache-dir --only-binary=:all: --require-hashes -r "$SXDEPLOY/requirements.lock"
+runuser -u searxng -- sh -c 'rm -rf "$1"/venv/bin/pip* "$1"/venv/lib/python3.13/site-packages/pip*' sh "$SX"
+install -o root -g searxng -m 0640 "$SXDEPLOY/settings.yml" "$SXETC/settings.yml"
+if [ ! -f "$SXETC/searxng.env" ]; then  # secret generated once; an owner-edited file is never overwritten
+  install -o root -g searxng -m 0640 /dev/null "$SXETC/searxng.env"
+  printf 'SEARXNG_SECRET=%s\n' "$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')" > "$SXETC/searxng.env"
+fi
+SXSEC="$(sed -n 's/^SEARXNG_SECRET=//p' "$SXETC/searxng.env")"
+[ "${#SXSEC}" -ge 32 ] || { echo "searxng_secret_invalid" >&2; exit 1; }
+install -o root -g root -m 0644 /opt/employee/app/deploy/searxng.service /etc/systemd/system/
+systemctl daemon-reload
+systemd-analyze verify /etc/systemd/system/searxng.service
+echo "searxng: installed, not started (enable after the grype scan and the R-S1 sign-off)"
 
 if [ "$SHARED" = true ]; then
   for st in 8 8b 9; do echo "skip:$st shared-host"; done

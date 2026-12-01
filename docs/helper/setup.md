@@ -12,51 +12,52 @@ referenced_plan: "docs/plans/2026-11-23-phase1-plan.md"
 
 ## Contents
 
-- 1. Before you start — L65
-- 2. Secrets (environment only) — L71
-- 3. Process-only flag (CLI dev mode) — L83
-- 4. Required configuration (spec §5.7) — L96
-- 4.1 Runtime settings (TASK-031) — L131
-- 4.2 Reply streaming (STREAM_MODE) — L152
-- 5. Retention settings (spec §10.0) — L155
-- 6. Startup checks you will hit — L162
-  - 6.1 Live-test fixes you may hit (TASK-033 era) — L173
-- 7. Local run (CLI) — L176
-- 8. Native VPS deploy (spec §11.11, §11.18) — L192
-  - 8.1 Accounts (owner checklist, spec §11.18.2) — L196
-  - 8.2 Deploy or upgrade — L218
-  - 8.3 Editing the env file — L233
-  - 8.4 Weekly dependency scan (dev account) — L249
-  - 8.5 Restore a backup (spec §11.18.3) — L261
-  - 8.6 Restore the knowledge directory (spec §11.19.9) — L279
-  - 8.7 Restoring a Hostinger backup (spec §11.19.10) — L295
-- 9. Checks for a new environment — L305
-- 10. Company tools (Phase 2A, MCP) — L311
-  - 10.1 Install the pinned servers — L315
-  - 10.2 Env names (names only) — L329
-  - 10.3 Least privilege per service — L342
-  - 10.4 Google login (one time) — L349
-  - 10.5 Fill tool hashes into policy.toml — L360
-  - 10.6 Department scopes (`mcp/access.toml`, OWN-05) — L371
-  - 10.7 Status and kill switch — L380
-  - 10.8 Rate limits — L385
-- 11. Self-built artifacts (Phase 2B, v0.5.0) — L398
-  - 11.1 Install the worker — L402
-  - 11.2 Env names (names only) — L415
-  - 11.3 Settings — L426
-  - 11.4 Approve and manage artifacts — L437
-  - 11.5 Known limits — L447
-- 12. Code tasks (Phase 3) — L453
-  - 12.1 Pre-enable checklist — L457
-  - 12.2 Env names (names only) — L481
-  - 12.3 Settings and limits — L492
-  - 12.4 Usage: who starts a task, the pull request and merge — L505
-  - 12.5 Turn it off — L518
-  - 12.6 Accepted residuals — L524
-- 13. Round 2-3 tools (Phase 3B) — L537
-  - 13.y Reminders and appointments (TASK-066) — L561
-  - 13.z Loop breaker (TASK-067) — L577
-- 14. Related documents — L612
+- 1. Before you start — L66
+- 2. Secrets (environment only) — L72
+- 3. Process-only flag (CLI dev mode) — L84
+- 4. Required configuration (spec §5.7) — L97
+- 4.1 Runtime settings (TASK-031) — L132
+- 4.2 Reply streaming (STREAM_MODE) — L153
+- 5. Retention settings (spec §10.0) — L156
+- 6. Startup checks you will hit — L163
+  - 6.1 Live-test fixes you may hit (TASK-033 era) — L174
+- 7. Local run (CLI) — L177
+- 8. Native VPS deploy (spec §11.11, §11.18) — L193
+  - 8.1 Accounts (owner checklist, spec §11.18.2) — L197
+  - 8.2 Deploy or upgrade — L219
+  - 8.3 Editing the env file — L234
+  - 8.4 Weekly dependency scan (dev account) — L250
+  - 8.5 Restore a backup (spec §11.18.3) — L262
+  - 8.6 Restore the knowledge directory (spec §11.19.9) — L280
+  - 8.7 Restoring a Hostinger backup (spec §11.19.10) — L296
+- 9. Checks for a new environment — L306
+- 10. Company tools (Phase 2A, MCP) — L312
+  - 10.1 Install the pinned servers — L316
+  - 10.2 Env names (names only) — L330
+  - 10.3 Least privilege per service — L343
+  - 10.4 Google login (one time) — L350
+  - 10.5 Fill tool hashes into policy.toml — L361
+  - 10.6 Department scopes (`mcp/access.toml`, OWN-05) — L372
+  - 10.7 Status and kill switch — L381
+  - 10.8 Rate limits — L386
+  - 10.9 Web search (SearXNG, TASK-074) — L399
+- 11. Self-built artifacts (Phase 2B, v0.5.0) — L411
+  - 11.1 Install the worker — L415
+  - 11.2 Env names (names only) — L428
+  - 11.3 Settings — L439
+  - 11.4 Approve and manage artifacts — L450
+  - 11.5 Known limits — L460
+- 12. Code tasks (Phase 3) — L466
+  - 12.1 Pre-enable checklist — L470
+  - 12.2 Env names (names only) — L494
+  - 12.3 Settings and limits — L505
+  - 12.4 Usage: who starts a task, the pull request and merge — L518
+  - 12.5 Turn it off — L531
+  - 12.6 Accepted residuals — L537
+- 13. Round 2-3 tools (Phase 3B) — L550
+  - 13.y Reminders and appointments (TASK-066) — L574
+  - 13.z Loop breaker (TASK-067) — L590
+- 14. Related documents — L625
 
 > Status (v0.2.0 release candidate): the owner pivoted to SQLite and a native systemd service on the Hostinger VPS (spec §11, `docs/specs/2026-11-23-phase1-spec-s11-sqlite-vps.md`). There is no Docker, Compose or Postgres. Deploy files live in `deploy/`. The Discord layer (one client per persona, System log bot, approvals routing) is built in code. It is not live on the VPS; the service is enabled only at B1-ENABLE.
 
@@ -317,8 +318,8 @@ Phase 2A connects ClickUp, GitHub, Google Workspace (Calendar, Drive, Docs, Shee
 Run from the repo root:
 
 ```sh
-scripts/mcp-install.sh                 # all four services
-scripts/mcp-install.sh github clickup  # or any of: github clickup google hostinger
+scripts/mcp-install.sh                 # all five services
+scripts/mcp-install.sh github clickup  # or any of: github clickup google hostinger search
 ```
 
 - Needs Python 3.11 or newer (set `PYTHON=/path/to/python3.11` to choose one), `curl`, and `npm` for ClickUp and Hostinger.
@@ -361,7 +362,7 @@ scripts/mcp-install.sh github clickup  # or any of: github clickup google hostin
 
 Each `mcp/<svc>/policy.toml` gives every tool a class and a `tool_sha256`. An empty hash keeps the tool blocked.
 
-1. Run `.venv/bin/python -m core.mcp dump <svc>` for one of `github`, `clickup`, `google` or `hostinger`. The server must be installed (10.1) and its names set (10.2). The output has one line per live tool: the server's tool name, the registered name (`mcp_<svc>_<name>`) and the sha256. It prints names and hashes only.
+1. Run `.venv/bin/python -m core.mcp dump <svc>` for one of `github`, `clickup`, `google`, `hostinger` or `search`. The server must be installed (10.1) and its names set (10.2). The output has one line per live tool: the server's tool name, the registered name (`mcp_<svc>_<name>`) and the sha256. It prints names and hashes only.
 2. Review the tool's class in `policy.toml`. Then copy the sha256 into that tool's `tool_sha256`. Do not add new tool entries: a tool missing from the file stays blocked.
 3. Restart the bot. Policies load at startup.
 4. Check the result with `/mcp status`.
@@ -391,9 +392,21 @@ A tool whose schema or description changes after a server update becomes `change
 | `mcp.calls_per_day` | 500 | 10 to 5000 | calls per persona, over the last 24 h |
 
 - Set them in the settings channel, for example `/setting set mcp.calls_per_min 30`.
-- Per server, `rate_per_min` in `mcp/<svc>/server.toml` caps all personas together: GitHub 60, ClickUp 30, Google 60, Hostinger 20.
+- Per server, `rate_per_min` in `mcp/<svc>/server.toml` caps all personas together: GitHub 60, ClickUp 30, Google 60, Hostinger 20, Search 10.
 - Fixed in code, not a setting: 40 calls per agent run. Refused attempts count toward every limit.
 - After a `rate_limited` refusal, further refusals for that persona within the same minute are logged but not audited.
+
+### 10.9 Web search (SearXNG, TASK-074)
+
+The `search` service gives every persona one read tool, `web_search`, answered by a self-hosted SearXNG on `127.0.0.1:18888`. There is no key and no paid API. Page text is read with the existing `analysis_link` tool (needs `tools.link.enabled=on`). Spec: `docs/specs/2026-12-01-search-mcp-spec.md`; Gate 1: `docs/security/2026-12-01-gate1-search-mcp.md`.
+
+1. Sign-off before enabling: queries reach Google, Bing, DuckDuckGo and Brave from the host IP (R-S1). Detected secrets are refused. Company data, names and other PII in a query are not.
+2. Install the MCP venv: `scripts/mcp-install.sh search` (hashed wheels only). Pin the tool: `.venv/bin/python -m core.mcp dump search`, compare the hash with `mcp/search/policy.toml`, restart the bot.
+3. Mac: run SearXNG as in [local-dev.md](local-dev.md#web-search-searxng).
+4. VPS: `deploy/install.sh` step 7b installs `/opt/searxng` (commit from `deploy/searxng/PIN`, checked with `git rev-parse HEAD`), a venv from `deploy/searxng/requirements.lock`, `/etc/searxng/settings.yml` and `/etc/searxng/searxng.env` (`SEARXNG_SECRET`, 0640 root:searxng, generated once; an empty or short secret aborts) and `searxng.service`. The unit is installed, not started. Scan both venvs (`mcp/search/.venv` and `/opt/searxng/venv`) with grype, including the positive control; an unpatched HIGH or CRITICAL blocks enabling. Then `systemctl enable --now searxng`. On Linux the MCP stays `not_configured: sandbox_unavailable` until TASK-075 (Linux sandbox) lands.
+5. Limits: `rate_per_min = 10` in `mcp/search/server.toml` counts all personas together, so one persona can use the minute for everyone. Per persona, `mcp.calls_per_min` applies; 40 calls per run.
+6. Re-pinning SearXNG: new full SHA in `PIN`, regenerate `requirements.lock`, scan, Gate 2.
+7. Wikipedia is not enabled: its engine needs `general.contact_url`, which goes into its User-Agent. Add your own contact in `deploy/searxng/settings.yml` and the engine to `keep_only` if you want it.
 
 ## 11. Self-built artifacts (Phase 2B, v0.5.0)
 

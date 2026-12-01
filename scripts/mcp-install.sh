@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install the pinned MCP servers (TASK-040 MCP-07, G040-13). Usage: scripts/mcp-install.sh [github|clickup|google|hostinger ...]
+# Install the pinned MCP servers (TASK-040 MCP-07, G040-13). Usage: scripts/mcp-install.sh [github|clickup|google|hostinger|search ...]
 # The sha256/integrity committed in mcp/<svc>/server.toml is the anchor: a mismatch aborts, even if a downloaded
 # checksums file agrees. No npx, no uvx, no @latest. Nothing is installed globally.
 set -euo pipefail
@@ -75,22 +75,23 @@ assert top["version"] == pin["version"] and top["integrity"] == pin["integrity"]
   echo "$svc: installed"
 }
 
-install_google() {
-  local dir="$ROOT/mcp/google" ver
-  [ -f "$dir/requirements.lock" ] || die "google: requirements.lock missing"
+install_py() {  # install_py <svc> <pinned package>: own venv, hashed wheels only, both flags for every service (G1T074-08)
+  local svc="$1" pkg="$2" dir="$ROOT/mcp/$1" ver
+  [ -f "$dir/requirements.lock" ] || die "$svc: requirements.lock missing"
   ver="$(toml "$dir/server.toml" pin.version)"
-  grep -Fxq "workspace-mcp==$ver \\" "$dir/requirements.lock" || die "google: lock does not pin workspace-mcp==$ver"
+  grep -Fxq "$pkg==$ver \\" "$dir/requirements.lock" || die "$svc: lock does not pin $pkg==$ver"
   "$PY" -m venv "$dir/.venv"
   "$dir/.venv/bin/pip" install --require-hashes --only-binary=:all: --no-deps -r "$dir/requirements.lock"
-  echo "google: installed"
+  echo "$svc: installed"
 }
 
-[ "$#" -gt 0 ] || set -- github clickup google hostinger
+[ "$#" -gt 0 ] || set -- github clickup google hostinger search
 for svc in "$@"; do
   case "$svc" in
     github) install_github ;;
     clickup) install_node clickup "@hauptsache.net/clickup-mcp" ;;
-    google) install_google ;;
+    google) install_py google workspace-mcp ;;
+    search) install_py search mcp ;;
     hostinger) install_node hostinger "@hostinger/mcp" ;;
     *) die "unknown service: $svc" ;;
   esac

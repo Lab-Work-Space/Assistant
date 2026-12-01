@@ -34,6 +34,7 @@ class SandboxSpec:
     public_web: bool = False            # any public host on 443/80 through a token-guarded proxy; excludes hosts
     proxy_token: str = field(default="", repr=False)  # caller-made secret for public_web; pass to the child via stdin only
     tunnels: int = 16                   # EgressProxy max concurrent CONNECT tunnels
+    local_ports: tuple[int, ...] = ()   # loopback ports a mcp/ owner-config server may reach (TASK-074); never with public_web/artifacts
     rules: str = ""                     # name of a fixed typed rule set in macos.EXTRA ("chromium", "deno"); unknown -> ValueError
 
 

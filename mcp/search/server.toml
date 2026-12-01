@@ -1,0 +1,23 @@
+# Web search MCP (TASK-074): web_search via a self-hosted SearXNG on loopback. No key, no paid API.
+# Own venv: mcp/search/.venv, installed hash-pinned from requirements.lock by scripts/mcp-install.sh search.
+# {svc_data} is resolved by the host to <data_dir>/mcp/search. Port 18888 (not Jupyter's 8888): keep it equal in
+# SEARXNG_URL, [sandbox] local_ports, deploy/searxng/settings.yml and docs.
+name = "search"
+enabled = true
+command = ".venv/bin/python"
+args = ["-I", "-B", "server.py"]
+call_timeout_s = 12
+rate_per_min = 10
+max_concurrency = 2
+
+[pin]
+version = "1.30.0"
+
+[env]
+SEARXNG_URL = "http://127.0.0.1:18888"
+
+# The child reaches only SearXNG on loopback: no hosts, no proxy (G1T074-05).
+[sandbox]
+hosts = []
+write = ["{svc_data}"]
+local_ports = [18888]

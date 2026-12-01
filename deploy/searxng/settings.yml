@@ -1,0 +1,41 @@
+# SearXNG settings for the web search MCP (TASK-074; spec 2026-12-01-search-mcp-spec section 5, Gate 1 G1T074-07).
+# Wikipedia is left out: its engine refuses to start without general.contact_url, and that value goes into its User-Agent (owner choice, add later).
+# Loopback only. Port 18888 must equal mcp/search/server.toml SEARXNG_URL and local_ports.
+# The secret is NOT here: SearXNG reads SEARXNG_SECRET from the environment, and without it the default
+# "ultrasecretkey" makes webapp.py exit (fail closed). deploy/searxng.service and docs/helper/local-dev.md check >= 32 chars first.
+use_default_settings:
+  engines:
+    keep_only: [google, bing, duckduckgo, brave, "bing news", "duckduckgo news"]
+
+general:
+  debug: false            # the Werkzeug debugger must never be reachable (DNS rebinding)
+  enable_metrics: false
+  open_metrics: ""
+  instance_name: "search"
+
+search:
+  safe_search: 1
+  autocomplete: ""        # no extra lookups to engines
+  favicon_resolver: ""    # favicon proxy off
+  formats: [json]
+
+server:
+  bind_address: "127.0.0.1"
+  port: 18888
+  limiter: false          # needs Valkey; loopback only, the gateway rate-limits
+  public_instance: false
+  image_proxy: false
+  method: "GET"
+
+outgoing:
+  request_timeout: 3.0
+  max_request_timeout: 5.0
+  pool_maxsize: 4
+
+engines:                  # keep_only keeps these; make sure none ships disabled
+  - {name: google, disabled: false}
+  - {name: bing, disabled: false}
+  - {name: duckduckgo, disabled: false}
+  - {name: brave, disabled: false}
+  - {name: bing news, disabled: false}
+  - {name: duckduckgo news, disabled: false}

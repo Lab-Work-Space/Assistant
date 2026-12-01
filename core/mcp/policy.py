@@ -313,7 +313,8 @@ def parse_access(data: dict) -> Access:
     for svc, s in (data.get("services") or {}).items():
         _keys(s, ("depts",), f"services.{svc}")
         depts = _strlist(s.get("depts", []), svc)
-        if not _SVC.fullmatch(svc) or not all(_DEPT.fullmatch(d) for d in depts):
+        star = list(depts) == ["*"]  # read-only services for every persona; the gateway re-checks read at call time (G1T074-01)
+        if not _SVC.fullmatch(svc) or not (star or all(_DEPT.fullmatch(d) for d in depts)):
             raise PolicyError("access_bad_dept", svc)
         services[svc] = ServiceAccess(tuple(depts))
     scopes = {}

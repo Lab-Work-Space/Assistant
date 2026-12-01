@@ -11,7 +11,7 @@ from core.mcp.host import load_server
 from core.mcp.policy import CLASSES, PolicyError, classify, effective_args, load_access, load_policy
 
 MCP = Path(__file__).resolve().parents[1] / "mcp"
-SVCS = ("github", "clickup", "google", "hostinger")
+SVCS = ("github", "clickup", "google", "hostinger", "search")
 SEV = {c: i for i, c in enumerate(CLASSES)}
 POL = {s: load_policy(MCP / s / "policy.toml") for s in SVCS}
 
@@ -45,6 +45,7 @@ def test_access_loads_with_secure_defaults():
     a = load_access(MCP / "access.toml")
     assert set(a.services) == set(SVCS) and a.github_default_owner == "Lab-Work-Space"  # owner 2026-11-29
     assert a.services["github"].depts == ("DEV", "PRD", "IT", "DAT") and a.services["hostinger"].depts == ("IT",)
+    assert a.services["search"].depts == ("*",)  # TASK-074: every persona, read-only service
     granted = {(d, k) for d, sc in a.scopes.items() for k, v in sc.items() if v}
     assert granted == {("DEV", "github_repos")} and tuple(a.scopes["DEV"]["github_repos"]) == ("ai-sandbox",)  # only the owner's grant
     assert "HQ" not in a.services["clickup"].depts
@@ -135,4 +136,71 @@ def test_owner_answers_and_google_blocks():
                                        ("google", ("*.googleapis.com",)), ("hostinger", ("developers.hostinger.com",))])
 def test_task050_sandbox_tables(svc, hosts):
     """B4: every 2A server ships an owner-written egress allowlist and one write dir (G050-17)."""
-    assert load_server(MCP / svc / "server.toml").sandbox == {"hosts": hosts, "write": ("{svc_data}",)}
+    assert load_server(MCP / svc / "server.toml").sandbox == {"hosts": hosts, "write": ("{svc_data}",), "local_ports": ()}
+
+
+def test_search_config_policy_and_port_consistency():
+    """TASK-074: every tool read and pinned to the live schema; one loopback port, no hosts, no secret, same port everywhere."""
+    srv = load_server(MCP / "search" / "server.toml")
+    assert srv.sandbox["hosts"] == () and srv.secrets == {} and srv.call_timeout_s == 12 and srv.rate_per_min == 10 and srv.max_concurrency == 2
+    url = srv.literals["SEARXNG_URL"]
+    port = int(re.fullmatch(r"http://127\.0\.0\.1:(\d{2,5})", url).group(1))
+    assert srv.sandbox["local_ports"] == (port,) and port == 18888  # not Jupyter's 8888
+    assert f"port: {port}" in (MCP.parent / "deploy" / "searxng" / "settings.yml").read_text()
+    pol = POL["search"]
+    assert set(pol.tools) == {"web_search"}
+    t = pol.tools["web_search"]
+    assert t.cls == "read" and not t.rules and not t.dispatch and re.fullmatch(r"[0-9a-f]{64}", t.tool_sha256)
+    assert srv.args == ("-I", "-B", "server.py") and srv.command == ".venv/bin/python"
+
+
+async def test_search_policy_pin_matches_the_live_tool():
+    """Drift guard: the committed tool_sha256 equals the hash of the tool the committed server.py offers (re-run
+    `python -m core.mcp dump search` and update policy.toml after any change to its name, description or schema)."""
+    import socket
+    from core.mcp.policy import tool_sha256
+    from tests.test_mcp_search_server import child
+    sk = socket.socket()
+    sk.bind(("127.0.0.1", 0))
+    port = sk.getsockname()[1]
+    sk.close()  # a closed port: only list_tools matters, nothing may reach a real SearXNG
+    tools, _ = await child(f"http://127.0.0.1:{port}", {"query": "ab"})
+    t = tools[0]
+    live = tool_sha256({"name": t.name, "description": t.description or "", "inputSchema": t.inputSchema})
+    assert live == POL["search"].tools["web_search"].tool_sha256
+
+
+def test_access_star_only_alone():
+    from core.mcp.policy import parse_access
+    assert parse_access({"services": {"search": {"depts": ["*"]}}}).services["search"].depts == ("*",)
+    for bad in (["*", "IT"], ["IT", "*"], ["**"], ["x"], ["*", "*"]):
+        with pytest.raises(PolicyError):
+            parse_access({"services": {"search": {"depts": bad}}})
+
+
+def test_search_reserved_name():
+    from core.artifacts.checks import RESERVED
+    assert "search" in RESERVED
+
+
+def test_install_script_has_search():
+    t = (MCP.parent / "scripts" / "mcp-install.sh").read_text()
+    assert "search) install_py search mcp" in t and "install_py()" in t and "install_google" not in t
+    req = (MCP / "search" / "requirements.lock").read_text()
+    assert "mcp==1.30.0 \\" in req and "--hash=sha256:" in req
+    main = (MCP.parent / "constraints" / "requirements.lock").read_text()
+    for blk in re.findall(r"^([a-z0-9.\-]+==\S+) \\\n((?:    --hash=\S+(?: \\)?\n?)+)", req, re.M):
+        assert blk[0] + " \\\n" + blk[1] in main  # same version and hashes as the bot venv
+
+
+def test_searxng_settings_hardening_g1t074_07():
+    """Every hardening value is set explicitly in the committed settings file; no secret and no env: literal in it."""
+    txt = (MCP.parent / "deploy" / "searxng" / "settings.yml").read_text()
+    body = "\n".join(ln for ln in txt.splitlines() if not ln.lstrip().startswith("#"))
+    for want in ('debug: false', 'image_proxy: false', 'favicon_resolver: ""', 'bind_address: "127.0.0.1"', "public_instance: false",
+                 "limiter: false", "enable_metrics: false", "formats: [json]", "safe_search: 1", "request_timeout: 3.0",
+                 "max_request_timeout: 5.0", "pool_maxsize: 4", 'autocomplete: ""'):
+        assert want in body, want
+    assert 'keep_only: [google, bing, duckduckgo, brave, "bing news", "duckduckgo news"]' in body
+    assert "secret_key" not in body and "env:" not in body  # SEARXNG_SECRET comes from the environment; missing = SearXNG exits
+    assert "0.0.0.0" not in body and "::" not in body

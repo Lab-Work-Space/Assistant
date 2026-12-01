@@ -1,0 +1,8 @@
+# search policy, TASK-074. One read tool. tool_sha256 comes from `.venv/bin/python -m core.mcp dump search`; re-run it after any
+# change to the tool name, description or schema in server.py (a mismatch blocks the tool, fail closed).
+service = "search"
+server_version = "1.30.0"
+
+[tools.web_search]
+class = "read"
+tool_sha256 = "5caaff332e31b7dc804773d68d809a43ad7595b18e491187c1aa258e93d43815"
