@@ -480,3 +480,29 @@ async def test_every_huddle_log_line_is_marker_free(db, monkeypatch):
     names = {n for n, _ in e.ctx.log.recs}
     assert {"huddle.roster_truncated", "huddle.pause_closed", "huddle.ended", "brainstorm.restart_swept"} <= names
     assert MARK not in repr(e.ctx.log.recs) and MARK not in repr(app.log.rows) and app.log.events("command.denied")
+
+
+async def test_repeat_trip_closes_with_summary_instead_of_pausing(db, monkeypatch):  # owner report: a huddle paused on repeat with no summary
+    monkeypatch.setattr(B, "PAUSE_CLOSE_S", 30)  # would hang the test if the loop still waited for the pause
+    e = hw(db)
+    await mapped(e)
+
+    class RepeatLG(LG):
+        rule, cleared = None, []
+        def blocked(self, s): return self.global_rule is not None or self.rule is not None
+        def scope_rule(self, s): return self.rule
+        def clear(self, s, by): self.rule = None; self.cleared.append(by)
+    e.ctx.loopguard = lg = RepeatLG()
+    orig = e.engine.run
+
+    async def run(req):
+        res = await orig(req)
+        if req.trigger == "brainstorm_turn":
+            lg.rule = "repeat"
+        return res
+    e.engine.run = run
+    r = await e.orch.start_huddle(guild_id=GUILD, code="HR", topic="t", extras=["mali"], kind="human", by_id="1")
+    await asyncio.wait_for(e.orch.wait_idle(), 3)
+    b = await row_of(e, r)
+    assert (b["status"], b["close_reason"], len(summaries(e))) == ("closed", "turn_limit", 1)
+    assert lg.cleared == ["brainstorm_closed"] and any(n == "huddle.repeat_closed" for n, _ in e.ctx.log.recs)

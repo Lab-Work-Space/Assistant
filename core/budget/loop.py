@@ -50,6 +50,19 @@ class LoopGuard:
         s = self._scopes.get(scope)
         return self.global_rule is not None or (s is not None and s.rule is not None)
 
+    def scope_rule(self, scope: int) -> str | None:
+        s = self._scopes.get(scope)
+        return s.rule if s is not None else None
+
+    def clear(self, scope: int, by: str) -> None:
+        """Lift one scope's pause without a human (a brainstorm closing on repeat). The global pause stays."""
+        s = self._scopes.get(scope)
+        if s is not None and s.rule is not None:
+            s.texts.clear()
+            s.streak, s.rule = 0, None
+            self._log("loop.resumed", "WARNING", scope=scope, by=by)
+            self._notify_change()
+
     async def wait(self, scope: int) -> None:
         while self.blocked(scope):  # G067-02: scope OR global; human() and resume() wake it
             await self._wake.wait()

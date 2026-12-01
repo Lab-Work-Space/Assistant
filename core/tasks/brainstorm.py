@@ -140,6 +140,13 @@ class Orchestrator:
         try:
             while True:  # ends only on owner_ended, cancel, 2 consecutive errors, restart or pause-close (TASK-067/068)
                 timed_out = False
+                # a repeat trip in a brainstorm means it goes in circles: close it with the owner's summary instead of
+                # pausing for an hour (no summary is written during a global pause, below)
+                if (lg is not None and getattr(lg, "global_rule", None) is None
+                        and getattr(lg, "scope_rule", lambda s: None)(thread_id) == "repeat"):
+                    if await self.repo.begin_summary(row_id, "turn_limit") is not None:
+                        self._log("huddle.repeat_closed", id=str(row_id))
+                    lg.clear(thread_id, "brainstorm_closed")
                 if lg is not None:
                     try:
                         await asyncio.wait_for(lg.wait(thread_id), PAUSE_CLOSE_S)
