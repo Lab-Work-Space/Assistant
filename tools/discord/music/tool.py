@@ -31,8 +31,8 @@ _UNSAFE = ("Cc", "Cf", "Cs", "Co", "Cn")
 
 SPEC = {
     "name": 'discord_music',
-    "description": "Voice channel of the requester: join (then members can talk to personas by voice) or leave; play audio (queues while playing; source: query = YouTube search, link, attachment, music file), skip, stop, queue, volume 0-150, list_files.",
-    "parameters": {'type': 'object', 'additionalProperties': False, 'required': ['action'], 'properties': {'action': {'type': 'string', 'enum': ['join', 'leave', 'play', 'skip', 'stop', 'queue', 'volume', 'list_files']}, 'level': {'type': 'integer', 'minimum': 0, 'maximum': 150}, 'query': {'type': 'string', 'minLength': 1, 'maxLength': 200}, 'url': {'type': 'string', 'minLength': 8, 'maxLength': 2048}, 'attachment': {'type': 'string', 'pattern': '^a([1-9]|1[0-9]|20)$'}, 'file': {'type': 'string', 'minLength': 1, 'maxLength': 256}}},
+    "description": "Voice: join the requester's channel, or the channel named in `channel` when told which room; leave; play audio (queues while playing; source: query = YouTube search, link, attachment, music file), skip, stop, queue, volume 0-150, list_files.",
+    "parameters": {'type': 'object', 'additionalProperties': False, 'required': ['action'], 'properties': {'action': {'type': 'string', 'enum': ['join', 'leave', 'play', 'skip', 'stop', 'queue', 'volume', 'list_files']}, 'level': {'type': 'integer', 'minimum': 0, 'maximum': 150}, 'query': {'type': 'string', 'minLength': 1, 'maxLength': 200}, 'url': {'type': 'string', 'minLength': 8, 'maxLength': 2048}, 'attachment': {'type': 'string', 'pattern': '^a([1-9]|1[0-9]|20)$'}, 'file': {'type': 'string', 'minLength': 1, 'maxLength': 256}, 'channel': {'type': 'string', 'minLength': 1, 'maxLength': 100}}},
     "class": 'read',
     "timeout_s": 30,
     "setting": 'tools.music.enabled',
@@ -218,6 +218,36 @@ async def _gate(env, music_needs_join: bool):
     return mgr, s, member
 
 
+async def _join_named(env, name: str):
+    """Join the voice channel the human named (id or name). Only on a human's own message; allowlist and consent flow
+    are the normal join path. The human does not need to be in voice."""
+    mgr, t = getattr(env.app, "voice_manager", None), env.tctx
+    if mgr is None:
+        raise ToolErr("voice_disabled")
+    if not mgr.opus_ok:
+        raise ToolErr("opus_not_loaded")
+    if t.trigger != "human_message" or not t.human_user_id:
+        raise ToolErr("needs_human")
+    guild = mgr.app.intake.get_guild(t.guild_id) if mgr.app is not None and t.guild_id else None
+    member = guild.get_member(t.human_user_id) if guild is not None else None
+    if member is None:
+        raise ToolErr("not_in_voice")
+    key = str(name).strip().casefold()
+    chans = [c for c in getattr(guild, "voice_channels", []) if str(c.id) == key or key in c.name.casefold()]
+    if len(chans) != 1:
+        raise ToolErr("channel_not_found" if not chans else "channel_ambiguous")
+    vch = chans[0]
+    if mgr.session is not None:
+        if mgr.session.voice_channel.id == vch.id:
+            return mgr, mgr.session
+        raise ToolErr("voice_busy")
+    err = await mgr.join(member, origin="tool", channel=vch)
+    if err:
+        raise ToolErr(err if err in ("voice_busy", "opus_not_loaded", "channel_not_allowed", "target_not_allowed") else "not_in_voice")
+    mgr.music.joined = False
+    return mgr, mgr.session
+
+
 async def _play(args, env) -> ToolResult:
     srcs = [k for k in ("query", "url", "attachment", "file") if args.get(k) is not None]
     if len(srcs) != 1:
@@ -276,6 +306,10 @@ async def run(args: dict, env) -> ToolResult:
             return await _play(args, env)
         if action == "list_files":
             r = ToolResult(ok=True, content=wrap_untrusted(_list_files(), "file_text"))
+        elif action == "join" and args.get("channel"):  # "Praw, go to War Room": a named, allowlisted voice channel
+            mgr, s = await _join_named(env, args["channel"])
+            r = ToolResult(ok=True, content="joined; after the notice members can talk to personas by voice (start with a name)"
+                           if getattr(s, "talk", False) else "joined; voice listening is off, replies are text and speech only")
         elif action == "join":  # talk mode starts on join (notice, delay, opt-out) when live capture is allowed
             mgr, s, _ = await _gate(env, True)
             mgr.music.joined = False  # joined to talk, not for music: no music idle-leave

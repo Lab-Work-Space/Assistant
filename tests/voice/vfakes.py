@@ -133,7 +133,7 @@ def make_world(tmp_path, db, **env):
     from core.config import Config
     from core.voice.session import VoiceManager
     from tests.test_discord_layer import denv
-    cfg = Config.load(denv(tmp_path, VOICE_ENABLED="true", VOICE_LIVE_CAPTURE="true", STT_PROVIDER="gemini", GEMINI_PAID_TIER_CONFIRMED="true",
+    cfg = Config.load(denv(tmp_path, VOICE_ENABLED="true", VOICE_LIVE_CAPTURE="true", VOICE_FOUNDER_FOLLOW="true", STT_PROVIDER="gemini", GEMINI_PAID_TIER_CONFIRMED="true",
                            STT_MODEL="google/gemini-3.8-flash", **env))
     (tmp_path / "k" / "meetings").mkdir(parents=True, exist_ok=True)
     log, clock, budget, engine = FakeLog(), Clock(), FakeBudget(), FakeEngine()

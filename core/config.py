@@ -42,7 +42,7 @@ _SPEC: dict[str, tuple[type, object]] = {
     "JOB_MAX_CONCURRENCY": (int, 2), "JOB_DEFAULT_TIMEOUT_S": (int, 300), "JOB_OUTPUT_CAP_BYTES": (int, 1048576),
     "JOB_POLL_INTERVAL_S": (float, 2), "JOB_MEMORY_LIMIT_MB": (int, 1024), "JOBS_ENABLE_SELFTEST": (bool, False),
     "VOICE_TMP_DIR": (str, "/tmp/employee-voice"), "VOICE_NOTICE_DELAY_S": (int, 10), "VOICE_CHUNK_S": (int, 30),
-    "VOICE_ENABLED": (bool, False), "GEMINI_PAID_TIER_CONFIRMED": (bool, False), "VOICE_LIVE_CAPTURE": (bool, False), "VOICE_DEBUG_TRANSCRIPT_USER": (int, 0), "VOICE_SILENCE_FLUSH_MS": (int, 1500),
+    "VOICE_ENABLED": (bool, False), "GEMINI_PAID_TIER_CONFIRMED": (bool, False), "VOICE_LIVE_CAPTURE": (bool, False), "VOICE_DEBUG_TRANSCRIPT_USER": (int, 0), "VOICE_FOUNDER_FOLLOW": (bool, False), "VOICE_SILENCE_FLUSH_MS": (int, 1500),
     "VOICE_MIN_SEGMENT_MS": (int, 500), "VOICE_MAX_PENDING_CHUNKS": (int, 6),
     "VOICE_MAX_SESSION_MIN": (int, 120), "FOUNDER_ROLE_NAME": (str, "Founder"), "VOICE_PERSONA_IDLE_MIN": (int, 10), "VOICE_MAX_PERSONA_LINKS": (int, 4), "TTS_MAX_CHARS": (int, 1000), "APPROVAL_TTL_H": (int, 24),
     "DM_MAX_PER_HOUR_PER_AGENT": (int, 20), "PULL_MAX_PER_TARGET": (int, 3),

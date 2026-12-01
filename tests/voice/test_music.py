@@ -731,3 +731,19 @@ async def test_join_and_leave_actions(mw, tmp_path):  # owner 2026-12-01: "à¸žà¸
     assert (await tool.run({"action": "leave"}, e)).content == "left the voice channel" and mw.mgr.session is None
     with pytest.raises(ToolErr, match="not_in_voice"):
         await tool.run({"action": "leave"}, e)
+
+
+async def test_join_a_named_room_without_being_in_voice(mw, tmp_path):  # owner 2026-12-01: "Praw, go to War Room"
+    e, _ = envo(mw, tmp_path)
+    mw.vch.name = "War Room"
+    mw.guild.voice_channels = [mw.vch]
+    mw.mem[U1].voice.channel = None                                    # the requester is only in text chat
+    with pytest.raises(ToolErr, match="channel_not_found"):
+        await tool.run({"action": "join", "channel": "Lobby"}, e)
+    r = await tool.run({"action": "join", "channel": "war room"}, e)
+    assert r.ok and mw.mgr.session is not None and mw.mgr.session.voice_channel is mw.vch and mw.mgr.session.origin == "tool"
+    assert (await tool.run({"action": "join", "channel": "War"}, e)).ok   # already there: no error
+    e.tctx = __import__("types").SimpleNamespace(**{**vars(e.tctx), "trigger": "task_assigned"})
+    await mw.mgr.stop("command", leave=True)
+    with pytest.raises(ToolErr, match="needs_human"):
+        await tool.run({"action": "join", "channel": "War Room"}, e)

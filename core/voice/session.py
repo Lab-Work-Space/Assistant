@@ -385,8 +385,8 @@ class VoiceManager:
             return "target_not_allowed"
         return None
 
-    async def join(self, member, notes: bool = False, origin: str = "command") -> str | None:
-        vch = self._vchan(member)
+    async def join(self, member, notes: bool = False, origin: str = "command", channel=None) -> str | None:
+        vch = channel if channel is not None else self._vchan(member)  # channel: a room the member named
         if vch is None:
             return "not_in_voice"
         if (e := self._check_channel(vch)):
@@ -596,6 +596,8 @@ class VoiceManager:
         match that is neither managed nor @everyone, else follow is off and one admin line is posted per state change."""
         name = self.ctx.config.founder_role_name
         name = name if name.strip() else ""  # blank = follow off (an empty env value is the default, so off needs a blank)
+        if not getattr(self.ctx.config, "voice_founder_follow", False):
+            name = ""  # owner 2026-12-01: Praw waits to be called or told which room (VOICE_FOUNDER_FOLLOW=false)
         hits = [r for r in guild.roles if r.name == name] if name else []
         ok = len(hits) == 1 and not hits[0].managed and hits[0].id != guild.id
         self.founder_role_id = hits[0].id if ok else None

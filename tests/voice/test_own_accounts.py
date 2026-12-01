@@ -533,3 +533,13 @@ def test_config_bounds(tmp_path, name, val, ok):
 def test_config_defaults(tmp_path):
     c = Config.load(denv(tmp_path))
     assert (c.founder_role_name, c.voice_persona_idle_min, c.voice_max_persona_links) == ("Founder", 10, 4)
+
+
+def test_founder_follow_is_off_by_default(tmp_path):  # owner 2026-12-01: Praw waits to be called or told which room
+    from core.voice.session import VoiceManager
+    c = Config.load(denv(tmp_path))
+    assert c.voice_founder_follow is False
+    mgr = VoiceManager(NS(config=c, log=NS(write_log=lambda *a, **k: None)))
+    role = NS(id=5, name="Founder", managed=False)
+    mgr.resolve_founder(NS(id=1, roles=[role]))
+    assert mgr.founder_role_id is None
