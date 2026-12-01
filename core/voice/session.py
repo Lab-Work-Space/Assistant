@@ -18,7 +18,7 @@ from core.config import PROJECT_ROOT
 from core.discord import strings
 from core.discord.embeds import build_embed, mask_embed
 from core.interfaces import AgentRequest, ProviderError, Usage
-from core.voice import notice
+from core.voice import notice, pycord_patch
 from core.voice.music import MusicPlayer
 from core.voice.sink import ConsentSink
 from core.voice.stt import BYTES_PER_S, make_stt, seconds_of
@@ -179,6 +179,7 @@ class VoiceSession:
                 self.mgr.request_stop("backlog")
             return False
         self.pending.append(ch)
+        self.chunks_sent = getattr(self, "chunks_sent", 0) + 1
         self._idle.clear()
         self._wake.set()
         return True
@@ -188,12 +189,24 @@ class VoiceSession:
             return
         for ch in self.collect():
             self.enqueue(ch)
+        self._rx_log()
         el = self.clock() - self.start_ts
         if el >= self.mgr.ctx.config.voice_max_session_min * 60:
             self.mgr.request_stop("max_length")
         # measured from the notes start (notes_after), so notes started on a long silent talk capture do not trip at once
         elif self.recording and not self.last_ts and self.clock() - (self.notes_after or self.start_ts) >= GUARD_S and any(m.id in self.allowed for m in self.present()):
             await self.mgr.receive_failed()  # runtime DAVE guard (12.12.11)
+
+    def _rx_log(self) -> None:
+        """Every 15 s while capturing: where received audio goes (counts only), so a silent pipeline shows its drop point."""
+        now = self.clock()
+        if now - getattr(self, "_rx_at", 0.0) < 15:
+            return
+        self._rx_at = now
+        snap = dict(pycord_patch.STATS)
+        if snap != getattr(self, "_rx_last", None):
+            self._rx_last = snap
+            self.mgr.log("voice.rx_stats", session=self.id, chunks=getattr(self, "chunks_sent", 0), **snap)
 
     async def flusher(self) -> None:
         while True:

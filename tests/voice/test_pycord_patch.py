@@ -64,3 +64,19 @@ def test_bad_packet_through_real_libopus_becomes_silence_not_a_dead_router():
 def test_other_pycord_version_is_not_patched(monkeypatch):
     monkeypatch.setattr(discord, "__version__", "2.9.0")
     assert P.apply() is False
+
+
+def test_receive_counters_name_the_drop_point():
+    P.STATS.clear()
+    P.decrypt_rtp(me(Dave(), umap={}), Pkt())
+    P.decrypt_rtp(me(Dave()), Pkt())
+    P.decrypt_rtp(me(None, proto=0), Pkt())
+    assert P.STATS == {"rx_unmapped": 1, "rx_dave_ok": 1, "rx_plain": 1}
+    import threading
+    from core.voice.sink import ConsentSink
+    ss = NS(lock=threading.Lock(), allowed={1}, guild=NS(get_member=lambda i: NS(id=i)), buffers={}, first_ts={}, last_ts={}, clock=lambda: 1.0)
+    sink = ConsentSink(ss)
+    sink.write(NS(pcm=bytes(3840)), None)
+    sink.write(NS(pcm=bytes(3840)), NS(id=2))
+    sink.write(NS(pcm=bytes(3840)), NS(id=1))
+    assert (P.STATS["sink_no_uid"], P.STATS["sink_not_allowed"], P.STATS["sink_buffered"]) == (1, 1, 1)

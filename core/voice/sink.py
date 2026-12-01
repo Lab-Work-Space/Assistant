@@ -1,5 +1,6 @@
 import threading  # noqa: F401  (session.lock is a threading.Lock)
 import discord
+from core.voice.pycord_patch import _n
 from core.voice.pcm import to_stt_pcm
 
 DEFAULT_USER_CAP = 30 * 32000 * 2  # VOICE_CHUNK_S default x 16 kHz mono s16le x 2 (S1212-07)
@@ -26,11 +27,14 @@ class ConsentSink(discord.sinks.Sink):
     def write(self, data, user):  # runs on py-cord's packet-router thread
         uid = getattr(user, "id", None)
         if uid is None or not data.pcm:
+            _n("sink_no_uid" if uid is None else "sink_no_pcm")
             return  # unknown speaker: dropped (10.12.4)
         s = self.session
         with s.lock:
             if uid not in s.allowed or s.guild.get_member(uid) is None:
+                _n("sink_not_allowed")
                 return  # opted-out / not-noticed / non-member audio is never copied
+            _n("sink_buffered")
             pcm = to_stt_pcm(data.pcm)
             buf = s.buffers.setdefault(uid, bytearray())
             total_cap = getattr(s, "total_cap", None)

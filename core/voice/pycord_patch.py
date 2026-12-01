@@ -12,8 +12,13 @@ import logging
 import discord
 
 _log = logging.getLogger(__name__)
+STATS: dict[str, int] = {}  # receive counters (counts only), logged by the session as voice.rx_stats
 SILENCE_PCM = bytes(3840)  # 20 ms of 48 kHz stereo s16le
 VERSION = "2.8.1"
+
+
+def _n(key: str) -> None:
+    STATS[key] = STATS.get(key, 0) + 1
 
 
 def decrypt_rtp(self, packet):
@@ -23,14 +28,19 @@ def decrypt_rtp(self, packet):
     state = self.client._connection
     dave = state.dave_session
     if dave is None or not getattr(state, "dave_protocol_version", 0):
+        _n("rx_plain")
         return payload
     uid = state.ssrc_user_map.get(packet.ssrc)
     if not dave.ready or uid is None:
+        _n("rx_unready" if not dave.ready else "rx_unmapped")
         return OPUS_SILENCE  # E2EE frame we cannot open yet: never hand ciphertext to the Opus decoder
     try:
         import davey
-        return dave.decrypt(uid, davey.MediaType.audio, payload)
+        out = dave.decrypt(uid, davey.MediaType.audio, payload)
+        _n("rx_dave_ok")
+        return out
     except Exception:
+        _n("rx_dave_fail")
         return OPUS_SILENCE
 
 
@@ -39,7 +49,7 @@ def _safe_decode(orig):
         try:
             return orig(self, packet)
         except discord.opus.OpusError:
-            _log.debug("dropped an undecodable voice packet")
+            _n("rx_opus_error")
             return packet, SILENCE_PCM
     _decode_packet.__wrapped__ = orig
     return _decode_packet
