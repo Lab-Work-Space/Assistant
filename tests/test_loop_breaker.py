@@ -471,3 +471,15 @@ async def test_worker_job_started_during_pause_is_cancelled_once_with_one_notice
     await lg.resume("discord:1")
     await lg.poll_jobs()
     assert ctx.jobs.cancelled == ["j1", "j2", "j3"]
+
+
+async def test_voice_turn_uses_cheap_model_short_note_and_token_cap():  # owner 2026-12-01: voice replies were 8-14 s
+    from core.agents import engine as E
+    eng, ctx, ad, log = make([[T("ok"), U()], [T("ok"), U()]])
+    await eng.run(req(Sink(), voice=True))
+    await eng.run(req(Sink()))
+    v, t = ad.calls[0], ad.calls[1]
+    p = ctx.personas.get(req(Sink()).agent_id)
+    assert v["model"].endswith(p.cheap_model.split("/", 1)[-1]) and v["max_output_tokens"] == E.VOICE_MAX_TOKENS
+    assert "## Voice" in v["system"] and "## Voice" not in t["system"]
+    assert t["model"].endswith(p.model.split("/", 1)[-1])

@@ -33,6 +33,11 @@ def untainted(name: str, args: dict | None = None) -> bool:
 
 
 _ERR = {"timeout": "provider_timeout", "unavailable": "provider_unavailable"}
+# owner 2026-12-01: voice replies were 8-14 s; spoken turns use the persona's cheap model and short answers
+VOICE_MAX_TOKENS = 400
+VOICE_NOTE = ("\n\n## Voice\nYou are speaking aloud in a voice channel. Answer in one or two short spoken sentences, "
+              "in the language you were addressed in. No lists, headings, markdown, links or emoji. If the full answer is "
+              "long, give the key point and offer to send details in chat.")
 
 
 class _CountingSink:
@@ -83,7 +88,7 @@ class Engine:
     async def _run(self, req, persona, sink, run_id) -> AgentResult:
         c = self.ctx.config
         res = AgentResult(True, "", [], Usage(), [], run_id)
-        model = persona.model
+        model = persona.cheap_model if req.voice and persona.cheap_model else persona.model  # voice: speed over depth
         lg = self.ctx.loopguard
         agent_turn = req.trigger in AGENT_TRIGGERS or req.voice
         if lg is None and agent_turn and not self._warned_lg:
@@ -103,6 +108,8 @@ class Engine:
                 self._log("growth.overlay_failed", "ERROR", agent=persona.id, run=run_id, error=type(e).__name__)
         try:
             system = build_system(persona, self.ctx.personas.all(), c, req, overlay=overlay)
+            if req.voice:
+                system += VOICE_NOTE
         except PromptError as e:
             self._log("agent.run_failed", "ERROR", agent=persona.id, run=run_id, error=e.code)
             await sink.fail(strings.INTERNAL_ERROR)
@@ -205,7 +212,7 @@ class Engine:
         c = self.ctx.config
         text, calls, got_usage, out_chars = "", [], False, 0
         stream = adapter.stream(model=mid, system=system, messages=msgs, tools=allowed,
-                                max_output_tokens=req.max_output_tokens or c.agent_max_output_tokens,
+                                max_output_tokens=req.max_output_tokens or (VOICE_MAX_TOKENS if req.voice else c.agent_max_output_tokens),
                                 effort=persona.effort, timeout_s=c.provider_idle_timeout_s)
         try:
             it = stream.__aiter__()
