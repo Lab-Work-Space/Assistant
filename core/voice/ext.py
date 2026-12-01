@@ -10,7 +10,7 @@ from core.discord import strings
 from core.interfaces import Actor
 from core.tools_builtin import net
 from core.tools_builtin.service import ToolErr
-from core.voice import notice
+from core.voice import notice, pycord_patch
 from core.voice.session import VoiceManager
 from core.voice.tts import Speaker
 
@@ -258,6 +258,7 @@ def setup_discord(app) -> None:
     mgr = app.ctx.voice_manager
     mgr.app = app
     mgr.opus_ok = load_opus()
+    pycord_patch.apply()  # receive fixes for py-cord 2.8.1 (DAVE order, one bad packet)
     register(app, mgr)
     app.router.register("rec", make_button_handler(app, mgr))
     app.listen("on_voice_state_update", mgr.on_voice_state, probe=_probe(mgr))

@@ -1,0 +1,58 @@
+"""Receive-side fixes for py-cord 2.8.1 (pinned in pyproject.toml). Applied only to that exact version.
+
+Seen live 2026-12-01: capture died on the first voice packets (OpusError in the packet router).
+1. `PacketDecryptor.decrypt_rtp` removes the DAVE layer before stripping the RTP header extension, but DAVE
+   encrypts only the Opus frame; it also never sets the payload when DAVE is off or the speaker's SSRC is not
+   mapped yet. The fix strips the extension first, then DAVE-decrypts the Opus frame or yields silence.
+2. One undecodable packet raises OpusError in `PacketDecoder._decode_packet`, which ends the router thread and
+   disables capture. The fix turns that packet into 20 ms of silence.
+"""
+import logging
+
+import discord
+
+_log = logging.getLogger(__name__)
+SILENCE_PCM = bytes(3840)  # 20 ms of 48 kHz stereo s16le
+VERSION = "2.8.1"
+
+
+def decrypt_rtp(self, packet):
+    from discord.voice.packets.core import OPUS_SILENCE
+    raw = self._decryptor_rtp(packet)  # transport (AEAD) decryption
+    payload = raw[packet.update_extended_header(raw):] if packet.extended else raw
+    state = self.client._connection
+    dave = state.dave_session
+    if dave is None or not getattr(state, "dave_protocol_version", 0):
+        return payload
+    uid = state.ssrc_user_map.get(packet.ssrc)
+    if not dave.ready or uid is None:
+        return OPUS_SILENCE  # E2EE frame we cannot open yet: never hand ciphertext to the Opus decoder
+    try:
+        import davey
+        return dave.decrypt(uid, davey.MediaType.audio, payload)
+    except Exception:
+        return OPUS_SILENCE
+
+
+def _safe_decode(orig):
+    def _decode_packet(self, packet):
+        try:
+            return orig(self, packet)
+        except discord.opus.OpusError:
+            _log.debug("dropped an undecodable voice packet")
+            return packet, SILENCE_PCM
+    _decode_packet.__wrapped__ = orig
+    return _decode_packet
+
+
+def apply() -> bool:
+    """Idempotent. Returns False (and patches nothing) on any other py-cord version."""
+    if discord.__version__ != VERSION:
+        _log.warning("pycord_patch skipped: py-cord %s, patch is for %s", discord.__version__, VERSION)
+        return False
+    from discord.voice.receive.reader import PacketDecryptor
+    PacketDecryptor.decrypt_rtp = decrypt_rtp
+    dec = discord.opus.PacketDecoder
+    if not hasattr(dec._decode_packet, "__wrapped__"):
+        dec._decode_packet = _safe_decode(dec._decode_packet)
+    return True
