@@ -55,6 +55,28 @@ def _pos(text: str, alias: str):
         i = text.find(alias, i + 1)
 
 
+class _VoiceHold:
+    """Voice turn: hold the reply text; if it can be spoken, post nothing (owner 2026-12-01: speak only)."""
+
+    def __init__(self, sink, can_speak):
+        self._s, self._can, self._buf, self.held = sink, can_speak, [], None
+
+    async def write(self, delta: str) -> None:
+        self._buf.append(delta)
+
+    async def finish(self, *a, **k):
+        text = "".join(self._buf)
+        if text and self._can(text):
+            self.held = text
+        else:
+            for d in self._buf:
+                await self._s.write(d)
+        return await self._s.finish(*a, **k)  # empty: the sink deletes its placeholder
+
+    def __getattr__(self, n):
+        return getattr(self._s, n)
+
+
 class ReplyGate:
     def __init__(self, ctx, clock=time.monotonic):
         self.ctx, self.cfg, self.log, self.clock = ctx, ctx.config, ctx.log, clock
@@ -236,6 +258,9 @@ class ReplyGate:
                     queued = False
                 sink = (self.ctx.sinks.for_dm(m.author, persona) if m.guild is None
                         else self.ctx.sinks.for_channel(ch, persona))
+                vc = self.ctx.voice if voice else None
+                if vc is not None and hasattr(vc, "can_speak"):
+                    sink = _VoiceHold(sink, vc.can_speak)
                 img: list = []
                 att, pv = ((), ()) if voice else (refs(m), await previews(m, images=img))
                 res = await self.ctx.engine.run(AgentRequest(
@@ -251,6 +276,14 @@ class ReplyGate:
         if res.ok:
             await self.ctx.conversation.touch(ch.id, m.author.id, pid)
             self.buffer.push(ch.id, 0, persona.name, res.text, tainted=res.tainted)
-            if self.ctx.voice is not None:
+            held = getattr(sink, "held", None) if isinstance(sink, _VoiceHold) else None
+            if held is not None:  # spoken only; posted as text if speaking is skipped or fails
+                async def post(text=held):
+                    s2 = self.ctx.sinks.for_channel(ch, persona)
+                    await s2.start()
+                    await s2.write(text)
+                    await s2.finish()
+                await self.ctx.voice.after_reply(m.guild.id, m.author.id, persona, held, ch.id, fallback=post)
+            elif self.ctx.voice is not None and not voice:  # a voice turn that could not be spoken stays text only
                 await self.ctx.voice.after_reply(m.guild.id if m.guild else None, m.author.id, persona, res.text, ch.id)
             self._note("reply.sent", agent=pid, rule=rule, channel=ch.id)

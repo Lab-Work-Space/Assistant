@@ -230,3 +230,22 @@ def test_pcm_cap_derived_from_chars_with_ceiling():
 def test_speakable_drops_emoji_mentions_and_links():
     t = speakable("หนูเปิดให้แล้วค่ะ 🎵✨ <@123456789012345678> ดู <#123456789012345678> <:wave:123456789012345678> https://x.test/a พี่ 👍🏽", 200)
     assert t == "หนูเปิดให้แล้วค่ะ ดู พี่"
+
+
+async def test_unspoken_reply_runs_the_fallback(w):  # voice-only replies post their text when speech is skipped
+    await started(w)
+    sp = await speaker(w)
+    posted = []
+
+    async def fb(): posted.append(1)
+    w.mgr.music.playing = True                                   # skipped: music
+    await sp.after_reply(111111111111111111, U1, persona(), "hello", VC_ID, fallback=fb)
+    await sp._task
+    assert posted == [1] and w.vc.played == []
+    w.mgr.music.playing = False
+    await sp.after_reply(111111111111111111, U1, persona(), "hello", VC_ID, fallback=fb)
+    await sp._task
+    assert posted == [1] and len(w.vc.played) == 1               # spoken: no text
+    await sp.after_reply(111111111111111111, U1, persona(), "hello", 999, fallback=fb)
+    assert posted == [1, 1]                                      # not queued at all (other channel): text
+    assert sp.can_speak("hi") is True and sp.can_speak("x" * (w.cfg.tts_max_chars + 1)) is False

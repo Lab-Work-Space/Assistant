@@ -209,7 +209,9 @@ class VoiceSession:
             self.mgr.log("voice.rx_stats", session=self.id, chunks=getattr(self, "chunks_sent", 0), **snap)
             if pycord_patch.FIRST_FAIL and not getattr(self, "_rx_fail_logged", False):
                 self._rx_fail_logged = True
-                self.mgr.log("voice.rx_dave_fail", "WARNING", session=self.id, **pycord_patch.FIRST_FAIL)
+                ff = pycord_patch.FIRST_FAIL  # only plain-frame keys: an unencrypted frame that was used, not a failure
+                self.mgr.log("voice.rx_dave_fail" if "error" in ff else "voice.rx_plain_frame",
+                             "WARNING" if "error" in ff else "INFO", session=self.id, **ff)
 
     async def flusher(self) -> None:
         while True:

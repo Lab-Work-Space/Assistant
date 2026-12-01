@@ -60,34 +60,54 @@ class Speaker:
     def _log(self, event: str, level: str = "INFO", **f) -> None:
         self.ctx.log.write_log("voice", event, level, **f)
 
-    async def after_reply(self, guild_id, user_id, persona, text, channel_id=None) -> None:
+    def can_speak(self, text: str) -> bool:
+        """A voice-only reply is possible: connected, no music, and the whole text fits one spoken reply."""
+        s, c = self.mgr.session, self.ctx.config
+        full = speakable(text, 10**6)
+        return (s is not None and s.connected() and not self.mgr.music.playing and bool(full)
+                and len(full) <= c.tts_max_chars and self.ctx.providers.get(c.tts_model.rpartition("/")[0] or "google") is not None)
+
+    async def after_reply(self, guild_id, user_id, persona, text, channel_id=None, fallback=None) -> None:
+        """fallback: async () -> None, called when this reply ends up not spoken (voice-only replies post their text)."""
         try:
-            s = self.mgr.session
-            if s is None or guild_id != s.guild.id or channel_id != s.voice_channel.id or not s.connected():
-                return  # S1212-03: never DMs or other channels
-            member = s.guild.get_member(user_id)
-            vs = getattr(member, "voice", None)
-            if getattr(getattr(vs, "channel", None), "id", None) != s.voice_channel.id:
-                return
-            t = speakable(text, self.ctx.config.tts_max_chars)
-            if not t:
-                return
-            if len(self.queue) >= QUEUE_MAX:
-                self._log("tts.queue_full", "WARNING")
-                return
-            self.queue.append((persona.id, t))
-            if self._task is None or self._task.done():
-                self._task = asyncio.ensure_future(self._run())
+            if not await self._enqueue(guild_id, user_id, persona, text, channel_id, fallback) and fallback is not None:
+                await fallback()
         except Exception as e:  # voice failures never reach the reply path
             self._log("tts.failed", "ERROR", error=type(e).__name__)
 
+    async def _enqueue(self, guild_id, user_id, persona, text, channel_id, fallback) -> bool:
+        """True when queued for speech. Errors propagate to after_reply's handler."""
+        s = self.mgr.session
+        if s is None or guild_id != s.guild.id or channel_id != s.voice_channel.id or not s.connected():
+            return False  # S1212-03: never DMs or other channels
+        member = s.guild.get_member(user_id)
+        vs = getattr(member, "voice", None)
+        if getattr(getattr(vs, "channel", None), "id", None) != s.voice_channel.id:
+            return False
+        t = speakable(text, self.ctx.config.tts_max_chars)
+        if not t:
+            return False
+        if len(self.queue) >= QUEUE_MAX:
+            self._log("tts.queue_full", "WARNING")
+            return False
+        self.queue.append((persona.id, t, fallback))
+        if self._task is None or self._task.done():
+            self._task = asyncio.ensure_future(self._run())
+        return True
+
     async def _run(self) -> None:
         while self.queue:
-            pid, t = self.queue.popleft()
+            pid, t, fallback = self.queue.popleft()
+            played = False
             try:
-                await self._speak(pid, t)
+                played = await self._speak(pid, t) is True
             except Exception as e:
                 self._log("tts.failed", "ERROR", error=type(e).__name__, code=getattr(e, "code", None))
+            if not played and fallback is not None:
+                try:
+                    await fallback()
+                except Exception as e:
+                    self._log("tts.fallback_failed", "ERROR", error=type(e).__name__)
 
     async def _speak(self, pid: str, text: str) -> None:
         c, s = self.ctx.config, self.mgr.session
@@ -118,3 +138,4 @@ class Speaker:
             self._log("tts.skipped", reason="music")
             return
         await s.play(TtsSource(pcm, rate))
+        return True

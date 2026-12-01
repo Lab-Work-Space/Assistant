@@ -260,3 +260,50 @@ def test_gate_ext_exposes_reply_gate(tmp_path, db):
     g, app, ctx, prov, eng = make(tmp_path, db)
     gext.init(ctx)
     assert ctx.reply_gate.handle == ctx.discord_message_handler and hasattr(ctx.reply_gate, "dispatch")
+
+
+class RecSink:
+    def __init__(self, log): self.log = log
+    async def start(self): self.log.append("start")
+    async def write(self, d): self.log.append(("write", d))
+    async def finish(self, *a, **k): self.log.append("finish")
+
+
+class SpeakEng(Eng):
+    async def run(self, req):
+        self.runs.append(req)
+        await req.sink.start()
+        await req.sink.write("answer")
+        await req.sink.finish()
+        return AgentResult(True, "answer", [], Usage(), [], "r")
+
+
+@pytest.mark.parametrize("speakable", [True, False])
+async def test_voice_turn_reply_is_spoken_only(tmp_path, db, speakable):  # owner 2026-12-01: speak, do not type
+    g, app, ctx, prov, eng = make(tmp_path, db)
+    ctx.engine, logs, spoken = SpeakEng(), [], []
+    ctx.sinks = types.SimpleNamespace(for_channel=lambda ch, p: RecSink(logs), for_dm=None)
+
+    async def after_reply(guild, uid, persona, text, ch, fallback=None):
+        spoken.append((text, fallback))
+    ctx.voice = types.SimpleNamespace(can_speak=lambda t: speakable, after_reply=after_reply)
+    await g.dispatch(app, M("เปิดเพลง X"), "praw", "voice_name", voice=True)
+    if speakable:
+        assert ("write", "answer") not in logs and spoken[0][0] == "answer" and spoken[0][1] is not None
+        logs.clear()
+        await spoken[0][1]()                                          # speaking failed later: the text is posted
+        assert logs == ["start", ("write", "answer"), "finish"]
+    else:
+        assert ("write", "answer") in logs and spoken == []           # too long / music: text only, not spoken
+
+
+async def test_typed_turn_still_posts_and_speaks(tmp_path, db):
+    g, app, ctx, prov, eng = make(tmp_path, db)
+    ctx.engine, logs, spoken = SpeakEng(), [], []
+    ctx.sinks = types.SimpleNamespace(for_channel=lambda ch, p: RecSink(logs), for_dm=None)
+
+    async def after_reply(guild, uid, persona, text, ch, fallback=None):
+        spoken.append(fallback)
+    ctx.voice = types.SimpleNamespace(can_speak=lambda t: True, after_reply=after_reply)
+    await g.dispatch(app, M("พราว ช่วยหน่อย"), "praw", "name_tier1")
+    assert ("write", "answer") in logs and spoken == [None]
