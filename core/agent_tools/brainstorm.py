@@ -59,7 +59,8 @@ def make_tools(ctx_app, orch) -> list[ToolSpec]:
         return ToolResult(ok=True, content="ending")
 
     return [ToolSpec("brainstorm_start", "Start a multi-agent brainstorm thread. As a department head, pass dept to start a huddle in your department channel "
-                     "(participants then names extra cross-department agents).",
+                     "(participants then names extra cross-department agents). Call it before reading files, knowledge or the web in this run; "
+                     "after a read it returns tainted_run. Put sources to read in the topic.",
                      START, start, 30.0),
             ToolSpec("brainstorm_end", "Owner only, inside an open brainstorm: end it and write the summary.",
                      END, end, 10.0)]

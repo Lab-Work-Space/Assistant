@@ -35,7 +35,8 @@ def make_tools(svc) -> list[ToolSpec]:
             return ToolResult(ok=False, error=e.code)
         return ToolResult(ok=True, content=f"{r['task']} {r['status']}", data=r)
 
-    return [ToolSpec("task_create", "Delegate a task to another agent; opens a task thread and runs the assignee.",
+    return [ToolSpec("task_create", "Delegate a task to another agent; opens a task thread and runs the assignee. Call it before reading files, "
+                     "knowledge or the web in this run; after a read it returns tainted_run. Put sources to read in the description.",
                      CREATE, create, 30.0),
             ToolSpec("task_update", "As the task assignee inside its thread: set status in_progress|done|failed "
                      "with an optional report.", UPDATE, update, 30.0)]
