@@ -319,3 +319,24 @@ async def test_pieces_are_synthesised_one_ahead_of_playback(w):  # owner 2026-12
     await sp._task
     kinds = [k for k, _ in order]
     assert kinds.count("play") >= 2 and kinds.index("synth", 1) < kinds.index("end")  # piece 2 made while piece 1 plays
+
+
+async def test_failed_later_piece_posts_only_the_unspoken_rest(w):  # API trouble mid-reply: nothing is lost
+    await started(w)
+    n = [0]
+
+    class A(Adapter):
+        async def synthesize_speech(self, **kw):
+            n[0] += 1
+            if n[0] == 2:
+                raise RuntimeError("down")
+            return await super().synthesize_speech(**kw)
+    sp = await speaker(w, A())
+    posted = []
+
+    async def fb(text=None): posted.append(text)
+    words = ["คำ"] * 60
+    await sp.after_reply(111111111111111111, U1, persona(), " ".join(words), VC_ID, fallback=fb)
+    await sp._task
+    assert len(w.vc.played) == 1 and posted and posted[0] and posted[0] != " ".join(words)
+    assert " ".join(words).endswith(posted[0])

@@ -82,15 +82,22 @@ async def test_backlog_drop_marker_and_stop_after_three(w, monkeypatch):
     assert w.mgr.session is not None and not w.vc.recording  # capture stopped (session stays for TTS)
 
 
-async def test_three_failed_stt_chunks_stop_capture(w):
+async def test_three_failed_stt_chunks_keep_listening_and_tell_the_room_once(w):  # owner 2026-12-01: API outages
     s = await started(w)
     w.stt.err = ProviderError("unavailable", retryable=False)
-    for _ in range(3):
+    for _ in range(4):
         speak(w.vc.sink, U1, 30)
         await s.tick()
         await settle(w, s)
     await idle(w)
-    assert not w.vc.recording and w.log.events("voice.stt_failed")
+    assert w.vc.recording and len(w.log.events("voice.stt_degraded")) == 1 and w.log.events("voice.stt_failed")
+    assert sum(1 for m in w.vch.sent if getattr(m, "embed", None) and "ถอดเสียงขัดข้อง" in (m.embed.title or "")) == 1
+    w.stt.err = None
+    speak(w.vc.sink, U1, 1)
+    w.clock.t += 2  # silence after the utterance: the chunk is flushed
+    await s.tick()
+    await settle(w, s)
+    assert w.log.events("voice.stt_recovered") and s.drops == 0
 
 
 async def test_retry_once_on_retryable_error(w):

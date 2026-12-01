@@ -71,7 +71,7 @@ def split_speech(text: str, first: int = 40, rest: int = 120) -> list[str]:
 class Speaker:
     """VoiceHooks implementation. Speaks only replies posted in the voice channel's own text chat."""
 
-    def __init__(self, ctx, mgr, timeout_s: float = 60):
+    def __init__(self, ctx, mgr, timeout_s: float = 12):  # fail fast: a slow TTS falls back to text
         self.ctx, self.mgr, self.timeout_s = ctx, mgr, timeout_s
         self.queue: deque = deque()
         self._task: asyncio.Task | None = None
@@ -125,14 +125,15 @@ class Speaker:
     async def _run(self) -> None:
         while self.queue:
             pid, t, fallback = self.queue.popleft()
+            self._rest = None  # pieces not spoken when a reply stops part-way
             played = False
             try:
                 played = await self._speak(pid, t) is True
             except Exception as e:
                 self._log("tts.failed", "ERROR", error=type(e).__name__, code=getattr(e, "code", None))
-            if not played and fallback is not None:
+            if fallback is not None and (not played or self._rest):
                 try:
-                    await fallback()
+                    await (fallback() if not played else fallback(self._rest))  # post only what was not spoken
                 except Exception as e:
                     self._log("tts.fallback_failed", "ERROR", error=type(e).__name__)
 
@@ -170,10 +171,14 @@ class Speaker:
         voice = p.voice if p is not None and p.voice else c.tts_voice
         pieces = split_speech(text)
         nxt = asyncio.ensure_future(self._synth(adapter, prov, model, voice, pid, pieces[0]))
-        vc, played = None, False
+        vc, played, i = None, False, 0
         try:
             for i in range(len(pieces)):
-                got = await nxt
+                try:
+                    got = await nxt
+                except Exception as e:  # a piece failed (timeout, provider down): the rest goes to text
+                    self._log("tts.failed", "ERROR", error=type(e).__name__, code=getattr(e, "code", None))
+                    got, nxt = None, None
                 nxt = (asyncio.ensure_future(self._synth(adapter, prov, model, voice, pid, pieces[i + 1]))
                        if i + 1 < len(pieces) else None)
                 if got is None:
@@ -191,7 +196,12 @@ class Speaker:
                 await s.play(TtsSource(*got), vc)
                 played = True
                 self.mgr.talkers.touch(pid)
+                i += 1
+            else:
+                i = len(pieces)
         finally:
+            if played and i < len(pieces):
+                self._rest = " ".join(pieces[i:])
             if nxt is not None and not nxt.done():
                 nxt.cancel()
         return True if played else None

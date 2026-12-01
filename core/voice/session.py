@@ -25,7 +25,7 @@ from core.voice.talkers import Talkers
 from core.voice.pcm import has_speech
 from core.voice.stt import BYTES_PER_S, make_stt, seconds_of
 
-STT_TIMEOUT_S, DRAIN_TIMEOUT_S, GUARD_S, MAX_DROPS, SPEAKER_SLOTS = 60, 120, 60, 3, 25
+STT_TIMEOUT_S, DRAIN_TIMEOUT_S, GUARD_S, MAX_DROPS, SPEAKER_SLOTS = 15, 120, 60, 3, 25  # STT 15 s: fail fast, retry once
 FOLLOW_GAP_S, FOLLOW_MAX_PER_HOUR = 30, 10  # G1T072-07a: follow moves are at least 30 s apart and capped per hour
 _NOW = "strftime('%Y-%m-%dT%H:%M:%fZ','now')"
 _HEAD = re.compile(r"^## ", re.M)
@@ -78,6 +78,7 @@ def build_body(summary: str, segs: list[Segment], ids: set[int]) -> str:
             + "\n".join(f"- {names[u]} [{u}]" for u in sorted(names)) + "\n## Transcript\n" + "\n".join(lines))
 
 
+STT_DOWN_LINE = "ถอดเสียงขัดข้องชั่วคราว พิมพ์ในแชทแทนได้นะคะ / Voice transcription is temporarily down; please type in chat."
 FLUSH_TICK_S = 0.25
 LISTENING_LINE = "พราวมาแล้วค่ะ เรียกชื่อแล้วพูดได้เลยนะคะ"
 
@@ -284,9 +285,15 @@ class VoiceSession:
             self._gap(ch.offset_s, ch.offset_s, "stt_failed")
             m.log("voice.stt_failed", "WARNING", session=self.id, user=ch.uid, provider=c.stt_provider, code=err.code)
             self.drops += 1
-            if self.drops >= MAX_DROPS:
-                m.request_stop("stt_failed")
+            # owner 2026-12-01: when Gemini is down, keep listening (it comes back) and tell the room once
+            if self.drops >= MAX_DROPS and not getattr(self, "stt_degraded", False):
+                self.stt_degraded = True
+                m.log("voice.stt_degraded", "WARNING", session=self.id)
+                m._spawn(m._say(self, STT_DOWN_LINE))
             return
+        if getattr(self, "stt_degraded", False):
+            self.stt_degraded = False
+            m.log("voice.stt_recovered", session=self.id)
         self.drops = 0
         if not text or not self.is_allowed(ch.uid):  # opt-out while in flight: result discarded
             return
