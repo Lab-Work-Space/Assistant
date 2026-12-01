@@ -64,6 +64,14 @@ class Speaker:
     def _log(self, event: str, level: str = "INFO", **f) -> None:
         self.ctx.log.write_log("voice", event, level, **f)
 
+    def announce(self, text: str) -> None:
+        """A short line from Praw herself (not a reply), e.g. when listening starts. Skipped while music plays."""
+        t = speakable(text, self.ctx.config.tts_max_chars)
+        if t and len(self.queue) < QUEUE_MAX:
+            self.queue.append((self.mgr.app.intake_persona if self.mgr.app else "praw", t, None))
+            if self._task is None or self._task.done():
+                self._task = asyncio.ensure_future(self._run())
+
     def can_speak(self, text: str) -> bool:
         """A voice-only reply is possible: connected, no music, and the whole text fits one spoken reply."""
         s, c = self.mgr.session, self.ctx.config

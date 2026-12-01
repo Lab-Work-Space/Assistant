@@ -78,6 +78,9 @@ def build_body(summary: str, segs: list[Segment], ids: set[int]) -> str:
             + "\n".join(f"- {names[u]} [{u}]" for u in sorted(names)) + "\n## Transcript\n" + "\n".join(lines))
 
 
+LISTENING_LINE = "พราวมาแล้วค่ะ เรียกชื่อแล้วพูดได้เลยนะคะ"
+
+
 class VoiceSession:
     def __init__(self, mgr, guild, voice_channel, started_by: int, origin: str = "command"):
         c = mgr.ctx.config
@@ -509,6 +512,9 @@ class VoiceManager:
             s.start_ts = self.clock()
             s.vc.start_recording(ConsentSink(s), lambda err: loop.call_soon_threadsafe(self._after, s, err))
             s.flush_task, s.work_task = asyncio.ensure_future(s.flusher()), asyncio.ensure_future(s.worker())
+            sp = getattr(self.ctx, "voice", None)  # owner 2026-12-01: Praw joined silently; say when listening starts
+            if s.talk and sp is not None and hasattr(sp, "announce"):
+                sp.announce(LISTENING_LINE)
         except Exception as e:
             self.log("voice.start_failed", "ERROR", session=s.id, error=type(e).__name__)
             await self.stop("start_failed")

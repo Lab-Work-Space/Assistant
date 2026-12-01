@@ -276,3 +276,15 @@ def test_has_speech_gate():  # live: silent chunks sent to Gemini came back as i
     assert has_speech(loud * 6) and not has_speech(loud * 5)     # 120 ms of voice needed
     assert not has_speech(bytes(32000)) and not has_speech(quiet * 100)
     assert has_speech(quiet * 50 + loud * 12 + quiet * 50)
+
+
+async def test_announce_speaks_a_line_from_praw(w):  # owner 2026-12-01: Praw joined voice silently
+    await started(w)
+    sp = await speaker(w)
+    sp.announce("พราวมาแล้วค่ะ")
+    await sp._task
+    assert len(w.vc.played) == 1 and sp.ctx.providers["google"].calls[-1][1] == "พราวมาแล้วค่ะ"
+    w.mgr.music.playing = True
+    sp.announce("again")
+    await sp._task
+    assert len(w.vc.played) == 1                                 # skipped while music plays
