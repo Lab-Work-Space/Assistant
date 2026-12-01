@@ -720,3 +720,13 @@ async def test_play_reports_real_failure_not_queued(mw, tmp_path):  # owner repo
     mw.mgr.music.prepare = boom
     with pytest.raises(ToolErr, match="music_source_failed:extractor"):
         await tool.run({"action": "play", "query": "Big Ass"}, e)
+
+
+async def test_join_and_leave_actions(mw, tmp_path):  # owner 2026-12-01: "พราวเข้าห้องเสียงมาลองคุยกัน" had no tool
+    e, _ = envo(mw, tmp_path)
+    r = await tool.run({"action": "join"}, e)
+    assert r.ok and mw.mgr.session is not None and mw.mgr.music.joined is False  # no music idle-leave
+    assert "listening is off" in r.content  # the mw fixture turns live capture off
+    assert (await tool.run({"action": "leave"}, e)).content == "left the voice channel" and mw.mgr.session is None
+    with pytest.raises(ToolErr, match="not_in_voice"):
+        await tool.run({"action": "leave"}, e)

@@ -31,8 +31,8 @@ _UNSAFE = ("Cc", "Cf", "Cs", "Co", "Cn")
 
 SPEC = {
     "name": 'discord_music',
-    "description": 'Play audio in the voice channel of the requester (while playing it queues), or skip, stop, list the queue, set volume (0-150%, none = show) or list files. Source: query (song name, YouTube search), a chat link, an attachment or a music-folder file.',
-    "parameters": {'type': 'object', 'additionalProperties': False, 'required': ['action'], 'properties': {'action': {'type': 'string', 'enum': ['play', 'skip', 'stop', 'queue', 'volume', 'list_files']}, 'level': {'type': 'integer', 'minimum': 0, 'maximum': 150}, 'query': {'type': 'string', 'minLength': 1, 'maxLength': 200}, 'url': {'type': 'string', 'minLength': 8, 'maxLength': 2048}, 'attachment': {'type': 'string', 'pattern': '^a([1-9]|1[0-9]|20)$'}, 'file': {'type': 'string', 'minLength': 1, 'maxLength': 256}}},
+    "description": "Voice channel of the requester: join (then members can talk to personas by voice) or leave; play audio (queues while playing; source: query = YouTube search, link, attachment, music file), skip, stop, queue, volume 0-150, list_files.",
+    "parameters": {'type': 'object', 'additionalProperties': False, 'required': ['action'], 'properties': {'action': {'type': 'string', 'enum': ['join', 'leave', 'play', 'skip', 'stop', 'queue', 'volume', 'list_files']}, 'level': {'type': 'integer', 'minimum': 0, 'maximum': 150}, 'query': {'type': 'string', 'minLength': 1, 'maxLength': 200}, 'url': {'type': 'string', 'minLength': 8, 'maxLength': 2048}, 'attachment': {'type': 'string', 'pattern': '^a([1-9]|1[0-9]|20)$'}, 'file': {'type': 'string', 'minLength': 1, 'maxLength': 256}}},
     "class": 'read',
     "timeout_s": 30,
     "setting": 'tools.music.enabled',
@@ -276,6 +276,17 @@ async def run(args: dict, env) -> ToolResult:
             return await _play(args, env)
         if action == "list_files":
             r = ToolResult(ok=True, content=wrap_untrusted(_list_files(), "file_text"))
+        elif action == "join":  # talk mode starts on join (notice, delay, opt-out) when live capture is allowed
+            mgr, s, _ = await _gate(env, True)
+            mgr.music.joined = False  # joined to talk, not for music: no music idle-leave
+            r = ToolResult(ok=True, content="joined; after the notice members can talk to personas by voice (start with a name)"
+                           if getattr(s, "talk", False) else "joined; voice listening is off, replies are text and speech only")
+        elif action == "leave":
+            mgr, s, _ = await _gate(env, False)
+            if s is None:
+                raise ToolErr("not_in_voice")
+            await mgr.stop("command", leave=True)
+            r = ToolResult(ok=True, content="left the voice channel")
         else:
             mgr, s, _ = await _gate(env, False)
             m = mgr.music

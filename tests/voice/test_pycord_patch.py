@@ -80,3 +80,13 @@ def test_receive_counters_name_the_drop_point():
     sink.write(NS(pcm=bytes(3840)), NS(id=2))
     sink.write(NS(pcm=bytes(3840)), NS(id=1))
     assert (P.STATS["sink_no_uid"], P.STATS["sink_not_allowed"], P.STATS["sink_buffered"]) == (1, 1, 1)
+
+
+def test_unencrypted_frame_in_dave_call_is_used_as_plain_opus():
+    class Plain(Dave):
+        def decrypt(self, uid, kind, data):
+            raise ValueError("Failed to decrypt: DecryptionFailed(UnencryptedWhenPassthroughDisabled)")
+    P.STATS.clear(); P.FIRST_FAIL.clear()
+    assert P.decrypt_rtp(me(Plain()), Pkt()) == b"frame" and P.STATS == {"rx_dave_plain": 1}
+    assert P.FIRST_FAIL["plain_tail"] == b"frame"[-2:].hex()
+    assert P.decrypt_rtp(me(Dave(fail=True)), Pkt()) == OPUS_SILENCE           # any other DAVE error: silence

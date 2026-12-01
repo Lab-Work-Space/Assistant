@@ -41,6 +41,13 @@ def decrypt_rtp(self, packet):
         _n("rx_dave_ok")
         return out
     except Exception as e:
+        if "UnencryptedWhenPassthroughDisabled" in str(e):
+            # the sender's frame carries no DAVE marker: it is plain Opus (transport-encrypted only). Use it; a frame
+            # that is not valid Opus still becomes silence in _decode_packet.
+            _n("rx_dave_plain")
+            if "plain_tail" not in FIRST_FAIL:
+                FIRST_FAIL.update(plain_tail=payload[-2:].hex(), plain_len=str(len(payload)))  # marker check only
+            return payload
         _n("rx_dave_fail")
         if not FIRST_FAIL:
             try:
