@@ -263,6 +263,16 @@ async def test_gemini_stt_prompt_lists_persona_names():  # live: "พราว �
     names = persona_names(ctx)
     assert names == "พราว (Praw), มะลิ (Mali)"
     await GeminiStt(A(), "m", names=names).transcribe(bytes(32000))
-    assert "spell them exactly: พราว (Praw), มะลิ (Mali)." in seen["prompt"]
+    assert "spell it exactly like this: พราว (Praw), มะลิ (Mali)." in seen["prompt"]
     await GeminiStt(A(), "m").transcribe(bytes(32000))
-    assert "spell them" not in seen["prompt"]
+    assert "spell it" not in seen["prompt"]
+
+
+def test_has_speech_gate():  # live: silent chunks sent to Gemini came back as invented sentences
+    import array
+    from core.voice.pcm import has_speech
+    loud = array.array("h", [3000, -3000] * 160).tobytes()        # one 20 ms frame at 16 kHz mono
+    quiet = array.array("h", [80, -80] * 160).tobytes()           # room noise
+    assert has_speech(loud * 10) and not has_speech(loud * 9)    # 200 ms of voice needed
+    assert not has_speech(bytes(32000)) and not has_speech(quiet * 100)
+    assert has_speech(quiet * 50 + loud * 12 + quiet * 50)

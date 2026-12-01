@@ -16,7 +16,7 @@ from core.db.sqlite import open_database
 from tests.conftest import make_db_path
 from tests.voice.vfakes import Mem, make_world, started
 
-PKT = bytes(3840)  # 20 ms, silence-valued but copied/decimated like real audio
+PKT = __import__("array").array("h", [4000, 4000, -4000, -4000] * 480).tobytes()  # 20 ms voiced (silence never reaches STT)
 
 
 def rss_mb() -> float:

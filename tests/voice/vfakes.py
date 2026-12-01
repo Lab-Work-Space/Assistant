@@ -166,7 +166,11 @@ def make_world(tmp_path, db, **env):
 
 def speak(sink, uid, seconds):
     """Feed `seconds` of 48 kHz stereo PCM through the sink (becomes 32000 B/s)."""
-    sink.write(NS(pcm=bytes(3840 * 50 * seconds)), NS(id=uid))
+    sink.write(NS(pcm=VOICED * 50 * seconds), NS(id=uid))
+
+
+# one 20 ms frame of 48 kHz stereo s16le at ±4000: loud enough for pcm.has_speech (silence never reaches STT)
+VOICED = __import__("array").array("h", [4000, 4000, -4000, -4000] * 480).tobytes()
 
 
 async def started(w, member=U1):

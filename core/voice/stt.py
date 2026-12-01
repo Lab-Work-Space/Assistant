@@ -11,7 +11,8 @@ from core.interfaces import ProviderError
 
 BYTES_PER_S = 32000  # 16 kHz mono s16le
 PROMPT = ("Transcribe this audio verbatim. The language is Thai, possibly with English words. "
-          "Output only the transcript text. If there is no speech, output nothing.")
+          "Output only words that are clearly spoken; never guess, complete or invent words. "
+          "If there is no clear speech (silence, noise, music), output nothing.")
 
 
 def seconds_of(pcm: bytes) -> int:
@@ -34,7 +35,8 @@ class GeminiStt:
     def __init__(self, adapter, model: str, timeout_s: float = 60, names: str = ""):
         self.adapter, self.model, self.timeout_s = adapter, model, timeout_s
         # live 2026-12-01: without the names, "พราว สวัสดี" came back as "how สวัสดี" / "อ่าว สวัสดี"
-        self.prompt = PROMPT + (f" These assistant names are often said, usually at the start; spell them exactly: {names}."
+        # names only fix the spelling of a name that is clearly heard; they must never prompt invented speech
+        self.prompt = PROMPT + (f" If you clearly hear one of these names, spell it exactly like this: {names}."
                                 if names else "")
 
     async def transcribe(self, pcm: bytes) -> tuple[str, int]:

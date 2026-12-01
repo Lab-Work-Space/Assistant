@@ -21,6 +21,7 @@ from core.interfaces import AgentRequest, ProviderError, Usage
 from core.voice import notice, pycord_patch
 from core.voice.music import MusicPlayer
 from core.voice.sink import ConsentSink
+from core.voice.pcm import has_speech
 from core.voice.stt import BYTES_PER_S, make_stt, seconds_of
 
 STT_TIMEOUT_S, DRAIN_TIMEOUT_S, GUARD_S, MAX_DROPS, SPEAKER_SLOTS = 60, 120, 60, 3, 25
@@ -243,6 +244,10 @@ class VoiceSession:
         m, c = self.mgr, self.mgr.ctx.config
         if not self.is_allowed(ch.uid):
             return  # S1212-02: queued before an opt-out, never sent
+        if not has_speech(ch.pcm):  # no voiced audio: never sent (an LLM STT invents text from silence)
+            pycord_patch._n("chunk_no_speech")
+            ch.pcm = b""
+            return
         if c.stt_provider == "gemini" and not c.gemini_paid_tier_confirmed:  # 12.12.23: never send audio
             m.request_stop("paid_tier_not_confirmed")
             return
