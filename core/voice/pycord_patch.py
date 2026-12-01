@@ -22,10 +22,21 @@ def _n(key: str) -> None:
     STATS[key] = STATS.get(key, 0) + 1
 
 
+def _transport(self, packet) -> bytes:
+    """Transport (AEAD) decryption, then strip the RTP header extension by its declared length.
+    py-cord's rtpsize decryptor already cuts a fixed 8 bytes (`result[8:]`), so stripping again emptied the frame
+    (seen live: 0-byte payloads); for that mode decrypt here and cut exactly once."""
+    if self.mode == "aead_xchacha20_poly1305_rtpsize":
+        packet.adjust_rtpsize()
+        raw = self.box.decrypt(packet.decrypted_data or packet.data, bytes(packet.header), packet.nonce + b"\x00" * 20)
+    else:
+        raw = self._decryptor_rtp(packet)
+    return raw[packet.update_extended_header(raw):] if packet.extended else raw
+
+
 def decrypt_rtp(self, packet):
     from discord.voice.packets.core import OPUS_SILENCE
-    raw = self._decryptor_rtp(packet)  # transport (AEAD) decryption
-    payload = raw[packet.update_extended_header(raw):] if packet.extended else raw
+    payload = _transport(self, packet)
     state = self.client._connection
     dave = state.dave_session
     if dave is None or not getattr(state, "dave_protocol_version", 0):

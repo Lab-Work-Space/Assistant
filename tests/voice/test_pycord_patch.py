@@ -30,7 +30,7 @@ class Dave:
 
 def me(dave=None, proto=1, umap=None, raw=b"EXT!frame"):
     st = NS(dave_session=dave, dave_protocol_version=proto, ssrc_user_map={7: 1} if umap is None else umap)
-    return NS(_decryptor_rtp=lambda p: raw, client=NS(_connection=st))
+    return NS(mode="xsalsa20_poly1305", _decryptor_rtp=lambda p: raw, client=NS(_connection=st))
 
 
 def test_extension_is_stripped_before_dave_decrypt():
@@ -90,3 +90,17 @@ def test_unencrypted_frame_in_dave_call_is_used_as_plain_opus():
     assert P.decrypt_rtp(me(Plain()), Pkt()) == b"frame" and P.STATS == {"rx_dave_plain": 1}
     assert P.FIRST_FAIL["plain_tail"] == b"frame"[-2:].hex()
     assert P.decrypt_rtp(me(Dave(fail=True)), Pkt()) == OPUS_SILENCE           # any other DAVE error: silence
+
+
+@pytest.mark.parametrize("ext_words", [1, 2, 3])
+def test_rtpsize_transport_strips_the_declared_extension_once(ext_words):  # live: 0-byte frames (double strip)
+    import struct
+    import nacl.secret
+    from discord.voice.packets.rtp import RTPPacket
+    key, opus, n4 = bytes(range(32)), b"\xfc\xff\xfeOPUSFRAME", b"\x00\x00\x00\x07"
+    head = struct.pack(">BBHII", 0x90, 0x78, 1, 960, 7) + struct.pack(">2sH", b"\xbe\xde", ext_words)
+    sealed = nacl.secret.Aead(key).encrypt(b"\x01" * (4 * ext_words) + opus, head, n4 + b"\x00" * 20).ciphertext
+    pkt = RTPPacket(head + sealed + n4)
+    me_ = NS(mode="aead_xchacha20_poly1305_rtpsize", box=nacl.secret.Aead(key),
+             client=NS(_connection=NS(dave_session=None, dave_protocol_version=0, ssrc_user_map={})))
+    assert P.decrypt_rtp(me_, pkt) == opus
