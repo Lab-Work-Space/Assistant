@@ -25,9 +25,15 @@ def consent_gap_present(database_path: str) -> bool:
         return True
 
 
+def notice_text(cfg, notes: bool) -> str:
+    """The disclosure for the current mode: talk only, or notes plus talk."""
+    if notes:
+        return strings.voice_notice_text(cfg.stt_provider, cfg.knowledge_meetings_retention_days) + "\n" + strings.TALK_LINE
+    return strings.voice_talk_notice_text(cfg.stt_provider)
+
+
 def notice_embed(cfg, sid: str, title="Voice transcription notice / ประกาศการถอดเสียง", text=None):
-    e = build_embed(title, text or strings.voice_notice_text(cfg.stt_provider, cfg.knowledge_meetings_retention_days),
-                    color=0xFFB300)
+    e = build_embed(title, text or notice_text(cfg, True), color=0xFFB300)
     v = build_view([("Opt out", make_custom_id("rec", "optout", sid), None, discord.ButtonStyle.danger),
                     ("Opt in", make_custom_id("rec", "optin", sid), None, discord.ButtonStyle.success)])
     return e, v
@@ -37,9 +43,9 @@ def jump_url(guild_id: int, channel_id: int, message_id: int | None) -> str:
     return f"https://discord.com/channels/{guild_id}/{channel_id}" + (f"/{message_id}" if message_id else "")
 
 
-def late_joiner_text(uid: int, cfg, url: str) -> str:
-    """S1212-05: the full disclosure, not only a link."""
-    return f"<@{uid}> " + strings.voice_notice_text(cfg.stt_provider, cfg.knowledge_meetings_retention_days) + f"\n{url}"
+def late_joiner_text(uid: int, cfg, url: str, notes: bool) -> str:
+    """S1212-05: the full disclosure for the current mode, not only a link."""
+    return f"<@{uid}> " + notice_text(cfg, notes) + f"\n{url}"
 
 
 def late_mentions(uid: int) -> discord.AllowedMentions:

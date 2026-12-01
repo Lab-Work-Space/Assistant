@@ -110,6 +110,13 @@ Up: [docs index](../_index.md)
   - [4. Acceptance: met](2026-11-30-task066-067-069-stage6.md#4-acceptance-met)
   - [5. Defects and gaps](2026-11-30-task066-067-069-stage6.md#5-defects-and-gaps)
   - [6. Not run](2026-11-30-task066-067-069-stage6.md#6-not-run)
+- [TASK-070 voice talk: independent acceptance (2026-12-01)](2026-12-01-task070-voice-talk.md) — CONDITIONAL_PASS. All builder and regression tests pass; two defects found (one Medium: honorific coverage). G1T070-10 (live probe) is still
+  - [Verdict](2026-12-01-task070-voice-talk.md#verdict)
+  - [Results](2026-12-01-task070-voice-talk.md#results)
+  - [Requirement to test](2026-12-01-task070-voice-talk.md#requirement-to-test)
+  - [Exploratory](2026-12-01-task070-voice-talk.md#exploratory)
+  - [Defects](2026-12-01-task070-voice-talk.md#defects)
+  - [Not verified](2026-12-01-task070-voice-talk.md#not-verified)
 - [Phase 1 Slice A acceptance report (TASK-021A)](phase1-sliceA.md) — TASK-021A acceptance via CLI script; DEFECT-1..2 | test, phase1
   - [Results (all rc=0 unless noted)](phase1-sliceA.md#results-all-rc0-unless-noted)
   - [AC-10 secret grep](phase1-sliceA.md#ac-10-secret-grep)

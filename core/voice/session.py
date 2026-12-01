@@ -97,6 +97,10 @@ class VoiceSession:
         self.overflow: dict[int, int] = {}
         self.pending: deque[Chunk] = deque()
         self.segments: list[Segment] = []
+        self.talk = False  # capture open (talk mode); recording = meeting notes on top, only ever True while talk is
+        self.notes_after: float | None = None  # earliest capture time that may go into segments
+        self.notes_noticed: set[int] = set()  # G1T070-02: members who saw the notes notice
+        self.armed: dict[int, tuple[str, float]] = {}  # uid -> (persona id, deadline): a name said alone
         self.inflight, self.recording, self.stopping, self.drops, self.n = False, False, False, 0, 0
         self._wake, self._idle = asyncio.Event(), asyncio.Event()
         self._idle.set()
@@ -134,6 +138,7 @@ class VoiceSession:
             self.allowed.discard(uid)
             self.buffers.pop(uid, None)
             self.optedout.add(uid)
+            self.armed.pop(uid, None)
         self.pending = deque(c for c in self.pending if c.uid != uid)
         self.segments = [s for s in self.segments if s.user_id != uid]
 
@@ -186,7 +191,8 @@ class VoiceSession:
         el = self.clock() - self.start_ts
         if el >= self.mgr.ctx.config.voice_max_session_min * 60:
             self.mgr.request_stop("max_length")
-        elif not self.last_ts and el >= GUARD_S and any(m.id in self.allowed for m in self.present()):
+        # measured from the notes start (notes_after), so notes started on a long silent talk capture do not trip at once
+        elif self.recording and not self.last_ts and self.clock() - (self.notes_after or self.start_ts) >= GUARD_S and any(m.id in self.allowed for m in self.present()):
             await self.mgr.receive_failed()  # runtime DAVE guard (12.12.11)
 
     async def flusher(self) -> None:
@@ -223,6 +229,7 @@ class VoiceSession:
             m.request_stop("paid_tier_not_confirmed")
             return
         text = secs = err = None
+        end_ts = self.start_ts + ch.offset_s + len(ch.pcm) / BYTES_PER_S  # latency log and the arm window
         for attempt in (0, 1):
             if not self.is_allowed(ch.uid):  # S1212-02: re-check immediately before every request, the retry included
                 if not attempt:
@@ -251,8 +258,20 @@ class VoiceSession:
                 m.request_stop("stt_failed")
             return
         self.drops = 0
-        if text and self.is_allowed(ch.uid):  # opt-out while in flight: result discarded
-            self.segments.append(Segment(ch.uid, sanitize_name(ch.name), ch.offset_s, sanitize_text(text)))
+        if not text or not self.is_allowed(ch.uid):  # opt-out while in flight: result discarded
+            return
+        from core.voice import talk  # talk imports this module
+        clean, first = sanitize_text(text), self.start_ts + ch.offset_s
+        if self.recording and ch.uid in self.notes_noticed and (self.notes_after is None or first >= self.notes_after):
+            self.segments.append(Segment(ch.uid, sanitize_name(ch.name), ch.offset_s, clean))
+        hit = talk.address(clean, m.ctx.personas, c.persona_name_suffix)
+        arm = self.armed.pop(ch.uid, None)  # G2T070-03: the 8 s window is speech time (chunk times), not STT return time
+        if hit and hit[1]:
+            m._spawn(talk.turn(m, self, ch.uid, clean, hit[0], hit[1], end_ts))
+        elif hit:
+            self.armed[ch.uid] = (hit[0], end_ts + talk.ARM_S)
+        elif arm and first < arm[1]:
+            m._spawn(talk.turn(m, self, ch.uid, clean, arm[0], clean, end_ts))
 
     async def drain(self, timeout: float | None = None) -> bool:
         timeout = DRAIN_TIMEOUT_S if timeout is None else timeout
@@ -314,7 +333,7 @@ class VoiceManager:
             return "target_not_allowed"
         return None
 
-    async def join(self, member) -> str | None:
+    async def join(self, member, notes: bool = False) -> str | None:
         vch = self._vchan(member)
         if vch is None:
             return "not_in_voice"
@@ -331,15 +350,13 @@ class VoiceManager:
             self.session = None
             self.log("voice.connect_failed", "ERROR", error=type(ex).__name__)
             return "internal_error"
+        if await self._capture_check(vch, member) is None:  # a failed check leaves a TTS-only session; join still succeeds
+            await self._capture_open(s, member, notes)
         return None
 
-    async def record_start(self, member) -> str | None:
-        """Pre-conditions in spec order; the first failure wins. The slow part (notice delay, start_recording) runs in the background."""
-        vch, c = self._vchan(member), self.ctx.config
-        if vch is None:
-            return "not_in_voice"
-        if (e := self._check_channel(vch)):
-            return e
+    async def _capture_check(self, vch, member) -> str | None:
+        """Pre-conditions for opening a capture, in spec order; the first failure wins."""
+        c = self.ctx.config
         if not self.live_capture:
             return "live_capture_disabled"
         if not self.opus_ok:
@@ -350,20 +367,35 @@ class VoiceManager:
             await self.reask.post(vch.guild.id, vch, member.id)
             await self.admin(f"voice.consent_gap channel={vch.id}")
             return "consent_gap"
-        s = self.session
-        if s is not None and (s.recording or s.voice_channel.id != vch.id):
-            return "voice_busy"
-        if s is None and (e := await self.join(member)):
+        return None
+
+    async def record_start(self, member) -> str | None:
+        """Notes on top of talk. The slow part (notice delay, start_recording) runs in the background."""
+        vch = self._vchan(member)
+        if vch is None:
+            return "not_in_voice"
+        if (e := self._check_channel(vch)) or (e := await self._capture_check(vch, member)):
             return e
         s = self.session
+        if s is not None and s.voice_channel.id != vch.id:
+            return "voice_busy"
+        if s is None:
+            if (e := await self.join(member, notes=True)):
+                return e
+            return None if self.session.talk else "notice_failed"
+        if not s.talk:
+            return await self._capture_open(s, member, notes=True)
+        return "voice_busy" if s.recording else await self._notes_start(s, member)
+
+    async def _capture_open(self, s: VoiceSession, member, notes: bool) -> str | None:
+        vch, c, db, sid = s.voice_channel, self.ctx.config, self.ctx.db, str(uuid.uuid4())
         s.started_by = member.id
-        db, sid = self.ctx.db, str(uuid.uuid4())
         await db.execute("INSERT INTO voice_sessions(id, guild_id, voice_channel_id, text_channel_id, started_by, recording, status) "
-                         "VALUES(?1,?2,?3,?3,?4,1,'active')", sid, vch.guild.id, vch.id, member.id)
-        s.id, s.recording = sid, True
+                         "VALUES(?1,?2,?3,?3,?4,?5,'active')", sid, vch.guild.id, vch.id, member.id, int(notes))
+        s.id = sid
         present = s.present()
         try:
-            e, v = notice.notice_embed(c, sid)
+            e, v = notice.notice_embed(c, sid, text=notice.notice_text(c, notes))
             m = await vch.send(embed=mask_embed(e), view=v, allowed_mentions=notice.NONE)
         except Exception as ex:  # S1212-05: no notice, no capture
             self.log("voice.notice_failed", "ERROR", session=sid, error=type(ex).__name__)
@@ -378,10 +410,54 @@ class VoiceManager:
         out = {r["user_id"] for r in await db.fetch("SELECT user_id FROM voice_optouts WHERE guild_id=?1", vch.guild.id)}
         s.allowed = {p.id for p in present} - out
         s.optedout = out & {p.id for p in present}
+        s.talk, s.recording, s.notes_after = True, notes, None  # the notice covers notes from t0
+        s.notes_noticed = {p.id for p in present} if notes else set()
         s.start_ts = self.clock()
-        self.log("voice.record_started", session=sid, channel=vch.id, members=len(present))
+        self.log("voice.talk_started", session=sid, channel=vch.id, members=len(present), notes=notes)
         s.tasks.append(self._spawn(self._begin(s)))
         return None
+
+    async def _notes_start(self, s: VoiceSession, member) -> str | None:
+        """Notes on a running talk capture: a new full notice first; start_recording is not called again."""
+        c, present = self.ctx.config, s.present()
+        try:
+            url = notice.jump_url(s.guild.id, s.voice_channel.id, s.notice_message_id)
+            e = build_embed("Voice transcription notice / ประกาศการถอดเสียง", notice.notice_text(c, True) + f"\n{url}", color=0xFFB300)
+            await s.voice_channel.send(embed=mask_embed(e), allowed_mentions=notice.NONE)  # no buttons: the first notice keeps them
+        except Exception as ex:
+            self.log("voice.notice_failed", "ERROR", session=s.id, error=type(ex).__name__)
+            return "notice_failed"
+        if self.session is not s or not s.talk or s.stopping:
+            return "no_session"
+        await self.ctx.db.execute("UPDATE voice_sessions SET recording=1, started_by=?1 WHERE id=?2", member.id, s.id)
+        s.started_by, s.segments, s.recording = member.id, [], True
+        s.notes_after, s.notes_noticed = self.clock() + c.voice_notice_delay_s, {p.id for p in present}
+        self.log("voice.notes_started", session=s.id, members=len(present))
+        return None
+
+    async def notes_stop(self, reason: str) -> None:
+        """Ends the notes only; the capture, flusher and worker keep running (talk continues)."""
+        s = self.session
+        if s is None or not s.recording or s.stopping:
+            return
+        sid = s.id
+        try:
+            for ch in s.collect(force=True):
+                s.enqueue(ch)
+            if not await s.drain():
+                self.log("voice.drain_timeout", "WARNING", session=sid)
+            segs, s.segments, s.recording, s.notes_noticed = s.segments, [], False, set()  # later speech is talk only
+            path = await self._note(s, segs)
+            await self.ctx.db.execute("UPDATE voice_sessions SET recording=0, note_path=COALESCE(?1, note_path) WHERE id=?2", path, sid)
+            await self._say(s, "Recording stopped / หยุดบันทึกแล้ว", f"reason={reason}" + ("" if path else f"\n{strings.NO_SPEECH}"))
+            self.log("voice.record_done", session=sid, reason=reason, note=bool(path))
+        except Exception as e:
+            s.recording = False
+            self.log("voice.note_failed", "ERROR", session=sid, error=type(e).__name__)
+            await self._say(s, "Meeting note failed / สรุปบันทึกล้มเหลว", f"reason={reason}")
+
+    def request_notes_stop(self, reason: str) -> None:
+        self._spawn(self.notes_stop(reason))
 
     async def _begin(self, s: VoiceSession) -> None:
         try:
@@ -423,7 +499,7 @@ class VoiceManager:
     async def optin(self, guild_id: int, uid: int) -> None:
         await self.ctx.db.execute("DELETE FROM voice_optouts WHERE guild_id=?1 AND user_id=?2", guild_id, uid)
         s = self.session
-        if s is None or s.id is None or s.guild.id != guild_id or not s.recording:
+        if s is None or s.id is None or s.guild.id != guild_id or not s.talk:
             return
         row = await self.ctx.db.fetchrow("SELECT 1 AS x FROM voice_notice_deliveries WHERE session_id=?1 AND user_id=?2", s.id, uid)
         if row is not None and any(p.id == uid for p in s.present()):
@@ -448,7 +524,7 @@ class VoiceManager:
         if getattr(member, "bot", False):
             return
         if now:
-            if s.recording and not s.stopping:
+            if s.talk and not s.stopping:
                 await self._late_join(s, member)
             return
         with s.lock:
@@ -457,32 +533,32 @@ class VoiceManager:
             await self.stop("empty", leave=True)
 
     async def _late_join(self, s: VoiceSession, member) -> None:
-        uid, db, c = member.id, self.ctx.db, self.ctx.config
+        uid, db, c, notes = member.id, self.ctx.db, self.ctx.config, s.recording
         if await db.fetchrow("SELECT 1 AS x FROM voice_optouts WHERE guild_id=?1 AND user_id=?2", s.guild.id, uid):
             return
-        if await db.fetchrow("SELECT 1 AS x FROM voice_notice_deliveries WHERE session_id=?1 AND user_id=?2", s.id, uid):
+        if await db.fetchrow("SELECT 1 AS x FROM voice_notice_deliveries WHERE session_id=?1 AND user_id=?2", s.id, uid) \
+                and (not notes or uid in s.notes_noticed):  # G1T070-02: a talk notice does not cover notes
             with s.lock:
                 if uid not in s.optedout:
-                    s.allowed.add(uid)  # rejoin: already noticed
+                    s.allowed.add(uid)  # rejoin: already noticed for this mode
             return
-        text = notice.late_joiner_text(uid, c, notice.jump_url(s.guild.id, s.voice_channel.id, s.notice_message_id))
+        text = notice.late_joiner_text(uid, c, notice.jump_url(s.guild.id, s.voice_channel.id, s.notice_message_id), notes)
         try:
             await s.voice_channel.send(content=text[:2000], allowed_mentions=notice.late_mentions(uid))  # S1212-05/09
         except Exception as ex:
             self.log("voice.notice_failed", "WARNING", user=uid, error=type(ex).__name__)
             return  # never captured
         await db.execute("INSERT OR IGNORE INTO voice_notice_deliveries(session_id, user_id, method) VALUES(?1,?2,'channel')", s.id, uid)
-        try:  # extra, never the only notice (S12-01: DM only via dm_ok)
+        try:  # extra, never the only notice (S12-01: DM only via dm_ok); same text as the channel message (G1T070-03)
             if await self.app.gate.dm_ok(uid):
                 persona = self.ctx.personas.get(c.intake_persona)
                 await self.ctx.sinks.for_dm(uid, persona).send_embed(
-                    build_embed("Voice transcription notice / ประกาศการถอดเสียง", text.split("\n", 1)[0].replace(f"<@{uid}> ", "") +
-                                "\n" + strings.voice_notice_text(c.stt_provider)[:3000], color=0xFFB300))
+                    build_embed("Voice transcription notice / ประกาศการถอดเสียง", text.replace(f"<@{uid}> ", "", 1)[:3000], color=0xFFB300))
         except Exception:
             pass
-        s.tasks.append(self._spawn(self._admit_later(s, uid)))
+        s.tasks.append(self._spawn(self._admit_later(s, uid, notes)))
 
-    async def _admit_later(self, s: VoiceSession, uid: int) -> None:
+    async def _admit_later(self, s: VoiceSession, uid: int, notes: bool = False) -> None:
         await self.sleep(self.ctx.config.voice_notice_delay_s)
         if self.session is not s or s.stopping or not any(p.id == uid for p in s.present()):
             return
@@ -491,6 +567,8 @@ class VoiceManager:
         with s.lock:
             if uid not in s.optedout:
                 s.allowed.add(uid)
+                if notes:
+                    s.notes_noticed.add(uid)
 
     # -- stop ------------------------------------------------------------------------------------------
     async def stop(self, reason: str, leave: bool = False) -> None:
@@ -503,8 +581,12 @@ class VoiceManager:
             return
         s.stopping = True
         try:
-            if s.recording:
-                await self._stop_recording(s, reason)
+            if s.talk:
+                await self._end_capture(s)
+                if s.recording:
+                    await self._write_notes(s, reason)
+                else:
+                    await self._set(s, "done")
         except Exception as e:
             self.log("voice.stop_failed", "ERROR", session=s.id, error=type(e).__name__)
         finally:
@@ -531,8 +613,7 @@ class VoiceManager:
         except Exception:
             pass
 
-    async def _stop_recording(self, s: VoiceSession, reason: str) -> None:
-        sid = s.id
+    async def _end_capture(self, s: VoiceSession) -> None:
         try:
             s.vc.stop_recording()
         except Exception:
@@ -542,7 +623,10 @@ class VoiceManager:
             for ch in s.collect(force=True):
                 s.enqueue(ch)
         if not await s.drain():
-            self.log("voice.drain_timeout", "WARNING", session=sid)
+            self.log("voice.drain_timeout", "WARNING", session=s.id)
+
+    async def _write_notes(self, s: VoiceSession, reason: str) -> None:
+        sid = s.id
         await self._set(s, "processing")
         try:
             path = await self._note(s)
@@ -555,8 +639,8 @@ class VoiceManager:
         await self._say(s, "Recording stopped / หยุดบันทึกแล้ว", f"reason={reason}" + ("" if path else f"\n{strings.NO_SPEECH}"))
         self.log("voice.record_done", session=sid, reason=reason, note=bool(path))
 
-    async def _note(self, s: VoiceSession) -> str | None:
-        segs = sorted(s.segments, key=lambda x: x.offset_s)
+    async def _note(self, s: VoiceSession, segs: list[Segment] | None = None) -> str | None:
+        segs = sorted(s.segments if segs is None else segs, key=lambda x: x.offset_s)
         ids = {x.user_id for x in segs if x.user_id is not None} - s.optedout
         if not ids:
             return None  # zero segments: no note

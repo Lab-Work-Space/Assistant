@@ -100,7 +100,7 @@ async def test_commands_reply_ephemeral_codes(w):
     w.ctx.approver_policy.ids = {U2 + 5}
     await cmds.leave(i := interaction(Mem(U2 + 5, "x", None)))
     assert i.sent[0][0].startswith("ok_leave")
-    await asyncio.gather(*w.mgr.bg)
+    await asyncio.gather(*w.mgr.bg, return_exceptions=True)  # join now opens talk, so the leave cancels its starter
     assert w.mgr.session is None
     i = interaction(w.mem[U1])
     await cmds.record_stop(i)
@@ -126,7 +126,7 @@ async def test_record_start_stop_commands_member_and_approver(w):
     await cmds.record_stop(i2 := interaction(w.mem[U2]))
     assert i2.sent[0][0].startswith("ok_record_stop")
     await asyncio.gather(*w.mgr.bg)
-    assert not w.vc.recording
+    assert w.vc.recording and not w.mgr.session.recording  # notes ended, talk continues
 
 
 async def test_command_exception_isolated(w):
@@ -138,3 +138,13 @@ async def test_command_exception_isolated(w):
     i = interaction(w.mem[U1])
     await cmds.join(i)  # does not raise
     assert i.sent[0][0].startswith("internal_error") and w.log.events("voice.command_failed")
+
+
+async def test_join_reply_says_talk_when_capture_opens_else_plain(w):
+    cmds = ext.Commands(w.app, w.mgr)
+    await cmds.join(i := interaction(w.mem[U1]))
+    assert i.sent[0][0].startswith("ok_join_talk") and w.mgr.session.talk
+    await w.mgr.stop("x", leave=True)
+    w.mgr.live_capture = False
+    await cmds.join(i := interaction(w.mem[U1]))
+    assert i.sent[0][0].startswith("ok_join:") and not w.mgr.session.talk

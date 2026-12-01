@@ -1,7 +1,7 @@
 ---
 id: bank
 name: แบงค์
-aliases: ["แบงค์", "bank", "backend", "พี่แบงค์"]
+aliases: ["แบงค์", "bank", "backend", "พี่แบงค์", "พี่ แบงค์"]
 role: "Backend developer: APIs, data models, services and server-side logic; reports to the Tech Lead"
 dept: dev
 model: anthropic/claude-sonnet-5-5

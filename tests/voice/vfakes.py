@@ -72,7 +72,7 @@ class FakeBudget:
 
 class FakeStt:
     def __init__(self):
-        self.calls, self.script, self.err = [], {}, None
+        self.calls, self.script, self.err = [], [], None
 
     async def transcribe(self, pcm):
         self.calls.append(len(pcm))
@@ -104,6 +104,28 @@ class DmSink:
     async def send_embed(self, e, v=None): self.log.append(e); return 1
 
 
+class RG:
+    """Stands in for ReplyGate: records what talk.turn dispatches."""
+    def __init__(self):
+        self.calls, self.hook = [], None
+
+    async def dispatch(self, app, m, pid, rule, voice=False):
+        self.calls.append(dict(m=m, pid=pid, rule=rule, voice=voice))
+        if self.hook:
+            await self.hook()
+
+
+def _people():
+    import dataclasses
+    return [dataclasses.replace(persona(i, n), aliases=a) for i, n, a in (
+        ("praw", "พราว", ("พราว", "praw", "น้องพราว")), ("fon", "ฝน", ("ฝน", "fon", "frontend", "น้องฝน")),
+        ("bank", "แบงค์", ("แบงค์", "bank", "backend", "พี่แบงค์")), ("qew", "คิว", ("คิว", "qew", "qa", "tester", "พี่คิว")),
+        ("tek", "เทค", ("เทค", "tek", "tech lead", "techlead", "พี่เทค")), ("somo", "ส้มโอ", ("ส้มโอ", "somo", "som o", "น้องส้มโอ")))]
+
+
+PEOPLE = NS(all=_people, get=lambda pid: next((p for p in _people() if p.id == pid), None))
+
+
 def make_world(tmp_path, db, **env):
     """Returns a namespace with a VoiceManager wired to fakes. Requires an allowlisted voice channel VC_ID (category CAT)."""
     from core.config import Config
@@ -121,7 +143,7 @@ def make_world(tmp_path, db, **env):
     vch.guild = guild
     bot = Bot(BOT, 11, Guild(channels=[vch]))
     dms = []
-    ctx = NS(config=cfg, log=log, db=db, budget=budget, engine=engine, personas=NS(get=lambda pid: persona()),
+    ctx = NS(config=cfg, log=log, db=db, budget=budget, engine=engine, personas=NS(get=lambda pid: persona(), all=_people), reply_gate=RG(),
              knowledge=KnowledgeStore(tmp_path / "k"), approver_policy=Policy(), providers={},
              sinks=NS(null=lambda: None, for_dm=lambda uid, p: DmSink(dms)), voice=None)
     admin = []
@@ -138,7 +160,7 @@ def make_world(tmp_path, db, **env):
     mgr = VoiceManager(ctx, clock=clock, sleep=sleep)
     mgr.app, mgr.opus_ok, mgr._stt = app, True, FakeStt()
     ctx.voice_manager = mgr
-    return NS(mgr=mgr, ctx=ctx, cfg=cfg, log=log, clock=clock, budget=budget, engine=engine, stt=mgr._stt, vch=vch, vc=vch.vc,
+    return NS(mgr=mgr, ctx=ctx, rg=ctx.reply_gate, cfg=cfg, log=log, clock=clock, budget=budget, engine=engine, stt=mgr._stt, vch=vch, vc=vch.vc,
               mem=mem, guild=guild, app=app, admin=admin, dms=dms, db=db, tmp=tmp_path)
 
 

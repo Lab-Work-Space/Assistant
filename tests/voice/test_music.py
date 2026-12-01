@@ -88,6 +88,7 @@ class MVC:
 
 @pytest.fixture
 def mw(w):
+    w.mgr.live_capture = False  # music tests are not about talk
     w.app.intake.get_guild = lambda gid: w.guild
     w.vch.sent_kw = []
     orig = w.vch.send
@@ -159,6 +160,20 @@ async def test_play_joins_queues_and_recording_blocks(mw, tmp_path):
     mw.mgr.session.recording = True
     with pytest.raises(ToolErr, match="recording_active"):
         await tool.run({"action": "play", "url": "https://x.example/s"}, e)
+
+
+async def test_music_join_starts_talk_and_plays_during_talk_only(mw, tmp_path):  # TASK-070 OQ-1, D5
+    mw.mgr.live_capture = True
+    e, t = envo(mw, tmp_path)
+    mw.mgr.music.prepare = fake_prepare
+    r = await tool.run({"action": "play", "url": "https://x.example/s"}, e)
+    s = mw.mgr.session
+    assert r.content == "now playing #1: T1" and s.talk and not s.recording and mw.mvc.played
+    assert mw.vch.sent[0].embed is not None and "voice talk mode" in mw.vch.sent[0].embed.description
+    mw.ctx.providers = {"google": (tts := Tts())}
+    mw.mgr.music.playing = True
+    await Speaker(mw.ctx, mw.mgr)._speak("praw", "hello")
+    assert tts.calls == 0 and mw.log.events("tts.skipped") == [{"reason": "music"}]
 
 
 async def test_source_rules(mw, tmp_path, monkeypatch):

@@ -211,6 +211,7 @@ class AgentRequest:
     start_tainted: bool = False  # G061-06: attachments, other humans' lines or a tainted persona reply
     system_extra: str = ""
     approval_id: str | None = None
+    voice: bool = False  # TASK-070: a transcribed voice turn, counted by the loop breaker like an agent turn
 
 
 @dataclass

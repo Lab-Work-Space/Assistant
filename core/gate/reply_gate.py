@@ -187,12 +187,18 @@ class ReplyGate:
                 self._note("gate.decision", rule="huddle_context", channel=ch.id)
                 return
         pid, rule = await self.decide(app, m)
+        if pid is None:
+            self.buffer.push(ch.id, m.author.id, m.author.display_name, m.content)
+            self._note("gate.decision", rule=rule, channel=ch.id)
+            return
+        await self.dispatch(app, m, pid, rule)
+
+    async def dispatch(self, app, m, pid: str, rule: str, voice: bool = False) -> None:
+        """Runs persona pid on m. voice=True (TASK-070): a transcribed utterance, so no attachment refs or link previews."""
+        ch = m.channel
         full = self.buffer.read_full(ch.id)
         context = [(n, t) for _, n, t, _ in full]
         self.buffer.push(ch.id, m.author.id, m.author.display_name, m.content)
-        if pid is None:
-            self._note("gate.decision", rule=rule, channel=ch.id)
-            return
         if app.client_for(pid) is None:  # S1210-07: disabled persona's work goes to Praw
             pid = app.intake_persona
         persona = self.ctx.personas.get(pid)
@@ -222,14 +228,14 @@ class ReplyGate:
                 sink = (self.ctx.sinks.for_dm(m.author, persona) if m.guild is None
                         else self.ctx.sinks.for_channel(ch, persona))
                 img: list = []
-                att, pv = refs(m), await previews(m, images=img)
+                att, pv = ((), ()) if voice else (refs(m), await previews(m, images=img))
                 res = await self.ctx.engine.run(AgentRequest(
                     agent_id=pid, trigger="human_message", guild_id=m.guild.id if m.guild else None, channel_id=ch.id,
                     thread_id=ch.id if getattr(ch, "parent_id", None) is not None else None, human_user_id=m.author.id,
                     text=m.content, origin="discord", human_actor=Actor("discord", str(m.author.id), m.author.display_name),
                     author_name=m.author.display_name, context=context, sink=sink,
                     attachments=att, link_previews=pv, preview_refs=tuple(img), human_context=tuple(t for a, _, t, _ in full if a != 0 and a not in app.persona_by_user_id),
-                    start_tainted=bool(att) or any(t or (a != 0 and a != m.author.id) for a, _, _, t in full)))
+                    voice=voice, start_tainted=bool(att) or any(t or (a != 0 and a != m.author.id) for a, _, _, t in full)))
         finally:
             if queued:  # cancelled while waiting for the lock
                 self.waiting[key] -= 1

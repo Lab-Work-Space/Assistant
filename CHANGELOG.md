@@ -3,7 +3,7 @@
 All notable changes. Versions are git tags; full release notes are on the GitHub Releases page of the repository.
 
 ## Contents
-- [Unreleased](#unreleased) — reminders, no budgets with a loop breaker, music for everyone, department huddles
+- [Unreleased](#unreleased) — reminders, no budgets with a loop breaker, music for everyone, department huddles, voice talk
 - [0.8.0](#080) — Phase 3C rounds A and C: images, documents, search, calc, audio, screen capture, data
 - [0.7.0](#070) — built-in tools (Phase 3B)
 - [0.6.0](#060) — code tasks (Phase 3A) and secret scrubbing
@@ -18,6 +18,14 @@ All notable changes. Versions are git tags; full release notes are on the GitHub
 - [0.1.0](#010) — core engine
 
 ## Unreleased
+- **Voice talk (TASK-070).** AI personas in a voice channel listen and answer by voice.
+  - The bot starts listening when it joins, after the consent notice, opt-out button and notice delay.
+  - Speech that starts with a persona name (Thai or English, with น้อง/พี่/คุณ) is posted as `🎙️ name: text`; the persona answers in the voice text chat and speaks the answer.
+  - Role words never trigger; common-word Thai names need an honorific or the English name. Saying only a name and pausing makes the next utterance within 8 s count.
+  - Anything else is discarded right after transcription. No audio is stored; no transcript text goes to logs.
+  - Replies are text only while music plays. Voice turns go through the loop breaker.
+  - Meeting notes can start and stop on top of talk with one capture.
+- **Music and voice fixes.** davey pinned to 0.1.7, because davey 0.2 left the DAVE voice encryption not ready and audio was dropped. Music searches retry once with "song" when YouTube returns nothing. Play replies say whether the song really started. `/music queue` is public with an Up next list. Failures log a safe reason.
 - **Reminders and appointments (TASK-066).**
   - Any persona can set reminders from plain Thai or English, one-off or recurring (daily, weekdays, weekly, monthly).
   - Commands: `/remind list` and `/remind cancel`.

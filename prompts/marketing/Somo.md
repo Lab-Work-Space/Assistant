@@ -1,7 +1,7 @@
 ---
 id: somo
 name: ส้มโอ
-aliases: ["ส้มโอ", "somo", "som o", "น้องส้มโอ"]
+aliases: ["ส้มโอ", "somo", "som o", "น้องส้มโอ", "น้อง ส้มโอ"]
 role: "Marketing head: campaigns, copywriting, content ideas, branding and social media planning"
 dept: marketing
 model: gemini/gemini-3.8-flash

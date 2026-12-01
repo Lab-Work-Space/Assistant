@@ -85,7 +85,7 @@ class Engine:
         res = AgentResult(True, "", [], Usage(), [], run_id)
         model = persona.model
         lg = self.ctx.loopguard
-        agent_turn = req.trigger in AGENT_TRIGGERS
+        agent_turn = req.trigger in AGENT_TRIGGERS or req.voice
         if lg is None and agent_turn and not self._warned_lg:
             self._warned_lg = True
             self._log("loop.unavailable", "WARNING")

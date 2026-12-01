@@ -254,6 +254,21 @@ async def test_engine_refuses_agent_turns_while_paused_but_never_humans():
     assert r.ok and ad.calls
 
 
+async def test_engine_voice_turns_are_loop_checked_but_keep_human_trigger():  # G2T070-01
+    eng, ctx, ad, log = make([[T(SAME), U()]] * 6)
+    lg, lctx = mk()
+    ctx.loopguard, ctx.budget = lg, lctx.budget
+    for _ in range(3):
+        r = await eng.run(req(Sink(), voice=True))
+        assert r.ok
+    assert lg.blocked(10) and lctx.log.events("loop.tripped")[0]["rule"] == "repeat"
+    calls = len(ad.calls)
+    r = await eng.run(req(Sink(), voice=True))
+    assert (r.ok, r.error) == (False, "loop_paused") and len(ad.calls) == calls
+    r = await eng.run(req(Sink()))  # a typed human turn is still never blocked
+    assert r.ok
+
+
 async def test_engine_without_loopguard_runs_and_warns_once():
     eng, ctx, ad, log = make([[T("a"), U()], [T("b"), U()]])
     assert ctx.loopguard is None

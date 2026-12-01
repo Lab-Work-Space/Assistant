@@ -25,6 +25,7 @@ _V = {
     "not_allowed": ("only someone in that voice channel or an approver can do this", "ทำได้เฉพาะผู้อยู่ในช่องเสียงนั้นหรือผู้อนุมัติ"),
     "no_session": ("no active voice session", "ไม่มีเซสชันเสียงที่ทำงานอยู่"),
     "receive_failed": ("live transcription unavailable", "ถอดเสียงสดไม่พร้อมใช้งาน"),
+    "ok_join_talk": ("joined; after the notice I listen for persona names", "เข้าช่องเสียงแล้ว หลังประกาศแล้วจะฟังชื่อ persona"),
     "ok_join": ("joined the voice channel (speech replies only, no recording)", "เข้าช่องเสียงแล้ว (พูดตอบอย่างเดียว ไม่บันทึก)"),
     "ok_leave": ("left the voice channel", "ออกจากช่องเสียงแล้ว"),
     "ok_record_start": ("notice posted; recording starts after the delay", "โพสต์ประกาศแล้ว จะเริ่มบันทึกหลังหน่วงเวลา"),
@@ -77,20 +78,23 @@ def voice_reply(code: str) -> str:
     return f"{code}: {en} / {th}"
 
 
+def _google(provider: str) -> tuple[str, str, str, str]:
+    """(service EN, service TH, Google retention EN, TH): shared by the notes and the talk notices."""
+    if provider == "google-stt":
+        return ("Google Cloud Speech-to-Text and is handled under Google Cloud terms",
+                "Google Cloud Speech-to-Text และอยู่ภายใต้เงื่อนไขของ Google Cloud",
+                "Google may keep it for a limited time under those terms.",
+                "Google อาจเก็บไว้ชั่วคราวตามเงื่อนไขดังกล่าว")
+    return ("Google (Gemini API, paid tier)", "Google (Gemini API แบบเสียเงิน)",
+            "Under Google's paid API terms it is not used to train Google's models; "
+            "Google may keep it for a limited time only to detect abuse.",
+            "ตามเงื่อนไข API แบบเสียเงินของ Google จะไม่ถูกใช้ฝึกโมเดลของ Google "
+            "แต่ Google อาจเก็บไว้ชั่วคราวเพื่อตรวจจับการใช้งานที่ไม่เหมาะสมเท่านั้น")
+
+
 def voice_notice_text(provider: str, retention_days: int = 90) -> str:
     """S1212-05/13, 12.12.23: our copy vs Google's retention. provider: gemini | google-stt."""
-    if provider == "google-stt":
-        svc_en = "Google Cloud Speech-to-Text and is handled under Google Cloud terms"
-        svc_th = "Google Cloud Speech-to-Text และอยู่ภายใต้เงื่อนไขของ Google Cloud"
-        g_en = "Google may keep it for a limited time under those terms."
-        g_th = "Google อาจเก็บไว้ชั่วคราวตามเงื่อนไขดังกล่าว"
-    else:
-        svc_en = "Google (Gemini API, paid tier)"
-        svc_th = "Google (Gemini API แบบเสียเงิน)"
-        g_en = ("Under Google's paid API terms it is not used to train Google's models; "
-                "Google may keep it for a limited time only to detect abuse.")
-        g_th = ("ตามเงื่อนไข API แบบเสียเงินของ Google จะไม่ถูกใช้ฝึกโมเดลของ Google "
-                "แต่ Google อาจเก็บไว้ชั่วคราวเพื่อตรวจจับการใช้งานที่ไม่เหมาะสมเท่านั้น")
+    svc_en, svc_th, g_en, g_th = _google(provider)
     return (f"This voice channel is being transcribed. We keep audio only in memory and delete our copy right after each "
             f"~30-second piece is transcribed. The audio is sent to {svc_en} for transcription and processed outside Thailand "
             f"at a location Google chooses. {g_en} "
@@ -101,6 +105,31 @@ def voice_notice_text(provider: str, retention_days: int = 90) -> str:
             f"{g_th} "
             f"บันทึกการประชุมเห็นได้เฉพาะผู้ที่พูดและผู้อนุมัติ เก็บ {retention_days} วัน "
             f"กด Opt out หรือ /voice optout เพื่อไม่ถูกบันทึก ผู้อนุมัติลบบันทึกได้")
+
+
+# TASK-070 G1T070-04/05, OQ-4: what you say until you pause (up to 30 s) is the posted unit; the 8 s name-only follow-up
+# and the kept posts are disclosed. The owner approves this wording.
+TALK_LINE = ("Voice talk: what you say until you pause (up to 30 s) is read; if it starts with a persona's name (e.g. \"Praw ...\") "
+             "it is posted in this chat as \U0001F399\uFE0F <name>: <text> and kept in the conversation history like a typed message. "
+             "If you say only a name and pause, your next utterance within 8 s counts too. Anything else is discarded right after "
+             "transcription. Posts already made stay if you opt out.\n"
+             "โหมดคุยด้วยเสียง: สิ่งที่คุณพูดจนกว่าจะหยุดพัก (ไม่เกิน 30 วินาที) จะถูกอ่าน หากขึ้นต้นด้วยชื่อ persona (เช่น \"พราว ...\") "
+             "จะถูกโพสต์ในช่องนี้เป็น \U0001F399\uFE0F <ชื่อ>: <ข้อความ> และเก็บในประวัติการสนทนาเหมือนข้อความที่พิมพ์ "
+             "ถ้าพูดแค่ชื่อแล้วหยุด สิ่งที่คุณพูดครั้งถัดไปภายใน 8 วินาทีจะถูกนับด้วย ส่วนอื่นทั้งหมดจะถูกทิ้งทันทีหลังถอดเสียง "
+             "ข้อความที่โพสต์ไปแล้วจะยังอยู่แม้คุณ opt out")
+
+
+def voice_talk_notice_text(provider: str) -> str:
+    """Talk-only notice: the same Google, paid-tier and outside-Thailand disclosure, no notes or retention sentence."""
+    svc_en, svc_th, g_en, g_th = _google(provider)
+    return (f"This voice channel is in voice talk mode. We keep audio only in memory and delete our copy right after each "
+            f"piece (up to 30 s, cut at your pauses) is transcribed. The audio is sent to {svc_en} for transcription and "
+            f"processed outside Thailand at a location Google chooses. {g_en} "
+            f"Use Opt out or /voice optout to be excluded.\n"
+            f"ช่องเสียงนี้อยู่ในโหมดคุยด้วยเสียง เราเก็บเสียงในหน่วยความจำเท่านั้น และลบสำเนาของเราทันทีหลังถอดเสียงแต่ละช่วง "
+            f"(ไม่เกิน 30 วินาที ตัดที่จังหวะที่คุณหยุดพัก) เสียงจะถูกส่งไปยัง {svc_th} เพื่อถอดเสียง "
+            f"และประมวลผลนอกประเทศไทยในตำแหน่งที่ Google เลือก {g_th} "
+            f"กด Opt out หรือ /voice optout เพื่อไม่ถูกถอดเสียง\n" + TALK_LINE)
 
 
 REASK_TEXT = ("Earlier opt-out choices may have been lost in a restore. If you want to opt out, please do so again now. "

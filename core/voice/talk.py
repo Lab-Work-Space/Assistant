@@ -1,0 +1,125 @@
+"""Voice talk mode (TASK-070): a spoken utterance that starts with a persona name becomes that member's typed turn.
+Everything else is discarded: never stored, posted, logged or buffered. Log fields are ids, codes and ms only."""
+import unicodedata
+from types import SimpleNamespace
+
+import discord
+
+from core.agents.persona import _ZW, normalise
+from core.functions.logs.masking import mask_secrets
+from core.gate.reply_gate import VOCATIVES, _standalone
+from core.voice import notice
+from core.voice.session import sanitize_name
+
+ARM_S = 8  # a name said alone (then a pause) makes the same member's next utterance count for this long
+# G1T070-01: role words name a job, not a person ("Backend is down" is not a call), so they never trigger by voice.
+ROLE_WORDS = {normalise(w) for w in ("backend", "frontend", "devops", "dev ops", "dewop", "qa", "tester", "tech lead", "techlead")}
+# G1T070-01: these bare Thai names are everyday words (rain, queue, gem, hairpin, pomelo, banknote); the honorific
+# forms (น้องฝน, พี่คิว ...) and the English names still trigger.
+COMMON_WORDS = {normalise(w) for w in ("ฝน", "คิว", "พลอย", "ปิ่น", "ส้มโอ", "แบงค์")}
+
+
+HONORIFICS = ("น้อง", "พี่", "คุณ")  # DEFECT-001: STT may or may not put a space after the honorific
+
+
+def _names(personas, suffix: str) -> list[tuple[str, str]]:
+    suf = normalise(suffix or "")
+    out = set()
+    for p in personas.all():
+        for n in (p.name, *p.aliases):
+            n = normalise(n).replace(suf, "").strip() if suf else normalise(n)
+            if not n or n in ROLE_WORDS:
+                continue
+            if n.isascii():
+                if n not in COMMON_WORDS:
+                    out.add((n, p.id))
+                continue
+            for h in HONORIFICS:  # reduce a Thai alias to its bare name, then rebuild every honorific form
+                if n.startswith(h):
+                    n = n[len(h):].strip()
+            if n and n not in ROLE_WORDS:
+                out.update((f"{h}{sp}{n}", p.id) for h in HONORIFICS for sp in ("", " "))
+                if n not in COMMON_WORDS:
+                    out.add((n, p.id))
+    return sorted(out, key=lambda x: len(x[0]), reverse=True)
+
+
+def _punct(c: str) -> bool:
+    return c.isspace() or unicodedata.category(c)[0] == "P"
+
+
+def _lstrip(s: str) -> str:
+    i = 0
+    while i < len(s) and _punct(s[i]):
+        i += 1
+    return s[i:]
+
+
+def _unvoc(s: str) -> str | None:
+    """s without one leading vocative word, or None when there is none."""
+    i = 0
+    while i < len(s) and not _punct(s[i]):
+        i += 1
+    return _lstrip(s[i:]) if 0 < i < len(s) and s[:i].casefold() in VOCATIVES else None
+
+
+def address(text: str, personas, suffix: str) -> tuple[str, str] | None:
+    """(persona id, body) when the utterance starts with a persona name, else None. body may be empty (name only)."""
+    base = _lstrip(" ".join(_ZW.sub("", unicodedata.normalize("NFC", text)).split()))
+    names = _names(personas, suffix)
+    for b in (base, _unvoc(base)):
+        for n, pid in names if b else ():
+            if b[:len(n)].casefold() != n:
+                continue
+            rest = b[len(n):]
+            if n.isascii():  # "Praw's idea" talks ABOUT Praw (G2T070-05)
+                if rest and (rest[0].isalnum() or (rest[0] in "'’" and rest[1:2].isalpha())):
+                    continue
+                return pid, _lstrip(rest)
+            if _standalone(rest):
+                return pid, _lstrip(rest)
+    return None
+
+
+def _safe(s: str) -> str:
+    """Mentions, markdown and any <...> token (a role pill, a user id of any length) are defused."""
+    return discord.utils.escape_markdown(discord.utils.escape_mentions(s)).replace("<", "<​")
+
+
+async def turn(mgr, s, uid: int, clean: str, pid: str, body: str, end_ts: float) -> None:
+    ctx, sid = mgr.ctx, s.id
+    try:
+        def live() -> str | None:
+            if mgr.session is not s or s.stopping:
+                return "stopped"
+            lg = getattr(ctx, "loopguard", None)  # G2T070-01: engine only blocks agent triggers, so a tripped echo loop stops here
+            if lg is not None and lg.blocked(s.voice_channel.id):
+                return "loop_paused"
+            m = s.guild.get_member(uid)
+            if m is None or getattr(getattr(getattr(m, "voice", None), "channel", None), "id", None) != s.voice_channel.id:
+                return "not_present"
+            if not s.voice_channel.permissions_for(m).send_messages:  # G2T070-04: the post must not speak for a muted member
+                return "no_send"
+            return None if s.is_allowed(uid) else "optout"
+
+        why = live()
+        if why is None:
+            member = s.guild.get_member(uid)
+            txt = _safe(mask_secrets(clean))[:1800]
+            try:
+                posted = await s.voice_channel.send(content=f"🎙️ {_safe(sanitize_name(member.display_name))}: {txt}",
+                                                    allowed_mentions=notice.NONE, suppress_embeds=True)
+            except Exception as e:
+                mgr.log("voice.talk_post_failed", "WARNING", session=sid, error=type(e).__name__)
+                return
+            why = live()  # G1T070-06: an opt-out or a stop during the send
+        if why is not None:
+            mgr.log("voice.talk_dropped", session=sid, user=uid, reason=why)
+            return
+        # G1T070-09: no loopguard.human() here, so a TTS echo loop can still trip R1
+        m = SimpleNamespace(id=posted.id, author=member, channel=s.voice_channel, guild=s.guild, content=body, mentions=[],
+                            reference=None, attachments=[], embeds=[], webhook_id=None, type=None)
+        await ctx.reply_gate.dispatch(mgr.app, m, pid, "voice_name", voice=True)
+        mgr.log("voice.talk_turn", session=sid, user=uid, agent=pid, ms=int((mgr.clock() - end_ts) * 1000))
+    except Exception as e:
+        mgr.log("voice.talk_failed", "ERROR", session=sid, error=type(e).__name__)

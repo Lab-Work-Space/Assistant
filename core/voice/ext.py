@@ -62,7 +62,7 @@ class Commands:
 
     async def join(self, i) -> None:
         async def run():
-            await self._say(i, await self.mgr.join(i.user) or "ok_join")
+            await self._say(i, await self.mgr.join(i.user) or ("ok_join_talk" if (s := self.mgr.session) is not None and s.talk else "ok_join"))
         await self._guard(i, run)
 
     async def _member_or_approver(self, i) -> bool:
@@ -159,7 +159,7 @@ class Commands:
             if not await self._member_or_approver(i):
                 return await self._say(i, "not_allowed")
             await self._say(i, "ok_record_stop")
-            self.mgr.request_stop("command")
+            self.mgr.request_notes_stop("command")
         await self._guard(i, run)
 
     async def optout(self, i) -> None:
@@ -203,7 +203,7 @@ def register(app, mgr) -> Commands:
     g = discord.SlashCommandGroup("voice", "Voice channel")
     rec = g.create_subgroup("record", "Live transcription")
 
-    @g.command(name="join", description="Join your voice channel (speech replies only)")
+    @g.command(name="join", description="Join your voice channel (listens for persona names after a notice)")
     async def join(ctx):
         await cmds.join(ctx.interaction)
 

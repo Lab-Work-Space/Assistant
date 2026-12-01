@@ -5,4 +5,5 @@ from core.gate.reply_gate import ReplyGate
 
 def init(ctx) -> None:
     ctx.conversation = Conversation(ctx.db)
-    ctx.discord_message_handler = ReplyGate(ctx).handle
+    ctx.reply_gate = gate = ReplyGate(ctx)  # voice talk dispatches through it
+    ctx.discord_message_handler = gate.handle

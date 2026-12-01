@@ -223,3 +223,31 @@ async def test_human_message_resumes_the_scope_but_persona_and_empty_messages_do
     await t[0].handle(t[1], M("   "))  # no text: dropped by the ignore filter before the hook
     await t[0].handle(t[1], M("hi", uid=PRAW_BOT))  # a persona cannot resume itself
     assert seen == [ALLOWED]
+
+
+# ---- TASK-070 voice talk: dispatch is the forced-persona tail of handle
+async def test_dispatch_voice_skips_refs_and_previews(tmp_path, db, monkeypatch):
+    from core.gate import reply_gate as rg
+
+    async def boom(*a, **k): raise AssertionError("previews must not run for a voice turn")
+    monkeypatch.setattr(rg, "previews", boom)
+    monkeypatch.setattr(rg, "refs", lambda m: (_ for _ in ()).throw(AssertionError("refs must not run")))
+    g, app, ctx, prov, eng = make(tmp_path, db)
+    await g.dispatch(app, M("เปิดเพลง X"), "tek", "voice_name", voice=True)
+    [r] = eng.runs
+    assert (r.agent_id, r.trigger, r.text, r.attachments, r.link_previews) == ("tek", "human_message", "เปิดเพลง X", (), ())
+    assert ctx.log.events("gate.decision") == [{"rule": "voice_name", "agent": "tek", "channel": ALLOWED}]
+    assert prov.calls == []  # no Tier 1/2 for a forced persona
+
+
+async def test_praw_voice_post_is_ignored_by_handle(tmp_path, db):
+    t = make(tmp_path, db)
+    assert await who(t, "🎙️ user1: พราว เปิดเพลง X", uid=PRAW_BOT) == []
+    assert t[2].log.events("gate.decision") == [{"rule": "ignored"}]
+
+
+def test_gate_ext_exposes_reply_gate(tmp_path, db):
+    from core.gate import ext as gext
+    g, app, ctx, prov, eng = make(tmp_path, db)
+    gext.init(ctx)
+    assert ctx.reply_gate.handle == ctx.discord_message_handler and hasattr(ctx.reply_gate, "dispatch")
