@@ -46,6 +46,13 @@ def args_sha(svc: str, tool: str, persona_id: str, args) -> str:
                                        "args": args}).encode("utf-8", "surrogatepass")).hexdigest()
 
 
+# G2T074-01 (owner 2026-12-01): personal data never leaves in a search query: e-mail, Thai mobile/landline numbers
+# (0xxxxxxxxx, +66 / 66 prefix, dashes or spaces allowed) and 13-digit Thai ID numbers (dashes or spaces allowed).
+_PII = re.compile(
+    r"[\w.+-]+@[\w-]+(\.[\w-]+)+"
+    r"|(?<!\d)(?:\+?66|0)[\s-]?\d(?:[\s-]?\d){7,8}(?!\d)"
+    r"|(?<!\d)\d[\s-]?\d{4}[\s-]?\d{5}[\s-]?\d{2}[\s-]?\d(?!\d)")
+
 class Gateway:
     def __init__(self, ctx, host, policies, access, *, environ=None, scope: Scope | None = None, clock=time.monotonic):
         self.ctx, self.host, self.policies, self.access = ctx, host, policies, access
@@ -354,7 +361,7 @@ class Gateway:
         if any(unicodedata.category(ch) in ("Cc", "Cf") for ch in args):
             return False
         n = unicodedata.normalize("NFKC", args)
-        return mask_secrets(args) == args and mask_secrets(n) == n
+        return mask_secrets(args) == args and mask_secrets(n) == n and not _PII.search(n)
 
     def _search_after(self, ctx, text: str) -> str:
         """G1T074-02: parse, shape-check, check_url on the raw url, then mask the object; result URLs join ctx.urls

@@ -213,3 +213,12 @@ async def test_gateway_rate_limit_per_service(tmp_path, db, fakes):
         assert (await search_via_handle(e, "mali")).error == "mcp_refused:rate_limited"  # shared across personas (G040-12)
     finally:
         await e.host.stop()
+
+
+@pytest.mark.parametrize("q,ok", [  # G2T074-01 (owner 2026-12-01): no personal data in search queries
+    ("ราคาทองวันนี้", True), ("iphone 15 ราคา 32900 บาท", True), ("ปี 2026 ประชากร 66 ล้าน", True), ("ผลบอล 2-1 วันนี้", True),
+    ("bob@example.com เป็นใคร", False), ("โทร 081-234-5678", False), ("+66 81 234 5678", False),
+    ("1-1037-00123-45-6", False), ("1103700123456", False)])
+def test_query_with_personal_data_is_refused(q, ok):
+    from core.mcp.gateway import Gateway
+    assert Gateway._query_ok({"query": q}) is ok

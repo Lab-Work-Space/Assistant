@@ -115,6 +115,7 @@ SearXNG: no semver tags (assumed) → pin a commit SHA in deploy/searxng/PIN; de
 
 ## 8a Owner sign-offs and Gate 1 (2026-12-01)
 - R-S1 accepted: queries (company data, names unless refused as secrets, and queries from tainted runs) reach Google/Bing/DuckDuckGo from the host IP.
+- G2T074-01 (owner): personal data is refused in queries too: e-mail, Thai phone numbers and 13-digit Thai ID numbers (`mcp_refused:query_refused`); Brave stays enabled.
 - G1T074-04: the broad alias list (search, ค้นหา, ค้นเว็บ, เสิร์ช) is kept by owner choice (read-only tool).
 - Gate 1 report docs/security/2026-12-01-gate1-search-mcp.md: CONDITIONAL_APPROVE; conditions G1T074-01..10 are part of this spec and must be built and tested (01 "*" grant only for read-only policies with no rules/dispatch and a refusal when the final class is not read; 02 parse → shape check → check_url → mask_obj, ≤ 10 URLs, never from artifacts, fits OUTPUT_CAP; 03 NFKC + refuse Cc/Cf in queries, add_exact all MCP_* secrets at gateway start; 05 local_ports safe default, 1024-32767, bools refused, macOS backend refusal when wildcard_ok is False, "search" in RESERVED, avoid port 8888 if it collides; 06 child follows no redirects, fixed error tokens only; 07 SearXNG debug off, image/favicon proxy off, fail closed on a missing secret; 08 full-SHA pin, hashed binary-only installs, runuser, grype with a positive control; 09 marker-query test across every output stream; 10 deadline-chain and down/slow tests).
 
