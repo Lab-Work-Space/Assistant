@@ -121,7 +121,16 @@ def glued_start(text: str, personas, suffix: str) -> tuple[str, str] | None:
         for n, pid in _names(personas, suffix) if b else ():
             if not n.isascii() and b[:len(n)].casefold() == n and len(b) > len(n):
                 return pid, _lstrip(b[len(n):])
+    # live 2026-12-01: STT keeps hearing "พราว" as these everyday sounds; only a Tier 2 candidate, never a clear call
+    for w in PRAW_SOUNDALIKES:
+        if base.casefold().startswith(w) and len(base) > len(w) and personas.get("praw") is not None:
+            return "praw", _lstrip(base[len(w):])
     return None
+
+
+PRAW_SOUNDALIKES = ("อ้าว", "อ่าว", "ฮาว", "how")
+SOUNDALIKE_NOTE = ("This is a voice transcript. Speech-to-text often writes the name พราว (praw) as อ้าว, อ่าว, ฮาว or how "
+                   "at the start of a sentence; treat that opening as the name when the rest reads as speaking to her.")
 
 
 async def confirm_turn(mgr, s, uid: int, clean: str, pid: str, body: str, end_ts: float) -> None:
@@ -130,7 +139,8 @@ async def confirm_turn(mgr, s, uid: int, clean: str, pid: str, body: str, end_ts
     if gate is None or member is None or not s.is_allowed(uid):
         return
     try:
-        ok = await gate.tier2(s.voice_channel.id, types.SimpleNamespace(content=clean, author=member), [pid]) == pid
+        note = (SOUNDALIKE_NOTE if pid == "praw" and clean.casefold().startswith(PRAW_SOUNDALIKES) else "")
+        ok = await gate.tier2(s.voice_channel.id, types.SimpleNamespace(content=clean, author=member), [pid], note) == pid
     except Exception:
         ok = False
     if ok:

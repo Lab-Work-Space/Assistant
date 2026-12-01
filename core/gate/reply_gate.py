@@ -160,7 +160,7 @@ class ReplyGate:
             self._system = (d / "_system" / "tier2-classifier.md").read_text(encoding="utf-8")
         return self._system
 
-    async def tier2(self, channel_id: int, m, ids: list[str]) -> str | None:
+    async def tier2(self, channel_id: int, m, ids: list[str], note: str = "") -> str | None:
         c, ctx = self.cfg, self.ctx
         try:
             q, now = self.tier2_calls.setdefault(channel_id, deque()), self.clock()
@@ -179,7 +179,7 @@ class ReplyGate:
                               for p in map(ctx.personas.get, ids))
             prompt = (f"Recent messages:\n{hist or '(none)'}\n\nCurrent message:\n"
                       f"{wrap_untrusted(m.content[:TIER2_CAP], 'current', str(m.author.id), m.author.display_name)}"
-                      f"\n\nCandidates:\n{cands}")
+                      f"\n\nCandidates:\n{cands}" + (f"\n\nNote: {note}" if note else ""))
             out, usage = await asyncio.wait_for(
                 adapter.complete(model=model, system=self._system_prompt(), prompt=prompt, max_output_tokens=8,
                                  timeout_s=c.reply_tier2_timeout_s), c.reply_tier2_timeout_s + 1)

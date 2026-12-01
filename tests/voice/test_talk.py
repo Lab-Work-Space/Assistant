@@ -504,7 +504,7 @@ def test_glued_start_is_only_a_candidate():
 async def test_glued_start_goes_through_tier2(w, verdict, posted):
     seen = []
 
-    async def tier2(channel_id, m, ids):
+    async def tier2(channel_id, m, ids, note=""):
         seen.append((channel_id, m.content, m.author.id, ids))
         return verdict
     w.rg.tier2 = tier2
@@ -536,3 +536,19 @@ async def test_debug_transcript_only_for_the_chosen_user_and_near_miss_has_no_te
 def test_greeting_may_open_a_call(text, want):  # live 2026-12-01: "หวัดดีพราว ..." got no answer
     from tests.voice.vfakes import _people
     assert talk.address(text, NS(all=_people), "") == want
+
+
+async def test_praw_soundalike_goes_to_tier2_with_a_note(w):  # live: "พราว" transcribed as "อ้าว ..."
+    seen = []
+
+    async def tier2(channel_id, m, ids, note=""):
+        seen.append((m.content, ids, note))
+        return "praw"
+    w.rg.tier2 = tier2
+    from tests.voice.vfakes import _people
+    assert talk.glued_start("อ้าว เมื่อกี้หายไปไหนมา", NS(all=_people, get=lambda p: NS(id=p)), "") == ("praw", "เมื่อกี้หายไปไหนมา")
+    assert talk.glued_start("อ้าว", NS(all=_people, get=lambda p: NS(id=p)), "") is None
+    s = await talking(w)
+    await say(w, s, U1, "อ้าว เมื่อกี้หายไปไหนมา")
+    assert seen and seen[0][1] == ["praw"] and "อ้าว" in seen[0][2] and w.rg.calls[0]["m"].content == "เมื่อกี้หายไปไหนมา"
+    await w.mgr.stop("command", leave=True)
