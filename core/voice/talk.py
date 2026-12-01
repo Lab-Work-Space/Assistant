@@ -82,6 +82,18 @@ def address(text: str, personas, suffix: str) -> tuple[str, str] | None:
     return None
 
 
+def nearest(text: str, personas, suffix: str) -> tuple[str | None, int]:
+    """(persona id, similarity 0-100) of the name closest to the utterance's opening, for alias tuning logs."""
+    import difflib
+    base = _lstrip(" ".join(_ZW.sub("", unicodedata.normalize("NFC", text)).split())).casefold()
+    best = (None, 0)
+    for n, pid in _names(personas, suffix):
+        r = int(difflib.SequenceMatcher(None, base[:len(n) + 2], n).ratio() * 100)
+        if r > best[1]:
+            best = (pid, r)
+    return best
+
+
 def glued_start(text: str, personas, suffix: str) -> tuple[str, str] | None:
     """A Thai name glued to the next word at the start ("พราวได้ยินไหม"): only a candidate, the caller asks Tier 2
     (Thai has no spaces, so "เทคโนโลยี" also starts with a name). Bare everyday-word names are never candidates."""

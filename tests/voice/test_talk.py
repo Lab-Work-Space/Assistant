@@ -482,3 +482,17 @@ async def test_glued_start_goes_through_tier2(w, verdict, posted):
     if posted:
         assert w.rg.calls[0]["m"].content == "ได้ยินไหม"
     await w.mgr.stop("command", leave=True)
+
+
+async def test_debug_transcript_only_for_the_chosen_user_and_near_miss_has_no_text(w):
+    w.mgr.ctx.config.voice_debug_transcript_user = U1
+    s = await talking(w)
+    await say(w, s, U1, "ปราว สวัสดี")             # STT misspelling: no trigger
+    await say(w, s, U2, SECRET_TALK)                # another member: never logged
+    [d] = w.log.events("voice.debug_transcript")
+    assert d["user"] == U1 and d["text"] == "ปราว สวัสดี"
+    nm = w.log.events("voice.unaddressed")
+    assert len(nm) == 2 and all(set(e) == {"session", "chars", "nearest", "ratio"} for e in nm)
+    assert nm[0]["nearest"] == "praw" and nm[0]["ratio"] >= 60
+    assert MARK not in json.dumps(w.log.records if hasattr(w.log, "records") else [d, *nm], ensure_ascii=False)
+    await w.mgr.stop("command", leave=True)

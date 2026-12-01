@@ -282,6 +282,9 @@ class VoiceSession:
         clean, first = sanitize_text(text), self.start_ts + ch.offset_s
         if self.recording and ch.uid in self.notes_noticed and (self.notes_after is None or first >= self.notes_after):
             self.segments.append(Segment(ch.uid, sanitize_name(ch.name), ch.offset_s, clean))
+        dbg = getattr(c, "voice_debug_transcript_user", 0)
+        if dbg and ch.uid == dbg:  # owner-approved debug for that one consenting user only; off by default
+            m.log("voice.debug_transcript", session=self.id, user=ch.uid, text=clean[:200])
         hit = talk.address(clean, m.ctx.personas, c.persona_name_suffix)
         arm = self.armed.pop(ch.uid, None)  # G2T070-03: the 8 s window is speech time (chunk times), not STT return time
         if hit and hit[1]:
@@ -292,6 +295,9 @@ class VoiceSession:
             m._spawn(talk.turn(m, self, ch.uid, clean, arm[0], clean, end_ts))
         elif (g := talk.glued_start(clean, m.ctx.personas, c.persona_name_suffix)):
             m._spawn(talk.confirm_turn(m, self, ch.uid, clean, g[0], g[1], end_ts))  # Tier 2 decides; no → discarded
+        else:  # numbers only: how close the first word came to a name (no text), to tune aliases
+            pid, ratio = talk.nearest(clean, m.ctx.personas, c.persona_name_suffix)
+            m.log("voice.unaddressed", session=self.id, chars=len(clean), nearest=pid, ratio=ratio)
 
     async def drain(self, timeout: float | None = None) -> bool:
         timeout = DRAIN_TIMEOUT_S if timeout is None else timeout
