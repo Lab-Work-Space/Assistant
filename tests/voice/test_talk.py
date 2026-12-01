@@ -455,3 +455,30 @@ def test_notice_wording_and_sizes():
         assert "meeting note" in notice.notice_text(cfg, True) and "within 8 s" in notice.notice_text(cfg, True)
         assert "meeting note" not in notice.notice_text(cfg, False)
     assert strings.voice_reply("ok_join_talk").startswith("ok_join_talk") and strings.voice_reply("ok_join").startswith("ok_join:")
+
+
+# ---- glued Thai name at the start (owner 2026-12-01: "พราวได้ยินไหม" works like "พราว ได้ยินไหม")
+def test_glued_start_is_only_a_candidate():
+    from tests.voice.vfakes import _people
+    pers = NS(all=_people)
+    assert talk.address("พราวได้ยินไหม", pers, "") is None                     # never a clear call
+    assert talk.glued_start("พราวได้ยินไหม", pers, "") == ("praw", "ได้ยินไหม")
+    assert talk.glued_start("ฝนตกหนัก", pers, "") is None                      # everyday-word name
+    assert talk.glued_start("พราว ได้ยินไหม", pers, "") is None                # already a clear call
+    assert talk.glued_start("ตกลงตามนั้น", pers, "") is None
+
+
+@pytest.mark.parametrize("verdict,posted", [("praw", 1), (None, 0)])
+async def test_glued_start_goes_through_tier2(w, verdict, posted):
+    seen = []
+
+    async def tier2(channel_id, m, ids):
+        seen.append((channel_id, m.content, m.author.id, ids))
+        return verdict
+    w.rg.tier2 = tier2
+    s = await talking(w)
+    await say(w, s, U1, "พราวได้ยินไหม")
+    assert seen == [(w.vch.id, "พราวได้ยินไหม", U1, ["praw"])] and len(posts(w)) == posted
+    if posted:
+        assert w.rg.calls[0]["m"].content == "ได้ยินไหม"
+    await w.mgr.stop("command", leave=True)

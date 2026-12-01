@@ -285,6 +285,8 @@ class VoiceSession:
             self.armed[ch.uid] = (hit[0], end_ts + talk.ARM_S)
         elif arm and first < arm[1]:
             m._spawn(talk.turn(m, self, ch.uid, clean, arm[0], clean, end_ts))
+        elif (g := talk.glued_start(clean, m.ctx.personas, c.persona_name_suffix)):
+            m._spawn(talk.confirm_turn(m, self, ch.uid, clean, g[0], g[1], end_ts))  # Tier 2 decides; no → discarded
 
     async def drain(self, timeout: float | None = None) -> bool:
         timeout = DRAIN_TIMEOUT_S if timeout is None else timeout

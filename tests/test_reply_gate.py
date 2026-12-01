@@ -85,12 +85,21 @@ async def test_name_call_tier1_zero_llm(tmp_path, db, text):
 
 
 @pytest.mark.parametrize("text,exp", [
-    ("พราวมาก", []), ("พราว มาก", ["praw"]), ("พราวว่าไง", ["praw"]), ("พราวช่วยดูหน่อย", ["praw"]),
-    ("หวัดดีพราว", ["praw"]), ("ถามพราวหน่อย", ["praw"]), ("เทคโนโลยีใหม่", []), ("ฝนตกหนัก", []),
-    ("พราวมาไหม", ["praw"]), ("พราวมากมาย", [])])
+    ("พราว มาก", ["praw"]), ("พราวว่าไง", ["praw"]), ("พราวช่วยดูหน่อย", ["praw"]),
+    ("หวัดดีพราว", ["praw"]), ("ถามพราวหน่อย", ["praw"]), ("ฝนตกหนัก", []), ("พราวมาไหม", ["praw"]),
+    ("ตาพราวมาก", [])])
 async def test_thai_name_is_own_word_owner_examples(tmp_path, db, text, exp):
     t = make(tmp_path, db)
-    assert await who(t, text) == exp and t[3].calls == []  # glued = silence and zero Tier 2 calls
+    assert await who(t, text) == exp and t[3].calls == []  # clear call or glued mid-sentence: zero Tier 2 calls
+
+
+@pytest.mark.parametrize("text,pid,verdict,exp", [  # owner 2026-12-01: "พราวได้ยินไหม" must work like "พราว ได้ยินไหม"
+    ("พราวได้ยินไหม", "praw", "yes:praw", ["praw"]), ("พราวมาก", "praw", "no", []), ("พราวมากมาย", "praw", "no", []),
+    ("เทคโนโลยีใหม่", "tek", "no", []), ("เฮ้ พราวได้ยินไหม", "praw", "yes:praw", ["praw"])])
+async def test_glued_name_at_start_asks_tier2(tmp_path, db, text, pid, verdict, exp):
+    t = make(tmp_path, db)
+    t[3].out = verdict
+    assert await who(t, text) == exp and len(t[3].calls) == 1 and f"id={pid}" in t[3].calls[0]["prompt"]
 
 
 async def test_silent_zero_llm(tmp_path, db):

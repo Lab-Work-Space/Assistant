@@ -37,7 +37,9 @@ THAI_NOT_ADDRESSED = [
 async def test_tier1_name_inside_longer_word_stays_silent(tmp_path, monkeypatch, text):
     r = await launch(tmp_path, monkeypatch)                  # all 20 personas
     assert not await replied(r, text, HUMAN + 20)
-    assert r.prov.complete_calls == 0                        # glued Thai name: silence, no Tier 2 call
+    # owner 2026-12-01: a glued non-everyday name opening the message ("เทคโนโลยี", "เบสบอล", "พราวได้ยินไหม") is a
+    # Tier 2 candidate; Tier 2 says no here, so still silence. Everyday-word names and ASCII boundaries: no call.
+    assert r.prov.complete_calls == (1 if text.startswith(("เทค", "เบส")) else 0)
     await r.stop()
 
 

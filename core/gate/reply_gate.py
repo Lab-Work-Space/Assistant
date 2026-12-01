@@ -16,6 +16,9 @@ from core.interfaces import Actor, AgentRequest
 from core.provider.registry import parse_model
 from core.tasks.repo import Repo
 
+# Bare Thai names that are everyday words (rain, queue, gem, hairpin, pomelo, banknote): a glued form ("ฝนตก")
+# stays silence even at the start of a message. Shared with voice talk (G1T070-01).
+COMMON_NAMES = {normalise(w) for w in ("ฝน", "คิว", "พลอย", "ปิ่น", "ส้มโอ", "แบงค์")}
 VOCATIVES = {"hey", "hi", "hello", "ok", "yo", "เฮ้", "นี่", "น้อง", "คุณ", "ว่าไง"}
 PARTICLES = {"ครับ", "ค่ะ", "คะ", "จ้า", "จ๊ะ", "นะ", "หน่อย", "ว่าไง", "ช่วยหน่อย"}
 # Spec 12.11 (owner rule 2026-11-23): a Thai persona name is a noun and counts as a call only when it stands as its own
@@ -112,8 +115,14 @@ class ReplyGate:
             clear, hit = False, False
             for n in filter(None, names):
                 for i, j in _pos(text, n):
-                    if not n.isascii() and not _standalone(text[j:]):
-                        continue  # glued into a longer word: silence for this occurrence (no Tier 2)
+                    glued = not n.isascii() and not _standalone(text[j:])
+                    if glued:
+                        # Thai is written without spaces: a glued name opening the message ("พราวได้ยินไหม" vs
+                        # "เทคโนโลยีใหม่") is a candidate for Tier 2, never a clear call; an everyday-word name or a
+                        # glued name mid-sentence is part of a word (silence, no Tier 2).
+                        if n not in COMMON_NAMES and (not _strip(text[:i]) or _strip(text[:i]) in VOCATIVES):
+                            hit = True
+                        continue
                     hit = True
                     before, after = _strip(text[:i]), _strip(text[j:])
                     clear = clear or before in VOCATIVES or not before or after in PARTICLES or not after

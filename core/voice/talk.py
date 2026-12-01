@@ -1,5 +1,6 @@
 """Voice talk mode (TASK-070): a spoken utterance that starts with a persona name becomes that member's typed turn.
 Everything else is discarded: never stored, posted, logged or buffered. Log fields are ids, codes and ms only."""
+import types
 import unicodedata
 from types import SimpleNamespace
 
@@ -7,7 +8,7 @@ import discord
 
 from core.agents.persona import _ZW, normalise
 from core.functions.logs.masking import mask_secrets
-from core.gate.reply_gate import VOCATIVES, _standalone
+from core.gate.reply_gate import COMMON_NAMES, VOCATIVES, _standalone
 from core.voice import notice
 from core.voice.session import sanitize_name
 
@@ -16,7 +17,7 @@ ARM_S = 8  # a name said alone (then a pause) makes the same member's next utter
 ROLE_WORDS = {normalise(w) for w in ("backend", "frontend", "devops", "dev ops", "dewop", "qa", "tester", "tech lead", "techlead")}
 # G1T070-01: these bare Thai names are everyday words (rain, queue, gem, hairpin, pomelo, banknote); the honorific
 # forms (น้องฝน, พี่คิว ...) and the English names still trigger.
-COMMON_WORDS = {normalise(w) for w in ("ฝน", "คิว", "พลอย", "ปิ่น", "ส้มโอ", "แบงค์")}
+COMMON_WORDS = COMMON_NAMES
 
 
 HONORIFICS = ("น้อง", "พี่", "คุณ")  # DEFECT-001: STT may or may not put a space after the honorific
@@ -79,6 +80,32 @@ def address(text: str, personas, suffix: str) -> tuple[str, str] | None:
             if _standalone(rest):
                 return pid, _lstrip(rest)
     return None
+
+
+def glued_start(text: str, personas, suffix: str) -> tuple[str, str] | None:
+    """A Thai name glued to the next word at the start ("พราวได้ยินไหม"): only a candidate, the caller asks Tier 2
+    (Thai has no spaces, so "เทคโนโลยี" also starts with a name). Bare everyday-word names are never candidates."""
+    if address(text, personas, suffix) is not None:
+        return None
+    base = _lstrip(" ".join(_ZW.sub("", unicodedata.normalize("NFC", text)).split()))
+    for b in (base, _unvoc(base)):
+        for n, pid in _names(personas, suffix) if b else ():
+            if not n.isascii() and b[:len(n)].casefold() == n and len(b) > len(n):
+                return pid, _lstrip(b[len(n):])
+    return None
+
+
+async def confirm_turn(mgr, s, uid: int, clean: str, pid: str, body: str, end_ts: float) -> None:
+    """Glued-name candidate: the reply gate's Tier 2 classifier decides; anything but this persona is discarded."""
+    gate, member = getattr(mgr.ctx, "reply_gate", None), s.guild.get_member(uid)
+    if gate is None or member is None or not s.is_allowed(uid):
+        return
+    try:
+        ok = await gate.tier2(s.voice_channel.id, types.SimpleNamespace(content=clean, author=member), [pid]) == pid
+    except Exception:
+        ok = False
+    if ok:
+        await turn(mgr, s, uid, clean, pid, body, end_ts)
 
 
 def _safe(s: str) -> str:
