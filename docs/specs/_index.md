@@ -489,6 +489,12 @@ Up: [docs index](../_index.md)
   - [9. Book chapters affected](2026-11-30-reminders-spec.md#9-book-chapters-affected)
   - [10. Main-thread answers (2026-11-30)](2026-11-30-reminders-spec.md#10-main-thread-answers-2026-11-30)
   - [11. Gate 1 conditions (binding)](2026-11-30-reminders-spec.md#11-gate-1-conditions-binding)
+- [Brainstorm memory, pass and owner nudge — design (TASK-071)](2026-12-01-brainstorm-memory-design.md) — Owner-approved, 2026-12-01.
+  - [Problem](2026-12-01-brainstorm-memory-design.md#problem)
+  - [Decisions](2026-12-01-brainstorm-memory-design.md#decisions)
+  - [Constraints](2026-12-01-brainstorm-memory-design.md#constraints)
+  - [Left to the builder](2026-12-01-brainstorm-memory-design.md#left-to-the-builder)
+  - [Tests](2026-12-01-brainstorm-memory-design.md#tests)
 - [Voice talk — design (TASK-070)](2026-12-01-voice-talk-design.md) — Owner-approved design, 2026-12-01. Input for the sa spec.
   - [Intent](2026-12-01-voice-talk-design.md#intent)
   - [Goals](2026-12-01-voice-talk-design.md#goals)

@@ -58,12 +58,23 @@ def make_tools(ctx_app, orch) -> list[ToolSpec]:
             return ToolResult(ok=False, error="not_open")
         return ToolResult(ok=True, content="ending")
 
+    async def pas(ctx: ToolContext, a: dict) -> ToolResult:
+        if ctx.trigger != "brainstorm_turn" or not ctx.thread_record_id:
+            return ToolResult(ok=False, error="not_in_brainstorm")
+        row = await orch.repo.get(str(uuid.UUID(ctx.thread_record_id)))
+        if row is None or row["kind"] != "brainstorm" or ctx.agent.id not in row["participants"]:
+            return ToolResult(ok=False, error="not_participant")
+        orch.mark_pass(row["id"])
+        return ToolResult(ok=True, content="passed: nothing is posted this turn")
+
     return [ToolSpec("brainstorm_start", "Start a multi-agent brainstorm thread. As a department head, pass dept to start a huddle in your department channel "
                      "(participants then names extra cross-department agents). Call it before reading files, knowledge or the web in this run; "
                      "after a read it returns tainted_run. Put sources to read in the topic.",
                      START, start, 30.0),
             ToolSpec("brainstorm_end", "Owner only, inside an open brainstorm: end it and write the summary.",
-                     END, end, 10.0)]
+                     END, end, 10.0),
+            ToolSpec("brainstorm_pass", "Inside an open brainstorm: pass this turn when you have nothing new to add. Nothing you write is posted.",
+                     {"type": "object", "additionalProperties": False, "properties": {}}, pas, 10.0)]
 
 
 def init(ctx) -> None:

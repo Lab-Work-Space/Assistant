@@ -207,7 +207,7 @@ async def test_brainstorm_round_robin_until_owner_ends_with_summary(pool):
     assert "Brainstorm summary" in e.engine.reqs[-1].system_extra and e.engine.reqs[-1].max_output_tokens == 1024
     owner_tools, other = turns[0].tools_override, turns[1].tools_override
     assert "brainstorm_end" in owner_tools and "brainstorm_end" not in other
-    assert set(other) == {"knowledge_read_index", "knowledge_read", "knowledge_search"}
+    assert set(other) == {"knowledge_read_index", "knowledge_read", "knowledge_search", "brainstorm_pass"}
     assert turns[0].max_output_tokens == 800 and turns[1].context  # history carried
 
 
@@ -230,6 +230,13 @@ async def test_owner_ends_early(pool):
     assert (b["status"], b["close_reason"]) == ("closed", "owner_ended") and b["turns_used"] == 3
     assert b["summary_message_id"]
     assert (await call(e, tctx(e), "brainstorm_end", {})).error == "not_in_brainstorm"
+
+    async def pas(c):  # G2T071-02: brainstorm_pass outside a turn or by a non-participant changes nothing
+        return await e.ctx.tools.invoke(c, ToolCall("1", "brainstorm_pass", {}), e.ctx.tools.for_agent(c.agent, ("brainstorm_pass",)))
+    rec = str(b["id"])
+    assert (await pas(tctx(e, rec=rec))).error == "not_in_brainstorm"
+    assert (await pas(tctx(e, "qa", "brainstorm_turn", None, b["thread_id"], rec))).error == "not_participant"
+    assert not e.orch._passed
 
 
 async def test_agent_brainstorms_not_capped_per_day(pool):

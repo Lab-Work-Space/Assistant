@@ -3,7 +3,7 @@
 All notable changes. Versions are git tags; full release notes are on the GitHub Releases page of the repository.
 
 ## Contents
-- [Unreleased](#unreleased) — reminders, no budgets with a loop breaker, music for everyone, department huddles, voice talk
+- [Unreleased](#unreleased) — reminders, no budgets with a loop breaker, music for everyone, department huddles, voice talk, brainstorm memory
 - [0.8.0](#080) — Phase 3C rounds A and C: images, documents, search, calc, audio, screen capture, data
 - [0.7.0](#070) — built-in tools (Phase 3B)
 - [0.6.0](#060) — code tasks (Phase 3A) and secret scrubbing
@@ -18,6 +18,12 @@ All notable changes. Versions are git tags; full release notes are on the GitHub
 - [0.1.0](#010) — core engine
 
 ## Unreleased
+- **Brainstorm memory (TASK-071).** Brainstorms and huddles stop going in circles.
+  - Each turn sees the speaker's own earlier messages and a board (agreed, still debated, open questions, who proposed what) that a cheap model updates after every round; the board also feeds the summary.
+  - A persona with nothing new passes (`brainstorm_pass`) and posts nothing; a round where everyone passes closes with the owner's summary.
+  - The owner is asked every 2 rounds whether the topic is covered. A repeat trip also closes with a summary.
+  - Turn text now appears when the turn ends instead of streaming.
+- **Personas start brainstorms and tasks before reading files**, so they are no longer refused as `tainted_run`.
 - **Voice talk (TASK-070).** AI personas in a voice channel listen and answer by voice.
   - The bot starts listening when it joins, after the consent notice, opt-out button and notice delay.
   - Speech that starts with a persona name (Thai or English, with น้อง/พี่/คุณ) is posted as `🎙️ name: text`; the persona answers in the voice text chat and speaks the answer.

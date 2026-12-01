@@ -145,9 +145,9 @@ async def test_turns_are_tainted_human_less_fixed_tools_and_owner_hint(db):
     turns = [q for q in e.engine.reqs if q.trigger == "brainstorm_turn"]
     assert len(turns) == 3 and all(q.start_tainted and q.human_user_id is None and q.human_actor is None for q in turns)
     assert [q.agent_id for q in turns] == ["fahsai", "mali", "fahsai"]
-    assert set(turns[0].tools_override) == {"knowledge_read_index", "knowledge_read", "knowledge_search", "brainstorm_end"}
-    assert set(turns[1].tools_override) == {"knowledge_read_index", "knowledge_read", "knowledge_search"}
-    assert "call brainstorm_end" in turns[0].text and "brainstorm_end" not in turns[1].text
+    assert set(turns[0].tools_override) == {"knowledge_read_index", "knowledge_read", "knowledge_search", "brainstorm_pass", "brainstorm_end"}
+    assert set(turns[1].tools_override) == {"knowledge_read_index", "knowledge_read", "knowledge_search", "brainstorm_pass"}
+    assert "brainstorm_end" not in turns[0].text + turns[1].text  # nudge only every 2 rounds (TASK-071)
     assert e.engine.reqs[-1].trigger == "brainstorm_summary" and e.engine.reqs[-1].start_tainted is False
 
 

@@ -15,14 +15,13 @@ async def test_repeat_trip_posts_constant_notices_and_logs_no_persona_text(tmp_p
                            caller="praw", kind="human", by_id=str(HUMAN))
     th = res["thread_id"]
     for _ in range(200):
-        if lg.blocked(th):
+        if r.log_events("loop.tripped"):
             break
         await asyncio.sleep(0.05)
-    assert lg.blocked(th) and lg.status()["scopes"] == {th: "repeat"}
-    await asyncio.sleep(0.3)  # the brainstorm is waiting, not spinning
-    turns = await r.ctx.db.fetchval("SELECT turns_used FROM brainstorm_threads WHERE thread_id=?1", th)
-    await asyncio.sleep(0.3)
-    assert await r.ctx.db.fetchval("SELECT turns_used FROM brainstorm_threads WHERE thread_id=?1", th) == turns
+    await orch.wait_idle()  # since 1d9ea96 a repeat trip in a brainstorm closes it with the owner's summary
+    row = await r.ctx.db.fetchrow("SELECT status, close_reason FROM brainstorm_threads WHERE thread_id=?1", th)
+    assert (row["status"], row["close_reason"]) == ("closed", "turn_limit")
+    assert not lg.blocked(th) and lg.status()["scopes"] == {}  # the scope pause is lifted for the summary
     admin = [m for m in r.system_client.get_channel(ADMIN).sent if "loop breaker" in (m.content or "")]
     assert [m.content for m in admin] == [f"<@&{APPROVER_ROLE}> loop breaker: repeat in <#{th}>"]
     notices = [m for _, c, m in r.world.all if m.content and m.content.startswith("Agents paused here")]
@@ -31,8 +30,4 @@ async def test_repeat_trip_posts_constant_notices_and_logs_no_persona_text(tmp_p
     assert not any(MARK in m.content for m in notices)
     ev = r.log_events("loop.tripped")
     assert len(ev) == 1 and ev[0]["rule"] == "repeat" and isinstance(ev[0]["value"], int)
-    row = await r.ctx.db.fetchrow("SELECT id FROM brainstorm_threads WHERE thread_id=?1", th)
-    await orch.cancel(row["id"])  # a paused brainstorm ends only by a human, /loop resume, cancel or restart
-    await orch.wait_idle()
-    assert (await r.ctx.db.fetchval("SELECT status FROM brainstorm_threads WHERE thread_id=?1", th)) == "aborted"
     await r.stop()
