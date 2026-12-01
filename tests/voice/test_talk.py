@@ -1,7 +1,10 @@
 """TASK-070 voice talk: name matching, the discard guarantee, the addressed turn, join auto-start, notes on top, Gate 1 G1T070-01..09."""
 import asyncio
 import json
+import re
 import logging
+import stat
+from pathlib import Path
 from types import SimpleNamespace as NS
 
 import pytest
@@ -10,7 +13,7 @@ from core.discord import strings
 from core.functions.logs import logsystem
 from core.gate.conversation import Conversation
 from core.gate.reply_gate import ReplyGate
-from core.voice import notice, session, talk
+from core.voice import notice, session, talk, transcript
 from tests.discord_fakes import G
 from tests.test_loop_breaker import mk as mk_loopguard
 from tests.voice.test_session import settle
@@ -38,8 +41,18 @@ async def say(w, s, uid, text):
     await asyncio.gather(*list(w.mgr.bg))
 
 
+def tdir(w):
+    return Path(w.cfg.database_path).parent / "voice-transcripts"
+
+
+def lines(w):
+    """Every transcript line written so far (speaker lines and persona replies)."""
+    return [ln for f in sorted(tdir(w).glob("*.txt")) for ln in f.read_text(encoding="utf-8").splitlines()] if tdir(w).exists() else []
+
+
 def posts(w):
-    return [m for m in w.vch.sent if (m.content or "").startswith("🎙️")]
+    """The speaker lines only (the fake persona is named Praw)."""
+    return [ln for ln in lines(w) if "\u2192 Praw:" in ln]
 
 
 # ---- address (spec 3.4, G1T070-01)
@@ -71,35 +84,51 @@ def test_address_lists_are_module_constants():
 
 
 # ---- addressed turn (spec 3.5)
-async def test_addressed_turn_posts_and_dispatches(w):
+async def test_addressed_turn_writes_transcript_and_dispatches(w):
     s = await talking(w)
+    w.rg.reply = "ได้เลย\nเปิดแล้ว"
     await say(w, s, U1, "พราว เปิดเพลง X")
-    [p] = posts(w)
-    assert p.content == f"🎙️ {session.sanitize_name(w.mem[U1].display_name)}: พราว เปิดเพลง X" and p.mentions is notice.NONE
+    [a, b] = lines(w)
+    who = session.sanitize_name(w.mem[U1].display_name)
+    assert re.fullmatch(rf"\d{{4}}-\d\d-\d\dT\d\d:\d\d:\d\dZ \| ch {w.vch.id} \| {who} \u2192 Praw: พราว เปิดเพลง X", a)
+    assert b.endswith(f"| Praw \u2192 {who}: ได้เลย เปิดแล้ว")
+    [f] = tdir(w).glob("*.txt")
+    assert stat.S_IMODE(f.stat().st_mode) == 0o600 and stat.S_IMODE(tdir(w).stat().st_mode) == 0o700
+    assert not [m for m in w.vch.sent if "🎙" in (m.content or "")]
     [c] = w.rg.calls
     assert (c["pid"], c["rule"], c["voice"]) == ("praw", "voice_name", True)
-    assert c["m"].content == "เปิดเพลง X" and c["m"].author.id == U1 and c["m"].channel is w.vch and c["m"].id == p.id
+    assert c["m"].content == "เปิดเพลง X" and c["m"].author.id == U1 and c["m"].channel is w.vch and isinstance(c["m"].id, int)
     [t] = w.log.events("voice.talk_turn")
     assert set(t) == {"session", "user", "agent", "ms"} and t["agent"] == "praw"
     assert w.log.events("voice.talk_started")[0]["notes"] is False
     await w.mgr.stop("command", leave=True)
 
 
+async def test_failed_run_writes_no_reply_line(w):
+    s = await talking(w)
+    w.rg.reply = None
+    await say(w, s, U1, "พราว hi")
+    assert len(lines(w)) == 1
+    await w.mgr.stop("command", leave=True)
+
+
 async def test_sanitising_name_and_text(w):
     s = await talking(w)
     w.mem[U1].display_name = "**@everyone <@&123456789012345678>**\n@here"
-    await talk.turn(w.mgr, s, U1, "@everyone <@1> **bold** " + "x" * 3000, "praw", "b", w.clock())  # G1T070-07
-    c = posts(w)[0].content
-    assert "\n" not in c and "@here" not in c and "@everyone" not in c and "<@" not in c and "\\*\\*bold" in c and len(c) < 2000 and posts(w)[0].mentions is notice.NONE
+    await talk.turn(w.mgr, s, U1, "line1\r\nline2\nsk-ant-api03-" + "a" * 40 + " " + "x" * 3000, "praw", "b", w.clock())
+    [a, _] = lines(w)
+    assert "\r" not in a and "sk-ant-api03" not in a and "line1  line2" in a.replace("line1 line2", "line1  line2") and len(a) < 2200
+    assert "\n" not in a and "[" not in a.split("|")[2] and ":" not in a.split("|")[2].split("\u2192")[0]
     assert w.rg.calls
     await w.mgr.stop("command", leave=True)
 
 
-async def test_post_failure_does_not_dispatch(w):
+async def test_transcript_failure_never_raises_nor_logs_text(w):
     s = await talking(w)
-    w.vch.fail_send = True
-    await talk.turn(w.mgr, s, U1, "พราว hi", "praw", "hi", w.clock())
-    assert not w.rg.calls and w.log.events("voice.talk_post_failed") == [{"session": s.id, "error": "RuntimeError"}]
+    tdir(w).parent.joinpath("voice-transcripts").write_text("x")  # a file where the directory should be
+    await talk.turn(w.mgr, s, U1, "พราว " + MARK, "praw", MARK, w.clock())
+    es = w.log.events("voice.transcript_failed")
+    assert es and all(e["error"] and MARK not in json.dumps(e) for e in es) and w.rg.calls
     await w.mgr.stop("command", leave=True)
 
 
@@ -124,7 +153,7 @@ async def test_optout_before_stt_makes_no_call(w):
     await w.mgr.stop("command", leave=True)
 
 
-async def test_optout_during_stt_posts_nothing(w):
+async def test_optout_during_stt_writes_nothing(w):
     s = await talking(w)
     real = w.stt.transcribe
 
@@ -137,7 +166,7 @@ async def test_optout_during_stt_posts_nothing(w):
     await w.mgr.stop("command", leave=True)
 
 
-async def test_optout_between_stt_and_post_posts_nothing(w):
+async def test_optout_between_stt_and_write_writes_nothing(w):
     s = await talking(w)
     s.drop_user(U1)
     await talk.turn(w.mgr, s, U1, "พราว เปิดเพลง", "praw", "เปิดเพลง", w.clock())
@@ -145,17 +174,18 @@ async def test_optout_between_stt_and_post_posts_nothing(w):
     await w.mgr.stop("command", leave=True)
 
 
-async def test_optout_during_send_is_not_dispatched(w):
+async def test_optout_right_before_dispatch_is_not_dispatched(w):
     s = await talking(w)
-    orig = w.vch.send
+    orig = transcript.append
 
-    async def send(content=None, **kw):
-        m = await orig(content=content, **kw)
-        if content:
-            s.drop_user(U1)  # the member clicks Opt out while the post is awaited
-        return m
-    w.vch.send = send
-    await say(w, s, U1, "พราว เปิดเพลง")
+    def app(*a, **k):
+        orig(*a, **k)
+        s.drop_user(U1)  # the member clicks Opt out right after the line is written
+    transcript.append = app
+    try:
+        await say(w, s, U1, "พราว เปิดเพลง")
+    finally:
+        transcript.append = orig
     assert w.log.events("voice.talk_dropped") == [{"session": s.id, "user": U1, "reason": "optout"}] and not w.rg.calls
     await w.mgr.stop("command", leave=True)
 
@@ -234,7 +264,8 @@ async def test_unaddressed_is_discarded_and_never_logged(w, db, tmp_path, capsys
     for stream in (out.out, out.err, file, caplog.text, await _dump_db(db)):
         assert MARK not in stream and json.dumps(MARK, ensure_ascii=True).strip('"') not in stream
         assert json.dumps("เรื่องลับ").strip('"') not in stream
-    assert len(posts(w)) == 1  # only the addressed line whose dispatch raised; the unaddressed ones were never posted
+    assert len(posts(w)) == 1  # only the addressed line whose dispatch raised; the unaddressed ones were never written
+    assert sum(MARK in ln for ln in lines(w)) == 1  # the one addressed line; unaddressed speech and failed-address calls never reach the dir
 
 
 async def test_unaddressed_no_send_no_segment_no_buffer(w, db):
@@ -273,6 +304,7 @@ async def test_voice_turns_keep_the_loop_breaker_armed(w, db):
     assert (r.trigger, r.attachments, r.link_previews, r.agent_id, r.text) == ("human_message", (), (), "praw", "สรุปให้หน่อย 0")
     assert r.human_user_id == U1 and r.channel_id == w.vch.id
     assert lg.blocked(w.vch.id) and lg.notices == [(w.vch.id, "repeat")] and lctx.log.events("loop.tripped")[0]["rule"] == "repeat"
+    assert len(lines(w)) == 6  # real ReplyGate.dispatch returns the AgentResult: a reply line follows each speaker line
     sent = len(posts(w))
     await say(w, s, U1, "พราว สรุปให้หน่อย 9")  # G2T070-01: a tripped scope stops further voice turns (the echo)
     assert len(eng.reqs) == 3 and len(posts(w)) == sent

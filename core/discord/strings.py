@@ -110,13 +110,13 @@ def voice_notice_text(provider: str, retention_days: int = 90) -> str:
 # TASK-070 G1T070-04/05, OQ-4: what you say until you pause (up to 30 s) is the posted unit; the 8 s name-only follow-up
 # and the kept posts are disclosed. The owner approves this wording.
 TALK_LINE = ("Voice talk: what you say until you pause (up to 30 s) is read; if it starts with a persona's name (e.g. \"Praw ...\") "
-             "it is posted in this chat as \U0001F399\uFE0F <name>: <text> and kept in the conversation history like a typed message. "
+             "it and the persona's reply go to the bot's server conversation log (kept until deleted) and the history, like a typed message. "
              "If you say only a name and pause, your next utterance within 8 s counts too. Anything else is discarded right after "
-             "transcription. Posts already made stay if you opt out.\n"
+             "transcription. Lines already written stay if you opt out.\n"
              "โหมดคุยด้วยเสียง: สิ่งที่คุณพูดจนกว่าจะหยุดพัก (ไม่เกิน 30 วินาที) จะถูกอ่าน หากขึ้นต้นด้วยชื่อ persona (เช่น \"พราว ...\") "
-             "จะถูกโพสต์ในช่องนี้เป็น \U0001F399\uFE0F <ชื่อ>: <ข้อความ> และเก็บในประวัติการสนทนาเหมือนข้อความที่พิมพ์ "
+             "คำพูดและคำตอบของ persona เขียนลงไฟล์บันทึกสนทนาของบอทบนเซิร์ฟเวอร์ (เก็บจนกว่าลบ) และในประวัติเหมือนข้อความที่พิมพ์ "
              "ถ้าพูดแค่ชื่อแล้วหยุด สิ่งที่คุณพูดครั้งถัดไปภายใน 8 วินาทีจะถูกนับด้วย ส่วนอื่นทั้งหมดจะถูกทิ้งทันทีหลังถอดเสียง "
-             "ข้อความที่โพสต์ไปแล้วจะยังอยู่แม้คุณ opt out")
+             "บรรทัดที่เขียนไปแล้วจะยังอยู่แม้คุณ opt out")
 
 
 def voice_talk_notice_text(provider: str) -> str:

@@ -9,7 +9,9 @@ import discord
 from core.agents.persona import _ZW, normalise
 from core.functions.logs.masking import mask_secrets
 from core.gate.reply_gate import COMMON_NAMES, VOCATIVES, _standalone
-from core.voice import notice
+from datetime import datetime, timezone
+
+from core.voice import transcript
 from core.voice.session import sanitize_name
 
 ARM_S = 8  # a name said alone (then a pause) makes the same member's next utterance count for this long
@@ -120,11 +122,6 @@ async def confirm_turn(mgr, s, uid: int, clean: str, pid: str, body: str, end_ts
         await turn(mgr, s, uid, clean, pid, body, end_ts)
 
 
-def _safe(s: str) -> str:
-    """Mentions, markdown and any <...> token (a role pill, a user id of any length) are defused."""
-    return discord.utils.escape_markdown(discord.utils.escape_mentions(s)).replace("<", "<​")
-
-
 async def turn(mgr, s, uid: int, clean: str, pid: str, body: str, end_ts: float) -> None:
     ctx, sid = mgr.ctx, s.id
     try:
@@ -144,21 +141,19 @@ async def turn(mgr, s, uid: int, clean: str, pid: str, body: str, end_ts: float)
         why = live()
         if why is None:
             member = s.guild.get_member(uid)
-            txt = _safe(mask_secrets(clean))[:1800]
-            try:
-                posted = await s.voice_channel.send(content=f"🎙️ {_safe(sanitize_name(member.display_name))}: {txt}",
-                                                    allowed_mentions=notice.NONE, suppress_embeds=True)
-            except Exception as e:
-                mgr.log("voice.talk_post_failed", "WARNING", session=sid, error=type(e).__name__)
-                return
-            why = live()  # G1T070-06: an opt-out or a stop during the send
+            who, persona = sanitize_name(member.display_name), ctx.personas.get(pid)
+            pname = persona.name if persona else pid
+            transcript.append(ctx, s.voice_channel.id, who, pname, clean)
+            why = live()  # G1T070-06: an opt-out or a stop right before dispatch
         if why is not None:
             mgr.log("voice.talk_dropped", session=sid, user=uid, reason=why)
             return
         # G1T070-09: no loopguard.human() here, so a TTS echo loop can still trip R1
-        m = SimpleNamespace(id=posted.id, author=member, channel=s.voice_channel, guild=s.guild, content=body, mentions=[],
+        m = SimpleNamespace(id=discord.utils.time_snowflake(datetime.now(timezone.utc)), author=member, channel=s.voice_channel, guild=s.guild, content=body, mentions=[],
                             reference=None, attachments=[], embeds=[], webhook_id=None, type=None)
-        await ctx.reply_gate.dispatch(mgr.app, m, pid, "voice_name", voice=True)
+        res = await ctx.reply_gate.dispatch(mgr.app, m, pid, "voice_name", voice=True)
+        if res is not None and getattr(res, "ok", False):
+            transcript.append(ctx, s.voice_channel.id, pname, who, res.text)
         mgr.log("voice.talk_turn", session=sid, user=uid, agent=pid, ms=int((mgr.clock() - end_ts) * 1000))
     except Exception as e:
         mgr.log("voice.talk_failed", "ERROR", session=sid, error=type(e).__name__)

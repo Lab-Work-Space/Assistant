@@ -224,8 +224,8 @@ class ReplyGate:
             return
         await self.dispatch(app, m, pid, rule)
 
-    async def dispatch(self, app, m, pid: str, rule: str, voice: bool = False) -> None:
-        """Runs persona pid on m. voice=True (TASK-070): a transcribed utterance, so no attachment refs or link previews."""
+    async def dispatch(self, app, m, pid: str, rule: str, voice: bool = False):
+        """Returns the AgentResult when the run was ok, else None. Runs persona pid on m. voice=True (TASK-070): a transcribed utterance, so no attachment refs or link previews."""
         ch = m.channel
         full = self.buffer.read_full(ch.id)
         context = [(n, t) for _, n, t, _ in full]
@@ -287,3 +287,4 @@ class ReplyGate:
             elif self.ctx.voice is not None and not voice:  # a voice turn that could not be spoken stays text only
                 await self.ctx.voice.after_reply(m.guild.id if m.guild else None, m.author.id, persona, res.text, ch.id)
             self._note("reply.sent", agent=pid, rule=rule, channel=ch.id)
+            return res

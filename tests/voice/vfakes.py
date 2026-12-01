@@ -107,12 +107,13 @@ class DmSink:
 class RG:
     """Stands in for ReplyGate: records what talk.turn dispatches."""
     def __init__(self):
-        self.calls, self.hook = [], None
+        self.calls, self.hook, self.reply = [], None, "ok"
 
     async def dispatch(self, app, m, pid, rule, voice=False):
         self.calls.append(dict(m=m, pid=pid, rule=rule, voice=voice))
         if self.hook:
             await self.hook()
+        return NS(ok=True, text=self.reply) if self.reply is not None else None
 
 
 def _people():
