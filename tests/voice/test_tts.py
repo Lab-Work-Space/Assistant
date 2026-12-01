@@ -249,3 +249,20 @@ async def test_unspoken_reply_runs_the_fallback(w):  # voice-only replies post t
     await sp.after_reply(111111111111111111, U1, persona(), "hello", 999, fallback=fb)
     assert posted == [1, 1]                                      # not queued at all (other channel): text
     assert sp.can_speak("hi") is True and sp.can_speak("x" * (w.cfg.tts_max_chars + 1)) is False
+
+
+async def test_gemini_stt_prompt_lists_persona_names():  # live: "พราว สวัสดี" was heard as "how สวัสดี"
+    from core.voice.stt import persona_names
+    seen = {}
+
+    class A:
+        async def transcribe_audio(self, **kw):
+            seen.update(kw)
+            return "พราว สวัสดี", None
+    ctx = NS(personas=NS(all=lambda: [NS(id="praw", name="พราว"), NS(id="mali", name="มะลิ")]))
+    names = persona_names(ctx)
+    assert names == "พราว (Praw), มะลิ (Mali)"
+    await GeminiStt(A(), "m", names=names).transcribe(bytes(32000))
+    assert "spell them exactly: พราว (Praw), มะลิ (Mali)." in seen["prompt"]
+    await GeminiStt(A(), "m").transcribe(bytes(32000))
+    assert "spell them" not in seen["prompt"]

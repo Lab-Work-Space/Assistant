@@ -31,12 +31,15 @@ def to_wav(pcm: bytes) -> bytes:
 class GeminiStt:
     name = "gemini"
 
-    def __init__(self, adapter, model: str, timeout_s: float = 60):
+    def __init__(self, adapter, model: str, timeout_s: float = 60, names: str = ""):
         self.adapter, self.model, self.timeout_s = adapter, model, timeout_s
+        # live 2026-12-01: without the names, "พราว สวัสดี" came back as "how สวัสดี" / "อ่าว สวัสดี"
+        self.prompt = PROMPT + (f" These assistant names are often said, usually at the start; spell them exactly: {names}."
+                                if names else "")
 
     async def transcribe(self, pcm: bytes) -> tuple[str, int]:
         text, _ = await self.adapter.transcribe_audio(model=self.model, audio=to_wav(pcm), mime="audio/wav",
-                                                      prompt=PROMPT, timeout_s=self.timeout_s)
+                                                      prompt=self.prompt, timeout_s=self.timeout_s)
         return text.strip(), seconds_of(pcm)
 
 
@@ -72,4 +75,14 @@ def make_stt(ctx):
     c = ctx.config
     if c.stt_provider == "google-stt":
         return CloudStt(c.google_stt_api_key)
-    return GeminiStt(ctx.providers["google"], c.stt_model.split("/", 1)[-1])
+    return GeminiStt(ctx.providers["google"], c.stt_model.split("/", 1)[-1], names=persona_names(ctx))
+
+
+def persona_names(ctx) -> str:
+    """'พราว (Praw), มะลิ (Mali), ...' from the persona registry; empty if there is none."""
+    reg = getattr(ctx, "personas", None)
+    try:
+        ps = list(reg.all()) if reg is not None else []
+    except Exception:
+        return ""
+    return ", ".join(f"{p.name} ({p.id.capitalize()})" for p in ps if getattr(p, "name", None))[:1500]
