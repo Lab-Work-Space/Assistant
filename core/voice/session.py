@@ -207,6 +207,9 @@ class VoiceSession:
         if snap != getattr(self, "_rx_last", None):
             self._rx_last = snap
             self.mgr.log("voice.rx_stats", session=self.id, chunks=getattr(self, "chunks_sent", 0), **snap)
+            if pycord_patch.FIRST_FAIL and not getattr(self, "_rx_fail_logged", False):
+                self._rx_fail_logged = True
+                self.mgr.log("voice.rx_dave_fail", "WARNING", session=self.id, **pycord_patch.FIRST_FAIL)
 
     async def flusher(self) -> None:
         while True:

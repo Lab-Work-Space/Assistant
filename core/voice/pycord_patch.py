@@ -13,6 +13,7 @@ import discord
 
 _log = logging.getLogger(__name__)
 STATS: dict[str, int] = {}  # receive counters (counts only), logged by the session as voice.rx_stats
+FIRST_FAIL: dict[str, str] = {}  # first DAVE decrypt failure: error class/message and group state (no audio)
 SILENCE_PCM = bytes(3840)  # 20 ms of 48 kHz stereo s16le
 VERSION = "2.8.1"
 
@@ -39,8 +40,16 @@ def decrypt_rtp(self, packet):
         out = dave.decrypt(uid, davey.MediaType.audio, payload)
         _n("rx_dave_ok")
         return out
-    except Exception:
+    except Exception as e:
         _n("rx_dave_fail")
+        if not FIRST_FAIL:
+            try:
+                ids = [str(x) for x in dave.get_user_ids()]
+                FIRST_FAIL.update(error=type(e).__name__, detail=str(e)[:160], in_group=str(str(uid) in ids),
+                                  group_size=str(len(ids)), passthrough=str(dave.can_passthrough(uid)),
+                                  epoch=str(getattr(dave, "epoch", None)), extended=str(bool(packet.extended)))
+            except Exception as e2:
+                FIRST_FAIL.update(error=type(e).__name__, probe_error=type(e2).__name__)
         return OPUS_SILENCE
 
 
