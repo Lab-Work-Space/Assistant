@@ -63,3 +63,16 @@ def test_lock_held_during_write():
 
 def test_cleanup():
     s = ConsentSink(session([], [])); s.cleanup(); assert s.finished
+
+
+def test_real_pycord_decoder_sees_a_client_on_our_sink():  # live 2026-12-01: start_recording never calls sink.init(vc)
+    import discord.opus
+    from discord.voice.packets import FakePacket
+    discord.opus._load_default()
+    vc = NS(_ssrc_to_id={42: 1}, _connection=NS(dave_session=None), guild=NS(get_member=lambda i: NS(id=i)))
+    ss = session({1}, {1}); ss.vc = vc
+    sink = ConsentSink(ss)
+    assert sink.client is vc
+    dec = discord.opus.PacketDecoder(NS(sink=sink), 42)
+    out = dec._process_packet(FakePacket(42, 1, 960))  # the real path that asserted `self.sink.client`
+    assert out.source.id == 1

@@ -13,6 +13,10 @@ class ConsentSink(discord.sinks.Sink):
         super().__init__()
         self.session = session  # holds .lock (threading.Lock), .allowed (set[int]), .guild, .buffers, .first_ts, .last_ts, .clock
 
+    @property
+    def client(self):  # py-cord 2.8.1 start_recording never calls sink.init(vc), so Sink.client stays None and
+        return self.session.vc  # opus.PacketDecoder `assert self.sink.client` kills the router on the first packet
+
     def is_opus(self) -> bool:
         return False  # py-cord decodes Opus to 48 kHz stereo PCM with libopus
 
