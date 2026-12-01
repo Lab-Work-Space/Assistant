@@ -34,7 +34,7 @@ def untainted(name: str, args: dict | None = None) -> bool:
 
 _ERR = {"timeout": "provider_timeout", "unavailable": "provider_unavailable"}
 # owner 2026-12-01: voice replies were 8-14 s; spoken turns use the persona's cheap model and short answers
-VOICE_MAX_TOKENS = 400
+VOICE_MAX_TOKENS = 150
 VOICE_NOTE = ("\n\n## Voice\nYou are speaking aloud in a voice channel. Answer in one or two short spoken sentences, "
               "in the language you were addressed in. No lists, headings, markdown, links or emoji. If the full answer is "
               "long, give the key point and offer to send details in chat.")

@@ -288,3 +288,34 @@ async def test_announce_speaks_a_line_from_praw(w):  # owner 2026-12-01: Praw jo
     sp.announce("again")
     await sp._task
     assert len(w.vc.played) == 1                                 # skipped while music plays
+
+
+def test_split_speech_short_first_piece():
+    from core.voice.tts import split_speech
+    t = " ".join(["คำ"] * 60)
+    ps = split_speech(t)
+    assert len(ps[0]) <= 40 and all(len(p) <= 120 for p in ps) and " ".join(ps) == t
+    assert split_speech("สั้นๆ") == ["สั้นๆ"]
+
+
+async def test_pieces_are_synthesised_one_ahead_of_playback(w):  # owner 2026-12-01: TTS took 5-6 s before any sound
+    await started(w)
+    order = []
+
+    class A(Adapter):
+        async def synthesize_speech(self, *, model, text, voice, timeout_s):
+            order.append(("synth", len(order)))
+            return await super().synthesize_speech(model=model, text=text, voice=voice, timeout_s=timeout_s)
+    sp = await speaker(w, A())
+    real_play = w.mgr.session.play
+
+    async def play(src, vc=None):
+        order.append(("play", len(order)))
+        await asyncio.sleep(0.01)  # playback takes time
+        order.append(("end", len(order)))
+        await real_play(src, vc)
+    w.mgr.session.play = play
+    await sp.after_reply(111111111111111111, U1, persona(), " ".join(["คำ"] * 60), VC_ID)
+    await sp._task
+    kinds = [k for k, _ in order]
+    assert kinds.count("play") >= 2 and kinds.index("synth", 1) < kinds.index("end")  # piece 2 made while piece 1 plays

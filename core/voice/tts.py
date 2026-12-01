@@ -53,6 +53,21 @@ def speakable(text: str, limit: int) -> str:
     return re.sub(r"\s+", " ", _MD.sub("", t)).strip()[:limit]
 
 
+def split_speech(text: str, first: int = 40, rest: int = 120) -> list[str]:
+    """Spoken pieces cut at spaces: a short first piece so sound starts sooner, longer pieces after."""
+    words, out, cur = text.split(), [], ""
+    for w in words:
+        lim = first if not out else rest
+        if cur and len(cur) + 1 + len(w) > lim:
+            out.append(cur)
+            cur = w
+        else:
+            cur = f"{cur} {w}" if cur else w
+    if cur:
+        out.append(cur)
+    return out or [text]
+
+
 class Speaker:
     """VoiceHooks implementation. Speaks only replies posted in the voice channel's own text chat."""
 
@@ -121,7 +136,25 @@ class Speaker:
                 except Exception as e:
                     self._log("tts.fallback_failed", "ERROR", error=type(e).__name__)
 
+    async def _synth(self, adapter, prov, model, voice, pid, piece):
+        """-> (pcm, rate) or None (logged). One TTS call for one piece of a reply."""
+        out = await adapter.synthesize_speech(model=model, text=piece, voice=voice, timeout_s=self.timeout_s)
+        await self.ctx.budget.record(pid, prov or "google", model, Usage(), "tts", units=len(piece), ref=f"tts:{uuid.uuid4()}")
+        if out is None:
+            return None
+        pcm, mime = out
+        try:
+            rate = parse_mime(mime)
+        except ValueError:
+            self._log("tts.format_unsupported", "WARNING", code="tts_format_unsupported")
+            return None
+        if len(pcm) > max_pcm_bytes(self.ctx.config.tts_max_chars, rate):
+            self._log("tts.too_large", "WARNING", size=len(pcm))
+            return None
+        return pcm, rate
+
     async def _speak(self, pid: str, text: str) -> None:
+        """Pieces are synthesised one ahead of playback (owner 2026-12-01: whole-reply TTS took 5-6 s before any sound)."""
         c, s = self.ctx.config, self.mgr.session
         if s is None or not s.connected():
             return
@@ -135,28 +168,30 @@ class Speaker:
             return
         p = self.ctx.personas.get(pid)
         voice = p.voice if p is not None and p.voice else c.tts_voice
-        out = await adapter.synthesize_speech(model=model, text=text, voice=voice, timeout_s=self.timeout_s)
-        await self.ctx.budget.record(pid, prov or "google", model, Usage(), "tts", units=len(text), ref=f"tts:{uuid.uuid4()}")
-        if out is None:
-            return
-        pcm, mime = out
+        pieces = split_speech(text)
+        nxt = asyncio.ensure_future(self._synth(adapter, prov, model, voice, pid, pieces[0]))
+        vc, played = None, False
         try:
-            rate = parse_mime(mime)
-        except ValueError:
-            self._log("tts.format_unsupported", "WARNING", code="tts_format_unsupported")
-            return
-        if len(pcm) > max_pcm_bytes(c.tts_max_chars, rate):
-            self._log("tts.too_large", "WARNING", size=len(pcm))
-            return
-        if self.mgr.music.playing:  # second check, right before play (music may have started during synthesis)
-            self._log("tts.skipped", reason="music")
-            return
-        vc = await self.mgr.talkers.get(pid)  # the persona's own account, or None: Praw speaks with the persona's voice
-        if vc is None and pid != self.mgr.app.intake_persona:
-            self._log("voice.persona_fallback", persona=pid, reason=self.mgr.talkers.reason)
-        if self.mgr.session is not s or s.stopping or not s.connected() or self.mgr.music.playing:  # a connect can take 10 s
-            self._log("tts.skipped", reason="music" if self.mgr.music.playing else "stopped")
-            return
-        await s.play(TtsSource(pcm, rate), vc)
-        self.mgr.talkers.touch(pid)
-        return True
+            for i in range(len(pieces)):
+                got = await nxt
+                nxt = (asyncio.ensure_future(self._synth(adapter, prov, model, voice, pid, pieces[i + 1]))
+                       if i + 1 < len(pieces) else None)
+                if got is None:
+                    break
+                if self.mgr.music.playing:  # right before play (music may have started during synthesis)
+                    self._log("tts.skipped", reason="music")
+                    break
+                if i == 0:
+                    vc = await self.mgr.talkers.get(pid)  # the persona's own account, or None: Praw speaks with its voice
+                    if vc is None and pid != self.mgr.app.intake_persona:
+                        self._log("voice.persona_fallback", persona=pid, reason=self.mgr.talkers.reason)
+                if self.mgr.session is not s or s.stopping or not s.connected() or self.mgr.music.playing:
+                    self._log("tts.skipped", reason="music" if self.mgr.music.playing else "stopped")
+                    break
+                await s.play(TtsSource(*got), vc)
+                played = True
+                self.mgr.talkers.touch(pid)
+        finally:
+            if nxt is not None and not nxt.done():
+                nxt.cancel()
+        return True if played else None
