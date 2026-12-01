@@ -196,7 +196,10 @@ class Orchestrator:
                     return
                 await self.summarise(row)
         except asyncio.CancelledError:
-            await self.repo.abort(row_id, "cancelled")
+            try:
+                await self.repo.abort(row_id, "cancelled")
+            except RuntimeError:  # process shutdown: the DB executor is gone; the startup sweep closes the row as 'restart'
+                pass
             raise
         except Exception as e:
             await self.repo.abort(row_id, "error")
