@@ -40,7 +40,7 @@ class MonoPcmSource:
         return False
 
 
-SPEECH_RMS = 600       # 16-bit RMS of a 20 ms frame that counts as voiced (silence/room noise sits far below)
+SPEECH_RMS = 400       # 16-bit RMS of a 20 ms frame that counts as voiced (silence/room noise sits far below)
 SPEECH_FRAMES = 10     # at least 200 ms of voiced frames before a chunk is worth transcribing
 
 
@@ -56,3 +56,10 @@ def has_speech(pcm16k: bytes, rms: int = SPEECH_RMS, need: int = SPEECH_FRAMES) 
             if voiced >= need:
                 return True
     return False
+
+
+def voiced(pcm16k: bytes, rms: int = SPEECH_RMS) -> bool:
+    """One received frame (16 kHz mono s16le) is loud enough to count as speech."""
+    a = array.array("h")
+    a.frombytes(pcm16k[: len(pcm16k) - len(pcm16k) % 2])
+    return bool(a) and sum(x * x for x in a) >= rms * rms * len(a)

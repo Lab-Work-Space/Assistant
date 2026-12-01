@@ -14,8 +14,11 @@ def session(allowed, members):
               buffers={}, first_ts={}, last_ts={}, clock=lambda: 7.0)
 
 
+VOICED = __import__("array").array("h", [4000, 4000, -4000, -4000] * (FRAME_BYTES // 8)).tobytes()  # loud frame
+
+
 def data(n=1):
-    return NS(pcm=bytes(FRAME_BYTES * n))
+    return NS(pcm=VOICED * n)
 
 
 def test_contract():
@@ -76,3 +79,14 @@ def test_real_pycord_decoder_sees_a_client_on_our_sink():  # live 2026-12-01: st
     dec = discord.opus.PacketDecoder(NS(sink=sink), 42)
     out = dec._process_packet(FakePacket(42, 1, 960))  # the real path that asserted `self.sink.client`
     assert out.source.id == 1
+
+
+def test_quiet_audio_never_starts_a_chunk_and_does_not_extend_speech():  # always-on mic (live 2026-12-01)
+    ss = session({1}, {1}); sink = ConsentSink(ss)
+    t = [7.0]; ss.clock = lambda: t[0]
+    sink.write(NS(pcm=bytes(FRAME_BYTES)), NS(id=1))
+    assert 1 not in ss.buffers or not ss.buffers[1]           # quiet first: nothing buffered
+    sink.write(data(), NS(id=1))
+    t[0] = 9.0
+    sink.write(NS(pcm=bytes(FRAME_BYTES)), NS(id=1))          # quiet after speech: buffered, last_ts unchanged
+    assert ss.last_ts[1] == 7.0 and len(ss.buffers[1]) == 1280

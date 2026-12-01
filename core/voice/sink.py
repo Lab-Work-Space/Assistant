@@ -1,7 +1,7 @@
 import threading  # noqa: F401  (session.lock is a threading.Lock)
 import discord
 from core.voice.pycord_patch import _n
-from core.voice.pcm import to_stt_pcm
+from core.voice.pcm import to_stt_pcm, voiced
 
 DEFAULT_USER_CAP = 30 * 32000 * 2  # VOICE_CHUNK_S default x 16 kHz mono s16le x 2 (S1212-07)
 
@@ -44,10 +44,16 @@ class ConsentSink(discord.sinks.Sink):
                 if ov is not None:
                     ov[uid] = ov.get(uid, 0) + 1
                 return
+            loud = voiced(pcm)
+            if not buf and not loud:
+                _n("sink_quiet_skip")  # an always-on mic: quiet audio never starts a chunk
+                return
             if not buf:
                 s.first_ts[uid] = s.clock()
             buf += pcm
-            s.last_ts[uid] = s.clock()
+            if loud:  # end of speech = VOICE_SILENCE_FLUSH_MS without a loud frame, even if packets keep coming
+                s.last_ts[uid] = s.clock()
+            _n("sink_loud" if loud else "sink_quiet")
 
     def cleanup(self):
         self.finished = True  # nothing on disk; the session drops buffers
