@@ -40,8 +40,8 @@ class MonoPcmSource:
         return False
 
 
-SPEECH_RMS = 400       # 16-bit RMS of a 20 ms frame that counts as voiced (silence/room noise sits far below)
-SPEECH_FRAMES = 10     # at least 200 ms of voiced frames before a chunk is worth transcribing
+SPEECH_RMS = 250       # 16-bit RMS of a 20 ms frame that counts as voiced (silence/room noise sits far below)
+SPEECH_FRAMES = 6      # at least 120 ms of voiced frames before a chunk is worth transcribing
 
 
 def has_speech(pcm16k: bytes, rms: int = SPEECH_RMS, need: int = SPEECH_FRAMES) -> bool:

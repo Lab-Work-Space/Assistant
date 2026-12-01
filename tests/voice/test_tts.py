@@ -273,6 +273,6 @@ def test_has_speech_gate():  # live: silent chunks sent to Gemini came back as i
     from core.voice.pcm import has_speech
     loud = array.array("h", [3000, -3000] * 160).tobytes()        # one 20 ms frame at 16 kHz mono
     quiet = array.array("h", [80, -80] * 160).tobytes()           # room noise
-    assert has_speech(loud * 10) and not has_speech(loud * 9)    # 200 ms of voice needed
+    assert has_speech(loud * 6) and not has_speech(loud * 5)     # 120 ms of voice needed
     assert not has_speech(bytes(32000)) and not has_speech(quiet * 100)
     assert has_speech(quiet * 50 + loud * 12 + quiet * 50)
