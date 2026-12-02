@@ -23,6 +23,7 @@ MODULES = {
     "analysis_audio": "tools/analysis/audio/tool.py",
     "screen_capture": "tools/screen/capture/tool.py",
     "data_analyze": "tools/analysis/data/tool.py",
+    "analysis_video": "tools/analysis/video/tool.py",
 }
 _KEYS = {"name", "description", "parameters", "class", "timeout_s", "setting"}
 

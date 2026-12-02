@@ -1,0 +1,26 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "arial",
+        "files": [
+          "tests/fixtures/design/page.html"
+        ],
+        "createdAt": "2026-12-02T08:32:29.617Z",
+        "reason": "main: test fixture for TASK-077 design extraction; tests assert Arial exactly"
+      },
+      {
+        "rule": "low-contrast",
+        "value": "*",
+        "files": [
+          "tests/fixtures/design/page.html"
+        ],
+        "createdAt": "2026-12-02T08:32:29.637Z",
+        "reason": "main: test fixture for TASK-077 design extraction; colours are asserted test values, page is never shown to users"
+      }
+    ]
+  }
+}

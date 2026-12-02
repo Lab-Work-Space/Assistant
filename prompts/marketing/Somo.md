@@ -11,7 +11,7 @@ tools: ["knowledge_*", "task_create", "task_update", "brainstorm_start", "brains
 traits: [creative, energetic, trendy, upbeat]
 color: "#FF8A65"
 voice: Zephyr
-fragments: [delegation, asking, approval-request, report-format]
+fragments: [delegation, asking, approval-request, report-format, design-study]
 ---
 # ส้มโอ (somo)
 

@@ -31,8 +31,10 @@ async def precheck(app, tctx: ToolContext):
     return "anthropic", VISION_MODEL, ad
 
 
-async def describe(app, tctx: ToolContext, image: bytes, question: str = "", deadline: float | None = None) -> ToolResult:
-    """deadline (time.monotonic) skips the Claude retry when it could not finish in time, so no unrecorded spend is cut off."""
+async def describe(app, tctx: ToolContext, image: bytes, question: str = "", deadline: float | None = None,
+                   prompt: str | None = None) -> ToolResult:
+    """prompt replaces PROMPT (TASK-077); the question is always appended as plain text, never formatted into it.
+    deadline (time.monotonic) skips the Claude retry when it could not finish in time, so no unrecorded spend is cut off."""
     pre = await precheck(app, tctx)
     if isinstance(pre, ToolResult):
         return pre
@@ -46,7 +48,7 @@ async def describe(app, tctx: ToolContext, image: bytes, question: str = "", dea
         except ToolErr as e:
             heif = e.token == "image_type" and imgconv.sniff(image) in imgconv.HEIF
             return ToolResult(ok=False, error=e.token, content=imgconv.HEIF_HINT if heif else "")
-    prompt = PROMPT + question[:500]
+    prompt = (prompt or PROMPT) + question[:500]
     try:
         text, usage = await ad.describe_image(model=mid, image=image, mime=mime, prompt=prompt, timeout_s=40.0)
     except ProviderError as e:  # no response: nothing recorded

@@ -44,3 +44,7 @@ depts = ["*"]
 depts = ["HQ"]  # owner-only is enforced by Discord user id and the HQ card, whatever this row says
 [tools.data_analyze]
 depts = ["*"]
+
+# TASK-077 design study (Gate 1 CONDITIONAL_APPROVE; seeded off)
+[tools.analysis_video]
+depts = ["DSN", "MKT", "PRD"]

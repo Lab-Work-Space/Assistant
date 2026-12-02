@@ -38,6 +38,10 @@ GRANT_PH = "\x1fGRANT\x1f"  # a control character: clean() can never let worker 
 SYSTEM = "cli:system"
 
 
+TAINT_LINE = "Source: requested from a run that read untrusted content (web/video)"
+CUT_MARK = "… (excerpt; full text in the review file)"
+
+
 class _Refused(Exception):
     pass
 
@@ -291,7 +295,7 @@ class ArtifactService:
                 await tx.execute(
                     "INSERT INTO artifact_versions (id, code, name, version, dept, requested_by, purpose, needs, origin,"
                     " human_user_id, origin_channel_id, origin_thread_id) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
-                    vid, code, name, ver, dept, p.id, purpose, json.dumps(needs), ctx.origin, ctx.human_user_id,
+                    vid, code, name, ver, dept, p.id, purpose, json.dumps({**needs, "_tainted": True} if ctx.tainted else needs), ctx.origin, ctx.human_user_id,
                     ctx.channel_id, ctx.thread_id)
         except _Refused as e:
             return await refuse(str(e))
@@ -456,6 +460,8 @@ class ArtifactService:
         head = [f"Name: {clean(ver['name'])} v{ver['version']} ({ver['code']})",
                 f"Requested by: {clean(ver['requested_by'])} ({ver['dept']})",
                 f"Content SHA-256: {res['content_sha256']}"]
+        if (_j(ver["needs"]) or {}).get("_tainted") is True:  # G1T077-06a: set by request() from the run, never by the model (schema forbids it)
+            head.append(TAINT_LINE)
         shown = ", ".join(clean(d) for d in deps["names"]) + (f" (+{deps['more']} more in the review file)" if deps["more"] else "")
         cs = res.get("checks") or []
         tail = [f"Dependencies ({deps['python'] + deps['npm']}): " + (shown or "none") + f"; OSV: {clean(res.get('osv') or 'not reported')}",
@@ -471,7 +477,10 @@ class ArtifactService:
         if typ == "skill" or any(g["type"] == "skill" for g in declared["parts"].values()):
             room = CARD_MAX - len(fixed) - len(f"\nPurpose: {purpose}") - len("\nSkill text:\n")
             if room > 40:
-                body = clean(manifest.parse_frontmatter(Path(next(self._skill_files(cand))).read_text())[1])[:min(1500, room)]
+                body = clean(manifest.parse_frontmatter(Path(next(self._skill_files(cand))).read_text())[1])
+                lim = min(1500, room)
+                if len(body) > lim:  # G1T077-06b: say so, the full text is in the review file
+                    body = body[:max(lim - len(CUT_MARK), 0)] + CUT_MARK
                 tpl += "\nSkill text:\n" + body
         card = {"tpl": tpl, "descs": descs}
         return tpl.replace(GRANT_PH, self._grant_lines(declared, descs)), access_of(declared), card

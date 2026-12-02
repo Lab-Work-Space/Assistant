@@ -135,8 +135,10 @@ async def _noop(row=None):
     return None
 
 
-def tctx(p, offered=None, run="r1"):
-    return ToolContext(p, run, None, 5, None, "human_message", None, None, "cli", offered=offered)
+def tctx(p, offered=None, run="r1", tainted=False):
+    t = ToolContext(p, run, None, 5, None, "human_message", None, None, "cli", offered=offered)
+    t.tainted = tainted
+    return t
 
 
 def put_tree(root, files):
@@ -147,10 +149,10 @@ def put_tree(root, files):
     return root
 
 
-async def build_ready(e, name="demo", typ="tool", files=None, who="praw", result_extra=None):
+async def build_ready(e, name="demo", typ="tool", files=None, who="praw", result_extra=None, tainted=False, args=None):
     """request() + a canned finished build: cand dir written, on_build_done called -> pending approval."""
     files = files or {"main.py": MAIN, "manifest.toml": TOOL_TOML}
-    r = await e.svc.request(tctx(PS[who]), {"type": typ, "name": name, "purpose": "purpose of the artifact"})
+    r = await e.svc.request(tctx(PS[who], tainted=tainted), {"type": typ, "name": name, "purpose": "purpose of the artifact", **(args or {})})
     assert r.ok, r.error
     code = r.data["code"]
     cand = e.svc.store.cand(code)

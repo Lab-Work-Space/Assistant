@@ -1,5 +1,5 @@
 """Download child for discord_music (spec r2 6.4, G062-09). Runs under the venv python `-I -B` in the sandbox with public_web egress.
-stdin: one JSON line {url | query, token, out_dir, max_s, max_bytes, deno} (query = YouTube search by name, passed only as data); the proxy port comes from HTTPS_PROXY. stdout: last line
+stdin: one JSON line {url | query, token, out_dir, max_s, max_bytes, deno[, video]} (query = YouTube search by name, passed only as data); the proxy port comes from HTTPS_PROXY. stdout: last line
 {ok, title, duration, extractor, ext} or {ok: false, error: <fixed token>}. Never verbose (yt-dlp prints the proxy URL, which holds the token)."""
 import json
 import re
@@ -66,7 +66,11 @@ def main() -> None:
             accepted.update(title=info.get("title"), duration=info.get("duration"), extractor=info.get("extractor_key"))
         return None
 
-    opts = {"format": "bestaudio/best", "noplaylist": True, "max_filesize": cfg["max_bytes"], "match_filter": match,
+    # video (strict bool, TASK-077 G1T077-03): one pre-muxed file over plain http(s); no m3u8/dash fragments, no postprocessors
+    # (`protocol^=http` alone also matches http_dash_segments: the dash exclusion is needed, found by the G1T077-03 selector test)
+    fmt = ("best[height<=720][ext=mp4][protocol^=http][protocol!*=dash]/best[height<=720][protocol^=http][protocol!*=dash]"
+           "/worst[protocol^=http][protocol!*=dash]" if cfg.get("video") is True else "bestaudio/best")
+    opts = {"format": fmt, "noplaylist": True, "max_filesize": cfg["max_bytes"], "match_filter": match,
             "outtmpl": os.path.join(cfg["out_dir"], "src.%(ext)s"), "restrictfilenames": True, "max_downloads": 1,
             "ignoreerrors": "only_download",  # a hit that fails to download (age gate, block) is skipped; the next hit is tried
             "proxy": f"http://tool:{cfg['token']}@127.0.0.1:{port}", "ignoreconfig": True, "cookiefile": None, "cachedir": False,

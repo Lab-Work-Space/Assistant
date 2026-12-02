@@ -3,13 +3,19 @@
 The pinned ffmpeg runs with protocol, format and codec whitelists and a hard `-t` cap; the output is re-parsed with the stdlib `wave`.
 Fixed error tokens only. This is the only module of this round that may name the decoder (acceptance_b2 ALLOWED_FFMPEG).
 """
+import asyncio
 import io
+import math
 import os
 import time
 import wave
 
+from core.functions.logs.masking import mask_secrets
+from core.interfaces import Usage
+from core.provider.registry import parse_model
 from core.tools_builtin import pins, run as trun, service
 from core.tools_builtin.service import ToolErr
+from core.voice import stt
 
 MAX_IN = 25 << 20
 MAX_SECONDS, CHUNK_S, RATE, BPS = 900, 300, 16000, 32000
@@ -54,7 +60,7 @@ def _env(rd) -> dict:
     return {"PATH": "/usr/bin:/bin", "HOME": rd.home, "TMPDIR": rd.tmp, "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1"}
 
 
-def _pcm(data: bytes) -> bytes:
+def read_pcm(data: bytes) -> bytes:
     try:
         with wave.open(io.BytesIO(data)) as w:
             if (w.getnchannels(), w.getsampwidth(), w.getframerate()) != (1, 2, RATE):
@@ -86,7 +92,7 @@ async def convert(body: bytes, mime: str, log=None) -> bytes:
             data = trun.read_dl(rd, "out.wav", MAX_SECONDS * BPS + 4096)
         if data is None:
             raise ToolErr("audio_convert_failed")
-        pcm = _pcm(data)
+        pcm = read_pcm(data)
         if len(pcm) < RATE:  # under 0.5 s of audio
             raise ToolErr("audio_empty")
         return pcm
@@ -97,3 +103,43 @@ async def convert(body: bytes, mime: str, log=None) -> bytes:
         if log is not None:  # never filenames or transcript text
             log.write_log("tools", "tools.audio_conv", "WARNING" if err else "INFO", src_mime=mime, in_bytes=len(body),
                           ms=int((time.monotonic() - t0) * 1000), error=err)
+
+
+def stt_precheck(app):
+    """-> (provider, model id, adapter). Raises ToolErr(audio_unavailable|paid_tier_not_confirmed) before any fetch."""
+    try:
+        prov, mid = parse_model(app.config.stt_model)
+    except Exception:
+        prov, mid = "", ""
+    ad = app.providers.get("google") if prov == "google" else None
+    if ad is None or not hasattr(ad, "transcribe_audio"):
+        raise ToolErr("audio_unavailable")
+    if not app.config.gemini_paid_tier_confirmed:  # 12.12.23: the free tier trains on inputs
+        raise ToolErr("paid_tier_not_confirmed")
+    return prov, mid, ad
+
+
+async def _one(ad, model, chunk, prompt, timeout):
+    try:
+        text, _ = await ad.transcribe_audio(model=model, audio=stt.to_wav(chunk), mime="audio/wav", prompt=prompt, timeout_s=timeout)
+        return text.strip(), ""
+    except Exception as e:  # one chunk failing must not lose the others; never keep the message text
+        return None, str(getattr(e, "code", "") or "unavailable")
+
+
+async def transcribe(app, tctx, pcm: bytes, hint: str, timeout: float) -> tuple[str, list[str]]:
+    """Chunked parallel transcription with per-chunk billing -> (text, error codes of the failed chunks). Never raises on a failed chunk."""
+    prov, mid, ad = stt_precheck(app)
+    step = CHUNK_S * BPS
+    chunks = [pcm[i:i + step] for i in range(0, len(pcm), step)]
+    prompt = stt.PROMPT + "\nContext from the colleague (names, topic; may be empty): " + mask_secrets(hint[:300])
+    res = await asyncio.gather(*(_one(ad, mid, c, prompt, timeout) for c in chunks))
+    parts, codes = [], []
+    for i, (c, (text, code)) in enumerate(zip(chunks, res)):
+        if text is None:  # no response: nothing recorded (as in vision)
+            codes.append(code)
+            parts.append(f"[minutes {i * CHUNK_S // 60}–{math.ceil((i * CHUNK_S + len(c) / BPS) / 60)}: transcription failed]")
+            continue
+        await app.budget.record(tctx.agent.id, prov, mid, Usage(), "stt", units=stt.seconds_of(c), ref=tctx.run_id)
+        parts.append(text)
+    return ("\n".join(parts) if any(p for p in parts if not p.startswith("[minutes ")) else "[no speech]"), codes

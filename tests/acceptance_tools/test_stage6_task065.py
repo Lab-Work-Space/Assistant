@@ -25,10 +25,10 @@ D = ROOT / "tools" / "analysis" / "data"
 # ---- loader / seeds
 def test_loader_18_tools_clean_and_all_three_new_off():
     tools, skipped = loader.load()
-    assert len(loader.MODULES) == 18 and len(tools) == 18 and not skipped
+    assert len(loader.MODULES) == 19 and len(tools) == 19 and not skipped
     assert {"analysis_audio", "screen_capture", "data_analyze"} <= set(tools)
     from core.settings.service import _TOOL_SEEDS
-    assert len(_TOOL_SEEDS) == 18 and set(_TOOL_SEEDS.values()) == {"off"}
+    assert len(_TOOL_SEEDS) == 19 and set(_TOOL_SEEDS.values()) == {"off"}
     assert {"tools.audio.enabled", "tools.screen.enabled", "tools.data.enabled"} <= set(_TOOL_SEEDS)
     assert "knowledge_search" not in tools  # F-C1: the name stays reserved
 

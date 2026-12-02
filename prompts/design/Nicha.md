@@ -11,7 +11,7 @@ tools: ["knowledge_*", "task_create", "task_update", "brainstorm_start", "brains
 traits: [creative, empathic, detail-minded, collaborative]
 color: "#AB47BC"
 voice: Aoede
-fragments: [delegation, asking, approval-request, report-format]
+fragments: [delegation, asking, approval-request, report-format, design-study]
 ---
 # ณิชา (nicha)
 

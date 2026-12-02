@@ -4,10 +4,7 @@ worker through `_prepare`. No heavy imports at module level (F-R2): yt_dlp lives
 import asyncio
 import functools
 import importlib.util
-import json
 import os
-import re
-import secrets
 import stat
 import unicodedata
 
@@ -15,7 +12,7 @@ from core.agents.untrusted import wrap_untrusted
 from core.config import PROJECT_ROOT
 from core.functions.logs.masking import mask_secrets
 from core.interfaces import ToolResult
-from core.tools_builtin import net, pins, run as trun, service
+from core.tools_builtin import net, pins, run as trun, service, ytdl
 from core.tools_builtin.service import ToolErr
 from core.voice.music import MusicError, OggOpusSource, safe_title
 
@@ -25,8 +22,6 @@ MUSIC_DIR = str(PROJECT_ROOT / "music")
 EXTS = (".mp3", ".m4a", ".aac", ".ogg", ".opus", ".flac", ".wav", ".webm")
 FIRST_WAIT_S = 22  # under the 30 s tool timeout
 MAX_ATT, MAX_DL, MAX_S, MAX_OUT = 25 << 20, 200 << 20, 3600, 64 << 20  # 1 h tracks (owner 2026-11-30)
-_SRC = re.compile(r"^src\.[a-z0-9]{1,10}$")
-_SRC_ERR = re.compile(r"^music_source_failed:(extractor|unavailable|too_long|too_large|live|playlist|geo)$")
 _UNSAFE = ("Cc", "Cf", "Cs", "Co", "Cn")
 
 SPEC = {
@@ -121,43 +116,6 @@ def _env(rd, **x) -> dict:
     return {"PATH": "/usr/bin:/bin", "HOME": rd.home, "TMPDIR": rd.tmp, "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1", **x}
 
 
-async def _download(be, rd, url: str, query: str | None = None) -> tuple[str, str]:
-    """-> (title, path of the downloaded file). The host finds src.* itself and shape-checks the child's line (G062-09)."""
-    from core.artifacts.toolhost import CA_BUNDLE
-    from core.sandbox import runtime_reads
-    deno = pins.require("deno")
-    pins.require("ytdlp")
-    py = os.path.join(str(PROJECT_ROOT), ".venv-tools", "bin", "python")
-    token = secrets.token_urlsafe(24)  # stdin only
-    cfg = {"query": query} if query is not None else {"url": url}
-    cfg |= {"token": token, "out_dir": rd.dl, "max_s": MAX_S, "max_bytes": MAX_DL, "deno": deno}
-    env = _env(rd, DENO_DIR=os.path.join(rd.tmp, "deno"), DENO_NO_UPDATE_CHECK="1", SSL_CERT_FILE=CA_BUNDLE)
-    st = await trun.child(be, rd, "tool.music.dl", py, ["-I", "-B", DL_CHILD], env, read=runtime_reads(py) + (DL_CHILD, deno, CA_BUNDLE),
-                          timeout=300, cpu_s=240, cwd=rd.tmp, cap=8192, stdin=(json.dumps(cfg) + "\n").encode(), public_web=True,
-                          proxy_token=token, rules="deno", fsize_mb=210, nofile=256)
-    if st.memory:
-        raise ToolErr("music_source_failed:too_large")
-    if st.timed_out:
-        raise ToolErr("music_source_failed:unavailable")
-    try:
-        o = json.loads(st.out.decode("utf-8", "replace").strip().splitlines()[-1])
-        if not isinstance(o, dict) or not isinstance(o.get("ok"), bool):
-            raise ValueError
-        if not o["ok"]:
-            e, why = o.get("error"), o.get("why")
-            why = why if isinstance(why, str) and re.fullmatch(r"[A-Za-z0-9_:,]{0,120}", why) else ""
-            raise ToolErr(e if isinstance(e, str) and _SRC_ERR.fullmatch(e) else "music_source_failed:extractor", why)
-        if not isinstance(o.get("title"), str) or not isinstance(o.get("duration"), (int, float)) or not isinstance(o.get("extractor"), str):
-            raise ValueError
-    except (ValueError, IndexError):
-        raise ToolErr("music_source_failed:extractor", f"bad_child_output:rc{st.rc}") from None
-    names = [n for n in os.listdir(rd.dl) if _SRC.fullmatch(n)]
-    p = os.path.join(rd.dl, names[0]) if len(names) == 1 else ""
-    if not p or not (s := os.lstat(p)) or not stat.S_ISREG(s.st_mode) or s.st_nlink != 1:
-        raise ToolErr("music_source_failed:extractor", f"files:{len(names)}")
-    return o["title"][:200], p
-
-
 async def _prepare(svc, item) -> tuple[bytes, str]:
     """-> (Ogg Opus bytes, title). Raises ToolErr with a fixed token."""
     from core.code.checks import read_under
@@ -168,7 +126,8 @@ async def _prepare(svc, item) -> tuple[bytes, str]:
     ff = pins.require("ffmpeg")
     with svc.rundir() as rd:
         if item.kind in ("url", "search"):
-            title, src = await _download(be, rd, item.ref, item.ref if item.kind == "search" else None)
+            title, _, src = await ytdl.download(be, rd, item.ref, item.ref if item.kind == "search" else None, max_s=MAX_S, max_bytes=MAX_DL,
+                                                timeout=300, fsize_mb=210, cpu_s=240)
             ff_read = (ff, rd.dl)
         elif item.kind == "attachment":
             r = await net.fetch(item.ref.url, rd.root, max_bytes=MAX_ATT, max_redirects=0, accept="*/*", allow_hosts=net.DISCORD_CDN, out_name="src")

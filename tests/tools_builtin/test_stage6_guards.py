@@ -29,7 +29,7 @@ def test_ytdlp_options_are_constants_not_user_input():
     src = (ROOT / "tools" / "discord" / "music" / "dl_child.py").read_text()
     for must in ('"verbose": False', '"ignoreconfig": True', '"cachedir": False', '"postprocessors": []', '"cookiefile": None'):
         assert must in src
-    assert not re.search(r"cfg\[[\"'](?!token|out_dir|deno|url|max_s|max_bytes)", src)  # only these cfg keys feed the options
+    assert not re.search(r"cfg\[[\"'](?!token|out_dir|deno|url|max_s|max_bytes|video)", src)  # only these cfg keys feed the options
 
 
 def test_ffmpeg_argv_user_value_only_after_dash_i():
