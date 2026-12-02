@@ -21,9 +21,9 @@ class FSink(Sink):
     async def send_file(self, filename, data, content=""): self.file = (filename, data); return 5
 
 
-def run(result):
+def run(result, image_model="gemini-3.1-flash-image"):
     log, b, ad = Log(), Budget(), Img(result)
-    ctx = AppContext(config=SimpleNamespace(image_model="gemini-3.1-flash-image"), log=log, db=None, personas=None,
+    ctx = AppContext(config=SimpleNamespace(image_model=image_model), log=log, db=None, personas=None,
                      surface="cli", approver_policy=None, budget=b, providers={"google": ad})
     ctx.tools = Registry(log)
     ctx.tools.register(make_image_generate(ctx))
@@ -59,3 +59,9 @@ async def test_safety_block_recorded():
 async def test_invalid_aspect():
     go, *_ = run(b"PNG")
     assert not (await go({"prompt": "x", "aspect": "4:3"})).ok
+
+
+async def test_prefixed_model_from_env_is_sent_bare():
+    go, b, ad, s = run(b"PNG", image_model="google/gemini-3.1-flash-image")  # .env form; the API 404s on the prefix
+    r = await go()
+    assert r.ok and ad.calls[0]["model"] == "gemini-3.1-flash-image" and b.rec[0][0] == "gemini-3.1-flash-image"

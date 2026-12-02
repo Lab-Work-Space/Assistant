@@ -1,5 +1,6 @@
 """image_generate tool (spec 3.4, 10.2.4). Fixed error strings only; never logs the prompt."""
 from core.interfaces import ProviderError, ToolContext, ToolResult, ToolSpec, Usage
+from core.provider.registry import parse_model
 
 SCHEMA = {
     "type": "object", "additionalProperties": False, "required": ["prompt"],
@@ -10,8 +11,8 @@ SCHEMA = {
 
 def make_image_generate(app) -> ToolSpec:
     async def handler(ctx: ToolContext, a: dict) -> ToolResult:
-        model = app.config.image_model
-        ad = app.providers.get("google")
+        prov, model = parse_model(app.config.image_model) if "/" in app.config.image_model else ("google", app.config.image_model)
+        ad = app.providers.get(prov)  # IMAGE_MODEL is '<provider>/<id>' in .env; the API wants the bare id
         if ad is None:
             return ToolResult(ok=False, error="image_failed")
         try:
