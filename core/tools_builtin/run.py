@@ -8,6 +8,7 @@ import contextlib
 import logging
 import os
 import secrets
+import sys
 from types import SimpleNamespace
 
 from core.code import workspace
@@ -62,8 +63,25 @@ def rundir(work: bool = False):
         _evict_rm(name)
 
 
+def _own_pidns() -> str:
+    try:
+        return os.readlink("/proc/self/ns/pid").partition("[")[2].rstrip("]")
+    except OSError:
+        return ""
+
+
+def _sum_rss(out: str, pgid: int, own_ns: str) -> int:
+    """Rows `pid pgid rss` (BSD) or `pid pgid pidns rss` (procps). G2T075-03: on Linux also count every process
+    in a pid namespace that a group member runs in (other than ours), so setsid descendants inside bwrap count."""
+    rows = [f for f in (ln.split() for ln in out.splitlines()) if len(f) in (3, 4) and f[-1].isdigit()]
+    nss = {f[2] for f in rows if len(f) == 4 and f[1] == str(pgid) and f[2] not in ("-", own_ns)}
+    return sum(int(f[-1]) for f in rows if f[1] == str(pgid) or (len(f) == 4 and f[2] in nss))
+
+
 async def _group_rss_kb(pgid: int) -> int:
-    p = await asyncio.create_subprocess_exec("/bin/ps", "-axo", "pgid=,rss=", env={"PATH": "/bin:/usr/bin"},
+    linux = sys.platform.startswith("linux")
+    cols = "pid=,pgid=,pidns=,rss=" if linux else "pid=,pgid=,rss="
+    p = await asyncio.create_subprocess_exec("/bin/ps", "-Ao", cols, env={"PATH": "/bin:/usr/bin"},
                                              stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
                                              stdin=asyncio.subprocess.DEVNULL)
     try:
@@ -73,12 +91,7 @@ async def _group_rss_kb(pgid: int) -> int:
             p.kill()
         await p.wait()
         raise
-    n = 0
-    for ln in out.decode("ascii", "replace").splitlines():
-        f = ln.split()
-        if len(f) == 2 and f[0] == str(pgid) and f[1].isdigit():
-            n += int(f[1])
-    return n
+    return _sum_rss(out.decode("ascii", "replace"), pgid, _own_pidns() if linux else "")
 
 
 class _Watched:

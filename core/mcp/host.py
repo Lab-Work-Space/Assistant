@@ -66,7 +66,7 @@ _TOP = {"name", "enabled", "command", "args", "call_timeout_s", "rate_per_min", 
 HOST_RE = re.compile(r"^(?:\*\.)?[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$")
 WRITE_RE = re.compile(r"^\{svc_data\}(?:/[a-z0-9_-]{1,32})?$")  # G050-17
 PYRUN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "sandbox", "pyrun.py")
-SSL_CERT = "/private/etc/ssl/cert.pem"
+SSL_CERT = "/private/etc/ssl/cert.pem" if sys.platform == "darwin" else "/etc/ssl/certs/ca-certificates.crt"
 UNAVAILABLE = object()  # McpHost(sandbox=UNAVAILABLE): no backend, every server is not_configured (D7)
 
 

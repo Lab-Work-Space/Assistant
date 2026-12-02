@@ -21,9 +21,10 @@ CANARY = "CANARY-secret-0123456789abcdef"
 # Gate 2 C-4: also StdioServerParameters, the os.exec*/spawn*/posix_spawn* family, os.system/popen and pty.spawn
 _SPAWN = re.compile(r"(subprocess\.(run|Popen|call|check_call|check_output|getoutput|getstatusoutput)|create_subprocess_exec|create_subprocess_shell"
                     r"|StdioServerParameters|os\.(exec\w*|spawn\w*|posix_spawn\w*|system|popen)|pty\.spawn)\(")
-# exact call text -> justification (content anchor, not a line number)
-_ALLOW: dict[str, str] = {
-    "os.execve(cmd[0], cmd, dict(os.environ))": "core/sandbox/launch.py re-execs the env its spawner chose (env= is checked at that spawn)",
+# (exact file, exact call text) -> justification (content anchor, not a line number); keyed by path so a copy elsewhere is not exempt
+_ALLOW: dict[tuple[str, str], str] = {
+    ("core/sandbox/launch.py", "os.execve(cmd[0], cmd, dict(os.environ))"): "core/sandbox/launch.py re-execs the env its spawner chose (env= is checked at that spawn)",
+    ("core/sandbox/fwd.py", "os.execvp(cmd[0], cmd)"): "core/sandbox/fwd.py (TASK-075) execs the env launch.py/bwrap inherited from the spawner (env= is checked at that spawn)",
 }
 
 
@@ -44,7 +45,7 @@ def test_every_spawn_in_core_passes_env_explicitly():
         if "tests" in p.parts or "vendor" in p.parts:
             continue
         for line, call in _calls(p.read_text()):
-            if not re.search(r"\benv\s*=", call) and call not in _ALLOW:
+            if not re.search(r"\benv\s*=", call) and (p.relative_to(ROOT).as_posix(), call) not in _ALLOW:
                 bad.append(f"{p.relative_to(ROOT)}:{line}")
     assert not bad, bad
 

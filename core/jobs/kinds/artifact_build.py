@@ -217,13 +217,12 @@ def _validate(p: dict) -> SimpleNamespace:
 
 
 def _backend(p: dict):
-    if sys.platform != "darwin" or not p.get("sandbox_paths"):
+    from core.sandbox import backend_for
+    if sys.platform == "darwin" and not p.get("sandbox_paths"):  # unchanged macOS fallback
         from core.sandbox import get_backend
         be = get_backend()
-    else:
-        from core.sandbox.macos import MacosBackend, SandboxPaths
-        be = MacosBackend(SandboxPaths(**p["sandbox_paths"]))
-        be = be if be.available() else None
+    else:  # off darwin the job env has no DATABASE_PATH to rebuild paths from (D4): the payload paths or nothing
+        be = backend_for(p.get("sandbox_paths"))
     if be is None:
         raise JobError("sandbox_unavailable")
     return be

@@ -28,7 +28,7 @@ def test_dedicated_host_plan_keeps_hardening_steps():
 
 def test_resource_caps():
     svc = (DEPLOY / "employee.service").read_text()
-    for line in ("MemoryMax=1G", "CPUQuota=60%", "TasksMax=100", "Nice=5"):
+    for line in ("MemoryMax=1G", "CPUQuota=60%", "TasksMax=256", "Nice=5"):
         assert line in svc.splitlines()
     bk = (DEPLOY / "employee-backup.service").read_text().splitlines()
     assert {"MemoryMax=256M", "Nice=10", "IOSchedulingClass=idle"} <= set(bk)
@@ -49,7 +49,7 @@ NOOPS = ("apt-get chown chmod install rm useradd systemctl python3.13 runuser sw
          "sha256sum timedatectl needrestart apt-listchanges").split()
 
 
-def _run(tmp_path, *flags, fail=False, drift=False, pin=SHA, sx_env=None):
+def _run(tmp_path, *flags, fail=False, drift=False, pin=SHA, sx_env=None, bwrap_ver="0.12.0", bwrap_suid=False, userns=15000, sysctl=None):
     stubs = tmp_path / "bin"
     (tmp_path / "snap").mkdir(exist_ok=True)
     (tmp_path / "venv/bin").mkdir(parents=True, exist_ok=True)
@@ -57,6 +57,13 @@ def _run(tmp_path, *flags, fail=False, drift=False, pin=SHA, sx_env=None):
     (tmp_path / "sxdeploy").mkdir(exist_ok=True)  # TASK-074 step 7b reads PIN from here under the test hook
     (tmp_path / "sxdeploy/PIN").write_text(pin + "\n")
     (tmp_path / "sx").mkdir(exist_ok=True)
+    (tmp_path / "procsys/user").mkdir(parents=True, exist_ok=True)  # TASK-075 read-only sandbox checks
+    (tmp_path / "procsys/user/max_user_namespaces").write_text(f"{userns}\n")
+    for k, v in (sysctl or {}).items():
+        (tmp_path / "procsys/kernel").mkdir(exist_ok=True)
+        (tmp_path / "procsys/kernel" / k).write_text(v + "\n")
+    (tmp_path / "bwrap").write_text(LOGGER + f'echo "bubblewrap {bwrap_ver}"\n')
+    (tmp_path / "bwrap").chmod(0o4755 if bwrap_suid else 0o755)
     (tmp_path / "sxetc").mkdir(exist_ok=True)
     if sx_env is not None:
         (tmp_path / "sxetc/searxng.env").write_text(sx_env)
@@ -104,3 +111,29 @@ def test_snapshot_dir_symlink_refused(tmp_path):
     (tmp_path / "snap").symlink_to(tmp_path / "elsewhere")
     r, _ = _run(tmp_path)
     assert r.returncode == 1 and "snapshot_dir_symlink" in r.stderr
+
+
+def test_plan_installs_bubblewrap_and_checks_sandbox():
+    text = "\n".join(_plan())
+    assert "bubblewrap procps" in text and "bwrap_setuid" in text and "bwrap_too_old" in text and "bwrap_probe_failed" in text
+    assert "sysctl -w" not in text and "/proc/sys" in text  # read-only checks, never written
+
+
+def test_sandbox_checks_pass_and_probe_runs_as_employee(tmp_path):
+    r, log = _run(tmp_path)
+    assert r.returncode == 0, r.stderr
+    assert "bubblewrap procps" in log
+    assert "runuser -u employee -- " in log and "--disable-userns" in log and "bwrap --version" in log
+
+
+@pytest.mark.parametrize("kw,err", [({"bwrap_ver": "0.10.9"}, "bwrap_too_old:0.10.9"), ({"userns": 0}, "userns_disabled"),
+                                    ({"sysctl": {"unprivileged_userns_clone": "0"}}, "userns_unprivileged_disabled"),
+                                    ({"sysctl": {"apparmor_restrict_unprivileged_userns": "1"}}, "userns_apparmor_restricted")])
+def test_sandbox_prerequisite_failures_refuse_the_deploy(tmp_path, kw, err):
+    r, _ = _run(tmp_path, **kw)
+    assert r.returncode == 1 and err in r.stderr
+
+
+def test_setuid_bwrap_refused(tmp_path):
+    r, _ = _run(tmp_path, bwrap_suid=True)
+    assert r.returncode == 1 and "bwrap_setuid" in r.stderr

@@ -5,11 +5,25 @@ import signal
 import sys
 
 
+BWRAP = "/usr/bin/bwrap"  # same value as linux.BWRAP (this file is stdlib-only and never imports core)
+OOM = "/proc/self/oom_score_adj"
+
+
+def prepare(cmd: list[str]) -> list[str]:
+    """Linux only (spec 3.3): prefer the child for the cgroup OOM killer (MemoryMax equals RSS_MB) and pin bwrap's cwd (an
+    unmapped cwd makes bwrap exit 1, which fails closed)."""
+    if not sys.platform.startswith("linux"):
+        return cmd
+    with open(OOM, "w") as f:
+        f.write("1000")
+    return [cmd[0], "--chdir", os.getcwd(), *cmd[1:]] if cmd[0] == BWRAP else cmd
+
+
 def main(argv: list[str]) -> None:
     cpu_s, fsize_mb, nofile = int(argv[0]), int(argv[1]), int(argv[2])
     if argv[3] != "--" or len(argv) < 5:
         sys.exit(2)
-    cmd = argv[4:]
+    cmd = prepare(argv[4:])
     if os.getpgrp() != os.getpid():  # the MCP SDK spawns with setsid, so we already lead our group (setpgid would EPERM)
         os.setpgid(0, 0)  # own group so close() can killpg; never setsid
     if cpu_s > 0:

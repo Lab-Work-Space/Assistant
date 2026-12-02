@@ -21,11 +21,13 @@ if [ "$PLAN" = true ]; then
 fi
 set -euo pipefail
 SNAP=/var/lib/employee-install; VENV=/opt/employee/venv
+BWRAP=/usr/bin/bwrap; PROCSYS=/proc/sys  # TASK-075; test hook below overrides
 SX=/opt/searxng; SXETC=/etc/searxng; SXDEPLOY=/opt/employee/app/deploy/searxng  # TASK-074 step 7b; test hook below overrides, never the caller env
 if [ "$(id -u)" != 0 ]; then  # test hook (tests/test_install_plan.py): honoured only for non-root AND when the test var is set
   [ -n "${EMPLOYEE_INSTALL_TEST_DIR:-}" ] || { echo "must_run_as_root" >&2; exit 1; }
   SNAP="$EMPLOYEE_INSTALL_TEST_DIR/snap"; VENV="$EMPLOYEE_INSTALL_TEST_DIR/venv"
   SX="$EMPLOYEE_INSTALL_TEST_DIR/sx"; SXETC="$EMPLOYEE_INSTALL_TEST_DIR/sxetc"; SXDEPLOY="$EMPLOYEE_INSTALL_TEST_DIR/sxdeploy"
+  BWRAP="$EMPLOYEE_INSTALL_TEST_DIR/bwrap"; PROCSYS="$EMPLOYEE_INSTALL_TEST_DIR/procsys"
 fi
 cd /  # python -c below puts the cwd on sys.path; never run root Python from a caller-chosen directory
 
@@ -77,7 +79,7 @@ export DEBIAN_FRONTEND=noninteractive APT_LISTCHANGES_FRONTEND=none
 APT_LOCK="-o DPkg::Lock::Timeout=600"
 # shellcheck disable=SC2086
 apt-get $APT_LOCK update
-PKGS="python3.13 python3.13-venv sqlite3 git ca-certificates tzdata libopus0"
+PKGS="python3.13 python3.13-venv sqlite3 git ca-certificates tzdata libopus0 bubblewrap procps"
 #DEDICATED-BEGIN
 # The markers only shape --plan; at runtime this line must guard itself (shared mode installs only spec 11.20.2 packages).
 [ "$SHARED" = true ] || PKGS="$PKGS libpam-systemd unattended-upgrades apt-listchanges needrestart ufw"
@@ -85,8 +87,17 @@ PKGS="python3.13 python3.13-venv sqlite3 git ca-certificates tzdata libopus0"
 # shellcheck disable=SC2086
 apt-get $APT_LOCK install -y --no-install-recommends --no-upgrade $PKGS
 
+# TASK-075: sandbox backend (read-only checks; sysctls are never written)
+[ ! -u "$BWRAP" ] || { echo "bwrap_setuid" >&2; exit 1; }
+BWV="$("$BWRAP" --version | awk '{print $2}')"
+printf '%s\n' 0.11.0 "$BWV" | sort -V -C || { echo "bwrap_too_old:$BWV" >&2; exit 1; }
+[ "$(cat "$PROCSYS/user/max_user_namespaces")" -gt 0 ] || { echo "userns_disabled" >&2; exit 1; }
+[ ! -r "$PROCSYS/kernel/unprivileged_userns_clone" ] || [ "$(cat "$PROCSYS/kernel/unprivileged_userns_clone")" = 1 ] || { echo "userns_unprivileged_disabled" >&2; exit 1; }
+[ ! -r "$PROCSYS/kernel/apparmor_restrict_unprivileged_userns" ] || [ "$(cat "$PROCSYS/kernel/apparmor_restrict_unprivileged_userns")" = 0 ] || { echo "userns_apparmor_restricted" >&2; exit 1; }
+
 # Step 2: service user (no password, no sudo, no other groups).
 id employee >/dev/null 2>&1 || useradd --system --user-group --home-dir /var/lib/employee --no-create-home --shell /usr/sbin/nologin employee
+runuser -u employee -- "$BWRAP" --unshare-user --unshare-pid --unshare-net --disable-userns --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64 --proc /proc --dev /dev -- /usr/bin/true || { echo "bwrap_probe_failed" >&2; exit 1; }
 
 # Step 5: env file. Created empty; the owner fills it from the admin account (docs/helper/setup.md section 8.3).
 install -d -o root -g employee -m 0750 /etc/employee  # G060-01: the bot reads the env file itself

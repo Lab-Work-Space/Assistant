@@ -113,15 +113,15 @@ def test_generator_never_emits_unfiltered_or_forbidden_ops():
         build_profile([("literal", 'a"b')], [], [], [])
 
 
-def test_linux_stub_and_get_backend_none(monkeypatch):
-    assert LinuxBackend().available() is False
-    with pytest.raises(SandboxUnavailable):
-        import asyncio
-        asyncio.run(LinuxBackend().wrap(None, "x", [], {}))
+def test_linux_backend_fails_closed_without_bwrap(monkeypatch, paths):
+    from core.sandbox import linux
+    monkeypatch.setattr(linux, "BWRAP", "/nonexistent/bwrap")
+    assert LinuxBackend(paths).available() is False
     import core.sandbox as S
     monkeypatch.setattr(S, "_resolved", False)
     monkeypatch.setattr(S, "_backend", None)
     monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(macos.SandboxPaths, "from_config", classmethod(lambda cls, cfg=None: paths))
     assert get_backend() is None
 
 

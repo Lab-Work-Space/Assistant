@@ -16,6 +16,7 @@ BASE_ENV = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}
 
 def pytest_configure(config):
     config.addinivalue_line("markers", "sandbox: spawns real sandbox-exec children (darwin only)")
+    config.addinivalue_line("markers", "sandbox_linux: spawns real bwrap children (Linux with bwrap only)")
     config.addinivalue_line("markers", "live_net: needs real internet (opt in with -m live_net)")
 
 
@@ -24,11 +25,22 @@ def pytest_collection_modifyitems(config, items):
         for it in items:
             if "live_net" in it.keywords:
                 it.add_marker(pytest.mark.skip(reason="live_net: run with -m live_net"))
+    skip_l = _linux_skip()
+    if skip_l:
+        for it in items:
+            if "sandbox_linux" in it.keywords:
+                it.add_marker(skip_l)
     if sys.platform != "darwin":
         skip = pytest.mark.skip(reason="sandbox tests need macOS")
         for it in items:
             if "sandbox" in it.keywords:
                 it.add_marker(skip)
+
+
+def _linux_skip():
+    from core.sandbox import linux
+    if not sys.platform.startswith("linux") or not os.access(linux.BWRAP, os.X_OK):
+        return pytest.mark.skip(reason="sandbox_linux tests need Linux with bwrap")
 
 
 @pytest.fixture
@@ -90,3 +102,19 @@ async def run_py(backend, spec, code, env=None, **kw):
         return rc, json.loads(out.strip().splitlines()[-1]), err
     except (ValueError, IndexError):
         return rc, None, out + err
+
+
+@pytest.fixture
+def lbackend(paths):
+    """Real LinuxBackend; available() runs the full probe once per session inside whatever hardening the test run has."""
+    global _LAVAIL
+    from core.sandbox.linux import LinuxBackend
+    b = LinuxBackend(paths)
+    if _LAVAIL is None:
+        _LAVAIL = b.available()
+    assert _LAVAIL, "bwrap backend must be available on this host (see log: sandbox.unavailable reason=...)"
+    b._avail = True
+    return b
+
+
+_LAVAIL = None

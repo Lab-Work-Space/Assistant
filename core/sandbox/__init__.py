@@ -69,17 +69,35 @@ def get_backend(cfg=None) -> Backend | None:
     if sys.platform == "darwin":
         from core.sandbox.macos import MacosBackend, SandboxPaths
         b = MacosBackend(SandboxPaths.from_config(cfg))
-    else:
+    elif sys.platform.startswith("linux"):
         from core.sandbox.linux import LinuxBackend
-        b = LinuxBackend()
+        from core.sandbox.macos import SandboxPaths
+        b = LinuxBackend(SandboxPaths.from_config(cfg))
+    else:
+        return None
     _backend = b if b.available() else None
     return _backend
 
 
+def backend_for(paths: dict | None) -> Backend | None:
+    """The platform backend for the SandboxPaths a job payload carries (dataclasses.asdict); None when unavailable (fail closed)."""
+    if not paths:
+        return None
+    from core.sandbox.macos import SandboxPaths
+    if sys.platform == "darwin":
+        from core.sandbox.macos import MacosBackend as B
+    elif sys.platform.startswith("linux"):
+        from core.sandbox.linux import LinuxBackend as B
+    else:
+        return None
+    be = B(SandboxPaths(**paths))
+    return be if be.available() else None
+
+
 @functools.lru_cache(maxsize=32)  # G2-06: otool takes ~1 s; exceptions are not cached
 def runtime_reads(cmd: str) -> tuple[str, ...]:
-    """Node prefix / venv + pyvenv.cfg home prefix (+ otool dylib dirs) / nothing for a binary. Raises when otool fails."""
-    if sys.platform != "darwin":
+    """Node prefix / venv + pyvenv.cfg home prefix (+ otool dylib dirs on macOS) / nothing for a binary. Raises when otool fails."""
+    if sys.platform != "darwin" and not sys.platform.startswith("linux"):
         raise SandboxUnavailable("sandbox_unavailable")
     from core.sandbox.macos import runtime_reads as _rr
     return _rr(cmd)

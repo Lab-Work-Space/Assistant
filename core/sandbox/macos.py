@@ -217,6 +217,8 @@ def runtime_reads(cmd: str) -> tuple[str, ...]:
             roots = [os.path.realpath(exe)] + ([nm] if os.path.isdir(nm) else [])
     else:
         return ()
+    if sys.platform != "darwin":  # no otool, no lib-dynload walk (it would crawl /usr); /usr is bound by the Linux backend itself
+        return tuple(dict.fromkeys(r for r in roots if not (_under(r, "/usr") and not _under(r, "/usr/local"))))
     bins = [os.path.realpath(exe)]
     if not name == "node":
         bins += glob.glob(os.path.join(roots[-1], "**", "lib-dynload", "*.so"), recursive=True)
@@ -242,6 +244,23 @@ def runtime_reads(cmd: str) -> tuple[str, ...]:
 
 
 # ------------------------------------------------------------------ backend
+
+def check_spec(spec: SandboxSpec, cmd: str) -> dict | None:
+    """Spec validation shared by both backends; returns the typed extra rule set for spec.rules."""
+    if not LABEL_RE.match(spec.label):
+        raise ValueError("sandbox_label_invalid")
+    if BAD_CHARS.search(cmd):
+        raise ValueError("sandbox_path_invalid")
+    if spec.hosts and spec.public_web:
+        raise ValueError("sandbox_spec_invalid")
+    if spec.local_ports and (not spec.wildcard_ok or spec.public_web or len(spec.local_ports) > 2  # G1T074-05
+                             or not all(type(p) is int and 1024 <= p <= 32767 for p in spec.local_ports)):
+        raise ValueError("sandbox_spec_invalid")
+    if spec.rules and spec.rules not in EXTRA:
+        raise ValueError("sandbox_spec_invalid")
+    return EXTRA.get(spec.rules)
+
+
 
 class MacosBackend:
     name = "macos"
@@ -303,18 +322,7 @@ class MacosBackend:
         return d
 
     async def wrap(self, spec: SandboxSpec, cmd: str, args: list[str], env: dict[str, str]) -> Wrapped:
-        if not LABEL_RE.match(spec.label):
-            raise ValueError("sandbox_label_invalid")
-        if BAD_CHARS.search(cmd):
-            raise ValueError("sandbox_path_invalid")
-        if spec.hosts and spec.public_web:
-            raise ValueError("sandbox_spec_invalid")
-        if spec.local_ports and (not spec.wildcard_ok or spec.public_web or len(spec.local_ports) > 2  # G1T074-05
-                                 or not all(type(p) is int and 1024 <= p <= 32767 for p in spec.local_ports)):
-            raise ValueError("sandbox_spec_invalid")
-        if spec.rules and spec.rules not in EXTRA:
-            raise ValueError("sandbox_spec_invalid")
-        extra = EXTRA.get(spec.rules)
+        extra = check_spec(spec, cmd)
         if extra:  # extra reads pass the same path checks as spec.read
             extra = {**extra, "reads": tuple(self._check_paths("read", extra["reads"]))}
         rd = self._check_paths("read", spec.read)

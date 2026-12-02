@@ -22,7 +22,7 @@ from core.sandbox import SandboxSpec, runtime_reads
 
 STDOUT_CAP = 64 * 1024
 PYRUN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "sandbox", "pyrun.py")
-SSL_CERT = "/private/etc/ssl/cert.pem"
+SSL_CERT = "/private/etc/ssl/cert.pem" if sys.platform == "darwin" else "/etc/ssl/certs/ca-certificates.crt"
 CA_BUNDLE = os.path.realpath(certifi.where())  # venv certifi: the host bundle lacks roots used by Cloudflare chains
 
 
