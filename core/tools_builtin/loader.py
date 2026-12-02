@@ -24,6 +24,7 @@ MODULES = {
     "screen_capture": "tools/screen/capture/tool.py",
     "data_analyze": "tools/analysis/data/tool.py",
     "analysis_video": "tools/analysis/video/tool.py",
+    "file_send": "tools/file/send/tool.py",
 }
 _KEYS = {"name", "description", "parameters", "class", "timeout_s", "setting"}
 

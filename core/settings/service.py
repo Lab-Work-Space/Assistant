@@ -23,7 +23,7 @@ _TOOL_SEEDS = {k: "off" for k in ("tools.link.enabled", "tools.pdf.enabled", "to
                                         "tools.security_code.enabled", "tools.security_site.enabled",
                                         "tools.doc.enabled", "tools.search.enabled", "tools.calc.enabled",
                                         "tools.audio.enabled", "tools.screen.enabled", "tools.data.enabled",
-                                        "tools.video.enabled")}  # Gate 1: all off until Gate 2
+                                        "tools.video.enabled", "tools.file.enabled")}  # Gate 1: all off until Gate 2
 _ART_SEEDS = {"artifact.enabled": "on",
               "artifact.build_timeout_s": "1800", "artifact.worker_max_turns": "60"}
 _LOOP_SEEDS = {"loop.repeat_max": "3", "loop.human_gap_turns": "0", "loop.spend_10min_cents": "1000"}

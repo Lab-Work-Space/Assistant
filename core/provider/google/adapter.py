@@ -231,13 +231,16 @@ class GoogleAdapter:
             raise map_error(e) from None
         return r.text or "", _usage(r.usage_metadata)
 
-    async def generate_image(self, *, model: str, prompt: str, aspect: str, timeout_s: float) -> bytes | None:
-        """Additive (TASK-015). Returns PNG/JPEG bytes, or None when the model refused (safety block)."""
+    async def generate_image(self, *, model: str, prompt: str, aspect: str | None, timeout_s: float,
+                             image: bytes | None = None, mime: str | None = None) -> bytes | None:
+        """Additive (TASK-015). Returns PNG/JPEG bytes, or None when the model refused (safety block).
+        TASK-080: image+mime is a reference to edit; no aspect then lets the model keep the original shape."""
         cfg = types.GenerateContentConfig(
-            response_modalities=["IMAGE"], image_config=types.ImageConfig(aspect_ratio=aspect),
+            response_modalities=["IMAGE"], image_config=types.ImageConfig(aspect_ratio=aspect) if aspect else None,
             http_options=types.HttpOptions(timeout=int(max(timeout_s, 10) * 1000)))
         try:
-            r = await self._c.aio.models.generate_content(model=model, contents=prompt, config=cfg)
+            r = await self._c.aio.models.generate_content(
+                model=model, contents=[types.Part.from_bytes(data=image, mime_type=mime), prompt] if image else prompt, config=cfg)
         except Exception as e:
             raise map_error(e) from None
         for cand in r.candidates or []:

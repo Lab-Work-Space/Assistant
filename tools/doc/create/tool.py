@@ -7,15 +7,13 @@ import json
 import os
 import re
 import time
-import unicodedata
 import zipfile
 from xml.parsers import expat
 
 from core.config import PROJECT_ROOT
-from core.functions.logs.masking import mask_secrets
 from core.interfaces import ToolResult
 from core.tools_builtin import pins, run as trun, service
-from core.tools_builtin.service import ToolErr
+from core.tools_builtin.service import ToolErr, clean_text
 
 DIR = os.path.dirname(os.path.abspath(__file__))
 PDF_CHILD, FONTS_DIR = os.path.join(DIR, "pdf_child.py"), os.path.join(DIR, "fonts")
@@ -58,13 +56,7 @@ SPEC = {
 def clean(s) -> str:
     if not isinstance(s, str):
         raise ToolErr("doc_content_mismatch")
-    keep = []
-    for c in s:
-        cat = unicodedata.category(c)
-        if (cat == "Cc" and c not in "\n\t") or cat == "Cs" or c in "￾￿" or (cat == "Cf" and c not in "​‌‍"):
-            continue
-        keep.append(c)
-    return mask_secrets("".join(keep))
+    return clean_text(s)
 
 
 def _strs(v, n) -> list:

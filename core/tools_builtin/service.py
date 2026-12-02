@@ -34,6 +34,7 @@ import os
 import re
 import stat
 import time
+import unicodedata
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -41,6 +42,7 @@ from core.agents.engine import untainted
 from core.approvals.depts import code_of
 from core.code import workspace
 from core.config import PROJECT_ROOT
+from core.functions.logs.masking import mask_secrets
 from core.interfaces import ToolResult, ToolSpec
 from core.sandbox import get_backend
 from core.tools_builtin import access, loader, net, run
@@ -58,6 +60,13 @@ USE_DESCRIPTION = ("Load tools from the Tool catalog in your instructions so you
 USE_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["names"], "properties": {"names": {
     "type": "array", "minItems": 1, "maxItems": 4, "uniqueItems": True,
     "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$"}}}}
+
+
+def clean_text(s: str) -> str:
+    """Drop Cc except \\n \\t (so \\r goes), Cs, U+FFFE/FFFF, Cf except ZWSP/ZWNJ/ZWJ (bidi, BOM); then mask_secrets."""
+    keep = [c for c in s if not ((unicodedata.category(c) == "Cc" and c not in "\n\t") or unicodedata.category(c) == "Cs"
+            or c in "\ufffe\uffff" or (unicodedata.category(c) == "Cf" and c not in "\u200b\u200c\u200d"))]
+    return mask_secrets("".join(keep))
 
 
 class ToolErr(Exception):

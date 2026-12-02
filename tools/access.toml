@@ -61,3 +61,7 @@ catalog = true
 [tools.analysis_video]
 depts = ["DSN", "MKT", "PRD"]
 catalog = true
+
+# TASK-080 file_send (Gate 1 CONDITIONAL_APPROVE; seeded off)
+[tools.file_send]
+depts = ["*"]

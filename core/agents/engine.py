@@ -22,7 +22,7 @@ _CUT = {"run_timeout", "provider_timeout", "provider_unavailable", "rate_limited
         "safety", "bad_request"}
 # G061-06 (D9): every tool result taints the run EXCEPT these. Default is tainted, so a new tool taints until listed here.
 # `cmd` output taints too (G2T061-04); cmd itself refuses in a tainted run (`tainted_run`).
-UNTAINTED = frozenset({"respond", "task_update", "calc", "task_edit", "task_cancel", "tool_use"})  # G1T078 (G-Q1): tool_use returns fixed server text; a loaded tool taints by its own result. G2T061-04: memory reads and cmd output can carry steering text, so they taint
+UNTAINTED = frozenset({"respond", "task_update", "calc", "task_edit", "task_cancel", "tool_use", "file_send"})  # G1T080-04: file_send result is server text from validated args. G1T078 (G-Q1): tool_use returns fixed server text; a loaded tool taints by its own result. G2T061-04: memory reads and cmd output can carry steering text, so they taint
 UNTAINTED_PREFIX = ("approval_", "brainstorm_")
 
 
