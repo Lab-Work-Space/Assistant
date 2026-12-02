@@ -58,7 +58,8 @@ def test_fragment_is_the_spec_text_and_the_three_personas_load_it():
     spec = (PROJECT_ROOT / "docs/specs/2026-12-02-design-study-spec.md").read_text()
     verbatim = re.search(r"```markdown\n(## Design study.*?)\n```", spec, re.S).group(1)
     frag = (PROJECT_ROOT / "prompts/_fragments/design-study.md").read_text()
-    assert frag.strip() == verbatim.strip()
+    assert frag.strip().startswith(verbatim.strip())  # TASK-078 OQ-7 appends one tool_use line
+    assert frag.strip().count("\n") == verbatim.strip().count("\n") + 1 and "tool_use" in frag.strip().splitlines()[-1]
     for rel in ("design/Nicha", "marketing/Somo", "product/Pim"):
         head = (PROJECT_ROOT / f"prompts/{rel}.md").read_text().split("---")[1]
         assert re.search(r"^fragments: \[.*\bdesign-study\]$", head, re.M), rel

@@ -20,7 +20,7 @@ def _init(ctx) -> None:
         return
     svc = BuiltinTools(ctx)
     run.cleanup()  # startup: nothing survives a restart (D5)
-    for s in svc._specs.values():
+    for s in (*svc._specs.values(), svc.use_spec):  # use_spec: TASK-078 tool_use, registered once
         ctx.tools.register(s)
     ctx.tools_builtin = svc
     if getattr(ctx, "approvals", None) is not None and "screen_capture" in svc.tools:

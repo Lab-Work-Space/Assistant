@@ -9,6 +9,16 @@ TOKEN = {
     "claude-sonnet-5-5": (2_000_000, 10_000_000),
     "claude-haiku-5-5": (100_000, 500_000),            # prompts <= 100K tokens ($0.50 / $2.50 beyond)
 }
+# TASK-078 (G1T078-06): (read, write) micro-USD per 1M cache tokens, keys equal TOKEN keys. Anthropic: platform.claude.com prompt-caching,
+# 2026-12-02. Gemini implicit cache has no write fee; flash-lite has no listed discount. Unknown or missing model: never under-count.
+CACHE = {
+    "claude-opus-5-5": (200_000, 5_000_000),
+    "claude-sonnet-5-5": (100_000, 2_500_000),
+    "claude-haiku-5-5": (10_000, 125_000),
+    "gemini-3.8-flash": (150_000, 0),
+    "gemini-3.1-flash-lite": (250_000, 0),
+}
+CACHE_UNKNOWN = (4_000_000, 5_000_000)
 UNIT = {
     "image": {"default": 67_000, "gemini-3.1-flash-image": 67_000},  # 1K image $0.067 (2K $0.101, 4K $0.151)
     "tts": {"default": 30, "gemini-3.8-flash-tts": 30},
@@ -25,6 +35,10 @@ def token_price(model: str) -> tuple[tuple[int, int], bool]:
     """Returns (price, known). Unknown model is charged the highest price in the table."""
     p = TOKEN.get(model)
     return (p, True) if p else (_MAX_TOKEN, False)
+
+
+def cache_price(model: str) -> tuple[int, int]:
+    return CACHE.get(model, CACHE_UNKNOWN)
 
 
 def unit_price(purpose: str, model: str) -> tuple[int, bool]:

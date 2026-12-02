@@ -10,7 +10,7 @@ WAVE-4 TOOL CONTRACT (a tool is one file `tools/<cat>/tool.py`; the loader impor
               URLs, add links you return), .tainted, .trigger, .human_actor
     env.app   AppContext (db, settings, budget, providers, config, mcp, log)
     env.svc   this object. Before `run` the wrapper already did: allowed -> tool_enabled -> backend -> approver (needs_human_trigger)
-              -> concurrency slot (4 read, 2 write; `busy` after 10 s). After `run` it sets tctx.tainted (cmd excepted). Return
+              -> concurrency slot (4 read, 2 write; `busy` after 10 s). After `run` it sets tctx.tainted unless engine.untainted(name). Return
               ToolResult(ok, content=wrap_untrusted(text, "<source>"), error=<token>); or `raise ToolErr("<token>")` anywhere.
               Never put exception text, URLs, file text or filenames in a token or log line (hash/len only, spec 5.8).
   Helpers (all raise ToolErr(token) on refusal):
@@ -53,6 +53,13 @@ _WS = re.compile(r"^CT-[A-Z]{2,4}-[0-9]{4,}$")
 _ATT = re.compile(r"^a([1-9]|1[0-9]|20)$")
 
 
+USE_DESCRIPTION = ("Load tools from the Tool catalog in your instructions so you can call them in this run. Pass up to 4 exact tool "
+                   "names. Only listed tools can be loaded; load a tool only when the task needs it.")
+USE_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["names"], "properties": {"names": {
+    "type": "array", "minItems": 1, "maxItems": 4, "uniqueItems": True,
+    "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$"}}}}
+
+
 class ToolErr(Exception):
     """Carries a fixed error token (spec 5.4); the wrapper turns it into ToolResult(ok=False, error=token)."""
 
@@ -68,15 +75,16 @@ class BuiltinTools:
         for n, why in failed.items():
             self._log("tools.load_failed", "ERROR", name=n, reason=why)
         try:
-            self.access = access.load(access_path or Path(root) / "tools" / "access.toml", set(loader.MODULES))
+            self.access, self.catalog = access.parse(access_path or Path(root) / "tools" / "access.toml", set(loader.MODULES))
         except AccessError as e:
-            self.access = None  # fail closed: nothing is offered, Praw included
+            self.access, self.catalog = None, frozenset()  # fail closed: nothing is offered, no catalog, Praw included
             self._log("tools.access_invalid", "ERROR", code=e.code)
         self._sem = {"read": asyncio.Semaphore(4), "write": asyncio.Semaphore(2)}
         self._slots = {n: asyncio.Semaphore(sp["slots"]) for n, (sp, _) in self.tools.items() if "slots" in sp}  # per-tool, after the class one
         self._specs = {n: ToolSpec(n, sp["description"], sp["parameters"], self._handler(n), float(sp["timeout_s"]),
                                    needs_human_trigger=bool(sp.get("needs_human_trigger")), override_only=True)
                        for n, (sp, _) in self.tools.items()}
+        self.use_spec = ToolSpec("tool_use", USE_DESCRIPTION, USE_SCHEMA, self._use, 5.0, override_only=True)
         run.root(Path(ctx.config.database_path).parent)
 
     def _log(self, event, level="INFO", **f):
@@ -100,6 +108,41 @@ class BuiltinTools:
             except Exception as e:
                 self._log("tools.initial_failed", "ERROR", name=n, error=type(e).__name__)
         return out
+
+    async def _use(self, ctx, args) -> ToolResult:
+        """tool_use (TASK-078): moves catalog tools into the run's offer. Resolves names only from our own specs; never echoes
+        a name that is not a built-in tool name (G1T078-02). Appended last so the cached tool prefix survives."""
+        if ctx.offered is None:
+            return ToolResult(ok=False, error="tool_refused:not_allowed")
+        loaded, already, refused, reasons = [], [], [], set()
+        for n in args["names"]:
+            sp = self._specs.get(n)
+            if sp is None or n not in self.catalog or not self.allowed(ctx.agent, n):
+                why = "not_allowed"
+            elif any(sp is o for o in ctx.offered):
+                already.append(n)
+                continue
+            elif not await self.ctx.settings.tool_enabled(self.tools[n][0]["setting"]):
+                why = "tool_disabled"
+            else:
+                ctx.offered.append(sp)
+                loaded.append(n)
+                continue
+            reasons.add(why)
+            refused.append((n, why) if sp is not None else (None, why))
+        self._log("tools.catalog_load", agent=ctx.agent.id, run=ctx.run_id, loaded=loaded, refused=len(refused))
+        if not loaded and not already:
+            return ToolResult(ok=False, error="tool_refused:" + ("tool_disabled" if reasons == {"tool_disabled"} else "not_allowed"))
+        out = []
+        for label, items in (("loaded", loaded), ("already loaded", already)):
+            if items:
+                out.append(f"{label}: " + ", ".join(items))
+        parts = [f"{n} ({w})" for n, w in refused if n]
+        if (k := sum(1 for n, _ in refused if not n)):
+            parts.append(f"{k} other (not_allowed)")
+        if parts:
+            out.append("refused: " + ", ".join(parts))
+        return ToolResult(ok=True, content="; ".join(out))
 
     async def is_approver(self, tctx) -> bool:
         """G061-01: a human approver at call time, never offer time. Any failure is False."""

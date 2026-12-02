@@ -52,7 +52,8 @@ def _usage(md) -> Usage:
     if md is None:
         return Usage()
     out = (getattr(md, "candidates_token_count", None) or getattr(md, "response_token_count", None) or 0)
-    return Usage(md.prompt_token_count or 0, out + (md.thoughts_token_count or 0))
+    cached = getattr(md, "cached_content_token_count", None) or 0  # promptTokenCount includes cached tokens (P-PC2)
+    return Usage(max(0, (md.prompt_token_count or 0) - cached), out + (md.thoughts_token_count or 0), cached, 0)
 
 
 class GoogleAdapter:
@@ -64,10 +65,18 @@ class GoogleAdapter:
         self._tts = tts_client or (genai.Client(api_key=api_token, http_options={"api_version": "v1beta"}) if client is None else client)
 
     async def stream(self, *, model: str, system: str, messages: list[ChatMessage], tools: list[ToolSpec],
-                     max_output_tokens: int, effort: Effort, timeout_s: float):
-        # timeout_s is enforced by the engine as a per-event idle timeout.
+                     max_output_tokens: int, effort: Effort, timeout_s: float, stable_chars: int = 0,
+                     stable_tools: int = 0):
+        # timeout_s is enforced by the engine as a per-event idle timeout. Implicit caching needs a static prefix:
+        # the stable system text stays in system_instruction, the volatile tail rides as the first part of the first user turn.
+        sc = max(0, min(stable_chars, len(system)))
+        contents = to_contents(messages)
+        stable = system
+        if 0 < sc < len(system) and contents and contents[0].role == "user":
+            stable = system[:sc]
+            contents[0].parts.insert(0, types.Part(text=system[sc:]))
         cfg = types.GenerateContentConfig(
-            system_instruction=system, max_output_tokens=max_output_tokens,
+            system_instruction=stable, max_output_tokens=max_output_tokens,
             thinking_config=types.ThinkingConfig(thinking_budget=THINKING_BUDGET[effort], include_thoughts=False),
             tools=[types.Tool(function_declarations=[
                 types.FunctionDeclaration(name=t.name, description=t.description, parameters_json_schema=t.parameters)
@@ -75,7 +84,7 @@ class GoogleAdapter:
         saw_call, finish, usage, n = False, None, Usage(), 0
         try:
             async for chunk in await self._c.aio.models.generate_content_stream(
-                    model=model, contents=to_contents(messages), config=cfg):
+                    model=model, contents=contents, config=cfg):
                 if chunk.usage_metadata is not None:
                     usage = _usage(chunk.usage_metadata)
                 for cand in chunk.candidates or []:

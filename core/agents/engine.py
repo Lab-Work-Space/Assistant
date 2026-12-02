@@ -21,8 +21,8 @@ _SOURCE = {"task_assigned": "task", "brainstorm_turn": "brainstorm", "brainstorm
 _CUT = {"run_timeout", "provider_timeout", "provider_unavailable", "rate_limited", "auth", "model_not_found",
         "safety", "bad_request"}
 # G061-06 (D9): every tool result taints the run EXCEPT these. Default is tainted, so a new tool taints until listed here.
-# `cmd` is untainted because a cmd child can already run anything injected text could ask for, so its output adds no capability.
-UNTAINTED = frozenset({"respond", "task_update", "calc", "task_edit", "task_cancel"})  # G2T061-04: memory reads and cmd output can carry steering text, so they taint
+# `cmd` output taints too (G2T061-04); cmd itself refuses in a tainted run (`tainted_run`).
+UNTAINTED = frozenset({"respond", "task_update", "calc", "task_edit", "task_cancel", "tool_use"})  # G1T078 (G-Q1): tool_use returns fixed server text; a loaded tool taints by its own result. G2T061-04: memory reads and cmd output can carry steering text, so they taint
 UNTAINTED_PREFIX = ("approval_", "brainstorm_")
 
 
@@ -35,7 +35,7 @@ def untainted(name: str, args: dict | None = None) -> bool:
 _ERR = {"timeout": "provider_timeout", "unavailable": "provider_unavailable"}
 # owner 2026-12-01: voice replies were 8-14 s; spoken turns use the persona's cheap model and short answers
 VOICE_MAX_TOKENS = 150
-VOICE_NOTE = ("\n\n## Voice\nYou are speaking aloud in a voice channel. Answer in one or two short spoken sentences, "
+VOICE_NOTE = ("## Voice\nYou are speaking aloud in a voice channel. Answer in one or two short spoken sentences, "
               "in the language you were addressed in. No lists, headings, markdown, links or emoji. If the full answer is "
               "long, give the key point and offer to send details in chat.")
 
@@ -106,15 +106,6 @@ class Engine:
             except Exception as e:
                 overlay = ""
                 self._log("growth.overlay_failed", "ERROR", agent=persona.id, run=run_id, error=type(e).__name__)
-        try:
-            system = build_system(persona, self.ctx.personas.all(), c, req, overlay=overlay)
-            if req.voice:
-                system += VOICE_NOTE
-        except PromptError as e:
-            self._log("agent.run_failed", "ERROR", agent=persona.id, run=run_id, error=e.code)
-            await sink.fail(strings.INTERNAL_ERROR)
-            res.ok, res.error = False, e.code
-            return res
         tctx = ToolContext(agent=persona, run_id=run_id, guild_id=req.guild_id, channel_id=req.channel_id,
                            thread_id=req.thread_id, trigger=req.trigger, human_user_id=req.human_user_id,
                            sink=sink, origin=req.origin, human_actor=req.human_actor,
@@ -136,27 +127,45 @@ class Engine:
         body.append(wrap_untrusted(text, src, str(req.human_user_id or ""), req.author_name))
         msgs = [ChatMessage("user", "\n".join(body))]
         allowed = self.ctx.tools.for_agent(persona, req.tools_override) if self.ctx.tools else []
-        if req.tools_override is None and self.ctx.mcp:  # R-CTX (G040-05): tctx.offered aliases `allowed`
-            allowed += await self.ctx.mcp.initial(persona, req.text)
+        rctx, catalog = [], []  # rctx: message-matched MCP tools, offered after the stable prefix (TASK-078)
+        if req.tools_override is None:  # R-CTX (G040-05): tctx.offered aliases `allowed`, also when no module is present
             tctx.offered = allowed
-        if req.tools_override is None and self.ctx.artifacts:  # TASK-050: artifact_request / skill_use
-            allowed += await self.ctx.artifacts.initial(persona, req.text)
-            tctx.offered = allowed
-        if req.tools_override is None and self.ctx.code:  # TASK-060: code_task
-            allowed += await self.ctx.code.initial(persona, req.text)
-            tctx.offered = allowed
-        if req.tools_override is None and self.ctx.tools_builtin:  # TASK-061: analysis_* / cmd
-            allowed += await self.ctx.tools_builtin.initial(persona, req.text)
-            tctx.offered = allowed
-        if req.tools_override is None and getattr(self.ctx, "reminders", None):  # TASK-066: reminder
-            allowed += await self.ctx.reminders.initial(persona, req.text)
-            tctx.offered = allowed
+            if self.ctx.mcp:  # one call, partitioned: mcp_use is stable, message-matched tools are not
+                got = await self.ctx.mcp.initial(persona, req.text)
+                allowed += [t for t in got if t.name == "mcp_use"]
+                rctx = [t for t in got if t.name != "mcp_use"]
+            if self.ctx.artifacts:  # TASK-050: artifact_request / skill_use
+                allowed += await self.ctx.artifacts.initial(persona, req.text)
+            if self.ctx.code:  # TASK-060: code_task
+                allowed += await self.ctx.code.initial(persona, req.text)
+            if self.ctx.tools_builtin:  # TASK-061: analysis_* / cmd; TASK-078: catalog tools wait behind tool_use
+                tb = self.ctx.tools_builtin
+                got, cat = await tb.initial(persona, req.text), getattr(tb, "catalog", frozenset())
+                allowed += [t for t in got if t.name not in cat]
+                catalog = [t for t in got if t.name in cat]
+                if catalog and getattr(tb, "use_spec", None) is not None:
+                    allowed.append(tb.use_spec)
+                else:
+                    allowed += catalog  # no loader: keep today's behaviour, nothing is hidden
+                    catalog = []
+            if getattr(self.ctx, "reminders", None):  # TASK-066: reminder
+                allowed += await self.ctx.reminders.initial(persona, req.text)
+        stable_tools = len(allowed)
+        allowed += rctx
+        try:
+            system, stable_chars = build_system(persona, self.ctx.personas.all(), c, req, overlay=overlay, catalog=catalog,
+                                                voice_note=VOICE_NOTE if req.voice else "")
+        except PromptError as e:
+            self._log("agent.run_failed", "ERROR", agent=persona.id, run=run_id, error=e.code)
+            await sink.fail(strings.INTERNAL_ERROR)
+            res.ok, res.error = False, e.code
+            return res
         model_chars = 0
         try:
             async with asyncio.timeout(c.agent_run_timeout_s):
                 for rnd in range(c.agent_max_tool_rounds):
                     calls, text = await self._provider_round(req, persona, model, system, msgs, allowed, sink,
-                                                             res, run_id, rnd)
+                                                             res, run_id, rnd, stable_chars, stable_tools)
                     model_chars += len(text)
                     res.text += text
                     if not calls:
@@ -175,7 +184,7 @@ class Engine:
                     res.ok, res.error = False, "max_tool_rounds"
                     # one last round without tools: the user still gets an answer
                     _, text = await self._provider_round(req, persona, model, system, msgs, [], sink, res, run_id,
-                                                         c.agent_max_tool_rounds)
+                                                         c.agent_max_tool_rounds, stable_chars, 0)
                     model_chars += len(text)
                     res.text += text
                     if not text.strip():  # model returned nothing: never leave the user without a reply
@@ -197,7 +206,8 @@ class Engine:
             self._log("tool.respond", agent=persona.id, run=run_id, type="chat", implicit=True,
                       msgs=len(res.message_ids))
         self._log("agent.run_done", agent=persona.id, run=run_id, ok=res.ok, error=res.error,
-                  input_tokens=res.usage.input_tokens, output_tokens=res.usage.output_tokens)
+                  input_tokens=res.usage.input_tokens, output_tokens=res.usage.output_tokens,
+                  cache_read_tokens=res.usage.cache_read_tokens, cache_write_tokens=res.usage.cache_write_tokens)
         if lg is not None and agent_turn:
             try:
                 await lg.after_turn(req, res.text)
@@ -205,7 +215,8 @@ class Engine:
                 self._log("loop.check_failed", "ERROR", agent=persona.id, run=run_id, error=type(e).__name__)
         return res
 
-    async def _provider_round(self, req, persona, model, system, msgs, allowed, sink, res, run_id, rnd):
+    async def _provider_round(self, req, persona, model, system, msgs, allowed, sink, res, run_id, rnd, stable_chars=0,
+                              stable_tools=0):
         prov, mid = parse_model(model)
         adapter = self.ctx.providers.get(prov)
         if adapter is None:
@@ -214,7 +225,8 @@ class Engine:
         text, calls, got_usage, out_chars = "", [], False, 0
         stream = adapter.stream(model=mid, system=system, messages=msgs, tools=allowed,
                                 max_output_tokens=req.max_output_tokens or (VOICE_MAX_TOKENS if req.voice else c.agent_max_output_tokens),
-                                effort=persona.effort, timeout_s=c.provider_idle_timeout_s)
+                                effort=persona.effort, timeout_s=c.provider_idle_timeout_s,
+                                stable_chars=stable_chars, stable_tools=stable_tools)
         try:
             it = stream.__aiter__()
             while True:
@@ -235,6 +247,8 @@ class Engine:
                     got_usage = True
                     res.usage.input_tokens += ev.usage.input_tokens
                     res.usage.output_tokens += ev.usage.output_tokens
+                    res.usage.cache_read_tokens += ev.usage.cache_read_tokens
+                    res.usage.cache_write_tokens += ev.usage.cache_write_tokens
                     await self.ctx.budget.record(persona.id, prov, mid, ev.usage, "chat", ref=f"{run_id}:{rnd}")
         finally:
             if not got_usage:  # 10.2.5: aborted stream is billed by estimate, stricter than char/4 (Thai)

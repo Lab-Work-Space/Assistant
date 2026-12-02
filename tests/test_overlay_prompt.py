@@ -29,7 +29,7 @@ async def system_of(g, **kw):
 async def test_overlay_last_and_wrapped():
     block = wrap_untrusted("lesson one", "overlay")
     s, _ = await system_of(growth(block))
-    assert s.endswith("\n\n" + block)
+    assert block in s and s.index(block) < s.index("\nNow: ") and s.endswith("Channel: channel")  # TASK-078: overlay ends the stable block
 
 
 async def test_absent_on_approval_review():

@@ -86,6 +86,8 @@ class ChatMessage:
 class Usage:
     input_tokens: int = 0
     output_tokens: int = 0
+    cache_read_tokens: int = 0   # TASK-078: billed at the cache-read price; input_tokens excludes them
+    cache_write_tokens: int = 0
 
 
 @dataclass
@@ -183,7 +185,8 @@ class ProviderAdapter(Protocol):
     name: str
 
     def stream(self, *, model: str, system: str, messages: list[ChatMessage], tools: list[ToolSpec],
-               max_output_tokens: int, effort: Effort, timeout_s: float) -> AsyncIterator[StreamEvent]: ...
+               max_output_tokens: int, effort: Effort, timeout_s: float, stable_chars: int = 0,
+               stable_tools: int = 0) -> AsyncIterator[StreamEvent]: ...
 
     async def complete(self, *, model: str, system: str, prompt: str, max_output_tokens: int,
                        timeout_s: float) -> tuple[str, Usage]: ...

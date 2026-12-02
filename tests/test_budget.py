@@ -76,7 +76,7 @@ async def test_unknown_model_charged_max_and_warned_once(mem):
 async def test_aborted_stream_estimate_row(mem):
     g = G.Guard(mkctx())
     await g.record("praw", "google", "gemini-3.8-flash", Usage(50, 3), "chat", ref="run:est")
-    assert mem["rows"][0][-1] == "run:est" and mem["rows"][0][8] > 0
+    assert mem["rows"][0][-3] == "run:est" and mem["rows"][0][8] > 0
 
 
 def test_ext_replaces_noop_and_adds_loopguard():

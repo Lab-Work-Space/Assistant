@@ -48,6 +48,27 @@ def to_api_messages(messages: list[ChatMessage]) -> list[dict]:
     return out
 
 
+_EPH = {"type": "ephemeral"}  # G1T078-07: 5-minute default TTL only; at most 3 markers per request
+
+
+def _cached_kwargs(kw: dict, system: str, tools: list[ToolSpec], stable_chars: int, stable_tools: int) -> None:
+    """TASK-078 D1: BP1 last stable tool, BP2 end of the stable system text, BP3 last block of the last message.
+    Works on the adapter's own dicts only; the engine's ChatMessage objects are never touched."""
+    sc = max(0, min(stable_chars, len(system)))
+    if 0 < sc < len(system):
+        kw["system"] = [{"type": "text", "text": system[:sc], "cache_control": dict(_EPH)}, {"type": "text", "text": system[sc:]}]
+    elif sc:
+        kw["system"] = [{"type": "text", "text": system, "cache_control": dict(_EPH)}]
+    if tools and stable_tools > 0:
+        kw["tools"][min(stable_tools, len(tools)) - 1]["cache_control"] = dict(_EPH)
+    last = kw["messages"][-1] if kw["messages"] else None
+    if last is not None:
+        if isinstance(last["content"], str):
+            last["content"] = [{"type": "text", "text": last["content"]}]
+        if last["content"]:
+            last["content"][-1]["cache_control"] = dict(_EPH)
+
+
 class AnthropicAdapter:
     name = "anthropic"
 
@@ -55,12 +76,14 @@ class AnthropicAdapter:
         self._c = client or anthropic.AsyncAnthropic(api_key=api_key)
 
     async def stream(self, *, model: str, system: str, messages: list[ChatMessage], tools: list[ToolSpec],
-                     max_output_tokens: int, effort: Effort, timeout_s: float):
+                     max_output_tokens: int, effort: Effort, timeout_s: float, stable_chars: int = 0,
+                     stable_tools: int = 0):
         kw = dict(model=model, system=system, messages=to_api_messages(messages), max_tokens=max_output_tokens,
                   output_config={"effort": EFFORT[effort]}, timeout=timeout_s)
         if tools:
             kw["tools"] = [{"name": t.name, "description": t.description, "input_schema": t.parameters}
                            for t in tools]
+        _cached_kwargs(kw, system, tools, stable_chars, stable_tools)
         try:
             async with self._c.messages.stream(**kw) as s:
                 async for ev in s:
@@ -70,7 +93,9 @@ class AnthropicAdapter:
             for b in final.content:
                 if b.type == "tool_use":
                     yield StreamEvent("tool_call", tool_call=ToolCall(b.id, b.name, dict(b.input or {})))
-            u = Usage(final.usage.input_tokens or 0, final.usage.output_tokens or 0)
+            fu = final.usage
+            u = Usage(fu.input_tokens or 0, fu.output_tokens or 0, getattr(fu, "cache_read_input_tokens", None) or 0,
+                      getattr(fu, "cache_creation_input_tokens", None) or 0)
             yield StreamEvent("usage", usage=u)
             yield StreamEvent("done", stop_reason=_STOP.get(final.stop_reason, "end"))
         except ProviderError:

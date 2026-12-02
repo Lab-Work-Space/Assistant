@@ -532,7 +532,7 @@ def test_access_rows_for_new_tools_are_open_to_every_department():
     import tomllib
     t = tomllib.loads((ROOT / "tools/access.toml").read_text())["tools"]
     for k in ("doc_create", "web_search", "calc"):
-        assert t[k] == {"depts": ["*"]}
+        assert t[k]["depts"] == ["*"] and set(t[k]) <= {"depts", "catalog"}  # TASK-078: catalog key allowed
 
 
 def test_only_imgconv_mentions_ffmpeg_in_new_files():

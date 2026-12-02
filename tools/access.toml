@@ -1,6 +1,7 @@
 # Built-in tools by department (Phase 3B, TASK-061). Owner may change; restart the bot to apply.
 # A persona gets a tool when code_of(persona.dept) is listed (any member, not only heads). "*" = every department,
 # including HQ and departments added at runtime. Praw (id "praw", not disabled) gets every tool in code.
+# `catalog = true` (TASK-078): the tool is not loaded each call; the persona lists it in a catalog and loads it with tool_use. Omit for tools used often.
 # Unknown tool names, unknown keys or bad codes make the whole file invalid: then no built-in tool is offered to anyone.
 
 [tools.analysis_link]
@@ -15,36 +16,48 @@ depts = ["*"]
 depts = ["DEV", "IT", "DAT"]
 [tools.cmd]
 depts = ["DEV", "IT"]
+catalog = true
 
 [tools.browser_chrome]
 depts = ["*"]
+catalog = true
 [tools.compression]
 depts = ["*"]
+catalog = true
 [tools.discord_music]
 depts = ["*"]
 [tools.analysis_security]
 depts = ["*"]
+catalog = true
 [tools.security_code]
 depts = ["DEV", "IT"]
+catalog = true
 [tools.security_site]
 depts = ["DEV", "IT"]
+catalog = true
 
 # Phase 3C round A (TASK-063, owner OQ-2: everyone)
 [tools.doc_create]
 depts = ["*"]
+catalog = true
 [tools.web_search]
 depts = ["*"]
 [tools.calc]
 depts = ["*"]
+catalog = true
 
 # Phase 3C round C (TASK-065)
 [tools.analysis_audio]
 depts = ["*"]
+catalog = true
 [tools.screen_capture]
 depts = ["HQ"]  # owner-only is enforced by Discord user id and the HQ card, whatever this row says
+catalog = true
 [tools.data_analyze]
 depts = ["*"]
+catalog = true
 
 # TASK-077 design study (Gate 1 CONDITIONAL_APPROVE; seeded off)
 [tools.analysis_video]
 depts = ["DSN", "MKT", "PRD"]
+catalog = true

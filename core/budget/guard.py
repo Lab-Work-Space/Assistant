@@ -54,17 +54,20 @@ class Guard:
         return sum(c for t, c in self._recent if now - t <= window_s)
 
     def _cost(self, model: str, usage: Usage, purpose: str, units: int) -> int:
+        rd, wr = getattr(usage, "cache_read_tokens", 0), getattr(usage, "cache_write_tokens", 0)  # same rule as record()
         if purpose == "search":  # token cost of the grounded call + units x per-family fee
             (pin, pout), k1 = prices.token_price(model)
             fee, k2 = prices.search_fee(model)
             known = k1 and k2
-            cost = math.ceil((usage.input_tokens * pin + usage.output_tokens * pout) / 1_000_000) + units * fee
+            cr, cw = prices.cache_price(model)
+            cost = math.ceil((usage.input_tokens * pin + usage.output_tokens * pout + rd * cr + wr * cw) / 1_000_000) + units * fee
         elif purpose in prices.UNIT:
             p, known = prices.unit_price(purpose, model.split("/", 1)[-1])  # price key has no provider/ prefix
             cost = units * p
         else:
             (pin, pout), known = prices.token_price(model)
-            cost = math.ceil((usage.input_tokens * pin + usage.output_tokens * pout) / 1_000_000)
+            cr, cw = prices.cache_price(model)
+            cost = math.ceil((usage.input_tokens * pin + usage.output_tokens * pout + rd * cr + wr * cw) / 1_000_000)
         if not known and model not in self._warned:
             self._warned.add(model)
             self._log("budget.unknown_model", "WARNING", model=model)
@@ -77,11 +80,13 @@ class Guard:
         except Exception:  # e.g. unknown purpose: charge the worst case rather than nothing
             cost = prices.UNIT["image"]["default"]
         day = self._day()
+        rd, wr = getattr(usage, "cache_read_tokens", 0), getattr(usage, "cache_write_tokens", 0)  # callers may pass a bare namespace
         self.add_recent(max(0, cost - self._live.pop(ref, 0)) if ref else cost)  # also on the failed-insert path below
         try:
             await repo.insert_usage(self.ctx.db, agent_id, day, provider, model, purpose,
-                                    usage.input_tokens, usage.output_tokens, units, cost, ref)
+                                    usage.input_tokens, usage.output_tokens, units, cost, ref,
+                                    rd, wr)
         except Exception:
             self._log("budget.record_failed", "ERROR", agent=agent_id, provider=provider, model=model,
                       purpose=purpose, input_tokens=usage.input_tokens, output_tokens=usage.output_tokens,
-                      units=units, cost_micro_usd=cost)
+                      cache_read_tokens=rd, cache_write_tokens=wr, units=units, cost_micro_usd=cost)
