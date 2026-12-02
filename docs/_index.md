@@ -1560,6 +1560,13 @@ Folder index: [specs/_index.md](specs/_index.md)
   - [8 Open questions](specs/2026-12-02-praw-manage-work-spec.md#8-open-questions)
   - [9 Book chapters affected](specs/2026-12-02-praw-manage-work-spec.md#9-book-chapters-affected)
   - [10 Gate 1 conditions and owner decisions (2026-12-02)](specs/2026-12-02-praw-manage-work-spec.md#10-gate-1-conditions-and-owner-decisions-2026-12-02)
+- [Prompt caching and a tool catalog — design (TASK-078)](specs/2026-12-02-tool-catalog-design.md) — Owner request 2026-12-02: personas should look things up from an index (table of contents) instead of loading every manual and tool each tim
+  - [Intent](specs/2026-12-02-tool-catalog-design.md#intent)
+  - [Facts (2026-12-02)](specs/2026-12-02-tool-catalog-design.md#facts-2026-12-02)
+  - [Decisions](specs/2026-12-02-tool-catalog-design.md#decisions)
+  - [Constraints](specs/2026-12-02-tool-catalog-design.md#constraints)
+  - [Non-goals](specs/2026-12-02-tool-catalog-design.md#non-goals)
+  - [Left to the sa spec](specs/2026-12-02-tool-catalog-design.md#left-to-the-sa-spec)
 
 ## spikes
 
