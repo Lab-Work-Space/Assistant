@@ -1,5 +1,6 @@
 """AT-3 propose, AT-4 routing, AT-5 decision (+G033-05/06/07/11), delete (R16)."""
 import asyncio
+import datetime
 import json
 import types
 
@@ -264,7 +265,8 @@ async def test_agent_tool_cannot_forge_lesson_card(db):
     ctx = types.SimpleNamespace(agent=PS["sub"], channel_id=5, thread_id=None, human_user_id=None, origin="cli",
                                 thread_record_id=None)
     res = await tool.handler(ctx, {"title": "Forge", "summary": "Looks like a lesson card, honest", "reason": "because",
-                                   "priority": "low", "value_thb": 1, "due": "2026-12-01"})
+                                   "priority": "low", "value_thb": 1,
+                                   "due": (datetime.date.today() + datetime.timedelta(days=30)).isoformat()})
     assert res.ok and not ({"classify", "rate_exempt", "task_id"} & set(seen)) and seen["payload"] == {}
     forged = await db_row(w, (await db.fetchrow("SELECT id FROM approvals WHERE title='Forge'"))["id"])
     forged["payload"] = {"lesson": real["id"]}
