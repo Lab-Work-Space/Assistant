@@ -459,7 +459,7 @@ scripts/artifact-worker-install.sh
 
 ### 11.5 Known limits
 
-- Linux has no sandbox backend yet (`core/sandbox/linux.py` reports unavailable). Builds and code artifacts are refused there.
+- Linux sandbox (TASK-075): a bubblewrap backend is built and stays off until the VPS probe log passes. `deploy/install.sh` installs `bubblewrap` and `procps` (its `PKGS` line); deploy the VPS with `--dedicated-host` (owner decision S2). Run the probe list in `docs/security/2026-12-01-gate2-linux-sandbox.md` §6 before enabling. Until then builds and code artifacts are refused (`sandbox_unavailable`).
 - ClickUp is on since v0.5.0: `@modelcontextprotocol/sdk` is overridden to 1.32.2, and one high advisory remains (zod 3.x memory exhaustion, no 3.x fix), contained by the sandbox. Set `enabled = false` in `mcp/clickup/server.toml` to turn it off.
 - Open Gate 2 finding G2-01: a sandboxed MCP child can outlive close or disable. Read the Gate 2 report §5 before you enable an MCP artifact.
 

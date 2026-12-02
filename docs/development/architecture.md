@@ -337,7 +337,7 @@ Source: `docs/specs/2026-11-25-phase2b-self-built-spec.md` and `docs/specs/2026-
 | `core/artifacts/checks.py`, `manifest.py`, `hashing.py` | Static checks, manifest parsing, and the tree hash the approval binds to |
 | `core/artifacts/toolhost.py`, `core/mcp/host.py` | Run enabled tools and MCP parts inside the sandbox, with a fresh env and only granted `ART_<NAME>_` secrets |
 | `core/artifacts/tools.py`, `ext.py` | Agent tools `artifact_request` and `skill_use`, and wiring at start |
-| `core/sandbox/` | `macos.py` (generated deny-default SBPL profile, `sandbox-exec`), `proxy.py` (CONNECT allowlist and model key forwarder, one listener per child), `launch.py`, `pyrun.py`. `linux.py` is a stub that reports unavailable |
+| `core/sandbox/` | `macos.py` (generated deny-default SBPL profile, `sandbox-exec`), `proxy.py` (CONNECT allowlist and model key forwarder, one listener per child), `launch.py`, `pyrun.py`. `linux.py` (TASK-075) is the bubblewrap backend and `fwd.py` the unix-socket relay; Linux stays off until the VPS probes in `docs/security/2026-12-01-gate2-linux-sandbox.md` §6 pass |
 | `core/discord/artifact_commands.py` | `/artifact` commands |
 | `core/migration/versions/0006_artifacts.sql` | Tables `artifacts` and `artifact_versions` |
 | `constraints/artifact-worker.{in,lock,toml}`, `scripts/artifact-worker-install.sh` | Worker pins: SDK 0.2.188, hashed lock, bundled CLI sha256 |
@@ -361,7 +361,7 @@ flowchart TD
 
 ### 11.3 Known limits
 
-- macOS only. Linux has no sandbox backend, so builds are refused there.
+- macOS is live. Linux has a bubblewrap backend (`core/sandbox/linux.py`, TASK-075) that refuses builds (`sandbox_unavailable`) until the owner's VPS probe log passes (`docs/security/2026-12-01-gate2-linux-sandbox.md` §6).
 - The bundled CLI is pinned for `darwin_arm64` only. The other platforms fail closed.
 - Open Gate 2 findings are listed in the Gate 2 report §5 (G2-04 is fixed). G2-01 is a sandboxed MCP child that can outlive close or disable.
 - Self-built tool descriptions are a prompt-injection path into personas (G050-07, Gate 1 §4). Gate 2 G2-03 notes that the card does not yet show per-tool MCP descriptions.
