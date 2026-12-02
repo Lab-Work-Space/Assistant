@@ -693,3 +693,73 @@ async def test_tool_handlers_never_pass_host(env, monkeypatch):
     monkeypatch.setattr(env.gw, "handle", spy)
     await call(env, "praw", "github", "delete_forever", {"id": "a"})       # real registered ToolSpec handler
     assert seen and all("_host" not in k for k in seen)
+
+
+# ---- TASK-076 G1T076-01b: a tainted run may updateTask only on a task id the human wrote
+class _CuHost:
+    def __init__(self, tools):
+        self.tools, self.sent = tools, []
+
+    def state(self, svc): return "running"
+    def active(self, svc): return self.tools
+    def config(self, svc): return types.SimpleNamespace(rate_per_min=100, call_timeout_s=5)
+
+    async def call(self, svc, tool, args):
+        self.sent.append((tool, args))
+        return True, "ok"
+
+
+async def test_clickup_update_task_tainted_needs_id_in_human_text(env):
+    pol = P.parse_policy(tomllib.loads((Path(__file__).resolve().parents[1] / "mcp" / "clickup" / "policy.toml").read_text())).tools
+    env.gw.policies["clickup"], env.gw.host = pol, _CuHost(pol)
+    TID = "86abc12xy"
+
+    def tc(tainted, text, run):
+        c = ToolContext(PS["praw"], run, None, 5, None, "human_message", None, None, "cli", tainted=tainted)
+        c.human_text = text
+        return c
+    run = lambda c, tid: env.gw.handle(c, "clickup", "updateTask", {"task_id": tid, "status": "closed"})  # noqa: E731
+    r = await run(tc(True, "close the logo task please", "a"), TID)
+    assert r.error == "mcp_refused:not_allowed" and env.gw.host.sent == []
+    assert any(a["old_value"] == "not_allowed" and a["ref"] == "clickup:updateTask" for a in await audit(env, "refuse"))
+    assert (await run(tc(True, "", "b"), TID)).error == "mcp_refused:not_allowed"  # no human text at all
+    assert (await run(tc(True, f"close {TID.upper()} now", "c"), TID)).ok  # case-insensitive substring
+    assert (await run(tc(False, "no id here", "d"), TID)).ok  # untainted run unaffected
+    assert len(env.gw.host.sent) == 2
+
+
+async def test_clickup_update_task_tainted_edge_values(env):  # TASK-076 exploratory: empty/missing/whitespace/long values
+    pol = P.parse_policy(tomllib.loads((Path(__file__).resolve().parents[1] / "mcp" / "clickup" / "policy.toml").read_text())).tools
+    env.gw.policies["clickup"], env.gw.host = pol, _CuHost(pol)
+
+    def tc(text, run):
+        c = ToolContext(PS["praw"], run, None, 5, None, "human_message", None, None, "cli", tainted=True)
+        c.human_text = text
+        return c
+    go = lambda c, a: env.gw.handle(c, "clickup", "updateTask", a)  # noqa: E731
+    assert (await go(tc("anything", "e1"), {"task_id": "", "status": "closed"})).error .startswith("mcp_refused:")
+    assert (await go(tc("anything", "e2"), {"status": "closed"})).error is not None  # missing id never passes
+    assert (await go(tc("close 86abc12xy", "e3"), {"task_id": "86abc12xy ", "status": "closed"})).error .startswith("mcp_refused:")  # padded id is not in the text
+    long = "x" * 200_000
+    assert (await go(tc(long, "e4"), {"task_id": "86abc12xy", "status": "closed"})).error == "mcp_refused:not_allowed"
+    assert (await go(tc(long + " 86abc12xy " + long, "e5"), {"task_id": "86abc12xy", "status": "closed"})).ok
+    assert len(env.gw.host.sent) == 1
+
+
+
+async def test_clickup_update_task_id_must_match_a_whole_token(env):  # TASK-076 NOTE-2
+    pol = P.parse_policy(tomllib.loads((Path(__file__).resolve().parents[1] / "mcp" / "clickup" / "policy.toml").read_text())).tools
+    env.gw.policies["clickup"], env.gw.host = pol, _CuHost(pol)
+
+    def tc(text, run):
+        c = ToolContext(PS["praw"], run, None, 5, None, "human_message", None, None, "cli", tainted=True)
+        c.human_text = text
+        return c
+    go = lambda text, run: env.gw.handle(tc(text, run), "clickup", "updateTask", {"task_id": "86abc12xy", "status": "closed"})  # noqa: E731
+    assert (await go("close 86abc12xyz", "w1")).error == "mcp_refused:not_allowed"
+    assert (await go("close x86abc12xy", "w2")).error == "mcp_refused:not_allowed"
+    assert (await go("close https://app.clickup.com/t/86ABC12XY please", "w3")).ok
+    assert (await go("ปิดงาน 86abc12xy ให้หน่อย", "w4")).ok
+    assert len(env.gw.host.sent) == 2
+    short = lambda text, run: env.gw.handle(tc(text, run), "clickup", "updateTask", {"task_id": "12", "status": "closed"})  # noqa: E731
+    assert (await short("close DEV-12 now", "w5")).error == "mcp_refused:not_allowed"  # G2T076-01: ids under 6 chars never match

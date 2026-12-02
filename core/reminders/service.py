@@ -39,11 +39,13 @@ DESCRIPTION = (
     "deliver: here (this channel or thread, default) or dm. "
     "After create, tell the human the returned code, local date, weekday and time so they can check it. "
     "list: the human's active reminders. cancel: `code` (RM-…) of the human's own reminder. "
+    "edit: `code` plus `at` and/or `text` of the human's own active reminder, same rules as create; repeat, mentions and deliver "
+    "cannot change (cancel and create again). "
     "Limits: a run whose context holds other people's messages, attachments or link previews may make only one reminder and "
     "cannot use `mentions` (ask the human to repeat in a plain message); a link in `text` must be one the human wrote in their own "
     "message (a link that is private or local is refused).")
 SCHEMA = {"type": "object", "additionalProperties": False, "required": ["action"],
-          "properties": {"action": {"enum": ["create", "list", "cancel"]},
+          "properties": {"action": {"enum": ["create", "list", "cancel", "edit"]},
                          "at": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}$"},
                          "text": {"type": "string", "minLength": 1, "maxLength": 500},
                          "repeat": {"type": "string", "maxLength": 40,
@@ -148,11 +150,41 @@ class ReminderService:
             return await self._tool_list(tctx)
         if act == "cancel":
             return await self._tool_cancel(tctx, args)
+        if act == "edit":
+            return await self._tool_edit(tctx, args)
         return await self._create(tctx, args)
 
     async def _channel(self, cid: int):
         intake = self.app.intake
         return intake.get_channel(cid) or await intake.fetch_channel(cid)
+
+    @staticmethod
+    def _when(at: str, rule: str, now: datetime):
+        """-> (first_utc, None) or (None, token); shared by create and edit."""
+        try:
+            t = parse_local(at)
+            first = t if rule == "none" else next_after(rule, at[11:16], t, inclusive=True)
+        except RuleError as e:
+            return None, str(e)
+        if first - now < timedelta(seconds=MIN_AHEAD_S):
+            return None, "at_too_soon"
+        if first - now > MAX_AHEAD:
+            return None, "at_too_far"
+        return first, None
+
+    @staticmethod
+    def _text(raw: str, tctx):
+        """-> (text, None) or (None, token); shared by create and edit."""
+        text = clean_text(raw)
+        for m in _URL_ANY.findall(text):  # G066-01c: only links the human wrote, checked on the raw matches
+            try:
+                ok = check_url(m.rstrip(".,;:!?)]}'\""))[0] in tctx.urls
+            except ValueError:
+                ok = False
+            if not ok:
+                return None, "url_not_in_message"
+        text = mask_secrets(text)[:500].strip()  # G066-07: bound after masking
+        return (text, None) if text else (None, "text_empty")
 
     async def _create(self, tctx, a: dict) -> ToolResult:
         def err(tok):
@@ -169,26 +201,15 @@ class ReminderService:
             return err("discord_not_ready")
         now = self.clock()
         try:
-            at = parse_local(a["at"])
             rule = normalize(a.get("repeat"))
-            first = at if rule == "none" else next_after(rule, a["at"][11:16], at, inclusive=True)
         except RuleError as e:
             return err(str(e))
-        if first - now < timedelta(seconds=MIN_AHEAD_S):
-            return err("at_too_soon")
-        if first - now > MAX_AHEAD:
-            return err("at_too_far")
-        text = clean_text(a["text"])
-        for m in _URL_ANY.findall(text):  # G066-01c: only links the human wrote, checked on the raw matches
-            try:
-                ok = check_url(m.rstrip(".,;:!?)]}'\""))[0] in tctx.urls
-            except ValueError:
-                ok = False
-            if not ok:
-                return err("url_not_in_message")
-        text = mask_secrets(text)[:500].strip()  # G066-07: bound after masking
-        if not text:
-            return err("text_empty")
+        first, bad = self._when(a["at"], rule, now)
+        if bad:
+            return err(bad)
+        text, bad = self._text(a["text"], tctx)
+        if bad:
+            return err(bad)
         mentions = [int(x) for x in dict.fromkeys(a.get("mentions") or ()) if int(x) != owner]
         gate = self.app.gate
         if a.get("deliver") == "dm" or tctx.guild_id is None:
@@ -265,6 +286,53 @@ class ReminderService:
             return ToolResult(ok=False, error="already_closed" if mine else "not_found")
         self._log("reminder.cancelled", code=code_of(rid), by=f"discord:{owner}", reason="owner")
         return ToolResult(ok=True, content=f"{code_of(rid)} cancelled", data={"code": code_of(rid)})
+
+    async def _tool_edit(self, tctx, a: dict) -> ToolResult:
+        def err(tok):
+            return ToolResult(ok=False, error=tok)
+
+        if tctx.tainted:  # D2: every reminder edit is refused in a tainted run
+            return err("tainted_run")
+        m = CODE_RE.match((a.get("code") or "").strip().upper())
+        if not m:
+            return err("missing:code")
+        if not (a.get("at") or a.get("text")):
+            return err("missing:at_or_text")
+        for f in ("repeat", "mentions", "deliver"):
+            if f in a:
+                return err(f"not_editable:{f}")
+        rid, owner = int(m.group(1)), int(tctx.human_user_id)
+        row = await self.ctx.db.fetchrow(
+            "SELECT recurrence FROM reminders WHERE id=?1 AND owner_user_id=?2 AND status='active'", rid, owner)
+        cols: dict = {}
+        first = rule = None
+        if row is not None:
+            if a.get("at"):
+                rule = row["recurrence"]
+                first, bad = self._when(a["at"], rule, self.clock())
+                if bad:
+                    return err(bad)
+                cols.update(local_time=a["at"][11:16], next_at=utc_text(first), try_at=utc_text(first), attempts=0, last_error=None)
+            if a.get("text"):
+                text, bad = self._text(a["text"], tctx)
+                if bad:
+                    return err(bad)
+                cols["text"] = text
+        sets = ", ".join(f"{k}=?{i + 3}" for i, k in enumerate(cols))
+        done = await self.ctx.db.execute(
+            f"UPDATE reminders SET {sets}, updated_at=?{len(cols) + 3} WHERE id=?1 AND owner_user_id=?2 AND status='active'",
+            rid, owner, *cols.values(), utc_text(self.clock())) if row is not None else 0
+        if done == 0:
+            st = await self.ctx.db.fetchval("SELECT status FROM reminders WHERE id=?1 AND owner_user_id=?2", rid, owner)
+            return err("not_found" if st is None else "reminder_sending" if st == "sending" else "already_closed")
+        code = code_of(rid)
+        self._log("reminder.edited", code=code, by=f"discord:{owner}", persona=tctx.agent.id,
+                  fields="both" if a.get("at") and a.get("text") else "at" if a.get("at") else "text")
+        if first is None:
+            return ToolResult(ok=True, content=f"{code} updated", data={"code": code})
+        d, wd, wth = local_of(first), DOW[local_of(first).weekday()].capitalize(), _WD_TH[local_of(first).weekday()]
+        return ToolResult(ok=True, content=f"{code} updated: {d:%Y-%m-%d} ({wd} / {wth}) {d:%H:%M} {TZ}, repeat {rule}",
+                          data={"code": code, "local": f"{d:%Y-%m-%d %H:%M}", "repeat": rule})
 
     # -- scheduler ---------------------------------------------------------------------------------------
     async def run(self) -> None:

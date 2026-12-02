@@ -300,6 +300,11 @@ class Gateway:
             return await refuse("query_refused")
         if _host and cls == "irreversible":  # a host flow never makes an approval card
             return await refuse("not_allowed")
+        # G1T076-01b: a tainted run may update only a ClickUp task the human named in their own message
+        tid = str(final.get("task_id") or "").lower()
+        if svc == "clickup" and tool == "updateTask" and ctx.tainted and not (
+                len(tid) >= 6 and re.search(rf"(?<![0-9a-z]){re.escape(tid)}(?![0-9a-z])", ctx.human_text.lower())):
+            return await refuse("not_allowed")
         is_praw = p.id == "praw"
         dept = code_of(p.dept)
         if not is_praw and cls != "read":

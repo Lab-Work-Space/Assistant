@@ -12,6 +12,7 @@ from core.discord.buttons import build_view, make_custom_id
 from core.discord.embeds import mask_embed
 from core.functions.logs.masking import mask_secrets
 from core.interfaces import Actor, AgentRequest, TargetError
+from core.tasks.access import is_task_creator
 from core.tasks.repo import Repo
 
 HISTORY_CAP = 200
@@ -107,7 +108,7 @@ async def on_task_click(app, interaction, action: str, uid: str) -> None:
         return
     t = await Repo(app.ctx.db).task_by_id(uid)
     actor = actor_from_interaction(app, interaction)
-    is_creator = t is not None and actor is not None and t["created_by_kind"] == "human" and t["created_by_id"] == actor.user_id
+    is_creator = t is not None and actor is not None and is_task_creator(t, actor.user_id)
     if t is None or actor is None or not (is_creator or await app.ctx.approver_policy.is_approver(actor)):  # fresh fetch, not cached roles
         await interaction.followup.send(strings.NOT_APPROVER, ephemeral=True)
         return

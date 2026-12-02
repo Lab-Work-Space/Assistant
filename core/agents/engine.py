@@ -22,13 +22,13 @@ _CUT = {"run_timeout", "provider_timeout", "provider_unavailable", "rate_limited
         "safety", "bad_request"}
 # G061-06 (D9): every tool result taints the run EXCEPT these. Default is tainted, so a new tool taints until listed here.
 # `cmd` is untainted because a cmd child can already run anything injected text could ask for, so its output adds no capability.
-UNTAINTED = frozenset({"respond", "task_update", "calc"})  # G2T061-04: memory reads and cmd output can carry steering text, so they taint
+UNTAINTED = frozenset({"respond", "task_update", "calc", "task_edit", "task_cancel"})  # G2T061-04: memory reads and cmd output can carry steering text, so they taint
 UNTAINTED_PREFIX = ("approval_", "brainstorm_")
 
 
 def untainted(name: str, args: dict | None = None) -> bool:
     if name == "reminder":  # G066-01a: create and cancel results are code-built; list returns stored user text, so it taints
-        return isinstance(args, dict) and args.get("action") in ("create", "cancel")
+        return isinstance(args, dict) and args.get("action") in ("create", "cancel", "edit")
     return name in UNTAINTED or name.startswith(UNTAINTED_PREFIX)
 
 
@@ -124,6 +124,7 @@ class Engine:
         tctx.urls = urls_in(req.text, *req.human_context) if req.trigger == "human_message" else set()
         tctx.mention_ids = (frozenset(int(x) for x in re.findall(r"<@!?([0-9]{17,20})>", req.text))
                             if req.trigger == "human_message" else frozenset())  # TASK-066: the human's own text only
+        tctx.human_text = req.text if req.trigger == "human_message" else ""  # G1T076-01b: the human's own words only
         src = _SOURCE.get(req.trigger, "chat")
         body = [wrap_untrusted(t, "chat", author_name=n) for n, t in req.context]
         text = req.text

@@ -152,6 +152,7 @@ class ToolContext:
     tainted: bool = False
     offered: list | None = None  # server-set: the run's live `allowed` list (R-CTX); None when tools_override is used
     mention_ids: frozenset = frozenset()  # TASK-066: <@id> tokens in the human's own text (engine-set, human_message only)
+    human_text: str = ""  # G1T076-01b: the triggering human's own message (engine-set, human_message only)
     tainted_creates: int = 0  # G066-01b: successful reminder creates made while the run was tainted
 
 

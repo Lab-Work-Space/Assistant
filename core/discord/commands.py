@@ -12,13 +12,14 @@ from core.discord.notifier import _origin_ok
 from core.discord.split import split_message
 from core.functions.logs.masking import mask_secrets
 from core.settings.service import KEYS, SettingsError
+from core.tasks.access import CODE_MAX, TASK_CODE_RE, is_task_creator
 from core.tasks.brainstorm import ThreadError
 from core.tasks.repo import Repo
 
 DENIED = "Not found or not allowed. / ไม่พบหรือไม่มีสิทธิ์"
-_TASK = re.compile(r"^([A-Z]{2,4}-[0-9]{4,}|TASK-[0-9]+)$")
+_TASK = TASK_CODE_RE
 _APR = re.compile(r"^APR-[A-Z]{2,4}-[0-9]{4,}$")
-CODE_MAX, VALUE_MAX = 24, 256
+VALUE_MAX = 256
 FIELDS = ("title", "description", "priority", "due", "value_thb")
 _SETTING_ERR = {"wrong_channel": "Use the settings channel. / ใช้ห้อง setting เท่านั้น",
                 "settings_channel_unset": "Settings channel is not configured. / ยังไม่ได้ตั้งห้อง setting",
@@ -70,7 +71,7 @@ async def _lookup(app, interaction, cmd: str, code: str, rx, table: str, creator
 
 
 def _task_creator(t, actor) -> bool:
-    return t["created_by_kind"] == "human" and t["created_by_id"] == actor.user_id
+    return is_task_creator(t, actor.user_id)
 
 
 def _apr_creator(a, actor) -> bool:

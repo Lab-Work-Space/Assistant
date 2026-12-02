@@ -10,7 +10,7 @@ import pytest_asyncio
 from core.agent_tools import brainstorm as bt
 from core.agent_tools import task as tt
 from core.agent_tools.registry import Registry
-from core.interfaces import AgentResult, Persona, ToolCall, ToolContext, Usage
+from core.interfaces import Actor, AgentResult, Persona, ToolCall, ToolContext, Usage
 from core.tasks.brainstorm import Orchestrator
 from core.tasks.service import TaskService
 from tests.conftest import task_card
@@ -67,9 +67,19 @@ class Engine:
         return AgentResult(True, f"{req.agent_id}:{req.trigger}", ids, Usage(self.tokens, 0), [], "r")
 
 
+class Policy:
+    def __init__(self, ok, boom=False): self.ok, self.boom, self.calls = ok, boom, 0
+
+    async def is_approver(self, actor):
+        self.calls += 1
+        if self.boom:
+            raise RuntimeError("secret-boom")
+        return self.ok
+
+
 def cfg(**kw):
     d = dict(brainstorm_turn_max_output_tokens=800, tasks_channel_id=TASKS_CH, discord_guild_id=GUILD,
-             app_timezone="Asia/Bangkok", prompts_dir="prompts")
+             app_timezone="Asia/Bangkok", prompts_dir="prompts", intake_persona="praw")
     return types.SimpleNamespace(**{**d, **kw})
 
 
@@ -92,7 +102,8 @@ async def env(pool):
 def make(pool, tokens=100, fail=False, **c):
     port = Port()
     ps = {i: persona(i) for i in ("praw", "dev", "qa")}
-    ctx = types.SimpleNamespace(config=cfg(**c), log=Log(), db=pool, surface="discord", threads=port)
+    ctx = types.SimpleNamespace(config=cfg(**c), log=Log(), db=pool, surface="discord", threads=port,
+                                approver_policy=Policy(False))
     ctx.personas = types.SimpleNamespace(get=ps.get, all=lambda: list(ps.values()))
     ctx.engine = Engine(port, tokens, fail)
     emb = lambda title, desc, fields, color=0: {"title": title, "desc": desc, "fields": dict(fields)}
@@ -104,10 +115,14 @@ def make(pool, tokens=100, fail=False, **c):
     return types.SimpleNamespace(ctx=ctx, port=port, svc=svc, orch=svc.orch, ps=ps, engine=ctx.engine)
 
 
+def actor_of(h):
+    return Actor("cli", "admin") if h == 1 else Actor("discord", str(h)) if h and h > 10**16 else None
+
+
 def tctx(e, agent="praw", trigger="human_message", human=12345, thread=None, rec=None):
     return ToolContext(agent=e.ps[agent], run_id="r", guild_id=GUILD, channel_id=CH, thread_id=thread,
                        trigger=trigger, human_user_id=human, sink=Sink(e.port, CH, e.ps[agent]), origin="discord",
-                       thread_record_id=rec)
+                       thread_record_id=rec, human_actor=actor_of(human))
 
 
 async def call(e, ctx, name, args):
@@ -279,3 +294,121 @@ async def test_thread_creation_failure_aborts(pool):
     assert r.error == "discord_error"
     b = await pool.fetchrow("SELECT * FROM brainstorm_threads WHERE topic='FAILTOPIC'")
     assert (b["status"], b["close_reason"]) == ("aborted", "error")
+
+
+# ---- TASK-076: Praw edits and cancels work (G1T076-02..05, 07, 08)
+H, H2 = 444444444444444401, 444444444444444402
+MARK = "ZZMARK-9f3"
+SECRET = "sk-ant-api03-" + "A" * 40
+
+
+def pc(e, **kw):
+    return tctx(e, **{"human": H, **kw})
+
+
+async def mk(e, human=H, **kw):
+    r = await call(e, pc(e, human=human), "task_create", {"assignee_agent_id": "dev", "title": MARK, **task_card(), **kw})
+    await e.orch.wait_idle()
+    return r.data["task"]
+
+
+async def audit(pool, code):
+    return await pool.fetch("SELECT actor, action, new_value FROM audit_log WHERE ref=?1 ORDER BY id", code)
+
+
+def logs(e):
+    return repr(e.ctx.log.recs)
+
+
+async def test_manage_creator_edit_and_cancel_audit_actor_on_real_db(env, pool):
+    e = env
+    code = await mk(e)
+    r = await call(e, pc(e), "task_edit", {"code": code, "field": "priority", "value": "high"})
+    assert r.ok and r.content == f"{code} updated: priority" and r.data == {"task": code, "field": "priority"}
+    r = await call(e, pc(e), "task_cancel", {"code": code, "reason": "dup " + SECRET})
+    assert r.ok and r.content == f"{code} cancelled" and r.data["status"] == "cancelled"
+    rows_ = await audit(pool, code)
+    assert [x["actor"] for x in rows_] == [f"discord:{H} via agent:praw"] * 2  # G1T076-08, through the 0008 CHECK
+    assert SECRET not in rows_[1]["new_value"] and rows_[1]["new_value"].startswith("cancelled: ")  # G1T076-05
+    assert (await call(e, pc(e), "task_cancel", {"code": code})).error == "task_closed"
+    assert (await call(e, pc(e), "task_edit", {"code": code, "field": "title", "value": "x"})).error == "task_closed"
+
+
+async def test_manage_two_cancels_and_cli_human_id(env, pool):
+    e = env
+    a, b = await mk(e, human=1), await mk(e, human=1)
+    c = pc(e, human=1)
+    assert (await call(e, c, "task_cancel", {"code": a})).ok and (await call(e, c, "task_cancel", {"code": b})).ok
+
+
+async def test_manage_denied_not_creator_and_approver_read_at_call_time(env, pool):  # G1T076-03
+    e = env
+    code = await mk(e)
+    deny = await call(e, pc(e, human=H2), "task_cancel", {"code": code})
+    unknown = await call(e, pc(e, human=H2), "task_cancel", {"code": "FIN-9999"})
+    assert deny.error == unknown.error == "not_found_or_not_allowed"
+    assert (await pool.fetchval("SELECT status FROM tasks WHERE code=?1", code)) != "cancelled"
+    pol = Policy(True)
+    e.ctx.approver_policy = pol  # swapped after the tools were built, like client.setup_discord
+    assert (await call(e, pc(e, human=H2), "task_edit", {"code": code, "field": "priority", "value": "low"})).ok
+    assert (await audit(pool, code))[-1]["actor"] == f"discord:{H2} via agent:praw"
+    n = pol.calls
+    assert (await call(e, pc(e), "task_cancel", {"code": code})).ok and pol.calls == n  # creator: zero is_approver calls
+
+
+async def test_manage_approver_check_raises_fails_closed(env, pool):
+    e = env
+    code = await mk(e)
+    e.ctx.approver_policy = Policy(True, boom=True)
+    r = await call(e, pc(e, human=H2), "task_cancel", {"code": code, "reason": MARK})
+    assert r.error == "not_found_or_not_allowed" and "secret-boom" not in logs(e)
+    assert ("task.tool_denied", {"kind": "cancel", "by": f"discord:{H2} via agent:praw", "reason": "approver_check_failed"}) in e.ctx.log.recs
+    assert (await pool.fetchval("SELECT status FROM tasks WHERE code=?1", code)) != "cancelled"
+
+
+async def test_manage_gates_each_in_isolation(env, pool):  # G1T076-02/04: Praw, so only the gate under test can fail
+    e = env
+    code = await mk(e)
+    args = {"code": code, "reason": "x"}
+    async def go(**kw):
+        c = pc(e, **{k: v for k, v in kw.items() if k != "tainted"})
+        c.tainted = kw.get("tainted", False)
+        return await call(e, c, "task_cancel", args)
+    assert (await go(trigger="brainstorm_turn")).error == "not_allowed_here"
+    assert (await go(trigger="task_assigned")).error == "not_allowed_here"
+    assert (await go(rec="some-thread-row")).error == "not_allowed_here"  # task_followup shape: thread_record_id set
+    assert (await go(human=None)).error == "needs_human"
+    assert (await go(tainted=True)).error == "tainted_run"
+    c = pc(e)
+    c.human_actor = None
+    assert (await call(e, c, "task_cancel", args)).error == "needs_human"
+    assert (await call(e, pc(e, agent="dev"), "task_cancel", args)).error == "not_allowed_here"  # persona with "*" but not intake
+    assert (await pool.fetchval("SELECT status FROM tasks WHERE code=?1", code)) != "cancelled"
+
+
+async def test_manage_bad_due_and_no_echo(env, pool):  # G1T076-07
+    e = env
+    code = await mk(e, description=MARK + " goal inputs constraints")
+    r1 = await call(e, pc(e), "task_edit", {"code": code, "field": "due", "value": "2001-01-01 " + MARK})
+    assert r1.error.startswith("invalid_field field=due") and MARK not in r1.error
+    r2 = await call(e, pc(e), "task_edit", {"code": code, "field": "title", "value": MARK + "new"})
+    r3 = await call(e, pc(e, human=H2), "task_cancel", {"code": code, "reason": MARK})
+    r4 = await call(e, pc(e), "task_cancel", {"code": code, "reason": MARK})
+    r5 = await call(e, pc(e), "task_cancel", {"code": code, "reason": MARK})
+    for r in (r1, r2, r3, r4, r5):
+        assert MARK not in (r.content or "") + (r.error or "") + repr(r.data)
+    assert [r5.error] == ["task_closed"] and MARK not in logs(e)
+
+
+async def test_task_tools_only_for_praw_among_all_prompt_files(env):  # G1T076-02
+    import re as _re
+    from dataclasses import replace
+    import yaml
+    from core.agents.persona import FilePersonaRegistry
+    reg = FilePersonaRegistry.load("prompts", "praw", "x/y")
+    assert len(reg.all()) > 10
+    m = _re.match(r"\A---\r?\n(.*?)\r?\n---", __import__("pathlib").Path("prompts/_system/hired-persona.md").read_text(), _re.S)
+    hired = replace(persona("hired"), tools=tuple(yaml.safe_load(m.group(1))["tools"]))
+    for p in [*reg.all(), hired]:
+        got = {s.name for s in env.ctx.tools.for_agent(p)}
+        assert ({"task_edit", "task_cancel"} <= got) == (p.id == "praw"), p.id

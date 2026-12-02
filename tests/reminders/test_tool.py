@@ -135,6 +135,7 @@ async def test_list_cancel_and_privacy(env):
 def test_untainted_by_action():
     from core.agents.engine import untainted
     assert untainted("reminder", {"action": "create"}) and untainted("reminder", {"action": "cancel"})
+    assert untainted("reminder", {"action": "edit"}) and untainted("task_edit") and untainted("task_cancel")
     assert not untainted("reminder", {"action": "list"}) and not untainted("reminder", None)
     assert untainted("calc") and not untainted("web_fetch")
 
@@ -144,3 +145,57 @@ async def test_engine_mention_ids_regex():
     rx = r"<@!?([0-9]{17,20})>"
     assert re.findall(rx, "hi <@444444444444444402> <@!444444444444444403> <@&444444444444444404> <@123>") == \
         ["444444444444444402", "444444444444444403"]
+
+
+# ---- TASK-076 reminder edit (D3, G1T076-07, -08)
+async def edit(env, ctx=None, **a):
+    return await env.svc.handle(ctx or tctx(env), {"action": "edit", "code": "RM-0001", **a})
+
+
+async def test_edit_at_text_both_and_recurrence(env):
+    await create(env, repeat="weekly:thu", at="2026-12-03T13:30", mentions=[], text="เดิม")
+    (before,) = await rows(env)
+    await env.db.execute("UPDATE reminders SET attempts=2, last_error='x' WHERE id=1")
+    r = await edit(env, at="2026-12-04T09:15")  # recurring: next_at recomputed from the rule (next Thu 09:15 on/after Fri -> Thu 10th)
+    assert r.ok and r.content.startswith("RM-0001 updated: 2026-12-10 (Thu / พฤหัสบดี) 09:15 Asia/Bangkok, repeat weekly:thu")
+    (row,) = await rows(env)
+    assert row["next_at"] == row["try_at"] == "2026-12-10T02:15:00.000Z" and row["attempts"] == 0 and row["last_error"] is None
+    assert row["local_time"] == "09:15" and row["text"] == "เดิม"
+    r = await edit(env, text="ใหม่")  # text only keeps schedule, target and mentions
+    (t,) = await rows(env)
+    assert r.ok and r.content == "RM-0001 updated" and t["text"] == "ใหม่" and t["next_at"] == row["next_at"]
+    assert (t["target_kind"], t["mention_ids"], t["channel_id"]) == (before["target_kind"], before["mention_ids"], before["channel_id"])
+    assert (await edit(env, at="2026-12-02T10:00", text="สอง")).ok
+    assert env.log.events("reminder.edited")[-1]["fields"] == "both"
+
+
+async def test_edit_errors_and_no_text_in_logs(env):
+    await create(env)
+    await create(env, ctx=tctx(env, human_user_id=FRIEND), text="friend")
+    tw = tctx(env)
+    tw.tainted = True
+    assert (await edit(env, tw, text="x")).error == "tainted_run"
+    assert (await edit(env, code="RM-0002", text="x")).error == "not_found"  # someone else's
+    assert (await edit(env, code="RM-0099", text="x")).error == "not_found"
+    assert (await edit(env, code="nope", text="x")).error == "missing:code"
+    assert (await edit(env)).error == "missing:at_or_text"
+    for f, v in (("repeat", "daily"), ("mentions", []), ("deliver", "dm")):
+        assert (await edit(env, text="x", **{f: v})).error == f"not_editable:{f}"
+    assert (await edit(env, at="2026-12-01T10:00")).error == "at_too_soon"
+    assert (await edit(env, text="see https://example.org/zz")).error == "url_not_in_message"
+    assert (await edit(env, at="2026-12-01T14:00", text="​ \u0007")).error == "text_empty"
+    assert (await rows(env, "id=1"))[0]["text"] == "ประชุม"
+    await edit(env, text="ZZMARK-text")
+    assert "ZZMARK-text" not in repr(env.log.rows)
+
+
+async def test_edit_sending_and_cancelled_rows(env):
+    await create(env)
+    await create(env, at="2026-12-01T15:00")
+    await env.db.execute("UPDATE reminders SET status='sending', claim_token='aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', claimed_at='2026-12-01T03:00:00.000Z' WHERE id=1")
+    r = await edit(env, at="2026-12-01T16:00", text="changed")
+    assert r.error == "reminder_sending"
+    (row,) = await rows(env, "id=1")
+    assert (row["claim_token"], row["text"], row["next_at"]) == ("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "ประชุม", "2026-12-01T06:30:00.000Z")
+    await env.svc.cancel_row(2, "discord:%d" % OWNER, OWNER)
+    assert (await edit(env, code="RM-0002", text="x")).error == "already_closed"

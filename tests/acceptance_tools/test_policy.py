@@ -366,3 +366,4 @@ def test_memory_reads_and_cmd_taint_in_engine():
     for n in ("knowledge_read", "knowledge_read_index", "knowledge_search", "cmd"):
         assert untainted(n) is False, n
     assert untainted("respond") and untainted("approval_request")
+    assert untainted("task_edit") and untainted("task_cancel")  # TASK-076: results are built from the code only

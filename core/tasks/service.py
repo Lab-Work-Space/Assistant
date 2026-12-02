@@ -1,6 +1,7 @@
 """Task creation/update (spec 3.6). Records a task, posts its embed, opens a thread, runs the assignee."""
 from core.approvals.cards import TASK_REQUIRED, check_card, check_due
 from core.approvals.depts import code_of
+from core.functions.logs.masking import mask_secrets
 from core.interfaces import AgentRequest
 from core.tasks.brainstorm import Orchestrator, ThreadError
 from core.tasks.ports import default_embed
@@ -112,7 +113,7 @@ class TaskService:
             await self.repo.abort(row["id"], "cancelled")
         await self.ctx.db.execute("INSERT INTO audit_log (scope, ref, action, old_value, new_value, actor) "
                                   "VALUES ('task', ?1, 'cancel', ?2, ?4, ?3)", t["code"], old, actor_ref,
-                                  f"cancelled: {reason}" if reason else "cancelled")
+                                  f"cancelled: {mask_secrets(reason)[:200]}" if reason else "cancelled")  # G1T076-05
         self.ctx.log.write_log("tasks", "task.cancelled", "INFO", task=t["code"], by=actor_ref)
         await self._refresh(t)
         return t
