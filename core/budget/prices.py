@@ -15,9 +15,12 @@ CACHE = {
     "claude-opus-5-5": (200_000, 5_000_000),
     "claude-sonnet-5-5": (100_000, 2_500_000),
     "claude-haiku-5-5": (10_000, 125_000),
-    "gemini-3.8-flash": (150_000, 0),
+    "gemini-3.8-flash": (150_000, 1_666_667),  # TASK-079 explicit cache write = input 1_500_000 + ceil(storage x TTL/3600)
     "gemini-3.1-flash-lite": (250_000, 0),
 }
+# TASK-079: micro-USD per 1M tokens per hour; aistudio.google.com/docs/pricing checked 2026-12-02 (2027 list price $1.00).
+CACHE_STORAGE = {"gemini-3.8-flash": 1_000_000}
+EXPLICIT_CACHE_TTL_S = 600
 CACHE_UNKNOWN = (4_000_000, 5_000_000)
 UNIT = {
     "image": {"default": 67_000, "gemini-3.1-flash-image": 67_000},  # 1K image $0.067 (2K $0.101, 4K $0.151)

@@ -12,7 +12,7 @@ def init(ctx: AppContext) -> None:
         ctx.providers["anthropic"] = AnthropicAdapter(c.anthropic_api_key)
     if c.google_api_token and "google" not in ctx.providers:
         from core.provider.google.adapter import GoogleAdapter
-        ctx.providers["google"] = GoogleAdapter(c.google_api_token)
+        ctx.providers["google"] = GoogleAdapter(c.google_api_token, log=ctx.log, paid_tier=getattr(c, "gemini_paid_tier_confirmed", False))
     ctx.tools = Registry(ctx.log)
     ctx.tools.register(make_respond(ctx))
     ctx.engine = Engine(ctx)
