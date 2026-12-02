@@ -881,6 +881,7 @@ Folder index: [security/_index.md](security/_index.md)
   - [5. Checked, no finding](security/2026-12-02-gate2-praw-manage-work.md#5-checked-no-finding)
   - [6. Residuals](security/2026-12-02-gate2-praw-manage-work.md#6-residuals)
   - [7. Missing context](security/2026-12-02-gate2-praw-manage-work.md#7-missing-context)
+  - [Post-audit fix (main, 2026-12-02)](security/2026-12-02-gate2-praw-manage-work.md#post-audit-fix-main-2026-12-02)
 
 ## specs
 
