@@ -9,7 +9,8 @@ from datetime import datetime, timezone
 
 from core.functions.logs import masking
 
-LIBRARY_LOGGERS = ("httpx", "httpcore", "discord", "discord.gateway", "discord.http", "aiohttp", "mcp")
+LIBRARY_LOGGERS = ("httpx", "httpcore", "discord", "discord.gateway", "discord.http", "aiohttp", "mcp",
+                   "google_genai")  # google_genai: per-call "AFC is enabled" INFO noise
 
 
 class LogDirError(Exception):

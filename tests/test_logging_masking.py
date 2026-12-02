@@ -131,3 +131,10 @@ def test_voice_debug_passes_only_dave_handshake_lines():
         assert not f.filter(rec(logging.DEBUG, unsafe)), unsafe   # whole frames: voice token, secret key
     assert not f.filter(rec(logging.INFO, "Identifying ourselves: %s"))
     assert f.filter(rec(logging.DEBUG, "Processed MLS welcome for transition %s")) and f.filter(rec(logging.WARNING, "x"))
+
+
+def test_google_genai_info_noise_is_pinned_to_warning(tmp_path):
+    import logging
+    from core.functions.logs import logsystem
+    logsystem.install_logging(logsystem.Log(str(tmp_path / "a.jsonl"), stdout=False), "INFO")
+    assert logging.getLogger("google_genai.models").getEffectiveLevel() == logging.WARNING
