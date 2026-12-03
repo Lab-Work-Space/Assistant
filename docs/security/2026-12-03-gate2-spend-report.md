@@ -86,3 +86,10 @@ a31acaa560a647b4a52b76da001cd83a core/interfaces.py
 
 ## Post-audit fix (main thread, 2026-12-03)
 - G2T082-01 fixed: `clean()` replaces every Unicode category C/Z character with a space, collapses whitespace, then caps at 64 and defuses. Test `test_g2t082_01_clean_drops_format_and_separator_chars`.
+
+## Live probes (main thread, 2026-12-03)
+- Startup after 09:00: summary for 2026-12-02 posted once to admin (`spend.summary_sent`).
+- P-SP3 PASS: `spend.report_channel` set to the Founder room via /setting (audited).
+- P-SP1 PASS: `spend.alert_cents=1` → one alert in the Founder room within 60 s (`spend.alert_sent`), no repeat; reset to 2000.
+- P-SP4 PASS: `/budget month` in the Founder room (approver) showed month to date by provider and top agents.
+- P-SP2 restart-no-repost covered by the later restarts (no second summary for 2026-12-02); P-SP5 billing comparison recorded in the TASK-079 Gate 2 note.

@@ -124,3 +124,10 @@ a31acaa560a647b4a52b76da001cd83a core/interfaces.py
 - G2T081-03 fixed: the deadline timer calls `_deadline(app)`, which SIGKILLs every worker process group in `jobs._procs` before `os._exit(75)`. Test `test_g2t081_03_deadline_kills_worker_groups_then_exits`.
 - G1T081-06 text: docs/helper/setup.md owner note now states who can assign the role, that any founder can capture the bot host, the duplicate-role effect, and the loop-pause refusal. Book operations.md and live probe P6 follow.
 - tests/acceptance_b1/test_threads_pull_budget.py updated for the approver-only `/budget view` (G1T082-02).
+
+## Live probes (main thread, 2026-12-03, bot under launchd)
+- P1 PASS: founder `/restart confirm:restart` → ephemeral RESTART_OK, `bot.restart` log, launchd `last exit code = 75: EX_TEMPFAIL`, relaunched in ~10 s.
+- P2 PASS: second `/restart` within 5 min → RESTART_COOLDOWN, `command.denied reason=cooldown`.
+- P3 not run (no non-founder test account). P4 not run (screen_capture approval needs the owner's click). P5 VPS later.
+- P6 PASS (G1T081-06): only the role "Founder" holds Administrator or Manage Roles; holders are three human members.
+- Full suite after all fixes: 4220 passed, 26 skipped, pytest exit 0 (a test-only timer leak from the G2T081-03 change was fixed by binding the exit function when the timer is armed).
