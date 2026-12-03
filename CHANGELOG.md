@@ -3,7 +3,7 @@
 All notable changes. Versions are git tags; full release notes are on the GitHub Releases page of the repository.
 
 ## Contents
-- [Unreleased](#unreleased)
+- [Unreleased](#unreleased) — Founder role as owner and /restart, daily spend summary and alert
 - [0.9.0](#090) — voice talk, web search, Linux sandbox, Praw manages work, design study, prompt caching and tool catalog, Gemini cache, image edits and code files
 - [0.8.0](#080) — Phase 3C rounds A and C: images, documents, search, calc, audio, screen capture, data
 - [0.7.0](#070) — built-in tools (Phase 3B)
@@ -19,6 +19,8 @@ All notable changes. Versions are git tags; full release notes are on the GitHub
 - [0.1.0](#010) — core engine
 
 ## Unreleased
+- **Founder role as owner and /restart (TASK-081).** Owner-only features (screen_capture, its approval) accept any member of `FOUNDER_ROLE_NAME` (unique, unmanaged, Administrator) besides the optional `OWNER_DISCORD_USER_ID`. Founders can `/restart confirm:restart` (once per 5 min, audited, exit 75 so launchd/systemd relaunch; refused while the loop breaker is paused).
+- **Daily spend summary and alert (TASK-082).** After 09:00 the bot posts yesterday's spend (by provider, model, agents, images, cache saving, month to date) to `spend.report_channel`, and alerts once a day when today's spend reaches `spend.alert_cents` (default $20). `/budget month` added; `/budget view` and `/budget month` are approver-only. Migration 0013.
 
 ## 0.9.0
 - **Images and files (TASK-080).** `image_generate` can edit a picture the human attached or replied to (Google provider and paid tier only; billed as one image). New built-in `file_send` posts SVG, HTML, CSS, JS, TS, Python, JSON, CSV, Markdown, TXT, XML or YAML as one attachment; SVG must pass a namespace-aware XML allowlist. New prompt fragment `images-and-files` (Praw, Nicha, Somo, Pim). Switch `tools.file.enabled` (seeded off). `AGENT_MAX_OUTPUT_TOKENS=8192` recommended so whole files fit in one call.
