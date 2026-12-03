@@ -140,4 +140,104 @@ def test_preview_precheck_before_fetch(monkeypatch):
 def test_schema_preview_pattern():
     import re
     pat = tool.SPEC["parameters"]["properties"]["preview"]["pattern"]
-    assert re.fullmatch(pat, "p3") and not re.fullmatch(pat, "p4") and tool.SPEC["timeout_s"] == 100
+    assert re.fullmatch(pat, "p3") and not re.fullmatch(pat, "p4") and tool.SPEC["timeout_s"] == 130
+
+
+
+def _many(monkeypatch, args, bad=(), paid=True, app_extra=None, tctx_extra=None):
+    from core.tools_builtin import vision
+    seen = []
+
+    async def fake_ref(t, aid, pv):
+        seen.append((aid, tuple(a.id for a in t.attachments)))
+        if aid in bad:
+            raise ToolErr("attachment_not_found")
+        return PNG
+
+    monkeypatch.setattr(vision, "fetch_ref", fake_ref)
+    ad = Ad()
+    app = NS(budget=Budget(), config=NS(default_cheap_model="google/gm", gemini_paid_tier_confirmed=paid, discord_guild_id=7),
+             providers={"google": ad}, **(app_extra or {}))
+    t = NS(agent=NS(id="p1"), run_id="r", tainted=False, urls=set(), attachments=(), channel_id=5, guild_id=7, **(tctx_extra or {}))
+    return seen, ad, app, t, lambda: asyncio.run(tool.run(args, NS(svc=Svc(), tctx=t, app=app)))
+
+
+def test_many_attachments_one_call(monkeypatch):
+    ids = [f"a{i}" for i in range(1, 13)]  # more than one Discord message holds: message + replied-to
+    seen, ad, app, t, f = _many(monkeypatch, {"attachments": ids, "question": "q"}, bad=("a2",))
+    r = f()
+    assert r.ok and t.tainted and r.data == {"tainted": True}
+    assert [a for a, _ in seen] == ids and len(ad.calls) == 11 and len(app.budget.rec) == 11
+    assert "[a1] <untrusted" in r.content and "[a2] error: attachment_not_found" in r.content and "[a12] <untrusted" in r.content
+
+
+def test_many_all_fail_and_invalid_mix(monkeypatch):
+    r = _many(monkeypatch, {"attachments": ["a1", "a2"]}, bad=("a1", "a2"))[-1]()
+    assert (r.ok, r.error) == (False, "attachment_not_found")
+    for args in ({"attachments": ["a1", "a2"], "url": "https://x.example/i"}, {"attachments": ["a1", "a1"]},
+                 {"attachments": ["a1"], "history": 5}, {"attachments": ["a1", "a2"], "preview": "p1"},
+                 {"attachment": "a1", "skip": 2}, {"attachments": ["a1"], "skip": 1}):
+        with pytest.raises(ToolErr) as e:
+            _many(monkeypatch, args)[-1]()
+        assert e.value.token == "invalid_source", args
+
+
+def test_many_precheck_refuses_before_download(monkeypatch):
+    seen, ad, _, _, f = _many(monkeypatch, {"history": 20}, paid=False)
+    r = f()
+    assert (r.ok, r.error) == (False, "paid_tier_not_confirmed") and seen == []
+
+
+class _Ch:
+    def __init__(self, msgs, guild=7): self.msgs, self.guild, self.limits = msgs, NS(id=guild), []
+
+    def history(self, limit):
+        self.limits.append(limit)
+        msgs = self.msgs[:limit]
+
+        async def gen():
+            for m in msgs:
+                yield m
+        return gen()
+
+
+def _msg(name, *atts):
+    from datetime import datetime
+    return NS(author=NS(display_name=name), created_at=datetime(2026, 12, 3, 7, 0),
+              attachments=[NS(url=u, filename=fn, content_type=ct, size=10) for u, fn, ct in atts])
+
+
+CDN = "https://cdn.discordapp.com/attachments/1/2/"
+
+
+def test_history_reads_images_newest_first_and_pages(monkeypatch):
+    msgs = [_msg("Nok", (CDN + "x.png", "x.png", "image/png"), (CDN + "d.pdf", "d.pdf", "application/pdf")),
+            _msg("Bo[b]`", ("https://evil.example/y.png", "y.png", "image/png")),  # not Discord CDN: skipped
+            *[_msg("Bo", (CDN + f"s{i}.jpg", f"s{i}.jpg", "")) for i in range(40)]]
+    ch = _Ch(msgs)
+    bot = NS(get_channel=lambda cid: ch if cid == 5 else None)
+    seen, ad, app, t, f = _many(monkeypatch, {"history": 100}, app_extra={"bot": bot})
+    r = f()
+    assert r.ok and t.tainted and ch.limits == [100]
+    assert seen[0] == ("h1", tuple(f"h{i}" for i in range(1, 31)))  # refs built from Discord, URLs never model-supplied
+    assert "[h1 · Nok · 2026-12-03 07:00 · x.png] <untrusted" in r.content and "d.pdf" not in r.content and "y.png" not in r.content
+    assert len(ad.calls) == 30 and "11 more images not read; call again with history=100, skip=30" in r.content
+    seen2, *_, f2 = _many(monkeypatch, {"history": 100, "skip": 30}, app_extra={"bot": bot})
+    r2 = f2()
+    assert r2.ok and [a for a, _ in seen2] == [f"h{i}" for i in range(31, 42)] and "more images" not in r2.content
+
+
+@pytest.mark.parametrize("guild,tg", [(8, 7), (7, 8)])
+def test_history_other_guild_refused(monkeypatch, guild, tg):
+    ch = _Ch([_msg("A", (CDN + "x.png", "x.png", "image/png"))], guild=guild)
+    seen, ad, _, t, f = _many(monkeypatch, {"history": 5}, app_extra={"bot": NS(get_channel=lambda cid: ch)})
+    t.guild_id = tg
+    with pytest.raises(ToolErr) as e:
+        f()
+    assert e.value.token == "history_unavailable" and seen == []
+
+
+def test_history_empty(monkeypatch):
+    ch = _Ch([_msg("A")])
+    r = _many(monkeypatch, {"history": 5}, app_extra={"bot": NS(get_channel=lambda cid: ch)})[-1]()
+    assert r.ok and r.content == "No images in the last 5 messages."

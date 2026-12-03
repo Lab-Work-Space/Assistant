@@ -64,7 +64,7 @@ async def fetch_ref(tctx: ToolContext, attachment: str | None, preview: str | No
 
 
 async def describe(app, tctx: ToolContext, image: bytes, question: str = "", deadline: float | None = None,
-                   prompt: str | None = None) -> ToolResult:
+                   prompt: str | None = None, max_chars: int = 8000) -> ToolResult:
     """prompt replaces PROMPT (TASK-077); the question is always appended as plain text, never formatted into it.
     deadline (time.monotonic) skips the Claude retry when it could not finish in time, so no unrecorded spend is cut off."""
     pre = await precheck(app, tctx)
@@ -100,4 +100,4 @@ async def describe(app, tctx: ToolContext, image: bytes, question: str = "", dea
     if not text.strip():
         return ToolResult(ok=False, error="vision_blocked")
     tctx.tainted = True  # G061-06
-    return ToolResult(ok=True, content=wrap_untrusted(text[:8000], "image_text"), data={"tainted": True})
+    return ToolResult(ok=True, content=wrap_untrusted(text[:max_chars], "image_text"), data={"tainted": True})
