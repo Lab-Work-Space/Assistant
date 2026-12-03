@@ -3,7 +3,8 @@
 All notable changes. Versions are git tags; full release notes are on the GitHub Releases page of the repository.
 
 ## Contents
-- [Unreleased](#unreleased) — reminders, no budgets with a loop breaker, music for everyone, department huddles, voice talk, brainstorm memory, voice own accounts, web search MCP
+- [Unreleased](#unreleased)
+- [0.9.0](#090) — voice talk, web search, Linux sandbox, Praw manages work, design study, prompt caching and tool catalog, Gemini cache, image edits and code files
 - [0.8.0](#080) — Phase 3C rounds A and C: images, documents, search, calc, audio, screen capture, data
 - [0.7.0](#070) — built-in tools (Phase 3B)
 - [0.6.0](#060) — code tasks (Phase 3A) and secret scrubbing
@@ -18,6 +19,15 @@ All notable changes. Versions are git tags; full release notes are on the GitHub
 - [0.1.0](#010) — core engine
 
 ## Unreleased
+
+## 0.9.0
+- **Images and files (TASK-080).** `image_generate` can edit a picture the human attached or replied to (Google provider and paid tier only; billed as one image). New built-in `file_send` posts SVG, HTML, CSS, JS, TS, Python, JSON, CSV, Markdown, TXT, XML or YAML as one attachment; SVG must pass a namespace-aware XML allowlist. New prompt fragment `images-and-files` (Praw, Nicha, Somo, Pim). Switch `tools.file.enabled` (seeded off). `AGENT_MAX_OUTPUT_TOKENS=8192` recommended so whole files fit in one call.
+- **Explicit Gemini context cache (TASK-079).** The stable prompt prefix is cached with `cachedContent` (10 min TTL, single-flight, at most 8 live caches); repeated messages bill at the cached rate. Falls back silently to the plain request.
+- **Prompt caching and tool catalog (TASK-078).** Anthropic `cache_control` on the stable prefix; rarely used built-in tools are listed in a catalog and loaded with `tool_use`. Usage records cache read/write tokens (migration 0012).
+- **Design study (TASK-077).** `browser_chrome` action `design` (layout, style tokens, motion) and `analysis_video` (scene keyframes plus transcript).
+- **Praw manages work (TASK-076).** Edit and cancel bot tasks, reminders and ClickUp tasks.
+- **Linux sandbox (TASK-075).** bubblewrap backend for the VPS.
+- **Fixes.** Image generation sends the bare model id (it returned 404); the Google SDK's per-call INFO line is no longer logged.
 - **Web search MCP (TASK-074).** Personas search the open web through a self-hosted SearXNG (no paid API): new MCP server `search` with a read-only `web_search` tool for every persona; result links can then be read with `analysis_link`. Queries with detected secrets or hidden control characters are refused, results are untrusted and taint the run, nothing about queries is logged. Works on macOS now; the VPS needs the Linux sandbox (TASK-075). SearXNG on 127.0.0.1:18888, systemd unit installed but not started.
 - **Voice reliability.** Praw no longer follows founders by default (`VOICE_FOUNDER_FOLLOW`) and can join a room she is told; Gemini outages no longer stop listening or lose replies; replies start sooner (pipelined speech, short answers, fast model).
 - **Voice: one person, one account (TASK-072).**
