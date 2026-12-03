@@ -11,8 +11,8 @@ class DiscordRoleApproverPolicy:
     """Fresh fetch_member on every call; cached roles are never used (G1-14.4). Any failure is False."""
     surface = "discord"
 
-    def __init__(self, guild_fn, role_id_fn, log):
-        self._guild, self._role, self.log = guild_fn, role_id_fn, log
+    def __init__(self, guild_fn, role_id_fn, log, founder_name: str = ""):
+        self._guild, self._role, self.log, self._founder = guild_fn, role_id_fn, log, founder_name
 
     async def is_approver(self, actor: Actor) -> bool:
         if actor.kind != "discord":
@@ -24,6 +24,30 @@ class DiscordRoleApproverPolicy:
             member = await guild.fetch_member(int(actor.user_id))
             return any(r.id == role_id for r in member.roles)
         except Exception as e:  # NotFound, HTTPException, anything: fail closed
+            self.log.write_log("approvals", "approval.policy_error", "WARNING", error=type(e).__name__)
+            return False
+
+    def founder_role_id(self) -> int | None:
+        """TASK-081: the Founder role id, resolved on every call. Must be unique, unmanaged, not @everyone and hold Administrator."""
+        g = self._guild()
+        if g is None or not self._founder:
+            return None
+        hits = [r for r in g.roles if r.name == self._founder]
+        if len(hits) == 1 and not hits[0].managed and hits[0].id != g.id and hits[0].permissions.administrator:
+            return hits[0].id
+        self.log.write_log("approvals", "owner.founder_role_unresolved", "WARNING", matches=len(hits))
+        return None
+
+    async def is_founder(self, actor: Actor) -> bool:
+        if actor.kind != "discord":
+            return False
+        try:
+            rid = self.founder_role_id()
+            if rid is None:
+                return False
+            member = await self._guild().fetch_member(int(actor.user_id))
+            return not member.bot and any(r.id == rid for r in member.roles)
+        except Exception as e:  # fail closed
             self.log.write_log("approvals", "approval.policy_error", "WARNING", error=type(e).__name__)
             return False
 

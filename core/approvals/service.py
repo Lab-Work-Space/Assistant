@@ -22,10 +22,18 @@ async def _no_classify(card, aid):
 
 
 
-def _is_owner(cfg, actor) -> bool:
-    """screen_capture approve gate: an explicit owner id is required; unset never matches."""
+async def is_owner(cfg, policy, actor) -> bool:
+    """TASK-081: OWNER_DISCORD_USER_ID (no lookup) or a fresh Founder-role check; anything else is False."""
+    if actor is None or actor.kind != "discord":
+        return False
     owner = getattr(cfg, "owner_discord_user_id", None)
-    return owner is not None and actor.ref == f"discord:{owner}"
+    if owner is not None and actor.user_id == str(owner):
+        return True
+    fn = getattr(policy, "is_founder", None)  # DenyAll / CLI / test policies have none: id only
+    try:
+        return fn is not None and bool(await fn(actor))
+    except Exception:
+        return False
 
 
 class NullPresenter:
@@ -328,6 +336,8 @@ class PgApprovalService:
             ok = False  # fail closed
         if not ok:
             return deny("role")
+        own = action == "approve" and await self.pool.fetchval("SELECT kind FROM approvals WHERE id=?1", aid) == "screen_capture" \
+            and await is_owner(self.cfg, self.policy, actor)
         async with self.pool.transaction() as tx:
             r = await tx.fetchrow(
                 "UPDATE approvals SET status=?2, decided_by=?3, decided_at=" + NOW + ", overridden_from = "
@@ -335,7 +345,7 @@ class PgApprovalService:
                 " AND (kind != 'artifact_enable' OR json_extract(payload,'$.artifact.grant_rev') = ?5)"
                 " AND (kind != 'screen_capture' OR ?2 = 'rejected' OR ?6 = 1)"  # G065-02: any approver may reject, only the owner approves
                 " AND (status='pending' OR (decided_by GLOB 'agent:*' AND status IN ('approved','rejected') AND status != ?2))"
-                " RETURNING *", aid, _STATUS[action], actor.ref, actor.kind, expect, int(_is_owner(self.cfg, actor)))
+                " RETURNING *", aid, _STATUS[action], actor.ref, actor.kind, expect, int(own))
             if r is not None and r["overridden_from"]:
                 await tx.execute(_AUDIT, r["code"], "override", "decided_by", r["overridden_from"], actor.ref, actor.ref)
             elif r is not None:

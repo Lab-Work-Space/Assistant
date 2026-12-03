@@ -1,5 +1,5 @@
 """Discord entry point (spec 12.4, 12.10): Config.load -> logging -> open_database -> init_core -> setup_discord -> run.
-Exit: 0 clean, 2 refusal (code on stderr, never exception text)."""
+Exit: 0 clean, 2 refusal (code on stderr, never exception text), 75 restart requested (supervisor restarts)."""
 import asyncio
 import os
 import signal
@@ -88,6 +88,8 @@ async def amain(env=None, bot_factory=make_bot, install_signals=True, providers=
                 await ctx.approvals.stop()
             if getattr(ctx, "reminders", None) is not None:
                 await ctx.reminders.stop()
+            if getattr(ctx, "spend", None) is not None:
+                await ctx.spend.stop()
             if ctx.jobs is not None:
                 await ctx.jobs.stop()
         if pool is not None:

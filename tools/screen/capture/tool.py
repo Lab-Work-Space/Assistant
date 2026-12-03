@@ -11,8 +11,9 @@ import time
 import unicodedata
 
 from core.agents.untrusted import wrap_untrusted
+from core.approvals.service import is_owner
 from core.functions.logs.masking import mask_secrets
-from core.interfaces import AgentRequest, ProviderError, TargetError, ToolResult
+from core.interfaces import Actor, AgentRequest, ProviderError, TargetError, ToolResult
 from core.provider.registry import parse_model
 from core.tools_builtin import imgconv, run as trun, vision
 from core.tools_builtin.service import ToolErr
@@ -59,11 +60,11 @@ async def run(args: dict, env) -> ToolResult:
     t, app, svc = env.tctx, env.app, env.svc
     if sys.platform != "darwin":
         raise ToolErr("screen_unsupported_os")
-    owner = getattr(app.config, "owner_discord_user_id", None)
-    if owner is None:
+    owner, pol, a = getattr(app.config, "owner_discord_user_id", None), getattr(app, "approver_policy", None), t.human_actor
+    if owner is None and (not hasattr(pol, "founder_role_id") or pol.founder_role_id() is None):
         raise ToolErr("owner_not_configured")
-    if not (t.trigger == "human_message" and t.origin == "discord" and t.human_user_id == owner
-            and t.human_actor is not None and t.human_actor.user_id == str(owner)):
+    if not (t.trigger == "human_message" and t.origin == "discord" and a is not None and a.user_id == str(t.human_user_id)
+            and await is_owner(app.config, pol, a)):
         raise ToolErr("owner_only")
     if t.tainted:  # G065-01: other people's text in context could talk the owner into approving
         raise ToolErr("screen_tainted")
@@ -143,11 +144,12 @@ async def on_decision(svc, row) -> None:
             if sink is not None:
                 await _note(sink, code, "Screen capture request expired, ask again.")
         return
-    owner = getattr(app.config, "owner_discord_user_id", None)
+    dby = claimed["decided_by"] or ""  # fresh re-check at capture time: a role lost in the claim window refuses
+    own = dby.startswith("discord:") and await is_owner(app.config, getattr(app, "approver_policy", None), Actor("discord", dby[8:]))
     scr = (claimed["payload"] or {}).get("screen") or {}
     bad = (None if await app.settings.tool_enabled("tools.screen.enabled") else "disabled") \
         or (None if sys.platform == "darwin" else "os") \
-        or (None if owner is not None and claimed["decided_by"] == f"discord:{owner}" else "decider") \
+        or (None if own else "decider") \
         or (None if persona is not None and not app.settings.is_disabled(persona.id) else "persona") \
         or (None if scr.get("display") in (1, 2, 3, 4) and sink is not None else "target")
     if bad:
@@ -180,7 +182,7 @@ async def on_decision(svc, row) -> None:
                              content=f"Screen capture approved by the owner ({code}).")
     except Exception:
         return await _done(app, aid, code, "failed:target", t0, f, None, None)
-    await app.db.execute(AUDIT, "call", "approval", code, f"discord:{owner}")
+    await app.db.execute(AUDIT, "call", "approval", code, dby)
     await _done(app, aid, code, "done", t0, f, None, None)
     if scr.get("describe") is True:
         await _describe(app, claimed, persona, png, mime, scr, sink)

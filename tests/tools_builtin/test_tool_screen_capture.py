@@ -388,3 +388,75 @@ async def test_failing_register_keeps_other_builtins(tmp_path):
     (tmp_path / "d").mkdir()
     ext.init(ctx)
     assert ctx.tools_builtin is not None and "screen_capture" in reg.names and "calc" in reg.names
+
+
+# ---- TASK-081: Founder role = owner (real decide + CLAIM SQL; G1T081-01/07)
+FOUNDER = 333333333333333333
+
+
+class FPolicy:
+    surface, rid, calls = "discord", 7, 0
+
+    def __init__(self): self.founders = {str(FOUNDER)}
+
+    def founder_role_id(self): return self.rid
+    async def is_approver(self, a): return a.user_id in self.founders or a.user_id == str(OTHER)
+
+    async def is_founder(self, a):
+        self.calls += 1
+        return a.user_id in self.founders
+
+
+def founders_only(e):
+    e.app.config.owner_discord_user_id = None
+    e.app.approver_policy = e.ap.policy = FPolicy()
+    return e.ap.policy
+
+
+async def test_founder_files_card_nonfounder_and_mismatch_refused(env):
+    founders_only(env)
+    await req(env, human_user_id=FOUNDER, human_actor=Actor("discord", str(FOUNDER)))
+    assert await env.pool.fetchval("SELECT count(*) FROM approvals") == 1
+    await refused(env, "owner_only", human_user_id=OTHER, human_actor=Actor("discord", str(OTHER)))
+    await refused(env, "owner_only", human_user_id=OTHER, human_actor=Actor("discord", str(FOUNDER)))  # id mismatch
+    env.app.approver_policy.rid = None
+    await refused(env, "owner_not_configured")
+
+
+async def test_founder_decides_nonfounder_refused(env, w):
+    founders_only(env)
+    r = await req(env, {"display": 2}, human_user_id=FOUNDER, human_actor=Actor("discord", str(FOUNDER)))
+    row = await env.pool.fetchrow("SELECT * FROM approvals WHERE code=?1", r.data["code"])
+    d = await decide(env, str(row["id"]), who=OTHER)
+    assert d.outcome == "not_approver" and await env.pool.fetchval(
+        "SELECT count(*) FROM audit_log WHERE scope='approval' AND action='refuse' AND actor=?1", f"discord:{OTHER}") == 1
+    assert (await decide(env, str(row["id"]), who=FOUNDER)).outcome == "approved"
+    # G1T081-01: audit actor is the real decider, never discord:None
+    assert env.sinks.sink.files and await env.pool.fetchval(
+        "SELECT actor FROM audit_log WHERE scope='tool' AND ref='screen_capture' AND action='call'") == f"discord:{FOUNDER}"
+    assert await env.pool.fetchval("SELECT count(*) FROM audit_log WHERE actor='discord:None'") == 0
+
+
+async def test_role_lost_before_capture_refused_decider(env, w):
+    pol = founders_only(env)
+    r = await req(env, {"display": 2}, human_user_id=FOUNDER, human_actor=Actor("discord", str(FOUNDER)))
+    row = await env.pool.fetchrow("SELECT * FROM approvals WHERE code=?1", r.data["code"])
+    orig = pol.is_founder
+
+    async def lose_after_decide(a):  # decide() sees the role; the capture-time re-check does not
+        ok = await orig(a)
+        pol.founders.clear()
+        return ok
+    pol.is_founder = lose_after_decide
+    assert (await decide(env, str(row["id"]), who=FOUNDER)).outcome == "approved"
+    assert await state(env, r.data["code"]) == "refused:decider" and w.calls == [] and env.sinks.sink.files == []
+
+
+async def test_generic_card_never_looks_up_founder(env):
+    pol = founders_only(env)
+
+    async def noop(row): return None
+    env.ap.register_handler("generic", noop)
+    i = await env.ap.request(kind="generic", title="t", summary="s", access=["a"], requested_by="praw", origin="discord", human_user_id=None,
+                             origin_channel_id=5, origin_thread_id=None, payload={})
+    assert (await decide(env, i, who=FOUNDER)).outcome == "approved" and pol.calls == 0

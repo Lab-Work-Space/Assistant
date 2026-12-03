@@ -1,13 +1,20 @@
 """Slash commands /task, /approval (spec R8) and /setting (R9). Registered on the intake client next to /budget; the
 global cmd_gate check runs first. No listeners here (T031-08). Codes are bounded (24) and never autocompleted, the requester
 match comes from the DB before any fresh approver lookup, and every denial is one enumeration-safe ephemeral line."""
+import asyncio
+import os
 import re
+import signal
+import socket
+import threading
 
 import discord
 
+from core.approvals.service import is_owner
 from core.discord import strings
 from core.discord.allowlist import refuse
 from core.discord.approver import actor_from_interaction
+from core.discord.client import RESTART_COOLDOWN_S, RESTART_DEADLINE_S, RESTART_EXIT
 from core.discord.notifier import _origin_ok
 from core.discord.split import split_message
 from core.functions.logs.masking import mask_secrets
@@ -26,6 +33,30 @@ _SETTING_ERR = {"wrong_channel": "Use the settings channel. / ใช้ห้อ
                 "not_approver": "Only the approver role can change settings. / เฉพาะผู้อนุมัติเท่านั้น",
                 "unknown_key": "Unknown setting key. / ไม่พบคีย์การตั้งค่า",
                 "invalid_value": "Invalid value. / ค่าไม่ถูกต้อง"}
+RESTART_OK = "Restarting now; back in about a minute. / กำลังรีสตาร์ท จะกลับมาในราว 1 นาที"
+RESTART_DENIED = "Only founders can restart the bot. / เฉพาะ Founder เท่านั้นที่รีสตาร์ทบอทได้"
+RESTART_COOLDOWN = "The bot restarted less than 5 minutes ago; try later. / เพิ่งรีสตาร์ทไปไม่ถึง 5 นาที โปรดรอสักครู่"
+RESTART_IN_PROGRESS = "A restart is already in progress. / กำลังรีสตาร์ทอยู่แล้ว"
+RESTART_UNAVAILABLE = "Restart unavailable; check the log. / ยังรีสตาร์ทไม่ได้ โปรดดู log"
+RESTART_UNCONFIRMED = "Pick confirm: restart. / โปรดเลือก confirm: restart"
+RESTART_PAUSED = "Paused by the loop breaker; resume it first. / ถูกหยุดโดยตัวกันลูปอยู่ โปรด resume ก่อน"
+# Only Discord actors arm the cooldown (an agent/tool audit row cannot); one interval source: RESTART_COOLDOWN_S.
+RESTART_SQL = ("INSERT INTO audit_log (scope, ref, action, field, old_value, new_value, actor) "
+               "SELECT 'tool','bot_restart','call','restart',NULL,NULL,?1 WHERE NOT EXISTS (SELECT 1 FROM audit_log "
+               "WHERE scope='tool' AND ref='bot_restart' AND action='call' AND actor GLOB 'discord:*' "
+               f"AND at > strftime('%Y-%m-%dT%H:%M:%fZ','now','-{int(RESTART_COOLDOWN_S)} seconds')) RETURNING id")
+_hard_exit = os._exit  # injectable for tests
+
+
+def _deadline(app, exit_fn=None) -> None:
+    """G2T081-03: worker process groups (start_new_session) would outlive os._exit; kill them first.
+    exit_fn is bound when the timer is armed, so a test's patched _hard_exit stays in force after teardown."""
+    for proc in list(getattr(getattr(app.ctx, "jobs", None), "_procs", {}).values()):
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except Exception:
+            pass
+    (exit_fn or _hard_exit)(RESTART_EXIT)
 
 
 async def _say(interaction, text: str) -> None:
@@ -218,6 +249,50 @@ async def huddle_end(app, interaction) -> None:
     await say(strings.huddle_reply("ok_end"))
 
 
+async def restart(app, interaction, confirm: str) -> None:
+    """TASK-081: founders only. Audit row first (atomic cooldown), then the SIGTERM shutdown path; supervisor relaunches on exit 75."""
+    actor = await _start(app, interaction, "restart")
+    if actor is None:
+        return
+    if confirm != "restart":
+        _deny_log(app, "restart", actor, "unconfirmed")
+        return await _say(interaction, RESTART_UNCONFIRMED)
+    if not await is_owner(app.cfg, app.ctx.approver_policy, actor):
+        _deny_log(app, "restart", actor, "not_owner")
+        return await _say(interaction, RESTART_DENIED)
+    lg = getattr(app.ctx, "loopguard", None)
+    if lg is not None and getattr(lg, "global_rule", None) is not None:  # G2T081-02: a restart would clear the in-memory pause
+        _deny_log(app, "restart", actor, "loop_paused")
+        return await _say(interaction, RESTART_PAUSED)
+    if getattr(app, "restarting", False) or getattr(app, "_closing", False):
+        _deny_log(app, "restart", actor, "in_progress")
+        return await _say(interaction, RESTART_IN_PROGRESS)
+    app.restarting = True  # no await between the test and the set
+    try:
+        row = await app.ctx.db.fetchrow(RESTART_SQL, actor.ref)
+    except Exception:
+        app.restarting = False
+        _deny_log(app, "restart", actor, "audit_failed")
+        return await _say(interaction, RESTART_UNAVAILABLE)
+    if row is None:
+        app.restarting = False
+        _deny_log(app, "restart", actor, "cooldown")
+        return await _say(interaction, RESTART_COOLDOWN)
+    try:  # the audit row exists: shutdown must run whatever happens below
+        app.exit_code = RESTART_EXIT
+        try:
+            await _say(interaction, RESTART_OK)
+        except Exception:
+            pass
+        app.log.write_log("commands", "bot.restart", "WARNING", by=actor.ref, exit=RESTART_EXIT)
+        await app._admin_line(f"restart: by {actor.ref} on {socket.gethostname()}")
+    finally:
+        t = threading.Timer(RESTART_DEADLINE_S, _deadline, (app, _hard_exit))  # a hung shutdown must not leave the bot offline
+        t.daemon = True
+        t.start()
+        app._restart_task = asyncio.ensure_future(app.shutdown())
+
+
 def register_commands(app) -> None:
     """Guild-scoped on the intake client only. Also injects the channel resolver into the settings service."""
     st = getattr(app.ctx, "settings", None)
@@ -281,6 +356,12 @@ def register_commands(app) -> None:
 
     for g in (t, a, s, h):
         app.intake.add_application_command(g)
+
+    @discord.slash_command(name="restart", description="Restart the bot (founders only)",
+                           default_member_permissions=discord.Permissions(administrator=True))  # UI hint only; the handler decides
+    async def _rs(ctx, confirm: discord.Option(str, "pick restart to confirm", choices=["restart"])):  # noqa: F821
+        await restart(app, ctx.interaction, confirm)
+    app.intake.add_application_command(_rs)
 
     from core.discord.growth_commands import register_growth_commands  # late: it imports this module
     register_growth_commands(app)

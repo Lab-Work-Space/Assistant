@@ -23,6 +23,7 @@ from core.functions.logs.masking import mask_secrets
 from core.interfaces import Actor, AgentRequest
 
 STAGGER_S = 0.5
+RESTART_EXIT, RESTART_COOLDOWN_S, RESTART_DEADLINE_S = 75, 300, 60  # EX_TEMPFAIL: supervisors relaunch; cooldown stays under systemd StartLimit
 SETTLE_TIMEOUT_S = 120
 UNGATED = {"on_ready", "on_application_command_error", "on_guild_role_create", "on_guild_role_update", "on_guild_role_delete"}  # no channel in the event; everything else goes through listen()
 
@@ -80,6 +81,7 @@ class DiscordApp:
         self.forwarder = Forwarder(self.log) if system is not None else None
         self._expect = set(bots) | ({"@system"} if system is not None else set())
         self.exit_code, self.refusal, self.ready, self._all_settled = 0, None, asyncio.Event(), asyncio.Event()
+        self.restarting, self._restart_task = False, None
         self.message_handler = default_message_handler
 
     def client_for(self, persona_id: str):
@@ -121,6 +123,8 @@ class DiscordApp:
 
     def _fail(self, code: str) -> None:
         self.log.write_log("discord", "startup.refused", "ERROR", code=code)
+        if self.exit_code == RESTART_EXIT:  # G2T081-01: a committed restart keeps 75 (2 = RestartPreventExitStatus)
+            return
         self.exit_code, self.refusal = 2, code
 
     async def _common_ready(self, pid: str) -> discord.Guild:
@@ -348,7 +352,7 @@ def setup_discord(ctx, bots: dict[str, object], system=None) -> DiscordApp:
         ctx.threads.attach()  # registers the task cancel button at boot
     ctx.approval_presenter = DiscordApprovalPresenter(app)
     policy = DiscordRoleApproverPolicy(lambda: app.intake.get_guild(ctx.config.discord_guild_id),
-                                       lambda: app.gate.approver_role_id, ctx.log)
+                                       lambda: app.gate.approver_role_id, ctx.log, ctx.config.founder_role_name)
     ctx.approver_policy = policy  # replaces DenyAllApproverPolicy (G1-06)
     if ctx.approvals is not None:
         ctx.approvals.policy = policy
