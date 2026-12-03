@@ -1,4 +1,5 @@
 """Anthropic adapter (spec 3.2). Uses ANTHROPIC_API_KEY passed in by agents.ext. Thinking blocks are never surfaced."""
+import asyncio
 import base64
 
 import anthropic
@@ -8,6 +9,10 @@ from core.interfaces import ChatMessage, Effort, ProviderError, StreamEvent, Too
 # Effort table: adaptive thinking is always on for the 5.5 models (cannot be disabled), so effort maps 1:1 to
 # output_config.effort and no thinking param is sent.
 EFFORT = {"low": "low", "medium": "medium", "high": "high"}
+# Adaptive thinking runs before the first visible event and the SDK drops SSE pings, so a long think looks idle.
+# The adapter waits up to FIRST_EVENT_S for the first event (timeout_s after it) and yields "alive" every BEAT_S
+# so the engine's idle timer keeps measuring real stalls, not thinking time.
+FIRST_EVENT_S, BEAT_S = 150.0, 10.0
 _STOP = {"end_turn": "end", "stop_sequence": "end", "tool_use": "tool_use", "max_tokens": "max_tokens",
          "refusal": "safety", "pause_turn": "end"}
 
@@ -84,11 +89,35 @@ class AnthropicAdapter:
             kw["tools"] = [{"name": t.name, "description": t.description, "input_schema": t.parameters}
                            for t in tools]
         _cached_kwargs(kw, system, tools, stable_chars, stable_tools)
+        kw["timeout"] = max(timeout_s, FIRST_EVENT_S)  # httpx read timeout must outlast a silent think
+        loop = asyncio.get_running_loop()
         try:
             async with self._c.messages.stream(**kw) as s:
-                async for ev in s:
-                    if ev.type == "text":
-                        yield StreamEvent("text", text=ev.text)
+                it, nxt, seen, last = s.__aiter__(), None, False, loop.time()
+                try:
+                    while True:
+                        if nxt is None:
+                            nxt = asyncio.ensure_future(it.__anext__())
+                        done, _ = await asyncio.wait({nxt}, timeout=BEAT_S)
+                        if not done:
+                            if loop.time() - last > (timeout_s if seen else FIRST_EVENT_S):
+                                raise ProviderError("timeout", retryable=True)
+                            yield StreamEvent("alive")
+                            continue
+                        try:
+                            ev = nxt.result()
+                        except StopAsyncIteration:
+                            break
+                        finally:
+                            nxt = None
+                        seen, last = True, loop.time()
+                        if ev.type == "text":
+                            yield StreamEvent("text", text=ev.text)
+                        else:  # thinking, tool input json, block starts: progress, not output
+                            yield StreamEvent("alive")
+                finally:
+                    if nxt is not None:
+                        nxt.cancel()
                 final = await s.get_final_message()
             for b in final.content:
                 if b.type == "tool_use":
