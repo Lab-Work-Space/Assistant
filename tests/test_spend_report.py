@@ -319,3 +319,22 @@ def test_g2t082_01_clean_drops_format_and_separator_chars():
     from core.budget.report import clean
     out = clean("pr‮aw​﻿x y z")
     assert all(ord(c) not in (0x202E, 0x200B, 0xFEFF, 0x2028, 0xA0) for c in out) and "pr" in out and "z" in out
+
+
+async def test_run_waits_for_all_clients_settled_before_first_tick(env):
+    """Live finding 2026-12-03: a tick before System settled sent the summary to the file log, not #bot-log."""
+    calls = []
+
+    async def tick(now):
+        calls.append(1)
+        raise asyncio.CancelledError
+    env.svc.tick = tick
+    env.app._all_settled = asyncio.Event()
+    env.app.ready.set()
+    t = asyncio.ensure_future(env.svc.run())
+    await asyncio.sleep(0.05)
+    assert calls == []            # ready, but not every client settled yet
+    env.app._all_settled.set()
+    with pytest.raises(asyncio.CancelledError):
+        await t
+    assert calls == [1]

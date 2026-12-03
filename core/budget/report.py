@@ -16,6 +16,7 @@ from core.reminders.rules import defuse
 from core.reminders.service import error_token
 
 TICK_S, SUMMARY_HOUR, SEND_TIMEOUT_S, DELIVER_TIMEOUT_S = 60, 9, 15, 60
+SETTLE_WAIT_S = 130  # a little over client.SETTLE_TIMEOUT_S (120)
 SUMMARY_LEVEL, ALERT_LEVEL = "summary", "alert"
 
 
@@ -61,6 +62,12 @@ class SpendReport:
     # -- loop --------------------------------------------------------------------------------------------
     async def run(self) -> None:
         await self.app.ready.wait()
+        settled = getattr(self.app, "_all_settled", None)
+        if settled is not None:  # System's #bot-log channel exists only after every client settled (else admin lines go to the file log)
+            try:
+                await asyncio.wait_for(settled.wait(), SETTLE_WAIT_S)
+            except asyncio.TimeoutError:
+                pass
         while True:
             try:
                 await self.tick(self.clock())
