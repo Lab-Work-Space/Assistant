@@ -1,0 +1,203 @@
+"""Daily spend summary + threshold alert from the bot's own usage_events (TASK-082 phase 1, spec 2026-12-03-spend-report).
+Own asyncio loop, no model. Estimates, not a bill. Claim-before-send in budget_notices: at most one post per marker
+(a crash between claim and send loses that post, accepted). A fully-down day is never backfilled (shortcut: no catch-up
+beyond yesterday; upgrade if the bot is expected to be down for days). Running worker meters reach the DB only when the
+job ends, so an alert can lag by a job's length (R-12)."""
+import asyncio
+import unicodedata
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+from zoneinfo import ZoneInfo
+
+from core.budget import prices, repo
+from core.discord.split import split_message
+from core.interfaces import TargetError
+from core.reminders.rules import defuse
+from core.reminders.service import error_token
+
+TICK_S, SUMMARY_HOUR, SEND_TIMEOUT_S, DELIVER_TIMEOUT_S = 60, 9, 15, 60
+SUMMARY_LEVEL, ALERT_LEVEL = "summary", "alert"
+
+
+def usd(micro: int) -> str:
+    return f"${Decimal(micro) / 1_000_000:.2f}"
+
+
+def clean(s: str) -> str:
+    """G1T082-03: untrusted agent_id/model -> capped, single-line, markdown/mention-defused display text."""
+    t = "".join(" " if unicodedata.category(c)[0] in "CZ" else c for c in str(s))  # G2T082-01: bidi/zero-width/format chars too
+    return defuse(" ".join(t.split())[:64])
+
+
+def _tok(n: int) -> str:
+    return f"{n / 1e6:.1f}M" if n >= 1_000_000 else f"{n / 1e3:.1f}K" if n >= 1_000 else str(n)
+
+
+def _model_key(m: str) -> str:
+    return m.split("/", 1)[-1]
+
+
+async def month_text(db, first, last, label: str) -> str:
+    """Shared by the summary and `/budget month`: provider totals and top-5 agents for first..last."""
+    prov = await repo.by_provider(db, first, last)
+    ag = await repo.by_agent(db, first, last)
+    total = sum(r["c"] for r in prov)
+    top = " · ".join(f"{clean(r['agent_id'])} {usd(r['c'])}" for r in ag[:5])
+    if len(ag) > 5:
+        top += f" · others {usd(sum(r['c'] for r in ag[5:]))}"
+    return (f"Month to date / ยอดเดือนนี้ {label} (to {last:%m-%d}): {usd(total)}\n"
+            f"By provider / ตามผู้ให้บริการ: {' · '.join(f'{clean(r['provider'])} {usd(r['c'])}' for r in prov) or '-'}\n"
+            f"Top agents / เอเจนต์ที่ใช้มากสุด: {top or '-'}")
+
+
+class SpendReport:
+    def __init__(self, ctx, clock=None):
+        self.ctx, self.app, self.clock = ctx, None, clock or (lambda: datetime.now(timezone.utc))
+        self._task, self._started = None, False
+
+    def _log(self, event: str, level: str = "INFO", **f) -> None:
+        self.ctx.log.write_log("spend", event, level, **f)
+
+    # -- loop --------------------------------------------------------------------------------------------
+    async def run(self) -> None:
+        await self.app.ready.wait()
+        while True:
+            try:
+                await self.tick(self.clock())
+            except Exception as e:
+                self._log("spend.tick_failed", "ERROR", error=type(e).__name__)
+            await asyncio.sleep(TICK_S)
+
+    def start(self) -> None:
+        if not self._started:
+            self._started = True
+            self._task = asyncio.get_running_loop().create_task(self.run())
+
+    async def stop(self) -> None:
+        if self._task is not None:
+            self._task.cancel()
+            await asyncio.gather(self._task, return_exceptions=True)
+            self._task = None
+
+    async def tick(self, now: datetime) -> None:
+        intake = self.app.intake
+        if intake.is_closed() or not intake.is_ready() or await self.ctx.settings.get("spend.report_channel") == "none":
+            return
+        local = now.astimezone(ZoneInfo(self.ctx.config.app_timezone))
+        today = local.date()
+        if local.hour >= SUMMARY_HOUR:
+            d = today - timedelta(days=1)
+            if await repo.claim(self.ctx.db, "_spend", d, SUMMARY_LEVEL):
+                try:  # claim stays on any failure; the alert below must still run
+                    text, total = await self.summary(d)
+                    tgt = await self.deliver(text)
+                    if tgt:
+                        self._log("spend.summary_sent", day=d.isoformat(), total_micro=total, target=tgt)
+                except Exception as e:
+                    self._log("spend.tick_failed", "ERROR", error=type(e).__name__)
+        limit = await self.ctx.settings._int("spend.alert_cents")
+        if limit <= 0:
+            return
+        spent = await repo.day_total(self.ctx.db, today)
+        if spent >= limit * 10_000 and await repo.claim(self.ctx.db, f"_spend:{limit}", today, ALERT_LEVEL):
+            text = (f"**Spend alert / แจ้งเตือนค่าใช้จ่าย** {today}: today {usd(spent)} ≥ limit {usd(limit * 10_000)} "
+                    f"({self.ctx.config.app_timezone}). Estimate, not a bill. / วันนี้ใช้ไปเกินเกณฑ์แล้ว (ประมาณการ)")
+            if await self.deliver(text):
+                self._log("spend.alert_sent", day=today.isoformat(), limit_cents=limit, total_micro=spent)
+
+    # -- content -----------------------------------------------------------------------------------------
+    async def summary(self, d) -> tuple[str, int]:
+        db = self.ctx.db
+        rows = await repo.by_model(db, d)
+        mtd = await month_text(db, d.replace(day=1), d, f"{d:%Y-%m}")
+        mtd = mtd.split("\n", 1)[0]  # the summary shows only the month line
+        total = sum(r["c"] for r in rows)
+        head = f"**Spend {d} / ค่าใช้จ่าย {d}** · {usd(total)}"
+        if not rows:
+            return f"{head.replace(' · ' + usd(0), ' · $0.00 (no usage / ไม่มีการใช้งาน)')}\n{mtd}", 0
+        prov: dict[str, int] = {}
+        models: dict[str, list[int]] = {}
+        for r in rows:
+            prov[r["provider"]] = prov.get(r["provider"], 0) + r["c"]
+            m = models.setdefault(_model_key(r["model"]), [0] * 5)
+            for i, k in enumerate("c i o r w".split()):
+                m[i] += r[k]
+        saving, unknown = 0, False
+        for k, (_, _, _, rd, wr) in models.items():
+            (pin, _), known = prices.token_price(k)
+            if not known:
+                unknown = True
+                continue
+            cr, cw = prices.cache_price(k)
+            saving += (rd * (pin - cr) - wr * (cw - pin)) // 1_000_000
+        order = sorted(models.items(), key=lambda kv: -kv[1][0])
+        lines = [f"- {clean(k) if k else '(unknown)'} {usd(v[0])} · in {_tok(v[1])} · out {_tok(v[2])} · cache read {_tok(v[3])}"
+                 f" · write {_tok(v[4])}" for k, v in order[:8]]
+        if len(order) > 8:
+            lines[-1] += f"   (+{len(order) - 8} more)"
+        ag = await repo.by_agent(db, d, d)
+        top = " · ".join(f"{clean(r['agent_id'])} {usd(r['c'])}" for r in ag[:5])
+        if len(ag) > 5:
+            top += f" · others {usd(sum(r['c'] for r in ag[5:]))}"
+        sv = f"{'-' if saving < 0 else ''}{usd(abs(saving))}"
+        text = "\n".join([
+            head,
+            "By provider / ตามผู้ให้บริการ: " + " · ".join(f"{clean(p)} {usd(c)}" for p, c in sorted(prov.items(), key=lambda x: -x[1])),
+            "By model / ตามโมเดล:", *lines,
+            f"Top agents / เอเจนต์ที่ใช้มากสุด: {top}",
+            f"Images / รูปภาพ: {await repo.image_units(db, d)}",
+            f"Cache saving / ประหยัดจากแคช: ~{sv}" + (" (excl. unknown models)" if unknown else "") + " (estimate, today's prices)",
+            mtd,
+            "Estimate from the bot's usage records, not a bill. / ประมาณการจากบันทึกของบอท ไม่ใช่ใบแจ้งหนี้"])
+        return text, total
+
+    # -- delivery ----------------------------------------------------------------------------------------
+    async def deliver(self, text: str) -> str | None:
+        """'admin' | 'channel' on success, None when lost. Never raises (the claim is already taken)."""
+        try:
+            return await asyncio.wait_for(self._deliver(text), DELIVER_TIMEOUT_S)
+        except Exception as e:  # incl. timeout (G1T082-06)
+            self._log("spend.post_failed", "WARNING", error=error_token(e)[0])
+            return None
+
+    async def _admin(self, text: str) -> str:
+        for part in split_message(text):
+            await self.app._admin_line(part)
+        return "admin"
+
+    async def _deliver(self, text: str) -> str | None:
+        key = "spend.report_channel"
+        try:  # G1T082-05: same validator as /setting; stale or invalid -> admin, never raise
+            target = self.ctx.settings.validate(key, await self.ctx.settings.get(key))
+        except Exception:
+            self._log("spend.post_failed", "WARNING", error="target_not_allowed")
+            return await self._admin(text)
+        if target == "none":
+            return None
+        if target == "admin":
+            return await self._admin(text)
+        try:
+            ch = await self._channel(int(target))
+            await self._check(ch)
+            sink = self.ctx.sinks.for_channel(ch, self.ctx.personas.get(self.ctx.config.intake_persona))
+            for part in split_message(text):
+                await asyncio.wait_for(sink.send_notice(part, ()), SEND_TIMEOUT_S)
+            return "channel"
+        except Exception as e:
+            self._log("spend.post_failed", "WARNING", error=error_token(e)[0])
+            return await self._admin(text)
+
+    async def _channel(self, cid: int):
+        intake = self.app.intake
+        return intake.get_channel(cid) or await intake.fetch_channel(cid)
+
+    async def _check(self, ch) -> None:
+        cfg = self.ctx.config
+        ids = {ch.id, getattr(ch, "parent_id", None)} - {None}
+        base = getattr(ch, "parent", None) or ch  # G1T082-04: threads inherit the parent's visibility
+        dr = getattr(ch.guild, "default_role", None)
+        if (getattr(ch.guild, "id", None) != cfg.discord_guild_id
+                or {cfg.approval_channel_id, cfg.admin_notify_channel_id, getattr(cfg, "settings_channel_id", None)} & ids
+                or not self.app.gate.channel_ok(ch)
+                or dr is None or base.permissions_for(dr).view_channel):  # fail closed when visibility is unknown
+            raise TargetError("target_not_allowed")

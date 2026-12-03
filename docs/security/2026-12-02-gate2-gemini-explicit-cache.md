@@ -75,3 +75,9 @@ Missing: `<PROJECT_ROOT>/CLAUDE.md` and `<PROJECT_ROOT>/.claude/rules/` (both ab
 
 ## Post-audit fix (main thread, 2026-12-02)
 - GC2-01 fixed: `_gc_owed` is now a per-model dict; `_Entry` carries `model`; the usage event drains only `self._gc_owed.pop(model, 0)`. Test `test_gc2_01_owed_write_billed_only_on_its_own_model` (fails when owed is drained across models, verified by mutation).
+
+## G1T079-07 / P-GC5 billing check (main thread, 2026-12-03)
+- Source: Google AI Studio > Spend, project "Assistant" (Tier 1), read 2026-12-03.
+- Google: 28 days (Nov 6 - Dec 3, PST) THB 112.02 after savings; December month-to-date THB 36.28.
+- Bot usage_events (provider google), same windows: USD 5.651 and USD 1.870. At about 33 THB/USD the Google totals are about USD 3.4 and USD 1.1, so the bot records about 1.6-1.7x the real bill: prices.py uses the 2027 list prices (twice today's promo) and charges cache creation at full input plus storage.
+- Result: billing is not higher than recorded; OQ-1 / G1T079-07 closed. Per-SKU split (storage vs cached input) is not shown in AI Studio; not checked.

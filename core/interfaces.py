@@ -362,6 +362,7 @@ class AppContext:
     code: Any | None = None                  # CodeService, set by core.code.ext (TASK-060)
     loopguard: Any = None                    # LoopGuard, set by core.budget.ext (TASK-067)
     tools_builtin: Any | None = None  # BuiltinTools, set by core.tools_builtin.ext (TASK-061)
+    spend: Any = None                 # SpendReport, set by core.budget.ext (TASK-082)
     reminders: Any | None = None      # ReminderService, set by core.reminders.ext (TASK-066)
 
 

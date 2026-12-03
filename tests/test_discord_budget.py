@@ -65,7 +65,7 @@ def world(db, tmp_path, policy=None):
 async def test_view_lists_spend_only(db, tmp_path):
     app, _, _ = world(db, tmp_path)
     await app.ctx.budget.record("praw", "google", "m", Usage(), "image", units=1)
-    i = inter(uid=HUMAN + 5)  # anyone may view
+    i = inter()  # approver-only since TASK-082 (G1T082-02)
     await N.budget_view(app, i)
     text, eph = i.response.said[0]
     assert eph and "praw: $0.07 today" in text and "_gate: $0.00 today" in text and "resets" in text
@@ -73,10 +73,31 @@ async def test_view_lists_spend_only(db, tmp_path):
     assert not hasattr(N, "budget_set")
 
 
+async def test_budget_view_and_month_approver_only(db, tmp_path):
+    app, _, cmds = world(db, tmp_path)
+    await app.ctx.budget.record("praw", "google", "m", Usage(), "image", units=1)
+    evil = "@everyone [x](https://e.x) " + "q" * 100
+    await app.ctx.budget.record(evil, "google", "m", Usage(), "image", units=1)
+    for fn in (N.budget_view, N.budget_month):
+        bad = inter(uid=HUMAN + 1)
+        await fn(app, bad)
+        assert bad.response.said == [(N.NOT_APPROVER, True)]
+        for i in (inter(typ=discord.InteractionType.component), inter(guild=7)):
+            await fn(app, i)
+            assert i.response.said[0][0] == strings.NOT_ALLOWED
+    assert [r for r in app.log.rows if r[0] == "budget.command_refused"][0][1]["by"] == f"discord:{HUMAN + 1}"
+    ok = inter()
+    await N.budget_month(app, ok)
+    text, eph = ok.response.said[0]
+    assert eph and "Month to date" in text and "google $0.13" in text and "praw $0.07" in text
+    assert "@everyone" not in text and "q" * 65 not in text and "\\[x](https://e.x)" in text
+    assert sorted(c.name for c in next(c for c in cmds if c.name == "budget").subcommands) == ["month", "view"]
+
+
 async def test_groups_registered_and_loop_notifier_attached(db, tmp_path):
     app, _, cmds = world(db, tmp_path)
     assert sorted(c.name for c in cmds) == ["budget", "loop"] and app.ctx.loopguard.notifier is not None
-    assert [c.name for c in next(c for c in cmds if c.name == "budget").subcommands] == ["view"]
+    assert [c.name for c in next(c for c in cmds if c.name == "budget").subcommands] == ["view", "month"]
     assert sorted(c.name for c in next(c for c in cmds if c.name == "loop").subcommands) == ["resume", "status"]
 
 

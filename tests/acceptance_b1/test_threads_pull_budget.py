@@ -117,11 +117,14 @@ async def test_pull_user_refuses_bot_self_and_outside(tmp_path, monkeypatch):
 async def test_budget_view_shows_spend_only(tmp_path, monkeypatch):
     from core.discord.notifier import budget_view
     r = await launch(tmp_path, monkeypatch)                                          # all 20 personas
-    i = r.interaction(ch=r.ch(ALLOWED), kind="command", user_id=HUMAN + 1)
+    i = r.interaction(ch=r.ch(ALLOWED), kind="command", user_id=HUMAN)               # approver-role holder (G1T082-02)
     await budget_view(r.app, i)
     txt = i.out[0][1]
     assert i.out[0][2] == {"ephemeral": True} and txt.count(" today") == 21 and "praw: $0.00 today" in txt and "_gate" in txt
     assert "/ $" not in txt and "%" not in txt
+    j = r.interaction(ch=r.ch(ALLOWED), kind="command", user_id=HUMAN + 1)           # plain member: refused, no spend shown
+    await budget_view(r.app, j)
+    assert j.out and " today" not in j.out[0][1]
     await r.stop()
 
 

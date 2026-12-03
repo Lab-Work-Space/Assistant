@@ -6,13 +6,13 @@ import re
 import sys
 import urllib.request
 from datetime import datetime, timedelta
-from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 import discord
 
 from core.budget import repo
 from core.budget.guard import GATE
+from core.budget.report import month_text, usd as _usd
 from core.discord.allowlist import refuse
 from core.functions.logs.masking import mask_secrets
 from core.interfaces import Actor
@@ -22,10 +22,6 @@ SCOPE_NOTICE = ("Agents paused here (loop breaker: {rule}). Post a text message 
                 "หยุดเอเจนต์ชั่วคราว พิมพ์ข้อความเพื่อให้ทำงานต่อ")
 NOT_APPROVER = "Only the approver role can do this. / เฉพาะผู้อนุมัติเท่านั้น"
 REFUSED = "Refused. / ปฏิเสธคำสั่ง"
-
-
-def _usd(micro: int) -> str:
-    return f"${Decimal(micro) / 1_000_000:.2f}"
 
 
 def make_notifier(app):
@@ -68,7 +64,35 @@ def _origin_ok(app, interaction) -> bool:
             and getattr(app.ctx.approver_policy, "surface", None) == "discord")
 
 
+async def _approver(app, interaction):
+    """Origin check plus a fresh approver check, fail closed. -> (actor, None) or (actor|None, 'origin'|'not_approver')."""
+    if not _origin_ok(app, interaction):
+        return None, "origin"
+    u = interaction.user
+    actor = Actor("discord", str(u.id), getattr(u, "display_name", ""))
+    try:
+        ok = await app.ctx.approver_policy.is_approver(actor)
+    except Exception:
+        ok = False
+    return actor, (None if ok else "not_approver")
+
+
+async def _budget_actor(app, interaction, cmd: str):
+    """G1T082-02: /budget is approver-only; refusals log budget.command_refused. Returns the actor or None."""
+    actor, why = await _approver(app, interaction)
+    if why is None:
+        return actor
+    app.log.write_log("budget", "budget.command_refused", "WARNING", cmd=cmd, reason=why, **({"by": actor.ref} if actor else {}))
+    if why == "origin":
+        await refuse(interaction)
+    else:
+        await _say(interaction, NOT_APPROVER)
+    return None
+
+
 async def budget_view(app, interaction, agent: str | None = None) -> None:
+    if not await _budget_actor(app, interaction, "view"):
+        return
     ctx, c = app.ctx, app.cfg
     ids = [p.id for p in ctx.personas.all()] + [GATE]
     if agent is not None:
@@ -82,19 +106,21 @@ async def budget_view(app, interaction, agent: str | None = None) -> None:
     await _say(interaction, "\n".join(lines) + f"\nresets {reset:%Y-%m-%d %H:%M} {c.app_timezone}")
 
 
+async def budget_month(app, interaction) -> None:
+    if not await _budget_actor(app, interaction, "month"):
+        return
+    today = datetime.now(ZoneInfo(app.cfg.app_timezone)).date()
+    await _say(interaction, await month_text(app.ctx.db, today.replace(day=1), today, f"{today:%Y-%m}"))
+
+
 async def _loop_actor(app, interaction, cmd: str):
     """Origin check plus a fresh approver check (G2-07). Replies and returns None when refused."""
-    if not _origin_ok(app, interaction):
+    actor, why = await _approver(app, interaction)
+    if why == "origin":
         app.log.write_log("loop", "loop.command_refused", "WARNING", cmd=cmd, reason="origin")
         await refuse(interaction)
         return None
-    u = interaction.user
-    actor = Actor("discord", str(u.id), getattr(u, "display_name", ""))
-    try:
-        ok = await app.ctx.approver_policy.is_approver(actor)
-    except Exception:
-        ok = False
-    if not ok or getattr(app.ctx, "loopguard", None) is None:
+    if why or getattr(app.ctx, "loopguard", None) is None:
         app.log.write_log("loop", "loop.command_refused", "WARNING", cmd=cmd, by=actor.ref, reason="not_approver")
         await _say(interaction, NOT_APPROVER)
         return None
@@ -118,11 +144,15 @@ async def loop_resume(app, interaction) -> None:
 
 def register_budget(app) -> None:
     """Guild-scoped on the intake client only (12.2). Call once from setup_discord; attaches the loop notifier."""
-    g = discord.SlashCommandGroup("budget", "Agent spend today")
+    g = discord.SlashCommandGroup("budget", "Agent spend (approver role)")
 
     @g.command(name="view", description="Show spend today")
     async def view(ctx, agent: discord.Option(str, "agent id", required=False) = None):  # noqa: F821
         await budget_view(app, ctx.interaction, agent)
+
+    @g.command(name="month", description="Show spend this month")
+    async def month(ctx):
+        await budget_month(app, ctx.interaction)
 
     lp = discord.SlashCommandGroup("loop", "Loop breaker (approver role)")
 
@@ -138,6 +168,9 @@ def register_budget(app) -> None:
     app.intake.add_application_command(lp)
     if getattr(app.ctx, "loopguard", None) is not None:
         app.ctx.loopguard.notifier = make_notifier(app)
+    if getattr(app.ctx, "spend", None) is not None:  # TASK-082: daily summary + alert loop
+        app.ctx.spend.app = app
+        app.ctx.spend.start()
 
 
 # -- weekly scan alert (OQ-8) --------------------------------------------------------------------------------

@@ -62,7 +62,7 @@ def test_domains_toml(tmp_path):
         with pytest.raises(ValueError):
             ok(bad)
     d, sel = chat.load_domains()  # the shipped file
-    assert d == [] and "google" in sel
+    assert d == ["labworkspace.net"] and "google" in sel  # owner domain (2026-12-03)
 
 
 async def test_url_happy_path_and_signals(S, tmp_path, sbx):

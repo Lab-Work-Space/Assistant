@@ -14,7 +14,8 @@ _INTS = {"approval.hq_threshold_thb": (1, 100_000_000), "approval.ttl_h": (1, 16
          "artifact.build_timeout_s": (600, 3600), "artifact.worker_max_turns": (5, 200),
          "code.task_timeout_s": (900, 3600),
          "code.worker_max_turns": (5, 200), "code.workspace_max_mb": (50, 2000),
-         "loop.repeat_max": (0, 8), "loop.human_gap_turns": (0, 10000), "loop.spend_10min_cents": (0, 1000000)}  # TASK-067
+         "loop.repeat_max": (0, 8), "loop.human_gap_turns": (0, 10000), "loop.spend_10min_cents": (0, 1000000),  # TASK-067
+         "spend.alert_cents": (0, 10_000_000)}  # TASK-082: 0 = off
 _CODE_SEEDS = {"code.enabled": "off",
                "code.task_timeout_s": "2400", "code.worker_max_turns": "80", "code.workspace_max_mb": "500"}
 _TOOL_SEEDS = {k: "off" for k in ("tools.link.enabled", "tools.pdf.enabled", "tools.docs.enabled", "tools.image.enabled",
@@ -28,9 +29,10 @@ _ART_SEEDS = {"artifact.enabled": "on",
               "artifact.build_timeout_s": "1800", "artifact.worker_max_turns": "60"}
 _LOOP_SEEDS = {"loop.repeat_max": "3", "loop.human_gap_turns": "0", "loop.spend_10min_cents": "1000"}
 _REM_SEEDS = {"reminders.enabled": "off", "reminders.task_due": "on", "reminders.digest_channel": "none"}  # TASK-066
+_SPEND_SEEDS = {"spend.report_channel": "admin", "spend.alert_cents": "2000"}  # TASK-082
 _CODES = tuple(DEPT_CODES[s].lower() for s in DEPT_SLUGS)
 # a list: register_dept extends it in place, so every importer sees new departments (TASK-033 R21)
-KEYS = [*_INTS, "approval.ai_enabled", "mcp.enabled", "artifact.enabled", "code.enabled", *_TOOL_SEEDS, *_REM_SEEDS, *(f"approval.channel.{c}" for c in _CODES), *(f"approval.head.{c}" for c in _CODES),
+KEYS = [*_INTS, "approval.ai_enabled", "mcp.enabled", "artifact.enabled", "code.enabled", *_TOOL_SEEDS, *_REM_SEEDS, "spend.report_channel", *(f"approval.channel.{c}" for c in _CODES), *(f"approval.head.{c}" for c in _CODES),
         *(f"dept.channel.{c}" for c in _CODES)]  # dept.channel: TASK-068 huddle chat channel
 
 
@@ -86,6 +88,8 @@ class SettingsService:
             return _TOOL_SEEDS[key]
         if key in _REM_SEEDS:
             return _REM_SEEDS[key]
+        if key in _SPEND_SEEDS:
+            return _SPEND_SEEDS[key]
         if key == "growth.lessons_per_day":
             return "3"
         if key == "growth.overlay_max_chars":
@@ -167,6 +171,13 @@ class SettingsService:
             low = raw.lower()
             if low == "none":
                 return "none"
+            if low == "hq" or (raw.isdigit() and int(raw) == self.cfg.approval_channel_id):
+                raise bad
+            return self.validate_channel(raw)
+        if key == "spend.report_channel":  # TASK-082: 'admin' goes to the System line, never a persona
+            low = raw.lower()
+            if low in ("admin", "none"):
+                return low
             if low == "hq" or (raw.isdigit() and int(raw) == self.cfg.approval_channel_id):
                 raise bad
             return self.validate_channel(raw)

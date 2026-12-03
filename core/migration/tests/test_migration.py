@@ -203,3 +203,36 @@ def test_retention(conn):
     assert conn.execute("SELECT count(*) FROM jobs").fetchone()[0] == 1
     assert conn.execute("SELECT count(*) FROM conversation_state").fetchone()[0] == 1
     assert conn.execute("SELECT count(*) FROM brainstorm_threads").fetchone()[0] == 0
+
+
+def test_0013_spend_report(tmp_path):
+    """TASK-082 T-13 (G1T082-01): PK/STRICT/CHECKs kept, new levels, old rows survive, duplicate claim -> None."""
+    import shutil
+    v = tmp_path / "v"
+    v.mkdir()
+    for f in VERSIONS_DIR.glob("*.sql"):
+        if int(f.name[:4]) <= 12:
+            shutil.copy(f, v)
+    p = mkpath(tmp_path)
+    assert migrate(p, v) == 12
+    c = connect(p)
+    c.execute("INSERT INTO budget_notices (agent_id, day, level) VALUES ('praw','2026-12-01','warn80')")
+    c.commit()
+    c.close()
+    shutil.copy(VERSIONS_DIR / "0013_spend_report.sql", v)
+    assert migrate(p, v) == 13 == HEAD
+    c = connect(p)
+    assert c.execute("SELECT agent_id, level FROM budget_notices").fetchall() == [("praw", "warn80")]
+    ddl = c.execute("SELECT sql FROM sqlite_master WHERE name='budget_notices'").fetchone()[0]
+    assert "PRIMARY KEY (agent_id, day, level)" in ddl and "STRICT" in ddl and "day = date(day)" in ddl and "sent_at = strftime" in ddl
+    claim = ("INSERT INTO budget_notices (agent_id, day, level) VALUES ('_spend','2026-12-02','summary') ON CONFLICT DO NOTHING RETURNING level")
+    assert c.execute(claim).fetchone() == ("summary",)
+    assert c.execute(claim).fetchone() is None
+    c.execute("INSERT INTO budget_notices (agent_id, day, level) VALUES ('_spend:2000','2026-12-02','alert')")
+    for bad in ("INSERT INTO budget_notices (agent_id, day, level) VALUES ('a','2026-12-02','bogus')",
+                "INSERT INTO budget_notices (agent_id, day, level) VALUES ('a','2026-02-30','summary')"):
+        with pytest.raises(sqlite3.IntegrityError):
+            c.execute(bad)
+    assert c.execute("SELECT 1 FROM sqlite_master WHERE name='usage_day_idx'").fetchone()
+    assert {x[0] for x in c.execute("SELECT name FROM sqlite_master WHERE type='table'")} >= TABLES
+    c.close()
