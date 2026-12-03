@@ -11,7 +11,7 @@ tools: ["knowledge_*", "task_create", "task_update", "brainstorm_start", "brains
 traits: [analytical, precise, honest, curious]
 color: "#7E57C2"
 voice: Sadaltager
-fragments: [delegation, asking, approval-request, report-format]
+fragments: [delegation, asking, approval-request, report-format, library]
 ---
 # กวิน (kawin)
 

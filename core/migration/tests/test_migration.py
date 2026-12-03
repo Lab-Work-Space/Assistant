@@ -220,7 +220,7 @@ def test_0013_spend_report(tmp_path):
     c.commit()
     c.close()
     shutil.copy(VERSIONS_DIR / "0013_spend_report.sql", v)
-    assert migrate(p, v) == 13 == HEAD
+    assert migrate(p, v) == 13  # 0014 (TASK-083) now sits above this one
     c = connect(p)
     assert c.execute("SELECT agent_id, level FROM budget_notices").fetchall() == [("praw", "warn80")]
     ddl = c.execute("SELECT sql FROM sqlite_master WHERE name='budget_notices'").fetchone()[0]

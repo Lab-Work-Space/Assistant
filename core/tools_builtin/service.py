@@ -14,7 +14,7 @@ WAVE-4 TOOL CONTRACT (a tool is one file `tools/<cat>/tool.py`; the loader impor
               ToolResult(ok, content=wrap_untrusted(text, "<source>"), error=<token>); or `raise ToolErr("<token>")` anywhere.
               Never put exception text, URLs, file text or filenames in a token or log line (hash/len only, spec 5.8).
   Helpers (all raise ToolErr(token) on refusal):
-    svc.pick_source(args, path_required=True) -> ("url", u) | ("attachment", "a3") | ("workspace", (code, rel_path))   [invalid_source]
+    svc.pick_source(args, path_required=True) -> ("url", u) | ("attachment", "a3") | ("library", "F00042") | ("workspace", (code, rel_path))   [invalid_source]
     with svc.rundir(work=False) as rd:   # rd.root/.dl/.home/.tmp[/.work]; deleted evict-first in finally
     await svc.fetch(env.tctx, rd, source, max_bytes=, accept=) -> dict   # D8 provenance (url_not_in_chat), attachment lookup
         # (attachment_not_found, too_large), fetch child + public proxy; body in rd.dl/body; dict has final_url, content_type, bytes
@@ -210,8 +210,8 @@ class BuiltinTools:
                         slot.release()
             finally:
                 sem.release()
-            if not untainted(name):
-                tctx.tainted = True  # G061-06a: every result taints except the named set
+            if not untainted(name, args):
+                tctx.tainted = tctx.tool_tainted = True  # G061-06a: every result taints except the named set
             return r
 
         return handler
@@ -221,14 +221,16 @@ class BuiltinTools:
         return run.rundir(work)
 
     def pick_source(self, args: dict, path_required: bool = True):
-        url, att, ws, path = (args.get(k) for k in ("url", "attachment", "workspace", "path"))
-        if (url is not None) + (att is not None) + (ws is not None) != 1 or (ws is None and path is not None) \
+        url, att, ws, path, lib = (args.get(k) for k in ("url", "attachment", "workspace", "path", "library"))
+        if (url is not None) + (att is not None) + (ws is not None) + (lib is not None) != 1 or (ws is None and path is not None) \
                 or (ws is not None and path is None and path_required):
             raise ToolErr("invalid_source")
         if url is not None:
             return "url", url
         if att is not None:
             return "attachment", att
+        if lib is not None:
+            return "library", lib
         return "workspace", (ws, path)
 
     def url_ok(self, tctx, url: str) -> str:
@@ -252,6 +254,11 @@ class BuiltinTools:
             if ref.size > max_bytes:
                 raise ToolErr("too_large")
             r = await net.fetch(ref.url, rd.root, max_bytes=max_bytes, max_redirects=0, accept="*/*", allow_hosts=net.DISCORD_CDN)
+        elif kind == "library":  # TASK-083: stream-copies the stored file into rd.dl/body; the library root never reaches a child
+            lib = getattr(self.ctx, "library", None)
+            if lib is None:
+                raise ToolErr("not_allowed")
+            return await lib.stage(tctx, v, rd, max_bytes)
         else:
             raise ToolErr("invalid_source")
         if not r.get("ok"):

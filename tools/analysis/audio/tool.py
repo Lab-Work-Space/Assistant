@@ -15,6 +15,7 @@ SPEC = {
                     "Returns untrusted transcript text; is paid."),
     "parameters": {"type": "object", "additionalProperties": False, "required": [], "properties": {
         "attachment": {"type": "string", "pattern": "^a([1-9]|1[0-9]|20)$"},
+        "library": {"type": "string", "pattern": "^F[0-9]{5,9}$"},
         "hint": {"type": "string", "maxLength": 300}}},
     "class": "read",
     "timeout_s": 130,
@@ -24,10 +25,10 @@ SPEC = {
 
 async def _run(args, env, t0, f):
     svc, tctx, app = env.svc, env.tctx, env.app
-    if "attachment" not in args:
+    if "attachment" not in args and "library" not in args:
         raise ToolErr("invalid_source")
     src = svc.pick_source(args, path_required=False)
-    if src[0] != "attachment":
+    if src[0] not in ("attachment", "library"):
         raise ToolErr("invalid_source")
     audioconv.stt_precheck(app)
     with svc.rundir() as rd:

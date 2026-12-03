@@ -226,7 +226,7 @@ def test_t20_fragment_and_personas():
         m = re.search(r"^fragments: \[(.*)\]$", head, re.M).group(1).split(", ")
         assert "images-and-files" in m, rel
         if rel != "assistant/Praw":
-            assert m[-1] == "design-study" and m[-2] == "images-and-files"
+            assert m[-1] == "design-study" and m[-2] == "library" and m[-3] == "images-and-files"
     for p in ROOT.glob("prompts/*/Fon.md"):
         assert "images-and-files" not in p.read_text().split("---")[1]
     praw = (ROOT / "prompts/assistant/Praw.md").read_text()

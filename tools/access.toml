@@ -65,3 +65,8 @@ catalog = true
 # TASK-080 file_send (Gate 1 CONDITIONAL_APPROVE; seeded off)
 [tools.file_send]
 depts = ["*"]
+
+# TASK-083 file library (Gate 1 CONDITIONAL_APPROVE; seeded off)
+[tools.file_library]
+depts = ["*"]
+catalog = true

@@ -37,10 +37,15 @@ class _Bot:
 class DiscordReplySink:
     """open: async () -> (transport, bot_channel, prefix). Resolved lazily so for_* stay synchronous."""
 
-    def __init__(self, open_, cfg, log=None):
+    def __init__(self, open_, cfg, log=None, channel_id: int | None = None):
         self._log = log
+        self._cid = channel_id  # G1T083-04b: the channel this sink posts to (None for DMs)
         self._open, self.cfg, self._t, self._w = open_, cfg, None, None
         self._typing = None
+
+    @property
+    def channel_id(self) -> int | None:
+        return self._cid
 
     async def _ensure(self):
         if self._t is None:
@@ -169,7 +174,7 @@ class DiscordSinkFactory:
         obj = self.app.intake.get_channel(cid) if isinstance(channel, int) else channel
         if obj is None or not self.app.gate.channel_ok(obj):  # S12-01
             raise TargetError("target_not_allowed")
-        return DiscordReplySink(self._open_channel(cid, persona), self.app.cfg, self.app.log)
+        return DiscordReplySink(self._open_channel(cid, persona), self.app.cfg, self.app.log, channel_id=cid)
 
     def for_dm(self, user, persona: Persona) -> DiscordReplySink:
         uid = user if isinstance(user, int) else user.id

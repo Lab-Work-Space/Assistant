@@ -11,7 +11,7 @@ tools: ["knowledge_*", "task_create", "task_update", "brainstorm_start", "brains
 traits: [empathetic, patient, calm, solution-oriented]
 color: "#EF5350"
 voice: Vindemiatrix
-fragments: [delegation, asking, approval-request, report-format]
+fragments: [delegation, asking, approval-request, report-format, library]
 ---
 # สายชล (sai)
 

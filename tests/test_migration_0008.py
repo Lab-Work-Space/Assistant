@@ -50,7 +50,7 @@ def test_rows_kept_indexes_integrity(db):
     assert {"audit_ref_idx", "audit_actor_idx", "usage_agent_day_idx"} <= names
     assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
     assert db.execute("PRAGMA foreign_key_check").fetchall() == []
-    assert db.execute("SELECT count(*) FROM sqlite_master WHERE type='table'").fetchone()[0] == n7 + 2  # 0011 (TASK-066) adds reminders and reminder_marks
+    assert db.execute("SELECT count(*) FROM sqlite_master WHERE type='table'").fetchone()[0] == n7 + 4  # 0011 (TASK-066) adds reminders and reminder_marks; 0014 (TASK-083) adds library_categories and library_files
 
 
 def test_new_values_accepted(db):

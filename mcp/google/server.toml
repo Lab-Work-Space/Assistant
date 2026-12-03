@@ -20,7 +20,7 @@ GOOGLE_OAUTH_CLIENT_SECRET = { from = "MCP_GOOGLE_OAUTH_CLIENT_SECRET", secret =
 USER_GOOGLE_EMAIL = { from = "MCP_GOOGLE_USER_EMAIL", secret = true }
 WORKSPACE_MCP_CREDENTIALS_DIR = "{svc_data}/credentials"
 WORKSPACE_ATTACHMENT_DIR = "{svc_data}/attachments"
-WORKSPACE_MCP_DISABLE_LOCAL_FILES = "1"
+WORKSPACE_MCP_DISABLE_LOCAL_FILES = "true"  # G1T083-12: workspace-mcp 2.6.0 disables local files only on exactly "true"
 ALLOWED_FILE_DIRS = "{svc_data}/attachments"
 
 # TASK-050 B4: runs under core/sandbox. Owner-written egress allowlist (G050-17: replace the google wildcard after P-HOSTS).

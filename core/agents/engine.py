@@ -24,11 +24,15 @@ _CUT = {"run_timeout", "provider_timeout", "provider_unavailable", "rate_limited
 # `cmd` output taints too (G2T061-04); cmd itself refuses in a tainted run (`tainted_run`).
 UNTAINTED = frozenset({"respond", "task_update", "calc", "task_edit", "task_cancel", "tool_use", "file_send"})  # G1T080-04: file_send result is server text from validated args. G1T078 (G-Q1): tool_use returns fixed server text; a loaded tool taints by its own result. G2T061-04: memory reads and cmd output can carry steering text, so they taint
 UNTAINTED_PREFIX = ("approval_", "brainstorm_")
+# G1T083-02: results of these file_library actions hold only ids, numbers, fixed text, the fixed-list ext and this call's own args
+LIB_UNTAINTED = frozenset({"save", "send", "delete", "recent", "template_fill"})
 
 
 def untainted(name: str, args: dict | None = None) -> bool:
     if name == "reminder":  # G066-01a: create and cancel results are code-built; list returns stored user text, so it taints
         return isinstance(args, dict) and args.get("action") in ("create", "cancel", "edit")
+    if name == "file_library":  # TASK-083: search/list/info/categories/templates/template_fields show stored free text, so they taint
+        return isinstance(args, dict) and args.get("action") in LIB_UNTAINTED
     return name in UNTAINTED or name.startswith(UNTAINTED_PREFIX)
 
 
@@ -175,7 +179,7 @@ class Engine:
                         r = await self.ctx.tools.invoke(tctx, call, allowed)
                         res.tool_calls.append(call.name)
                         if not untainted(call.name, call.arguments):
-                            tctx.tainted = True
+                            tctx.tainted = tctx.tool_tainted = True
                         raw = r.content if r.ok else "\n".join(x for x in (r.error, r.content) if x)
                         name = call.name if _TOOL.fullmatch(call.name) else "invalid"
                         msgs.append(ChatMessage("tool", wrap_tool_result(name, r.ok, mask_secrets(raw or "")),

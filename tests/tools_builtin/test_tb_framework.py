@@ -116,7 +116,7 @@ def test_invalid_access_file_offers_nothing_even_to_praw(tmp_path):
 
 
 def test_all_seeds_off():
-    assert set(_TOOL_SEEDS.values()) == {"off"} and len(_TOOL_SEEDS) == 20
+    assert set(_TOOL_SEEDS.values()) == {"off"} and len(_TOOL_SEEDS) == 21
 
 
 # ---- access and offer

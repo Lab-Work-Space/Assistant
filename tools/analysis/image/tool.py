@@ -17,6 +17,7 @@ SPEC = {
     "parameters": {"type": "object", "additionalProperties": False, "properties": {
     "url": {"type": "string", "minLength": 8, "maxLength": 2048},
     "attachment": {"type": "string", "pattern": "^a([1-9]|1[0-9]|20)$"},
+    "library": {"type": "string", "pattern": "^F[0-9]{5,9}$"},
     "attachments": {"type": "array", "minItems": 1, "uniqueItems": True,
                     "items": {"type": "string", "pattern": "^a([1-9]|1[0-9]|20)$"}},
     "history": {"type": "integer", "minimum": 1, "maximum": 100},
@@ -43,7 +44,7 @@ async def run(args: dict, env) -> ToolResult:
         raise ToolErr("invalid_source")
     svc, tctx, t0 = env.svc, env.tctx, time.monotonic()
     pv, src = args.get("preview"), None
-    if pv is not None and ("url" in args or "attachment" in args):
+    if pv is not None and ("url" in args or "attachment" in args or "library" in args):
         raise ToolErr("invalid_source")
     if pv is None:
         src = svc.pick_source(args, path_required=False)
@@ -108,7 +109,7 @@ async def run_many(args: dict, env) -> ToolResult:
     """Many images in one tool round: listed attachments (message + replied-to) or images from recent chat history."""
     tctx, t0 = env.tctx, time.monotonic()
     ids, hist = args.get("attachments"), args.get("history")
-    if any(k in args for k in ("url", "attachment", "preview", "workspace")) or (ids is None) == (hist is None) \
+    if any(k in args for k in ("url", "attachment", "library", "preview", "workspace")) or (ids is None) == (hist is None) \
             or (ids is not None and (not isinstance(ids, list) or not ids or len(set(ids)) != len(ids))) \
             or ("skip" in args and hist is None):
         raise ToolErr("invalid_source")

@@ -171,6 +171,9 @@ def register_budget(app) -> None:
     if getattr(app.ctx, "spend", None) is not None:  # TASK-082: daily summary + alert loop
         app.ctx.spend.app = app
         app.ctx.spend.start()
+    if getattr(app.ctx, "library", None) is not None:  # TASK-083: Drive copy loop; scope lookups need the live client
+        app.ctx.library.app = app
+        app.ctx.library.start()
 
 
 # -- weekly scan alert (OQ-8) --------------------------------------------------------------------------------

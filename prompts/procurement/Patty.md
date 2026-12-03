@@ -11,7 +11,7 @@ tools: ["knowledge_*", "task_create", "task_update", "brainstorm_start", "brains
 traits: [thrifty, detail-oriented, negotiator, careful]
 color: "#8E24AA"
 voice: Autonoe
-fragments: [delegation, asking, approval-request, report-format]
+fragments: [delegation, asking, approval-request, report-format, library]
 ---
 # ปัตตี้ (pat)
 

@@ -27,7 +27,7 @@ from tests.test_agent_engine import C, Sink, T, U, make as make_engine, persona,
 from tests.tools_builtin.test_tb_framework import ALL_ON, DEV, OTHER_DEPT, mk
 
 CATALOG = {"data_analyze", "doc_create", "calc", "compression", "browser_chrome", "security_code", "screen_capture", "cmd",
-           "analysis_video", "analysis_security", "analysis_audio", "security_site"}
+           "analysis_video", "analysis_security", "analysis_audio", "security_site", "file_library"}
 EPH = {"type": "ephemeral"}
 
 
@@ -332,7 +332,7 @@ def _names(kw):
 async def test_catalog_only_allowed_and_enabled_per_dept(tmp_path):
     for p, want in ((_dev(), CATALOG - {"screen_capture", "analysis_video"}),
                     (_dev("oth", OTHER_DEPT), {"data_analyze", "doc_create", "calc", "compression", "browser_chrome", "analysis_security",
-                                               "analysis_audio"}),  # analysis_video is DSN/MKT/PRD only
+                                               "analysis_audio", "file_library"}),  # analysis_video is DSN/MKT/PRD only
                     (dataclasses.replace(persona(), id="praw"), CATALOG)):
         eng, ctx, ad, log, b, bctx = _engine(tmp_path, [[T("ok"), U()]], p)
         await eng.run(req(Sink(), agent_id=p.id))

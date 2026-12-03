@@ -11,7 +11,7 @@ tools: ["knowledge_*", "task_create", "task_update", "brainstorm_start", "brains
 traits: [curious, user-focused, structured, pragmatic]
 color: "#26A69A"
 voice: Pulcherrima
-fragments: [delegation, asking, approval-request, report-format, images-and-files, design-study]
+fragments: [delegation, asking, approval-request, report-format, images-and-files, library, design-study]
 ---
 # ปิ่น (pim)
 

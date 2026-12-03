@@ -80,7 +80,7 @@ async def _call(args, svc, t, app):
 
 def test_spec_shape():
     assert tool.SPEC["timeout_s"] == 130 and tool.SPEC["class"] == "read" and len(tool.SPEC["description"]) <= 300
-    assert set(tool.SPEC["parameters"]["properties"]) == {"attachment", "hint"}
+    assert set(tool.SPEC["parameters"]["properties"]) == {"attachment", "hint", "library"}
     assert tool.SPEC["parameters"]["properties"]["hint"]["maxLength"] == 300
 
 

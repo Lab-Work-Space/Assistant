@@ -124,6 +124,13 @@ Up: [docs index](../_index.md)
   - [Defects and residuals](2026-12-01-task072-voice-own-accounts.md#defects-and-residuals)
   - [Real command output](2026-12-01-task072-voice-own-accounts.md#real-command-output)
   - [Not verifiable offline](2026-12-01-task072-voice-own-accounts.md#not-verifiable-offline)
+- [TASK-083 file library, stage 6 test report](2026-12-03-task083-file-library.md) — CONDITIONAL_PASS, 3 defects, acceptance table; spec 2026-12-03-file-library-spec | test, library, task-083
+  - [Verdict](2026-12-03-task083-file-library.md#verdict)
+  - [Commands and results](2026-12-03-task083-file-library.md#commands-and-results)
+  - [Acceptance](2026-12-03-task083-file-library.md#acceptance)
+  - [Defects](2026-12-03-task083-file-library.md#defects)
+  - [Anthropic hotfix](2026-12-03-task083-file-library.md#anthropic-hotfix)
+  - [Not checked](2026-12-03-task083-file-library.md#not-checked)
 - [Phase 1 Slice A acceptance report (TASK-021A)](phase1-sliceA.md) — TASK-021A acceptance via CLI script; DEFECT-1..2 | test, phase1
   - [Results (all rc=0 unless noted)](phase1-sliceA.md#results-all-rc0-unless-noted)
   - [AC-10 secret grep](phase1-sliceA.md#ac-10-secret-grep)

@@ -11,7 +11,7 @@ tools: ["knowledge_*", "task_create", "task_update", "brainstorm_start", "brains
 traits: [precise, tidy, calm, careful]
 color: "#4DB6AC"
 voice: Kore
-fragments: [delegation, asking, approval-request, report-format]
+fragments: [delegation, asking, approval-request, report-format, library]
 ---
 # มะลิ (mali)
 

@@ -49,7 +49,7 @@ def test_sql_equals_spec():
 
 def test_two_tables_integrity(db):
     c, n10 = db
-    assert c.execute("SELECT count(*) FROM sqlite_master WHERE type='table'").fetchone()[0] == n10 + 2
+    assert c.execute("SELECT count(*) FROM sqlite_master WHERE type='table'").fetchone()[0] == n10 + 4  # 0014 (TASK-083) adds two more tables
     assert c.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
     ins(c)
 

@@ -275,7 +275,7 @@ class = "blocked"
 class = "write"
 tool_sha256 = "8fbcf112435cf98aae06201dadeb87c2f95b5d472e96711b85c6096a058a6e88"
 scope = { kind = "google_drive", arg = "folder_id" }
-strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
+strip = ["user_google_email", "file_path", "file_url", "fileUrl", "return_upload_url"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
 ids = { file_id = "google_file_id", folder_id = "google_file_id", parent_folder_id = "google_file_id", document_id = "google_file_id", spreadsheet_id = "google_file_id", calendar_id = "google_calendar_id", destination_calendar_id = "google_calendar_id" }
 allow_args = ["file_name"]
@@ -311,7 +311,7 @@ class = "blocked"
 class = "write"
 tool_sha256 = "890374937c6b7913283730448153b7483fd7487fb08794a4539956215aef3f46"
 scope = { kind = "google_drive", arg = "folder_id" }
-strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
+strip = ["user_google_email", "file_path", "file_url", "fileUrl", "return_upload_url"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
 ids = { file_id = "google_file_id", folder_id = "google_file_id", parent_folder_id = "google_file_id", document_id = "google_file_id", spreadsheet_id = "google_file_id", calendar_id = "google_calendar_id", destination_calendar_id = "google_calendar_id" }
 allow_args = ["file_name", "source_format"]
@@ -329,7 +329,7 @@ class = "blocked"
 class = "write"
 tool_sha256 = "43abd875aa52aaca0bc58f20baa2a7991f9b9a722ea99fcb02e81c1ea50410c7"
 scope = { kind = "google_drive", arg = "folder_id" }
-strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
+strip = ["user_google_email", "file_path", "file_url", "fileUrl", "return_upload_url"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
 ids = { file_id = "google_file_id", folder_id = "google_file_id", parent_folder_id = "google_file_id", document_id = "google_file_id", spreadsheet_id = "google_file_id", calendar_id = "google_calendar_id", destination_calendar_id = "google_calendar_id" }
 allow_args = ["file_name", "source_format"]
@@ -347,7 +347,7 @@ class = "blocked"
 class = "write"
 tool_sha256 = "3302a6452d8f292a79103a458245fe3e5c20dd370b1a58ecefef9575b2ac989b"
 scope = { kind = "google_drive", arg = "folder_id" }
-strip = ["user_google_email", "file_path", "file_url", "fileUrl"]
+strip = ["user_google_email", "file_path", "file_url", "fileUrl", "return_upload_url"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
 ids = { file_id = "google_file_id", folder_id = "google_file_id", parent_folder_id = "google_file_id", document_id = "google_file_id", spreadsheet_id = "google_file_id", calendar_id = "google_calendar_id", destination_calendar_id = "google_calendar_id" }
 allow_args = ["file_name", "source_format"]
@@ -383,7 +383,7 @@ class = "blocked"
 class = "write"
 tool_sha256 = "6a06b1409d3a766af983bd2d62abba8cffb12bd4371ec7df4ce8d1aa3a9cdac6"
 scope = { kind = "google_drive", arg = "file_id" }
-strip = ["user_google_email", "file_path", "file_url", "fileUrl", "writers_can_share", "copy_requires_writer_permission"]
+strip = ["user_google_email", "file_path", "file_url", "fileUrl", "writers_can_share", "copy_requires_writer_permission", "return_upload_url"]
 force = { user_google_email = "$env:MCP_GOOGLE_USER_EMAIL" }
 ids = { file_id = "google_file_id", folder_id = "google_file_id", parent_folder_id = "google_file_id", document_id = "google_file_id", spreadsheet_id = "google_file_id", calendar_id = "google_calendar_id", destination_calendar_id = "google_calendar_id" }
 allow_args = ["source_format"]

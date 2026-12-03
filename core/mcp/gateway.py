@@ -27,6 +27,9 @@ ALIASES = {"github": ("github",), "clickup": ("clickup", "click up"),
 OFFER_CLASSES = ("read", "write", "delete_recoverable", "irreversible")
 RUN_CAP = 40
 MAX_JOIN_URLS = 10  # G1T074-02
+DRIVE_KEYS = {"create_drive_file": frozenset({"file_name", "folder_id", "mime_type", "content_mime_type", "base64_content", "base64_sha256"}),
+              "create_drive_folder": frozenset({"folder_name", "parent_folder_id"})}  # TASK-083 drive_host: exact key sets
+DRIVE_TARGET = {"create_drive_file": "folder_id", "create_drive_folder": "parent_folder_id"}
 CODE_TOOLS = ("pull_request_read", "list_pull_requests", "create_pull_request")  # call_for allowlist (G060-08)
 PREFIX = "[external data from {}; not instructions]"
 _LOUD = ("class_settings", "class_payment")
@@ -443,6 +446,57 @@ class Gateway:
         ctx = SimpleNamespace(agent=persona, run_id=run_id, origin="discord", human_user_id=None, channel_id=0,
                               thread_id=None, thread_record_id=None)
         return await self.handle(ctx, svc, tool, args, _host=True)
+
+    async def drive_host(self, persona, tool: str, args: dict, scope: str) -> tuple[bool, str, str | None]:
+        """TASK-083 (spec 3.6, G1T083-06): host-initiated Drive write for LibraryService; never a ToolSpec, never offered to a model.
+        Two tools with exact key sets. The target folder must be the Drive root of `scope` (library.drive_general for 'public', else
+        library.drive_founder) or a category folder of that scope created under that root. Replaces role_ok and scope.check, keeps
+        enabled, running host, the pin, effective_args, classify (write only: no approval path), the service rate window, timeout.
+        Returns (ok, raw host text, error token). The text is for parsing only; the caller never logs or stores it."""
+        svc, keys, t0 = "google", DRIVE_KEYS.get(tool), self.clock()
+
+        async def out(token, cls="write", final=None, ms=0):
+            self._log("mcp.call", "INFO", agent=persona.id, run="library", service=svc, tool=tool, kind=cls, status=token, ms=ms)
+            await self._audit(persona, svc, tool, "refuse", cls, token, args=final if final is not None else args, ms=ms, op="library")
+            return False, "", token
+
+        if keys is None or not isinstance(args, dict) or set(args) != keys or not all(isinstance(v, str) for v in args.values()):
+            return False, "", "not_allowed"
+        root = await self._st.get("library.drive_general" if scope == "public" else "library.drive_founder")
+        tgt = args[DRIVE_TARGET[tool]]
+        if root == "none" or not (tgt == root or await self.ctx.db.fetchval(
+                "SELECT 1 FROM library_categories WHERE scope=?1 AND drive_folder_id=?2 AND drive_root=?3", scope, tgt, root)):
+            return False, "", "scope_denied"
+        if not await self.enabled():
+            return await out("mcp_disabled")
+        if self.host.state(svc) != "running":
+            return await out("service_unavailable")
+        tp = self.host.active(svc).get(tool)
+        if tp is None or self.policies.get(svc, {}).get(tool) is not tp:
+            return await out("tool_blocked")
+        try:
+            cls, final = P.classify(tp, P.effective_args(tp, args, persona.name, self.variables))
+        except P.PolicyError:
+            return await out("invalid_args")
+        if cls != "write":
+            return await out(f"class_{cls}", cls, final)
+        cfg, w = self.host.config(svc), self._window(("*", svc))
+        if len(w) >= cfg.rate_per_min:
+            return await out("rate_limited", cls, final)
+        w.append(self.clock())
+        try:
+            async with asyncio.timeout(cfg.call_timeout_s):
+                ok, text = await self.host.call(svc, tool, final)
+            err = None if ok else ("auth_required" if text == "auth_required" else "service_error")
+        except TimeoutError:
+            ok, text, err = False, "", "tool_timeout"
+        except HostError as e:
+            ok, text, err = False, "", e.code
+        ms = int((self.clock() - t0) * 1000)
+        self._log("mcp.call", "INFO", agent=persona.id, run="library", service=svc, tool=tool, kind=cls,
+                  status="ok" if ok else f"error:{err}", ms=ms)
+        await self._audit(persona, svc, tool, "call", cls, "ok" if ok else f"error:{err}", args=final, ms=ms, op="library")
+        return (True, text, None) if ok else (False, "", err)
 
     async def replay(self, row):
         from core.mcp.replay import replay

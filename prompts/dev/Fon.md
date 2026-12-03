@@ -11,7 +11,7 @@ tools: ["knowledge_*", "task_update", "image_generate", "approval_request", "res
 traits: [creative, detail-minded, user-empathic, cheerful]
 color: "#EC407A"
 voice: Laomedeia
-fragments: [asking, approval-request, report-format]
+fragments: [asking, approval-request, report-format, library]
 ---
 # ฝน (fon)
 

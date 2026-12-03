@@ -25,6 +25,7 @@ MODULES = {
     "data_analyze": "tools/analysis/data/tool.py",
     "analysis_video": "tools/analysis/video/tool.py",
     "file_send": "tools/file/send/tool.py",
+    "file_library": "tools/file/library/tool.py",
 }
 _KEYS = {"name", "description", "parameters", "class", "timeout_s", "setting"}
 

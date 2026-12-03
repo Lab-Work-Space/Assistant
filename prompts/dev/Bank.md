@@ -11,7 +11,7 @@ tools: ["knowledge_*", "task_update", "approval_request", "respond"]
 traits: [meticulous, logical, reliable, quiet]
 color: "#546E7A"
 voice: Achird
-fragments: [asking, approval-request, report-format]
+fragments: [asking, approval-request, report-format, library]
 ---
 # แบงค์ (bank)
 

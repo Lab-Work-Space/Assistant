@@ -11,7 +11,7 @@ tools: ["knowledge_*", "task_create", "task_update", "brainstorm_start", "brains
 traits: [organised, persistent, practical, friendly]
 color: "#FFA726"
 voice: Callirrhoe
-fragments: [delegation, asking, approval-request, report-format]
+fragments: [delegation, asking, approval-request, report-format, library]
 ---
 # พลอย (ploy)
 

@@ -92,7 +92,7 @@ class Usage:
 
 @dataclass
 class StreamEvent:
-    kind: Literal["text", "tool_call", "usage", "done"]
+    kind: Literal["text", "tool_call", "usage", "done", "alive"]  # alive: provider progress, no output
     text: str = ""
     tool_call: ToolCall | None = None
     usage: Usage | None = None
@@ -152,6 +152,7 @@ class ToolContext:
     previews: tuple = ()
     urls: set = field(default_factory=set)
     tainted: bool = False
+    tool_tainted: bool = False  # G1T083-01: a tool result in THIS run was read (start-taint from attachments/previews excluded)
     offered: list | None = None  # server-set: the run's live `allowed` list (R-CTX); None when tools_override is used
     mention_ids: frozenset = frozenset()  # TASK-066: <@id> tokens in the human's own text (engine-set, human_message only)
     human_text: str = ""  # G1T076-01b: the triggering human's own message (engine-set, human_message only)
@@ -363,6 +364,7 @@ class AppContext:
     loopguard: Any = None                    # LoopGuard, set by core.budget.ext (TASK-067)
     tools_builtin: Any | None = None  # BuiltinTools, set by core.tools_builtin.ext (TASK-061)
     spend: Any = None                 # SpendReport, set by core.budget.ext (TASK-082)
+    library: Any = None               # LibraryService, set by core.tools_builtin.ext (TASK-083)
     reminders: Any | None = None      # ReminderService, set by core.reminders.ext (TASK-066)
 
 

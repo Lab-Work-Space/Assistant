@@ -19,6 +19,7 @@ SPEC = {
     "parameters": {"type": "object", "additionalProperties": False, "properties": {
     "url": {"type": "string", "minLength": 8, "maxLength": 2048},
     "attachment": {"type": "string", "pattern": "^a([1-9]|1[0-9]|20)$"},
+    "library": {"type": "string", "pattern": "^F[0-9]{5,9}$"},
     "workspace": {"type": "string", "pattern": "^CT-[A-Z]{2,4}-[0-9]{4,}$"},
     "path": {"type": "string", "minLength": 1, "maxLength": 512},
     "offset": {"type": "integer", "minimum": 0, "maximum": 10000000},

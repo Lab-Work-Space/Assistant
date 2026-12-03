@@ -11,7 +11,7 @@ tools: ["knowledge_*", "task_create", "task_update", "brainstorm_start", "brains
 traits: [analytical, decisive, mentoring, pragmatic]
 color: "#1E88E5"
 voice: Charon
-fragments: [delegation, asking, approval-request, report-format]
+fragments: [delegation, asking, approval-request, report-format, library]
 ---
 # เทค (tek)
 

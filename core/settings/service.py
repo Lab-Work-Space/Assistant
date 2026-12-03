@@ -24,15 +24,17 @@ _TOOL_SEEDS = {k: "off" for k in ("tools.link.enabled", "tools.pdf.enabled", "to
                                         "tools.security_code.enabled", "tools.security_site.enabled",
                                         "tools.doc.enabled", "tools.search.enabled", "tools.calc.enabled",
                                         "tools.audio.enabled", "tools.screen.enabled", "tools.data.enabled",
-                                        "tools.video.enabled", "tools.file.enabled")}  # Gate 1: all off until Gate 2
+                                        "tools.video.enabled", "tools.file.enabled", "tools.library.enabled")}  # Gate 1: all off until Gate 2
 _ART_SEEDS = {"artifact.enabled": "on",
               "artifact.build_timeout_s": "1800", "artifact.worker_max_turns": "60"}
 _LOOP_SEEDS = {"loop.repeat_max": "3", "loop.human_gap_turns": "0", "loop.spend_10min_cents": "1000"}
 _REM_SEEDS = {"reminders.enabled": "off", "reminders.task_due": "on", "reminders.digest_channel": "none"}  # TASK-066
 _SPEND_SEEDS = {"spend.report_channel": "admin", "spend.alert_cents": "2000"}  # TASK-082
+_LIB_SEEDS = {"library.drive_general": "none", "library.drive_founder": "none"}  # TASK-083: Drive root folder ids
+_DRIVE_ID = re.compile(r"^[A-Za-z0-9_-]{10,128}$")
 _CODES = tuple(DEPT_CODES[s].lower() for s in DEPT_SLUGS)
 # a list: register_dept extends it in place, so every importer sees new departments (TASK-033 R21)
-KEYS = [*_INTS, "approval.ai_enabled", "mcp.enabled", "artifact.enabled", "code.enabled", *_TOOL_SEEDS, *_REM_SEEDS, "spend.report_channel", *(f"approval.channel.{c}" for c in _CODES), *(f"approval.head.{c}" for c in _CODES),
+KEYS = [*_INTS, "approval.ai_enabled", "mcp.enabled", "artifact.enabled", "code.enabled", *_TOOL_SEEDS, *_REM_SEEDS, "spend.report_channel", *_LIB_SEEDS, *(f"approval.channel.{c}" for c in _CODES), *(f"approval.head.{c}" for c in _CODES),
         *(f"dept.channel.{c}" for c in _CODES)]  # dept.channel: TASK-068 huddle chat channel
 
 
@@ -90,6 +92,8 @@ class SettingsService:
             return _REM_SEEDS[key]
         if key in _SPEND_SEEDS:
             return _SPEND_SEEDS[key]
+        if key in _LIB_SEEDS:
+            return _LIB_SEEDS[key]
         if key == "growth.lessons_per_day":
             return "3"
         if key == "growth.overlay_max_chars":
@@ -174,6 +178,12 @@ class SettingsService:
             if low == "hq" or (raw.isdigit() and int(raw) == self.cfg.approval_channel_id):
                 raise bad
             return self.validate_channel(raw)
+        if key in _LIB_SEEDS:  # TASK-083: a Drive folder id, never model-written
+            if raw.lower() == "none":
+                return "none"
+            if not _DRIVE_ID.fullmatch(raw):
+                raise bad
+            return raw
         if key == "spend.report_channel":  # TASK-082: 'admin' goes to the System line, never a persona
             low = raw.lower()
             if low in ("admin", "none"):
@@ -228,6 +238,8 @@ class SettingsService:
         val = self.validate(key, raw)
         if key.startswith(("dept.channel.", "approval.channel.")) and val not in ("none", "hq") and await self._clash(key, val):
             raise SettingsError("invalid_value")  # shortcut: check-then-write is not atomic, fine for an approver-only command
+        if key in _LIB_SEEDS and val != "none" and val == await self.get(next(k for k in _LIB_SEEDS if k != key)):
+            raise SettingsError("invalid_value")  # G1T083-06b: General and Founder roots must differ
         async with self.db.transaction() as tx:
             old = await tx.fetchval("SELECT value FROM settings WHERE key=?1", key)
             await tx.execute(

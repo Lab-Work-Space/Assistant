@@ -29,3 +29,9 @@ def _init(ctx) -> None:
             ctx.approvals.register_handler("screen_capture", lambda row: mod.on_decision(svc, row))
         except Exception as e:
             log.warning("tools.handler_register_failed %s", type(e).__name__)
+    try:  # TASK-083: its own try (G065-10 pattern), so a failing library never switches off the other built-ins
+        from core.library.service import LibraryService
+        ctx.library = LibraryService(ctx)
+    except Exception as e:
+        ctx.library = None
+        log.warning("library.init_failed %s", type(e).__name__)

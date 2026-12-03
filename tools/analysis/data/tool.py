@@ -40,6 +40,7 @@ SPEC = {
         "Buddhist-year dates. Table; export=xlsx."),
     "parameters": {"type": "object", "additionalProperties": False, "properties": {
         "attachment": {"type": "string", "pattern": "^a([1-9]|1[0-9]|20)$"},
+        "library": {"type": "string", "pattern": "^F[0-9]{5,9}$"},
         "workspace": {"type": "string", "pattern": "^CT-[A-Z]{2,4}-[0-9]{4,}$"},
         "path": {"type": "string", "minLength": 1, "maxLength": 512},
         "sheet": {"type": "string", "minLength": 1, "maxLength": 100},

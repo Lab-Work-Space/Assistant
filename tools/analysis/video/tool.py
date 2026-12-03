@@ -22,6 +22,7 @@ BUDGET_S = 125
 CAP_NOTE = "[stopped at the 10-minute cap; the attachment may be longer]"
 _TIME = re.compile(r"^frame:\d+\s+pts:-?\d+\s+pts_time:(\d+(?:\.\d+)?)", re.M)
 _ATT = re.compile(r"^a([1-9]|1[0-9]|20)$")
+_LIB = re.compile(r"^F[0-9]{5,9}$")
 
 VIDEO_PROMPT = ("These are frames {first}-{last} of one video, in reading order (left to right, top to bottom). Frame times in seconds: {times}. "
                 "For each frame write one line: number | time | what is on screen | shot and camera (static, pan, zoom, handheld; infer from "
@@ -34,6 +35,7 @@ SPEC = {"name": "analysis_video",
  "parameters": {"type": "object", "additionalProperties": False, "properties": {
    "url": {"type": "string", "minLength": 8, "maxLength": 2048},
    "attachment": {"type": "string", "pattern": "^a([1-9]|1[0-9]|20)$"},
+   "library": {"type": "string", "pattern": "^F[0-9]{5,9}$"},
    "question": {"type": "string", "maxLength": 500}}},
  "class": "read", "timeout_s": 130, "setting": "tools.video.enabled", "slots": 1}
 
@@ -116,7 +118,7 @@ async def _stt(app, tctx, pcm, t0):
 async def _run(args, env, t0, f):
     svc, tctx, app = env.svc, env.tctx, env.app
     fa = _ffargs()
-    if ("url" in args) + ("attachment" in args) != 1:
+    if ("url" in args) + ("attachment" in args) + ("library" in args) != 1:
         raise ToolErr("invalid_source")
     url = att = None
     if "url" in args:
@@ -125,10 +127,10 @@ async def _run(args, env, t0, f):
             raise ToolErr("https_only")
         f["source_kind"], f["host"] = "url", urlsplit(url).hostname or ""
     else:
-        att = args["attachment"]
-        if not isinstance(att, str) or not _ATT.fullmatch(att):
+        att = args["library"] if "library" in args else args["attachment"]
+        if not isinstance(att, str) or not (_LIB.fullmatch(att) if "library" in args else _ATT.fullmatch(att)):
             raise ToolErr("invalid_source")
-        f["source_kind"], f["host"] = "attachment", ""
+        f["source_kind"], f["host"] = ("library" if "library" in args else "attachment"), ""
     pre = await vision.precheck(app, tctx)  # before any download
     if isinstance(pre, ToolResult):
         raise ToolErr(pre.error)
@@ -151,7 +153,7 @@ async def _run(args, env, t0, f):
             _, d, src = await ytdl.download(be, rd, url, video=True, max_s=fa.MAX_S, max_bytes=MAX_IN, timeout=45)
             dur = d if 0 < d <= fa.MAX_S else None  # G2T077-02: the child's duration may be nan or negative
         else:
-            await svc.fetch(tctx, rd, ("attachment", att), max_bytes=MAX_IN)  # too_large before the fetch; its 25 s timeout is fetch_timeout
+            await svc.fetch(tctx, rd, ("library" if "library" in args else "attachment", att), max_bytes=MAX_IN)  # too_large before the fetch; its 25 s timeout is fetch_timeout
             src = os.path.join(rd.dl, "body")
         head = trun.read_dl(rd, os.path.basename(src), 12) or b""
         f["in_bytes"] = os.path.getsize(src) if os.path.isfile(src) else 0
