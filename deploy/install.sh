@@ -201,11 +201,11 @@ case "$SSHP" in ''|*[!0-9]*) echo "sshd_port_unknown" >&2; exit 1 ;; esac
 ufw default deny incoming && ufw allow "$SSHP/tcp" && ufw --force enable
 if grep -Eqs '(^|[[:space:]])(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp[0-9]+|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) ' /root/.ssh/authorized_keys /home/*/.ssh/authorized_keys; then
   # 00- sorts before any other drop-in (cloud-init's 50-cloud-init.conf, if the image has one); sshd keeps the first value it reads.
-  printf '%s\n' 'PasswordAuthentication no' 'KbdInteractiveAuthentication no' 'PermitRootLogin prohibit-password' > /etc/ssh/sshd_config.d/00-employee.conf
+  printf '%s\n' 'PasswordAuthentication no' 'KbdInteractiveAuthentication no' 'PermitRootLogin no' > /etc/ssh/sshd_config.d/00-employee.conf  # owner 2026-12-04: no root over SSH (admin user empops)
   chmod 0644 /etc/ssh/sshd_config.d/00-employee.conf
   sshd -t && systemctl try-reload-or-restart ssh
   E="$(sshd -T)"
-  for want in 'passwordauthentication no' 'kbdinteractiveauthentication no' 'permitrootlogin without-password'; do
+  for want in 'passwordauthentication no' 'kbdinteractiveauthentication no' 'permitrootlogin no'; do
     printf '%s\n' "$E" | grep -qx "$want" || { echo "sshd_setting_not_effective:$want" >&2; exit 1; }
   done
 else
