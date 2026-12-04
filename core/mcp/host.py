@@ -16,6 +16,7 @@ import platform
 import re
 import shutil
 import stat
+import subprocess
 import sys
 import time
 import tomllib
@@ -177,6 +178,25 @@ def _sha256_file(p: str) -> str:
     return h.hexdigest()
 
 
+_NODE_FLAG: dict[str, str | None] = {}
+
+
+def node_permission_flag(node: str) -> str | None:
+    """The Node permission-model switch for this binary: --permission on Node >= 22.13, --experimental-permission on
+    20.7..22.12 (Debian 13 ships 20.19), None when older (one --allow-fs-* flag per path needs >= 20.7: fail closed).
+    shortcut: cached per path for the process life; a Node upgrade needs a bot restart."""
+    if node not in _NODE_FLAG:
+        try:
+            out = subprocess.run([node, "--version"], capture_output=True, text=True, timeout=10,
+                                 env={"PATH": "/usr/bin:/bin"}).stdout
+        except (OSError, subprocess.SubprocessError):
+            out = ""
+        m = re.fullmatch(r"v(\d+)\.(\d+)\.\d+\s*", out)
+        v = (int(m[1]), int(m[2])) if m else (0, 0)
+        _NODE_FLAG[node] = "--permission" if v >= (22, 13) else "--experimental-permission" if v >= (20, 7) else None
+    return _NODE_FLAG[node]
+
+
 def svc_data_dir(data_dir: Path, name: str) -> Path:
     return data_dir / "mcp" / name
 
@@ -260,7 +280,10 @@ def prepare(cfg: ServerConfig, data_dir: Path, environ: Mapping[str, str], *, bo
     args = list(cfg.args)
     if os.path.basename(cmd) == "node" and not art:  # G040-09: only mcp/<svc> and <data_dir>/mcp/<svc>
         # G2T040-01: one flag per path; a comma list grants nothing on Node >= 20.7
-        args = ["--permission", f"--allow-fs-read={cfg.root}", f"--allow-fs-read={svc}", f"--allow-fs-write={svc}"] + args
+        flag = node_permission_flag(cmd)
+        if flag is None:
+            raise NotConfigured("node_unsupported")
+        args = [flag, f"--allow-fs-read={cfg.root}", f"--allow-fs-read={svc}", f"--allow-fs-write={svc}"] + args
     env = {"PATH": path, "HOME": str(svc), "SHELL": "/bin/sh", "LANG": "C.UTF-8",
            "USER": environ.get("USER", ""), "LOGNAME": environ.get("LOGNAME", environ.get("USER", ""))}
     if art:  # same minimal env as ToolHost; the command line was built by ArtifactService and is not rebuilt here

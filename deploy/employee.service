@@ -47,9 +47,8 @@ PrivateDevices=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
 ProtectClock=yes
-ProtectHostname=yes
+# TASK-084 P0 (Debian 13, bwrap 0.12): ProtectHostname=yes and RestrictSUIDSGID=yes each make bwrap fail ("Can't open source /usr: Function not implemented"); both removed. NoNewPrivileges and the empty bounding set still block setuid gain and sethostname.
 ProtectProc=invisible
-RestrictSUIDSGID=yes
 RestrictNamespaces=user mnt pid ipc uts net
 RestrictRealtime=yes
 LockPersonality=yes

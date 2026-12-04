@@ -305,11 +305,11 @@ def test_creds_dir_checks(tmp_path):
 
 
 # ---- G040-09 Node fs scope, G040-13 pin
-def _node_cfg(tmp_path, extra=""):
+def _node_cfg(tmp_path, extra="", version="v22.13.0"):
     root = tmp_path / "mcp" / "clickup"
     (root / "bin").mkdir(parents=True)
     node = root / "bin" / "node"
-    node.write_text("#!/bin/sh\n")
+    node.write_text(f"#!/bin/sh\necho {version}\n")
     node.chmod(0o755)
     (root / "server.toml").write_text(f'name = "clickup"\ncommand = "bin/node"\nargs = ["dist/index.js"]\n{extra}')
     return root
@@ -322,6 +322,18 @@ def test_node_permission_flags_one_per_path(tmp_path):
     svc = str(data / "mcp" / "clickup")
     assert args == ["--permission", f"--allow-fs-read={root.resolve()}", f"--allow-fs-read={svc}",
                     f"--allow-fs-write={svc}", "dist/index.js"] and env["HOME"] == svc
+
+
+@pytest.mark.parametrize("version,flag", [("v20.19.2", "--experimental-permission"), ("v22.12.0", "--experimental-permission"),
+                                          ("v24.1.0", "--permission"), ("v20.6.1", None), ("garbage", None)])
+def test_node_permission_flag_by_version(tmp_path, version, flag):
+    root = _node_cfg(tmp_path, version=version)
+    data = tmp_path / "data"
+    if flag is None:
+        with pytest.raises(H.NotConfigured, match="node_unsupported"):
+            H.prepare(H.load_server(root / "server.toml"), data, {})
+    else:
+        assert H.prepare(H.load_server(root / "server.toml"), data, {})[1][0] == flag
 
 
 def test_node_permission_false_refused(tmp_path):

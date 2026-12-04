@@ -26,7 +26,7 @@ from core.artifacts.tools import REQUEST_SCHEMA, specs
 from core.artifacts.toolhost import PYRUN, base_python
 from core.interfaces import ToolResult, Usage
 from core.mcp import policy as P
-from core.mcp.host import ServerConfig
+from core.mcp.host import ServerConfig, node_permission_flag
 from core.sandbox import get_backend
 
 GATE = ("read", "write", "delete_recoverable", "irreversible", "blocked")  # D6: settings/payment are never settable
@@ -637,9 +637,10 @@ class ArtifactService:
             cmd, args = base_python(), ("-I", "-S", "-B", PYRUN, a.root, m["entry"])
         else:
             cmd = shutil.which("node")
-            if cmd is None:
+            flag = cmd and await asyncio.to_thread(node_permission_flag, cmd)
+            if not flag:
                 return "sandbox_unavailable"
-            args = ("--permission", f"--allow-fs-read={a.root}", f"--allow-fs-read={run}", f"--allow-fs-write={run}",
+            args = (flag, f"--allow-fs-read={a.root}", f"--allow-fs-read={run}", f"--allow-fs-write={run}",
                     os.path.join(a.root, m["entry"]))
         fields = getattr(ServerConfig, "__dataclass_fields__", {})
         if "sandbox" not in fields or "content_sha256" not in fields:
