@@ -77,6 +77,7 @@ def test_size_counts_links_not_targets(root, tmp_path):
     assert 100 <= W.size(p.ws) < 1000
 
 
+@pytest.mark.skipif(not hasattr(os, "chflags"), reason="BSD file flags (os.chflags) exist on macOS only, not Linux")
 def test_rm_clears_uchg_and_mode_000(root):
     p = W.make("CT-DEV-0003")
     f = os.path.join(p.src, "locked")
