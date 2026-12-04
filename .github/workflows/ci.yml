@@ -41,4 +41,4 @@ jobs:
           python -m venv .venv
           .venv/bin/pip install --only-binary=:all: --require-hashes -r constraints/requirements.lock -r constraints/dev.lock
       - name: Tests
-        run: .venv/bin/python -m pytest -q -p no:cacheprovider
+        run: .venv/bin/python -m pytest -q -rs -p no:cacheprovider
