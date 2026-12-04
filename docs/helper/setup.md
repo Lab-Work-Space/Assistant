@@ -250,6 +250,7 @@ The backup timer is enabled only once `/var/lib/employee/employee.db` exists; th
   ```
   `NO_RUST=1` is needed (no cargo on the host). Then `sudo systemctl restart employee`; the log must not show `code.git_unsupported`.
 - To re-pin MCP tool hashes on the host, run as `employee` with `EMP_ENV_FILE=/etc/employee/employee.env DATABASE_PATH=/var/lib/employee/employee.db /opt/employee/venv/bin/python -m core.mcp dump <svc>`.
+- `/etc/fstab` bind-mounts `/var/lib/employee` onto itself with `bind,nosuid,nodev,nofail` (G2T084-01), so a setuid or setgid file written there has no effect. bwrap binds keep these flags. A new host needs the same line: `/var/lib/employee /var/lib/employee none bind,nosuid,nodev,nofail 0 0`.
 - No screen capture and no macOS artifact worker on Linux.
 
 ### 8.3 Editing the env file
