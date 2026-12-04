@@ -26,39 +26,39 @@ referenced_plan: "docs/plans/2026-11-23-phase1-plan.md"
   - 8.1 Accounts (owner checklist, spec §11.18.2) — L198
   - 8.2 Deploy or upgrade — L220
   - 8.2.2 Auto-deploy from GitHub (TASK-085) — L257
-  - 8.3 Editing the env file — L290
-  - 8.4 Weekly dependency scan (dev account) — L306
-  - 8.5 Restore a backup (spec §11.18.3) — L318
-  - 8.6 Restore the knowledge directory (spec §11.19.9) — L336
-  - 8.7 Restoring a Hostinger backup (spec §11.19.10) — L352
-- 9. Checks for a new environment — L362
-- 10. Company tools (Phase 2A, MCP) — L368
-  - 10.1 Install the pinned servers — L372
-  - 10.2 Env names (names only) — L386
-  - 10.3 Least privilege per service — L399
-  - 10.4 Google login (one time) — L406
-  - 10.5 Fill tool hashes into policy.toml — L417
-  - 10.6 Department scopes (`mcp/access.toml`, OWN-05) — L428
-  - 10.7 Status and kill switch — L437
-  - 10.8 Rate limits — L442
-  - 10.9 Web search (SearXNG, TASK-074) — L455
-- 11. Self-built artifacts (Phase 2B, v0.5.0) — L467
-  - 11.1 Install the worker — L471
-  - 11.2 Env names (names only) — L484
-  - 11.3 Settings — L495
-  - 11.4 Approve and manage artifacts — L506
-  - 11.5 Known limits — L516
-- 12. Code tasks (Phase 3) — L522
-  - 12.1 Pre-enable checklist — L526
-  - 12.2 Env names (names only) — L550
-  - 12.3 Settings and limits — L561
-  - 12.4 Usage: who starts a task, the pull request and merge — L574
-  - 12.5 Turn it off — L587
-  - 12.6 Accepted residuals — L593
-- 13. Round 2-3 tools (Phase 3B) — L606
-  - 13.y Reminders and appointments (TASK-066) — L630
-  - 13.z Loop breaker (TASK-067) — L646
-- 14. Related documents — L681
+  - 8.3 Editing the env file — L292
+  - 8.4 Weekly dependency scan (dev account) — L308
+  - 8.5 Restore a backup (spec §11.18.3) — L320
+  - 8.6 Restore the knowledge directory (spec §11.19.9) — L338
+  - 8.7 Restoring a Hostinger backup (spec §11.19.10) — L354
+- 9. Checks for a new environment — L364
+- 10. Company tools (Phase 2A, MCP) — L370
+  - 10.1 Install the pinned servers — L374
+  - 10.2 Env names (names only) — L388
+  - 10.3 Least privilege per service — L401
+  - 10.4 Google login (one time) — L408
+  - 10.5 Fill tool hashes into policy.toml — L419
+  - 10.6 Department scopes (`mcp/access.toml`, OWN-05) — L430
+  - 10.7 Status and kill switch — L439
+  - 10.8 Rate limits — L444
+  - 10.9 Web search (SearXNG, TASK-074) — L457
+- 11. Self-built artifacts (Phase 2B, v0.5.0) — L469
+  - 11.1 Install the worker — L473
+  - 11.2 Env names (names only) — L486
+  - 11.3 Settings — L497
+  - 11.4 Approve and manage artifacts — L508
+  - 11.5 Known limits — L518
+- 12. Code tasks (Phase 3) — L524
+  - 12.1 Pre-enable checklist — L528
+  - 12.2 Env names (names only) — L552
+  - 12.3 Settings and limits — L563
+  - 12.4 Usage: who starts a task, the pull request and merge — L576
+  - 12.5 Turn it off — L589
+  - 12.6 Accepted residuals — L595
+- 13. Round 2-3 tools (Phase 3B) — L608
+  - 13.y Reminders and appointments (TASK-066) — L632
+  - 13.z Loop breaker (TASK-067) — L648
+- 14. Related documents — L683
 
 > Status (v0.2.0 release candidate): the owner pivoted to SQLite and a native systemd service on the Hostinger VPS (spec §11, `docs/specs/2026-11-23-phase1-spec-s11-sqlite-vps.md`). There is no Docker, Compose or Postgres. Deploy files live in `deploy/`. The Discord layer (one client per persona, System log bot, approvals routing) is built in code. It is not live on the VPS; the service is enabled only at B1-ENABLE.
 
