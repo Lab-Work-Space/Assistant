@@ -54,7 +54,7 @@ async def test_founder_with_other_roles_is_a_founder_and_ping_pong_inside_the_ga
     w.mgr._follow_task = None
     w.clock.t += 31
     w.mgr._schedule_next()
-    await tick()
+    await tick(300)  # slower CI runners need more loop turns before the join is logged
     assert w.mgr.session.voice_channel is w.c2 and len(w.log.events("voice.follow_joined")) == 2
 
 

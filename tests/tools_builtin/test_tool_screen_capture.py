@@ -209,10 +209,11 @@ async def test_reason_unreviewable(env, reason):
 
 async def test_rate_limited_and_unavailable(env, monkeypatch):
     async def boom(**k): raise ValueError("rate_limited")
+    orig = env.ap.request
     monkeypatch.setattr(env.ap, "request", boom)
     await refused(env, "approval_rate_limited")
     env.ap._handlers.clear()  # unsupported_kind
-    monkeypatch.undo()
+    monkeypatch.setattr(env.ap, "request", orig)  # not undo(): that also drops the fixture's platform patch (Linux CI)
     env.app.approvals = env.ap
     await refused(env, "approval_unavailable")
 

@@ -230,7 +230,7 @@ def test_at9_lock_change_builds_before_stop_and_swaps(w):
     pip = w.idx("bin/pip install")
     assert w.calls[pip].startswith("runuser -u employee -- ")  # G1T085-01: pip as employee
     assert "--only-binary=:all:" in w.calls[pip] and "--require-hashes" in w.calls[pip]
-    seq = [w.idx(n) for n in ("python3.13 -m venv", "bin/pip install", "rm -rf", "chown -R -h root:root", "chmod -R go-w", "find ",
+    seq = [w.idx(n) for n in ("python3.13 -I -m venv", "bin/pip install", "rm -rf", "chown -R -h root:root", "chmod -R go-w", "find ",
                               "systemctl stop")]
     assert seq == sorted(seq)
     assert (w.venv.parent / "venv.prev/marker").read_text() == "old venv"  # kept until the next success
@@ -258,6 +258,42 @@ def test_at9_pip_failure_leaves_service_untouched(w):
     (w.venv / ".lock-sha256").write_text("old\n")
     w.fail = {"bin/pip install"}
     assert w.tick() == 1 and w.events() == ["venv_failed"] and not any("systemctl" in c and "stop" in c for c in w.calls)
+
+
+def test_g2t085_01_root_never_writes_through_a_link_planted_in_venv_new(w, tmp_path):
+    """Wheel code runs as employee in VENV.new (import checks) and can plant .lock-sha256 -> a root file before the chown."""
+    (w.venv / ".lock-sha256").write_text("old\n")
+    victim = tmp_path / "victim"
+    victim.write_text("keep")
+    real = w.d.run
+
+    def run(argv, **kw):
+        if "is_dave_connection" in " ".join(argv):
+            os.symlink(victim, w.venv.parent / "venv.new/.lock-sha256")
+        return real(argv, **kw)
+
+    w.d.run = run
+    assert w.tick() == 1 and w.events() == ["venv_failed"] and victim.read_text() == "keep"
+    assert not any("systemctl stop" in c for c in w.calls)
+    assert all(" -I " in c for c in w.calls if "bin/python " in c or "python3.13 " in c)
+
+
+def test_g2t085_marker_cannot_smuggle_a_short_option():
+    h = "    --hash=sha256:" + "0" * 64
+    assert not AD.lock_ok('x==1 ; python_version > "3" -r lib \\\n' + h + "\n")
+    assert AD.lock_ok('x==1 ; python_version >= "3.11" and platform_machine != "x86-64" \\\n' + h + "\n")
+
+
+def test_g2t085_ls_remote_matches_the_exact_ref_on_any_line(w):
+    real = w.git
+    w.git = lambda sub: (0, f"{C}\trefs/heads/a/refs/heads/master\n{B}\trefs/heads/master\n".encode()) if sub[0] == "ls-remote" else real(sub)
+    assert w.tick() == 0 and w.head == B
+
+
+def test_g2t085_recovery_checks_tree_owner_first(w):
+    _inflight(w, B)
+    os.chmod(w.app / ".git/config", 0o666)
+    assert w.tick() == 1 and w.events() == ["tree_owner"] and not any("checkout" in c for c in w.calls)
 
 
 def test_lock_ok_accepts_the_real_lock():

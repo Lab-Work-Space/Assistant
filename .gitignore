@@ -5,6 +5,7 @@
 /logs/
 /knowledge/meetings/*
 !/knowledge/meetings/.gitkeep
+!/knowledge/meetings/_index.md
 __pycache__/
 *.pyc
 .DS_Store
