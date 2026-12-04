@@ -131,6 +131,7 @@ Up: [docs index](../_index.md)
   - [Defects](2026-12-03-task083-file-library.md#defects)
   - [Anthropic hotfix](2026-12-03-task083-file-library.md#anthropic-hotfix)
   - [Not checked](2026-12-03-task083-file-library.md#not-checked)
+  - [Live probes on the VPS (2026-12-04, main thread)](2026-12-03-task083-file-library.md#live-probes-on-the-vps-2026-12-04-main-thread)
 - [Phase 1 Slice A acceptance report (TASK-021A)](phase1-sliceA.md) — TASK-021A acceptance via CLI script; DEFECT-1..2 | test, phase1
   - [Results (all rc=0 unless noted)](phase1-sliceA.md#results-all-rc0-unless-noted)
   - [AC-10 secret grep](phase1-sliceA.md#ac-10-secret-grep)
