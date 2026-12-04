@@ -34,7 +34,8 @@ jobs:
           "$RUNNER_TEMP/rt/bin/pip" install --only-binary=:all: --require-hashes -r constraints/requirements.lock
           "$RUNNER_TEMP/rt/bin/python" -c "import discord, discord.player, discord.voice, nacl.secret, davey; assert hasattr(discord.voice.VoiceClient, 'is_dave_connection')"
           "$RUNNER_TEMP/rt/bin/python" -c "import discord.opus as o; o.load_opus('libopus.so.0'); assert o.is_loaded()"
-      - name: Install dev lock
-        run: "pip install --only-binary=:all: --require-hashes -r constraints/dev.lock"
+      - name: Install runtime + dev locks
+        # dev.lock lacks the runtime pins added after it was generated (mcp, httpx, ...); install both, same hashes.
+        run: "pip install --only-binary=:all: --require-hashes -r constraints/requirements.lock -r constraints/dev.lock"
       - name: Tests
         run: python -m pytest -q -p no:cacheprovider
