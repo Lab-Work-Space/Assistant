@@ -19,11 +19,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.13"
-          cache: pip
-          cache-dependency-path: constraints/dev.lock
+      - name: Python 3.13 under /usr (the bwrap sandbox binds /usr only; setup-python's /opt/hostedtoolcache is invisible inside it)
+        run: |
+          sudo add-apt-repository -y ppa:deadsnakes/ppa
+          sudo apt-get install -y --no-install-recommends python3.13 python3.13-venv
       - name: System packages and bwrap userns sysctl (OQ-8)
         run: |
           sudo apt-get install -y --no-install-recommends libopus0 meson ninja-build pkg-config libcap-dev
@@ -36,7 +35,7 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || echo "sysctl unavailable; sandbox_linux tests may skip"
       - name: Runtime lock smoke (install.sh venv checks)
         run: |
-          python -m venv "$RUNNER_TEMP/rt"
+          python3.13 -m venv "$RUNNER_TEMP/rt"
           "$RUNNER_TEMP/rt/bin/pip" install --only-binary=:all: --require-hashes -r constraints/requirements.lock
           "$RUNNER_TEMP/rt/bin/python" -c "import discord, discord.player, discord.voice, nacl.secret, davey; assert hasattr(discord.voice.VoiceClient, 'is_dave_connection')"
           "$RUNNER_TEMP/rt/bin/python" -c "import discord.opus as o; o.load_opus('libopus.so.0'); assert o.is_loaded()"
@@ -44,7 +43,7 @@ jobs:
         # .venv at the repo root: some tests run scripts that use .venv/bin/python (same layout as a dev machine).
         # dev.lock lacks the runtime pins added after it was generated (mcp, httpx, ...); install both, same hashes.
         run: |
-          python -m venv .venv
+          python3.13 -m venv .venv
           .venv/bin/pip install --only-binary=:all: --require-hashes -r constraints/requirements.lock -r constraints/dev.lock
       - name: Tests
         run: .venv/bin/python -m pytest -q -rs -p no:cacheprovider
