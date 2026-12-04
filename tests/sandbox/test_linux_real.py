@@ -48,7 +48,7 @@ def rd(p):
 def wr(p):
     try: open(p, "w").write("x"); return True
     except OSError as e: return e.errno
-print(json.dumps({"db": rd(%(db)r), "env": rd(%(env)r), "own": wr(%(wd)r + "/f"), "root": wr("/f"), "tmp": os.path.exists("/tmp"),
+print(json.dumps({"db": rd(%(db)r), "env": rd(%(env)r), "own": wr(%(wd)r + "/f"), "root": wr("/f"), "tmp": sorted(os.listdir("/tmp")) if os.path.exists("/tmp") else None,
                   "ro": wr(%(ro)r + "/f"), "oom": open("/proc/self/oom_score_adj").read().strip(), "pid": os.getpid()}))
 """
 
@@ -60,7 +60,9 @@ async def test_files_and_process(lbackend, paths, wd, tmp_path):
                   FILES % dict(db=paths.db_path, env=os.path.join(paths.project_root, ".env.local"), wd=wd, ro=str(ro)), wd)
     assert r["db"] == 2 and r["env"] == 2          # F1/F2: not mounted -> ENOENT
     assert r["own"] is True and r["root"] == 30     # F6 allow; F8 / is read-only (EROFS)
-    assert r["ro"] == 30 and r["tmp"] is False      # F7, no /tmp
+    # F7: no host /tmp. When pytest's tmp_path is under /tmp (CI), bwrap creates /tmp only as the parent of the bound test dirs.
+    host_tmp = str(tmp_path).split("/")[2] if str(tmp_path).startswith("/tmp/") else None
+    assert r["ro"] == 30 and r["tmp"] in (None, [host_tmp])
     assert r["oom"] == "1000" and r["pid"] < 20     # R8, own pid namespace
 
 
