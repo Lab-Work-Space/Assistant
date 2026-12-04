@@ -32,7 +32,7 @@ async def test_seeds_and_accessors(db):
     s = svc(db)
     keys = ("code.enabled", *INTS)
     assert all(k in KEYS for k in keys)
-    assert [await s.get(k) for k in keys] == ["off", "2400", "80", "500"]
+    assert [await s.get(k) for k in keys] == ["off", "2400", "80", "1500"]
     assert not await s.code_enabled() and await s.code_int("code.task_timeout_s") == 2400  # G060-01: seeds off
     await s.set("code.enabled", "on", "cli:test")
     assert await s.code_enabled()

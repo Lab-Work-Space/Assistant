@@ -3,6 +3,7 @@ One intake client (Message Content + Members) reads messages behind the allowlis
 only posts (Intents.guilds). All clients share one asyncio loop, one Gate and one ButtonRouter."""
 import asyncio
 import os
+import platform
 import re
 import socket
 import subprocess
@@ -65,6 +66,24 @@ def version() -> str:
         return r.stdout.strip() or "unknown"
     except Exception:
         return "unknown"
+
+
+def host_info() -> str:
+    """OS, Python, CPUs, RAM for the online line. No IP or user names (it goes to the admin channel)."""
+    try:
+        if platform.system() == "Linux":
+            osn = platform.freedesktop_os_release().get("PRETTY_NAME", "Linux")
+        elif platform.system() == "Darwin":
+            osn = "macOS " + platform.mac_ver()[0]
+        else:
+            osn = platform.system()
+    except OSError:
+        osn = platform.system()
+    try:
+        ram = f"{os.sysconf('SC_PAGE_SIZE') * os.sysconf('SC_PHYS_PAGES') / 2**30:.1f} GB RAM"
+    except (ValueError, OSError):
+        ram = "RAM ?"
+    return f"{osn} ({platform.machine()}) · Python {platform.python_version()} · {os.cpu_count() or '?'} CPU · {ram}"
 
 
 class DiscordApp:
@@ -190,7 +209,7 @@ class DiscordApp:
         except asyncio.TimeoutError:
             pass
         up = [p for p in self.bots if p not in self.disabled]
-        await self._admin_line(f"online: {socket.gethostname()} {await asyncio.to_thread(version)} clients={len(up)}/{len(self.bots)}")
+        await self._admin_line(f"online: {socket.gethostname()} {await asyncio.to_thread(version)} clients={len(up)}/{len(self.bots)} | {host_info()}")
         for pid in sorted(self.disabled):
             await self._admin_line(f"persona_disabled:{pid}")
 

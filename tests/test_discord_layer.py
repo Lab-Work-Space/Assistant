@@ -241,7 +241,7 @@ async def test_ready_online_line_leave_guilds_and_allowlist(tmp_path, monkeypatc
     assert w.app.exit_code == 0 and other.left and w.log.events("guild.left")
     assert not w.ch["admin"].sent                                            # Praw never posts in #bot-log (12.14)
     line = w.log.events("admin.line")                                        # no System: file only (D4)
-    assert len(line) == 1 and line[0]["text"].startswith("online: ") and "v0.1.0-test" in line[0]["text"]
+    assert len(line) == 1 and line[0]["text"].startswith("online: ") and "v0.1.0-test" in line[0]["text"] and " · Python " in line[0]["text"] and "CPU" in line[0]["text"]
     assert w.log.events("intake.sees_admin_channel")                         # Praw can still View in this fake: WARNING (D3)
     assert w.app.persona_by_user_id == {900: "praw"} and w.app.ready.is_set()
     assert w.app.gate.approver_role_id == APPROVER_ROLE
