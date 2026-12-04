@@ -17,6 +17,7 @@ spec.loader.exec_module(AD)
 
 A, B, C = "a" * 40, "b" * 40, "c" * 40  # HEAD, target, newer target
 LOCK = "x==1 \\\n    --hash=sha256:" + "0" * 64 + "\n"
+EMP = "systemd-run --uid=employee --gid=employee --pipe --wait --collect --quiet -- "
 T0 = dt.datetime(2026, 12, 4, 10, 0, tzinfo=dt.timezone.utc)
 
 
@@ -41,7 +42,7 @@ class World:
         self.ahead = self.diverged = False
         self.api = body(run_json(B))
         self.svc = {"ActiveState": "active", "NRestarts": "0", "MainPID": "100"}
-        self.find_out = b""
+        self.find_out, self.need_reset, self.reset = b"", False, False
         self.app, self.venv, self.state = tmp / "app", tmp / "venv", tmp / "state"
         (self.app / ".git").mkdir(parents=True)
         (self.app / ".git/config").write_text("")
@@ -75,13 +76,18 @@ class World:
         if argv[0] == "git":
             sub = argv[argv.index("-C") + 2:]
             return self.git(sub)
-        if argv[0] == "runuser" and "sqlite3" in cmd:
+        if argv[0] == "systemd-run" and "sqlite3" in cmd:
             return (0, b"%d %d\n" % self.counts) if self.counts else (1, b"")
         if argv[:2] == ["systemctl", "show"]:
             return 0, "".join(f"{k}={v}\n" for k, v in self.svc.items()).encode()
         if argv[:2] == ["systemctl", "stop"]:
             self.t += dt.timedelta(seconds=1)
+        if argv[:2] == ["systemctl", "reset-failed"]:
+            self.reset = True
         if argv[:2] == ["systemctl", "start"]:
+            if self.need_reset and not self.reset:
+                return 1, b""
+            self.reset = False
             if self.refuse_n:
                 self.refuse_n -= 1
                 self.logline("startup.refused", code="bad.code")
@@ -112,6 +118,8 @@ class World:
             return 0, self.status.encode()
         if k == "checkout":
             self.head = sub[-1]
+        if k == "cat-file":
+            return 0, str(len(self.lock.encode())).encode()
         if k == "show":
             return 0, self.lock.encode()
         return 0, b""
@@ -182,6 +190,11 @@ def test_at6_allowed_paths(path):
     assert not AD.held(path)
 
 
+def test_at6_tick_holds_non_ascii_paths(w):
+    w.diff = ["deploy/\u00e9.py"]
+    assert w.tick() == 1 and w.events() == ["manual_required"]
+
+
 def test_at6_tick_holds_and_diff_flags(w):
     w.diff = ["core/x.py", "core/migration/versions/0016_new.py"]  # a rename shows as delete + add under --no-renames
     assert w.tick() == 1 and w.events() == ["manual_required"]
@@ -208,7 +221,7 @@ def test_at7_unreadable_db_fails_closed(w):
 
 def test_at7_busy_query_runs_as_employee(w):
     w.tick()
-    assert any(c.startswith("runuser -u employee -- sqlite3 -init /dev/null -readonly") for c in w.calls)
+    assert any(c.startswith("systemd-run --uid=employee --gid=employee --pipe --wait --collect --quiet -- sqlite3 -init /dev/null -readonly") for c in w.calls)
 
 
 def test_at8_happy_path_order_and_venv_untouched(w):
@@ -217,7 +230,7 @@ def test_at8_happy_path_order_and_venv_untouched(w):
              "MIN_SQLITE", "knowledge", "systemctl start"]
     pos = [w.idx(n) for n in order]
     assert pos == sorted(pos)
-    assert not any("pip" in c or "install -d" in c for c in w.calls) and not (w.venv.parent / "venv.prev").exists()
+    assert not any("bin/pip" in c or "install -d" in c for c in w.calls) and not (w.venv.parent / "venv.prev").exists()
     assert w.events() == ["started", "succeeded"] and w.state_json()["last_ok"] == B
     assert not (w.state / "inflight.json").exists()
     assert [json.loads(x)["event"] for x in (w.state / "history.jsonl").read_text().splitlines()] == ["started", "succeeded"]
@@ -228,11 +241,12 @@ def test_at9_lock_change_builds_before_stop_and_swaps(w):
     (w.venv / "marker").write_text("old venv")
     assert w.tick() == 0
     pip = w.idx("bin/pip install")
-    assert w.calls[pip].startswith("runuser -u employee -- ")  # G1T085-01: pip as employee
+    assert w.calls[pip].startswith(EMP)  # G1T085-01: pip as employee
     assert "--only-binary=:all:" in w.calls[pip] and "--require-hashes" in w.calls[pip]
-    seq = [w.idx(n) for n in ("python3.13 -I -m venv", "bin/pip install", "rm -rf", "chown -R -h root:root", "chmod -R go-w", "find ",
+    seq = [w.idx(n) for n in ("python3.13 -I -m venv", "bin/pip install", "rm -rf", "-links +1", "chown -R -h root:root", "chmod -R go-w", "-perm /6000",
                               "systemctl stop")]
     assert seq == sorted(seq)
+    assert any("-links +1" in c for c in w.calls)  # G2T085-05
     assert (w.venv.parent / "venv.prev/marker").read_text() == "old venv"  # kept until the next success
     assert (w.venv / ".lock-sha256").read_text().strip() == hashlib.sha256(LOCK.encode()).hexdigest()
     assert not (w.venv.parent / "venv.new").exists()
@@ -245,7 +259,7 @@ def test_at9_hostile_lock_is_refused_before_pip(w, lock):
     (w.venv / ".lock-sha256").write_text("old\n")
     assert w.tick() == 1
     assert w.events() == ["venv_failed"] and B in w.state_json()["bad_shas"]
-    assert not any("pip" in c or "systemctl stop" in c for c in w.calls)
+    assert not any("bin/pip" in c or "systemctl stop" in c for c in w.calls)
 
 
 def test_at9_setuid_in_venv_is_refused_before_swap(w):
@@ -329,6 +343,40 @@ def test_at12_rollback_unhealthy_is_critical_and_pauses(w):
     assert w.tick() == 1 and w.events()[-1] == "rollback_failed" and (w.state / "PAUSE").exists()
     assert w.state_json()["bad_shas"] == []
     assert json.loads((w.logdir / "deploy.jsonl").read_text().splitlines()[-1])["level"] == "CRITICAL"
+
+
+def test_g2t085_03_reset_failed_before_every_start_including_rollback(w):
+    w.need_reset, w.refuse_n = True, 1  # start-limit-hit: start fails until reset-failed ran
+    assert w.tick() == 1 and w.events() == ["started", "rolled_back"] and w.head == A
+    starts = [i for i, c in enumerate(w.calls) if c.startswith("systemctl start")]
+    assert len(starts) == 2 and all(w.calls[i - 1].startswith("systemctl reset-failed") or "reset-failed" in w.calls[i - 2] for i in starts)
+
+
+def test_g2t085_04_rollback_checkout_failure_does_not_start(w):
+    w.refuse_n, w.fail = 1, {"checkout --detach " + A}
+    assert w.tick() == 1 and w.events()[-1] == "rollback_failed" and (w.state / "PAUSE").exists()
+    assert w.head == B and sum(c.startswith("systemctl start") for c in w.calls) == 1  # only the deploy start
+    assert (w.state / "PAUSE").read_text().strip() == "rollback_failed"
+
+
+def test_g2t085_04_rollback_dirty_tree_does_not_start(w):
+    w.refuse_n = 1
+    orig = w.git
+
+    def git(sub):
+        if sub[0] == "checkout" and sub[-1] == A:
+            w.head, w.status = A, "?? x"
+            return 0, b""
+        return orig(sub)
+    w.git = git
+    assert w.tick() == 1 and w.events()[-1] == "rollback_failed" and sum(c.startswith("systemctl start") for c in w.calls) == 1
+
+
+def test_g2t085_12_oversize_lock_is_not_read_in_full(w):
+    (w.venv / ".lock-sha256").write_text("old\n")
+    w.lock = "x" * (300 * 1024)
+    assert w.tick() == 1 and w.events() == ["venv_failed"]
+    assert any(c.startswith("git") and "cat-file -s" in c for c in w.calls) and not any(" show " in c for c in w.calls)
 
 
 def test_at13_pause_present(w):
@@ -457,6 +505,8 @@ def test_at20_github_policy_blocks_writes_to_assistant_repo():
     assert len(writes) > 40
     for t in writes:
         assert classify(t, {"owner": "Lab-Work-Space", "repo": "ASSISTANT"})[0] == "blocked", t.name
+    for repo in ("assistant", "Assistant.git", "assistant.git"):
+        assert all(classify(t, {"owner": "Lab-Work-Space", "repo": repo})[0] == "blocked" for t in writes), repo
     for name, args in (("push_files", {"branch": "b", "message": "m", "files": [{"path": "a.md", "content": "x"}]}),
                        ("merge_pull_request", {"pullNumber": 1})):
         assert classify(tools[name], {"owner": "Lab-Work-Space", "repo": "other", **args})[0] == "irreversible"

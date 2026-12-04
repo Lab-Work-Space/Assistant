@@ -149,7 +149,9 @@ class Deployer:
         return rc, out.decode("ascii", "replace").strip()
 
     def emp(self, argv, **kw):
-        return self.run(["runuser", "-u", "employee", "--", *argv], **kw)
+        # G2T085-05: a transient unit, so --wait/--collect kill every stray process of the step when it ends.
+        # shortcut: a subprocess timeout kills only the systemd-run client; the unit keeps running until the step ends.
+        return self.run(["systemd-run", "--uid=employee", "--gid=employee", "--pipe", "--wait", "--collect", "--quiet", "--", *argv], **kw)
 
     def load(self):
         try:
@@ -332,6 +334,8 @@ class Deployer:
     # ---- venv (G1T085-01: pip and venv build as employee; root verifies, chowns, then swaps) ----------------------------
     def build_venv(self, t) -> bool:
         new, py = self.venv + ".new", self.venv + ".new/bin/python"
+        if not self.lock_small(t):
+            return self.venv_fail(t, "lock_read")
         rc, out = self.g("show", f"{t}:constraints/requirements.lock", timeout=60)
         if rc != 0 or len(out) > 256 * 1024:
             return self.venv_fail(t, "lock_read")
@@ -358,6 +362,9 @@ class Deployer:
                            ("import1", [*env, py, "-I", "-c", DISCORD_CHECK]), ("import2", [*env, py, "-I", "-c", OPUS_CHECK])):
             if self.emp(argv, err=True)[0] != 0:
                 return self.venv_fail(t, name)
+        rc, out = self.run(["find", new, "!", "-type", "d", "-links", "+1"])  # G2T085-05: no hard link planted by wheel code
+        if rc != 0 or out.strip():
+            return self.venv_fail(t, "perms")
         if self.run(["chown", "-R", "-h", "root:root", new])[0] or self.run(["chmod", "-R", "go-w", new])[0]:
             return self.venv_fail(t, "perms")
         rc, out = self.run(["find", new, "-perm", "/6000"])
@@ -383,7 +390,13 @@ class Deployer:
         self.st["bad_shas"] = [*self.st["bad_shas"], t][-50:]
         return False
 
+    def lock_small(self, t) -> bool:
+        rc, size = self.txt(["cat-file", "-s", f"{t}:constraints/requirements.lock"], timeout=60)  # G2T085-12: cap before reading
+        return rc == 0 and size.isdigit() and int(size) <= 256 * 1024
+
     def lock_changed(self, t) -> bool:
+        if not self.lock_small(t):
+            return True  # build_venv refuses it as lock_read
         rc, out = self.g("show", f"{t}:constraints/requirements.lock", timeout=60)
         try:
             with open(self.venv + "/.lock-sha256") as f:
@@ -418,7 +431,7 @@ class Deployer:
         if ok:
             base = self.show().get("NRestarts")
             t_start = self.now()
-            ok = self.run(["systemctl", "start", SERVICE])[0] == 0
+            ok = self.start()
             reason = "start_failed"
         if ok:
             self.emit("started", t, prev=prev, venv_rebuilt=built)
@@ -433,6 +446,10 @@ class Deployer:
         os.unlink(self.p("inflight.json"))
         return 0
 
+    def start(self):
+        self.run(["systemctl", "reset-failed", SERVICE])  # G2T085-03: a crash-loop leaves start-limit-hit, which refuses the start
+        return self.run(["systemctl", "start", SERVICE])[0] == 0
+
     def seed(self):
         return self.emp(["sh", "-c", "umask 077; mkdir -p /var/lib/employee/knowledge && "
                          "cp -r --update=none /opt/employee/app/knowledge/. /var/lib/employee/knowledge/"])[0] == 0
@@ -446,14 +463,17 @@ class Deployer:
     def rollback(self, inflight, reason, recovered=False) -> int:
         t, prev = inflight["target"], inflight["prev_sha"]
         self.run(["systemctl", "stop", SERVICE])
-        self.g("checkout", "--detach", prev)
+        co_ok = self.g("checkout", "--detach", prev)[0] == 0 and self.head() == prev and self.clean()  # G2T085-04
         if inflight["venv_swapped"] and os.path.isdir(self.venv + ".prev"):
             self.rmtree(self.venv)
             os.rename(self.venv + ".prev", self.venv)
-        base = self.show().get("NRestarts")
-        t0 = self.now()
-        started = self.run(["systemctl", "start", SERVICE])[0] == 0
-        healthy = started and self.health(t0, base) == "healthy"
+        healthy = False
+        if co_ok:
+            base = self.show().get("NRestarts")
+            t0 = self.now()
+            healthy = self.start() and self.health(t0, base) == "healthy"
+        else:
+            reason = "checkout"
         if os.path.exists(self.p("inflight.json")):
             os.unlink(self.p("inflight.json"))
         if not healthy:
