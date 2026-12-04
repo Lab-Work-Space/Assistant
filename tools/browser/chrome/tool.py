@@ -7,6 +7,7 @@ import json
 import os
 import re
 import secrets
+import sys
 import time
 
 from core.agents.untrusted import wrap_untrusted
@@ -61,6 +62,9 @@ def _norm(u) -> str:
         raise ToolErr(str(e)) from None
 
 
+_FONTS = ("/Library/Fonts",) if sys.platform == "darwin" else ()  # Linux fonts live under /usr/share and /etc/fonts, already bound; bwrap refuses a missing path
+
+
 def _child_env(rd) -> dict:
     return {"PATH": "/usr/bin:/bin", "HOME": rd.home, "TMPDIR": rd.tmp, "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1",
             "PLAYWRIGHT_BROWSERS_PATH": os.path.join(str(PROJECT_ROOT), ".tools", "ms-playwright"), "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD": "1"}
@@ -76,7 +80,7 @@ async def _browse(rd, exe: str, cfg: dict) -> dict:
     cfg = {**cfg, "token": token, "port": 0, "out_dir": rd.work}
     rev = os.path.dirname(os.path.dirname(exe))
     st = await trun.child(be, rd, "tool.browser", py, ["-I", "-B", CHILD], _child_env(rd),
-                          read=runtime_reads(py) + (CHILD, rev, "/Library/Fonts"), timeout=85, cpu_s=60, rss_mb=1536, cwd=rd.tmp, cap=1 << 20,
+                          read=runtime_reads(py) + (CHILD, rev) + _FONTS, timeout=85, cpu_s=60, rss_mb=1536, cwd=rd.tmp, cap=1 << 20,
                           stdin=(json.dumps(cfg) + "\n").encode(), public_web=True, proxy_token=token, tunnels=32, rules="chromium",
                           fsize_mb=64, nofile=2048)
     if st.memory:
