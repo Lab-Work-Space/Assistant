@@ -1,3 +1,4 @@
+import sys
 """TASK-078 G1T078-01 (spec T11): tool_use never taints and never lifts a call-time taint gate. Real Engine, Registry, BuiltinTools and
 cmd; only the provider is fake (global rule 29). Needs the macOS sandbox (fixture `sbx`)."""
 import dataclasses
@@ -42,5 +43,5 @@ async def test_tainted_run_tool_use_accepted_calls_still_refused(tmp_path, sbx):
                                  [C("cmd", {"command": "true"}, "2"), C("screen_capture", {}, "3"), U()], [T("x"), U()]], p)
     res = await eng.run(req(Sink(), agent_id="praw", start_tainted=True))
     out = _results(ad, 2)
-    assert "loaded: cmd, screen_capture" in out[0] and "tainted_run" in out[1] and "screen_tainted" in out[2]
+    assert "loaded: cmd, screen_capture" in out[0] and "tainted_run" in out[1] and ("screen_tainted" if sys.platform == "darwin" else "screen_unsupported_os") in out[2]  # Linux refuses on OS first
     assert res.tainted is True

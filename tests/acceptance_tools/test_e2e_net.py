@@ -276,6 +276,7 @@ async def test_attachment_allow_hosts_and_no_redirects(tmp_path, site):
     assert (r["ok"], r["error"]) == (False, "too_many_redirects")
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="Linux: the pid namespace dies with the call, no leftover process can exist")
 async def test_p5_leftover_process_cannot_reuse_a_later_proxy(tmp_path, sbx, caplog):
     """Rerun of the P5 scenario: a setsid survivor keeps its localhost:P rule; a later public proxy on the same port needs its own token."""
     caplog.set_level(logging.INFO)
