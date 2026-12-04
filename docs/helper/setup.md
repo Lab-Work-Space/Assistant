@@ -565,7 +565,7 @@ After every line is signed, run `/setting set code.enabled on` in the settings c
 | `code.enabled` | `off` | `on` or `off` | Master switch. Checked when the tool is called; `off` refuses with `code_disabled` |
 | `code.task_timeout_s` | 2400 | 900 to 3600 | Wall-clock limit for one run |
 | `code.worker_max_turns` | 80 | 5 to 200 | Agent turns for one run |
-| `code.workspace_max_mb` | 500 | 50 to 2000 | Workspace size limit |
+| `code.workspace_max_mb` | 1500 | 50 to 2000 | Workspace size limit (500 was too small for the Assistant repo plus the worker venv, VPS 2026-12-04) |
 
 - Set them in the settings channel, for example `/setting set code.task_timeout_s 2400`.
 - There are no per-run or per-day cost caps. Spend is metered under the purpose `code_task`, charged to the requester and watched by the loop breaker (section 13.z).

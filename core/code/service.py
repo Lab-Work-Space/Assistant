@@ -209,9 +209,10 @@ class CodeService:
             "UPDATE code_tasks SET status='failed', error=?2, updated_at=" + _NOW + " WHERE code=?1 AND status IN ('cloning','running','shipping')"
             " RETURNING *", code, token)
         if row is not None:
-            self._log("code.failed", "WARNING", code=code, status=token)
+            quiet = token == "no_changes"  # the worker found nothing to change: an outcome, not an error
+            self._log("code.no_changes" if quiet else "code.failed", "INFO" if quiet else "WARNING", code=code, status=token)
             if note:
-                await self._post(row, f"{code}: failed: {token}")
+                await self._post(row, f"{code}: finished, no changes needed (no pull request)" if quiet else f"{code}: failed: {token}")
         return row
 
     async def _start(self, code):

@@ -17,7 +17,7 @@ _INTS = {"approval.hq_threshold_thb": (1, 100_000_000), "approval.ttl_h": (1, 16
          "loop.repeat_max": (0, 8), "loop.human_gap_turns": (0, 10000), "loop.spend_10min_cents": (0, 1000000),  # TASK-067
          "spend.alert_cents": (0, 10_000_000)}  # TASK-082: 0 = off
 _CODE_SEEDS = {"code.enabled": "off",
-               "code.task_timeout_s": "2400", "code.worker_max_turns": "80", "code.workspace_max_mb": "500"}
+               "code.task_timeout_s": "2400", "code.worker_max_turns": "80", "code.workspace_max_mb": "1500"}  # this repo clone + worker venv went past 500 MB on the VPS
 _TOOL_SEEDS = {k: "off" for k in ("tools.link.enabled", "tools.pdf.enabled", "tools.docs.enabled", "tools.image.enabled",
                                         "tools.code.enabled", "tools.cmd.enabled",
                                         "tools.browser.enabled", "tools.compression.enabled", "tools.music.enabled", "tools.security.enabled",

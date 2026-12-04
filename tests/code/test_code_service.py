@@ -352,7 +352,8 @@ async def test_post_check_failure_marks_failed_and_tells_the_thread(e, remote, w
     await e.job(worker)
     row = await e.row()
     assert (row["status"], row["error"]) == ("failed", token)
-    assert [m[2] for m in e.sinks.msgs] == [f"CT-DEV-0001: failed: {token}"]
+    want = "CT-DEV-0001: finished, no changes needed (no pull request)" if token == "no_changes" else f"CT-DEV-0001: failed: {token}"
+    assert [m[2] for m in e.sinks.msgs] == [want]
     assert not e.gw.calls and "ai/ct" not in sh("--git-dir=" + remote, "branch")
     assert len(e.budget.recs) == 1
 
