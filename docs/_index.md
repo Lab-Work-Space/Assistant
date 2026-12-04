@@ -1064,6 +1064,13 @@ Folder index: [security/_index.md](security/_index.md)
   - [Fixed in this audit](security/2026-12-04-gate2-task084-vps.md#fixed-in-this-audit)
   - [Conditions](security/2026-12-04-gate2-task084-vps.md#conditions)
   - [Follow-up (2026-12-04)](security/2026-12-04-gate2-task084-vps.md#follow-up-2026-12-04)
+- [Gate 2 - TASK-085 auto-deploy (code audit)](security/2026-12-04-gate2-task085-autodeploy.md) — CONDITIONAL_APPROVE. I1 holds: root runs only the installed copy, every subprocess is an argv list (one `sh -c` with constant paths), git is
+  - [Verdict](security/2026-12-04-gate2-task085-autodeploy.md#verdict)
+  - [Gate 1 amendments check](security/2026-12-04-gate2-task085-autodeploy.md#gate-1-amendments-check)
+  - [Findings](security/2026-12-04-gate2-task085-autodeploy.md#findings)
+  - [Unit hardening: expected P-AD0 results](security/2026-12-04-gate2-task085-autodeploy.md#unit-hardening-expected-p-ad0-results)
+  - [Fixed in this audit (uncommitted)](security/2026-12-04-gate2-task085-autodeploy.md#fixed-in-this-audit-uncommitted)
+  - [Audited files (md5, at review end)](security/2026-12-04-gate2-task085-autodeploy.md#audited-files-md5-at-review-end)
 
 ## specs
 

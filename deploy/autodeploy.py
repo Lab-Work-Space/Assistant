@@ -1,3 +1,4 @@
+#!/usr/bin/python3.13 -IS
 """Employee auto-deploy (TASK-085; spec docs/specs/2026-12-04-autodeploy-spec.md, Gate 1 G1T085-01..08).
 
 Stdlib only. Source copy: root installs it as /usr/local/sbin/employee-autodeploy and runs ONLY that copy (I1: root never runs
@@ -70,7 +71,7 @@ def lock_ok(text: str) -> bool:
             if not toks or not REQ_RE.match(toks[0]):
                 return False
             toks = toks[1:]
-        if not all(t == "\\" or HASH_RE.match(t) for t in toks) or (marker and (not MARKER_RE.match(marker) or "--" in marker)):
+        if not all(t == "\\" or HASH_RE.match(t) for t in toks) or (marker and (not MARKER_RE.match(marker) or re.search(r"(^|\s)-", marker))):
             return False
         cont = ln.endswith("\\")
     return True
@@ -229,11 +230,11 @@ class Deployer:
         if head is None:
             self.emit("git_failed", "")
             return 1
-        if os.path.exists(self.p("inflight.json")):
-            return self.recover(head)
-        if not self.tree_ok():
+        if not self.tree_ok():  # before recovery too: recovery runs git checkout as root (G1T085-06)
             self.emit("tree_owner", head)
             return 1
+        if os.path.exists(self.p("inflight.json")):
+            return self.recover(head)
         if not self.clean():
             self.emit("tree_dirty", head)
             return 1
@@ -245,7 +246,8 @@ class Deployer:
         except OSError:
             pass
         rc, out = self.txt(["ls-remote", REPO_URL, "refs/heads/master"])
-        m = re.match(r"^([0-9a-f]{40})\trefs/heads/master$", out.split("\n")[0]) if rc == 0 else None
+        # exact ref on any line: ls-remote also lists refs/heads/<x>/refs/heads/master, which can sort first
+        m = next((x for x in map(re.compile(r"^([0-9a-f]{40})\trefs/heads/master$").match, out.split("\n")) if x), None) if rc == 0 else None
         if not m:
             self.emit("remote_failed", head)
             return 0
@@ -342,18 +344,18 @@ class Deployer:
         self.rmtree(new)
         env = ["env", "PYTHONDONTWRITEBYTECODE=1"]
         steps = [("mkdir", lambda: self.run(["install", "-d", "-o", "employee", "-g", "employee", "-m", "0755", new])),
-                 ("venv", lambda: self.emp(["python3.13", "-m", "venv", new], err=True))]
+                 ("venv", lambda: self.emp(["python3.13", "-I", "-m", "venv", new], err=True))]
         for name, fn in steps:
             if fn()[0] != 0:
                 return self.venv_fail(t, name)
-        with open(new + "/requirements.lock", "w") as f:  # root-owned copy inside VENV.new; employee cannot read STATE (0700)
-            f.write(lock)
+        if not self.put(new + "/requirements.lock", lock):  # root-owned copy inside VENV.new; employee cannot read STATE (0700)
+            return self.venv_fail(t, "perms")
         pip = [new + "/bin/pip", "install", "--no-cache-dir", "--only-binary=:all:", "--require-hashes", "-r", new + "/requirements.lock"]
         rc, out = self.emp(pip, timeout=1500, err=True)
         if rc != 0:
             return self.venv_fail(t, "pip", tail=out.decode("ascii", "replace")[-200:])
         for name, argv in (("rmpip", ["sh", "-c", f"rm -rf '{new}'/bin/pip* '{new}'/lib/python3.13/site-packages/pip*"]),
-                           ("import1", [*env, py, "-c", DISCORD_CHECK]), ("import2", [*env, py, "-c", OPUS_CHECK])):
+                           ("import1", [*env, py, "-I", "-c", DISCORD_CHECK]), ("import2", [*env, py, "-I", "-c", OPUS_CHECK])):
             if self.emp(argv, err=True)[0] != 0:
                 return self.venv_fail(t, name)
         if self.run(["chown", "-R", "-h", "root:root", new])[0] or self.run(["chmod", "-R", "go-w", new])[0]:
@@ -361,8 +363,19 @@ class Deployer:
         rc, out = self.run(["find", new, "-perm", "/6000"])
         if rc != 0 or out.strip():
             return self.venv_fail(t, "perms")
-        with open(new + "/.lock-sha256", "w") as f:
-            f.write(hashlib.sha256(lock.encode()).hexdigest() + "\n")
+        if not self.put(new + "/.lock-sha256", hashlib.sha256(lock.encode()).hexdigest() + "\n"):
+            return self.venv_fail(t, "perms")
+        return True
+
+    @staticmethod
+    def put(path, text) -> bool:
+        """G2T085-01: VENV.new was employee-owned while wheel code ran in it; never follow or reuse an entry planted there."""
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
+        except OSError:
+            return False
+        with open(fd, "w") as f:
+            f.write(text)
         return True
 
     def venv_fail(self, t, step, **kw):
@@ -400,7 +413,7 @@ class Deployer:
             os.rename(self.venv, self.venv + ".prev")
             os.rename(self.venv + ".new", self.venv)
         if ok:
-            ok = self.emp(["env", "PYTHONDONTWRITEBYTECODE=1", self.venv + "/bin/python", "-c", SQLITE_CHECK], err=True)[0] == 0 and self.seed()
+            ok = self.emp(["env", "PYTHONDONTWRITEBYTECODE=1", self.venv + "/bin/python", "-I", "-c", SQLITE_CHECK], err=True)[0] == 0 and self.seed()
         reason = "stop_window"
         if ok:
             base = self.show().get("NRestarts")
