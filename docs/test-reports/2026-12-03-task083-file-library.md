@@ -57,3 +57,15 @@ Observations, not defects: `attachedTemplate` external relationships (common in 
 
 ## Not checked
 Live Drive upload, Discord, MCP and P-FL0..7 (forbidden by scope); mutation proof of the backend tests; coverage percentage.
+
+## Live probes on the VPS (2026-12-04, main thread)
+Drive roots: `Employee Library - General` and `Employee Library - Founder`, created in the bot's Google account (Drive was empty). `library.drive_*` and `tools.library.enabled=on` set with audit rows (`cli:empops`).
+- P-FL0 PASS: 5 Drive tools re-pinned from the live dump (d763f5a); no `tool_changed` after restart.
+- P-FL1 PARTIAL: save in #lounge → `F00001` on disk with `_index.md`, Drive `done` on attempt 1. #lounge is hidden from @everyone, so its scope is `ch-…`, not `public`. A public-scope save was not run, because no public room was tested. Found live bug: `rundir` cleanup raised AttributeError on Linux (`os.chflags`), fixed in 85f6bee.
+- P-FL2 PASS: files saved in #founder-files (`cat-<Founder>`) are not found from #lounge. #founder-room has its own permissions (not synced), so it is a separate `ch-` scope and also cannot see them (G1T083-04a).
+- P-FL3 PASS for a small file (sent back as attachment); the over-limit Drive-link path was not run.
+- P-FL4 PASS: read from the library: "4,200 THB", "ZEBRA-17".
+- P-FL5 PASS: docx template with `{{cus`+`tomer}}` split across runs, plus an xlsx template, filled correctly with no placeholders left (`F00004`). Opening in Word/Excel was not checked.
+- P-FL6 PASS for the "ids set → done" half (all 4 rows `done`); the "roots none" half was not re-run live.
+- P-FL7 PASS: the same-run save after reading the template was refused with `tainted_run`; a new message saved `F00004`.
+Test data left in place: F00001-F00004 (local and Drive) and the [test] messages in #lounge, #founder-files and #founder-room.
