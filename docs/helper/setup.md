@@ -238,6 +238,17 @@ The backup timer is enabled only once `/var/lib/employee/employee.db` exists; th
 - The VPS cannot reach GitHub. Ship code as a git bundle: `git bundle create u.bundle <old>..HEAD`, copy it over, then `sudo git -c safe.directory=/opt/employee/app fetch u.bundle HEAD:refs/heads/upd && sudo git -c safe.directory=/opt/employee/app merge --ff-only upd`, then `systemctl restart employee`.
 - The unit drops `ProtectHostname` and `RestrictSUIDSGID` because each one breaks bwrap 0.12 (G2T084-01/02). Probe the full `[Service]` block before adding any hardening.
 - `/usr/local` holds Node 24 (step 1b) and git 2.56.1. The git is built from the kernel.org tarball after checking Junio Hamano's signature, because Debian's 2.47.3 is below the code-tool floor (12.1).
+  Rebuild (for example on a new host; build deps `build-essential libcurl4-openssl-dev libexpat1-dev libssl-dev zlib1g-dev` stay installed):
+  ```text
+  curl -fsSLO https://www.kernel.org/pub/software/scm/git/git-<ver>.tar.xz
+  curl -fsSLO https://www.kernel.org/pub/software/scm/git/git-<ver>.tar.sign
+  gpg --recv-keys 96E07AF25771955980DAD10020D04E5A713660A7   # Junio C Hamano
+  xz -dc git-<ver>.tar.xz > git-<ver>.tar && gpg --verify git-<ver>.tar.sign git-<ver>.tar
+  tar xf git-<ver>.tar && cd git-<ver>
+  make -j2 prefix=/usr/local NO_TCLTK=1 NO_GETTEXT=1 NO_PERL=1 NO_PYTHON=1 NO_RUST=1 all
+  sudo make prefix=/usr/local NO_TCLTK=1 NO_GETTEXT=1 NO_PERL=1 NO_PYTHON=1 NO_RUST=1 install
+  ```
+  `NO_RUST=1` is needed (no cargo on the host). Then `sudo systemctl restart employee`; the log must not show `code.git_unsupported`.
 - To re-pin MCP tool hashes on the host, run as `employee` with `EMP_ENV_FILE=/etc/employee/employee.env DATABASE_PATH=/var/lib/employee/employee.db /opt/employee/venv/bin/python -m core.mcp dump <svc>`.
 - No screen capture and no macOS artifact worker on Linux.
 
