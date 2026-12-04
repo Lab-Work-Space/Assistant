@@ -133,3 +133,17 @@ def test_writable_never_follows_a_swapped_child_dir(tmp_path):
                 import shutil
                 shutil.rmtree(x, ignore_errors=True)
     assert wins == 0
+
+
+def test_writable_works_without_chflags(tmp_path, monkeypatch):
+    """TASK-084: Linux has no os.chflags; opening up a mode-000 tree must still work so rundir cleanup succeeds."""
+    import os
+    from core.artifacts.store import _writable
+    monkeypatch.delattr(os, "chflags", raising=False)
+    tree = tmp_path / "t"
+    (tree / "d").mkdir(parents=True)
+    (tree / "d" / "f").write_text("x")
+    (tree / "d" / "f").chmod(0)
+    (tree / "d").chmod(0o500)
+    _writable(str(tree))
+    assert (tree / "d").stat().st_mode & 0o700 == 0o700 and (tree / "d" / "f").stat().st_mode & 0o600 == 0o600

@@ -33,7 +33,8 @@ _cwd_lock = threading.Lock()
 def _open_up(name: str, mode: int) -> None:
     """chflags/chmod one entry of the current directory without following it (cwd is a held dir fd, so no path is resolved)."""
     try:
-        os.chflags(name, 0, follow_symlinks=False)
+        if hasattr(os, "chflags"):  # BSD/macOS only; Linux has no file flags (TASK-084 live bug)
+            os.chflags(name, 0, follow_symlinks=False)
         if not stat.S_ISLNK(os.lstat(name).st_mode):
             os.chmod(name, mode, follow_symlinks=False)
     except FileNotFoundError:  # a survivor removed or renamed it mid-walk
