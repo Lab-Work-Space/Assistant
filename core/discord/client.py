@@ -209,7 +209,7 @@ class DiscordApp:
         except asyncio.TimeoutError:
             pass
         up = [p for p in self.bots if p not in self.disabled]
-        await self._admin_line(f"online: {socket.gethostname()} {await asyncio.to_thread(version)} clients={len(up)}/{len(self.bots)} | {host_info()}")
+        await self._admin_line(f"online: host={socket.gethostname()} version={await asyncio.to_thread(version)} clients={len(up)}/{len(self.bots)} | {host_info()}")
         for pid in sorted(self.disabled):
             await self._admin_line(f"persona_disabled:{pid}")
 
