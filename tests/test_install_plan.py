@@ -62,6 +62,8 @@ def _run(tmp_path, *flags, fail=False, drift=False, pin=SHA, sx_env=None, bwrap_
     for k, v in (sysctl or {}).items():
         (tmp_path / "procsys/kernel").mkdir(exist_ok=True)
         (tmp_path / "procsys/kernel" / k).write_text(v + "\n")
+    (tmp_path / "node-install").write_text(LOGGER)
+    (tmp_path / "node-install").chmod(0o755)
     (tmp_path / "bwrap").write_text(LOGGER + f'echo "bubblewrap {bwrap_ver}"\n')
     (tmp_path / "bwrap").chmod(0o4755 if bwrap_suid else 0o755)
     (tmp_path / "sxetc").mkdir(exist_ok=True)

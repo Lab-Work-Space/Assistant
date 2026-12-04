@@ -64,6 +64,7 @@ install_github() {
 install_node() {  # install_node <svc> <package path under node_modules>
   local svc="$1" pkg="$2" dir="$ROOT/mcp/$1"
   [ -f "$dir/package-lock.json" ] || die "$svc: package-lock.json missing"
+  command -v npm >/dev/null || die "npm not found (Linux: deploy/install.sh runs scripts/node-install.sh)"
   (cd "$dir" && "$PY" -I -c 'import json, sys, tomllib
 lock = json.load(open("package-lock.json")); pin = tomllib.load(open("server.toml", "rb"))["pin"]
 pk = lock["packages"]

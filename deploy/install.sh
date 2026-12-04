@@ -21,13 +21,13 @@ if [ "$PLAN" = true ]; then
 fi
 set -euo pipefail
 SNAP=/var/lib/employee-install; VENV=/opt/employee/venv
-BWRAP=/usr/bin/bwrap; PROCSYS=/proc/sys  # TASK-075; test hook below overrides
+BWRAP=/usr/bin/bwrap; PROCSYS=/proc/sys; NODEINSTALL=/opt/employee/app/scripts/node-install.sh  # TASK-075 / G2T084-04; test hook below overrides
 SX=/opt/searxng; SXETC=/etc/searxng; SXDEPLOY=/opt/employee/app/deploy/searxng  # TASK-074 step 7b; test hook below overrides, never the caller env
 if [ "$(id -u)" != 0 ]; then  # test hook (tests/test_install_plan.py): honoured only for non-root AND when the test var is set
   [ -n "${EMPLOYEE_INSTALL_TEST_DIR:-}" ] || { echo "must_run_as_root" >&2; exit 1; }
   SNAP="$EMPLOYEE_INSTALL_TEST_DIR/snap"; VENV="$EMPLOYEE_INSTALL_TEST_DIR/venv"
   SX="$EMPLOYEE_INSTALL_TEST_DIR/sx"; SXETC="$EMPLOYEE_INSTALL_TEST_DIR/sxetc"; SXDEPLOY="$EMPLOYEE_INSTALL_TEST_DIR/sxdeploy"
-  BWRAP="$EMPLOYEE_INSTALL_TEST_DIR/bwrap"; PROCSYS="$EMPLOYEE_INSTALL_TEST_DIR/procsys"
+  BWRAP="$EMPLOYEE_INSTALL_TEST_DIR/bwrap"; PROCSYS="$EMPLOYEE_INSTALL_TEST_DIR/procsys"; NODEINSTALL="$EMPLOYEE_INSTALL_TEST_DIR/node-install"
 fi
 cd /  # python -c below puts the cwd on sys.path; never run root Python from a caller-chosen directory
 
@@ -79,13 +79,16 @@ export DEBIAN_FRONTEND=noninteractive APT_LISTCHANGES_FRONTEND=none
 APT_LOCK="-o DPkg::Lock::Timeout=600"
 # shellcheck disable=SC2086
 apt-get $APT_LOCK update
-PKGS="python3.13 python3.13-venv sqlite3 git ca-certificates tzdata libopus0 bubblewrap procps"
+PKGS="python3.13 python3.13-venv sqlite3 git ca-certificates tzdata libopus0 bubblewrap procps gpg"
 #DEDICATED-BEGIN
 # The markers only shape --plan; at runtime this line must guard itself (shared mode installs only spec 11.20.2 packages).
 [ "$SHARED" = true ] || PKGS="$PKGS libpam-systemd unattended-upgrades apt-listchanges needrestart ufw"
 #DEDICATED-END
 # shellcheck disable=SC2086
 apt-get $APT_LOCK install -y --no-install-recommends --no-upgrade $PKGS
+
+# Step 1b (G2T084-04): pinned, GPG-verified Node into /usr/local (apt nodejs is EOL, no --permission). Fails closed; mcp-install.sh needs its npm.
+"$NODEINSTALL"
 
 # TASK-075: sandbox backend (read-only checks; sysctls are never written)
 [ ! -u "$BWRAP" ] || { echo "bwrap_setuid" >&2; exit 1; }
