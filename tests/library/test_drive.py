@@ -341,7 +341,7 @@ def test_policy_strips_return_upload_url_from_every_drive_upload_tool():
         assert "return_upload_url" in pols[t].strip, t
     for t in ("create_drive_file", "create_drive_folder"):
         assert pols[t].cls == "write"
-    assert pols["create_drive_file"].tool_sha256 == "8fbcf112435cf98aae06201dadeb87c2f95b5d472e96711b85c6096a058a6e88"  # unchanged until the re-pin
+    assert pols["create_drive_file"].tool_sha256 == "a20ff1b9c5a1f53c12ac91aa80e640b4947cecd2853d0d656426a7bcb78bd75e"  # TASK-084 live re-pin (local files off)
 
 
 def test_server_toml_disables_local_files_with_the_exact_value():
