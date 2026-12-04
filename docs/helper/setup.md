@@ -12,52 +12,53 @@ referenced_plan: "docs/plans/2026-11-23-phase1-plan.md"
 
 ## Contents
 
-- 1. Before you start — L66
-- 2. Secrets (environment only) — L72
-- 3. Process-only flag (CLI dev mode) — L84
-- 4. Required configuration (spec §5.7) — L97
-- 4.1 Runtime settings (TASK-031) — L132
-- 4.2 Reply streaming (STREAM_MODE) — L153
-- 5. Retention settings (spec §10.0) — L156
-- 6. Startup checks you will hit — L163
-  - 6.1 Live-test fixes you may hit (TASK-033 era) — L174
-- 7. Local run (CLI) — L177
-- 8. Native VPS deploy (spec §11.11, §11.18) — L193
-  - 8.1 Accounts (owner checklist, spec §11.18.2) — L197
-  - 8.2 Deploy or upgrade — L219
-  - 8.3 Editing the env file — L256
-  - 8.4 Weekly dependency scan (dev account) — L272
-  - 8.5 Restore a backup (spec §11.18.3) — L284
-  - 8.6 Restore the knowledge directory (spec §11.19.9) — L302
-  - 8.7 Restoring a Hostinger backup (spec §11.19.10) — L318
-- 9. Checks for a new environment — L328
-- 10. Company tools (Phase 2A, MCP) — L334
-  - 10.1 Install the pinned servers — L338
-  - 10.2 Env names (names only) — L352
-  - 10.3 Least privilege per service — L365
-  - 10.4 Google login (one time) — L372
-  - 10.5 Fill tool hashes into policy.toml — L383
-  - 10.6 Department scopes (`mcp/access.toml`, OWN-05) — L394
-  - 10.7 Status and kill switch — L403
-  - 10.8 Rate limits — L408
-  - 10.9 Web search (SearXNG, TASK-074) — L421
-- 11. Self-built artifacts (Phase 2B, v0.5.0) — L433
-  - 11.1 Install the worker — L437
-  - 11.2 Env names (names only) — L450
-  - 11.3 Settings — L461
-  - 11.4 Approve and manage artifacts — L472
-  - 11.5 Known limits — L482
-- 12. Code tasks (Phase 3) — L488
-  - 12.1 Pre-enable checklist — L492
-  - 12.2 Env names (names only) — L516
-  - 12.3 Settings and limits — L527
-  - 12.4 Usage: who starts a task, the pull request and merge — L540
-  - 12.5 Turn it off — L553
-  - 12.6 Accepted residuals — L559
-- 13. Round 2-3 tools (Phase 3B) — L572
-  - 13.y Reminders and appointments (TASK-066) — L596
-  - 13.z Loop breaker (TASK-067) — L612
-- 14. Related documents — L647
+- 1. Before you start — L67
+- 2. Secrets (environment only) — L73
+- 3. Process-only flag (CLI dev mode) — L85
+- 4. Required configuration (spec §5.7) — L98
+- 4.1 Runtime settings (TASK-031) — L133
+- 4.2 Reply streaming (STREAM_MODE) — L154
+- 5. Retention settings (spec §10.0) — L157
+- 6. Startup checks you will hit — L164
+  - 6.1 Live-test fixes you may hit (TASK-033 era) — L175
+- 7. Local run (CLI) — L178
+- 8. Native VPS deploy (spec §11.11, §11.18) — L194
+  - 8.1 Accounts (owner checklist, spec §11.18.2) — L198
+  - 8.2 Deploy or upgrade — L220
+  - 8.2.2 Auto-deploy from GitHub (TASK-085) — L257
+  - 8.3 Editing the env file — L290
+  - 8.4 Weekly dependency scan (dev account) — L306
+  - 8.5 Restore a backup (spec §11.18.3) — L318
+  - 8.6 Restore the knowledge directory (spec §11.19.9) — L336
+  - 8.7 Restoring a Hostinger backup (spec §11.19.10) — L352
+- 9. Checks for a new environment — L362
+- 10. Company tools (Phase 2A, MCP) — L368
+  - 10.1 Install the pinned servers — L372
+  - 10.2 Env names (names only) — L386
+  - 10.3 Least privilege per service — L399
+  - 10.4 Google login (one time) — L406
+  - 10.5 Fill tool hashes into policy.toml — L417
+  - 10.6 Department scopes (`mcp/access.toml`, OWN-05) — L428
+  - 10.7 Status and kill switch — L437
+  - 10.8 Rate limits — L442
+  - 10.9 Web search (SearXNG, TASK-074) — L455
+- 11. Self-built artifacts (Phase 2B, v0.5.0) — L467
+  - 11.1 Install the worker — L471
+  - 11.2 Env names (names only) — L484
+  - 11.3 Settings — L495
+  - 11.4 Approve and manage artifacts — L506
+  - 11.5 Known limits — L516
+- 12. Code tasks (Phase 3) — L522
+  - 12.1 Pre-enable checklist — L526
+  - 12.2 Env names (names only) — L550
+  - 12.3 Settings and limits — L561
+  - 12.4 Usage: who starts a task, the pull request and merge — L574
+  - 12.5 Turn it off — L587
+  - 12.6 Accepted residuals — L593
+- 13. Round 2-3 tools (Phase 3B) — L606
+  - 13.y Reminders and appointments (TASK-066) — L630
+  - 13.z Loop breaker (TASK-067) — L646
+- 14. Related documents — L681
 
 > Status (v0.2.0 release candidate): the owner pivoted to SQLite and a native systemd service on the Hostinger VPS (spec §11, `docs/specs/2026-11-23-phase1-spec-s11-sqlite-vps.md`). There is no Docker, Compose or Postgres. Deploy files live in `deploy/`. The Discord layer (one client per persona, System log bot, approvals routing) is built in code. It is not live on the VPS; the service is enabled only at B1-ENABLE.
 
@@ -235,7 +236,7 @@ The backup timer is enabled only once `/var/lib/employee/employee.db` exists; th
 
 - The bot runs on a dedicated host (`--dedicated-host`); the Mac LaunchAgent is disabled.
 - Ops login is `empops` (SSH key, passwordless sudo). Root SSH is off, and sshd allows only `lw` and `empops`. ufw rate-limits port 22, so reuse one SSH connection (ControlMaster).
-- The VPS can `git fetch` from GitHub over HTTPS without credentials (verified 2026-12-04: it reaches `github.com` and `api.github.com`; the repo `Lab-Work-Space/Assistant` is public). The git bundle flow remains a fallback for a host without GitHub access: `git bundle create u.bundle <old>..HEAD`, copy it over, then `sudo git -c safe.directory=/opt/employee/app fetch u.bundle HEAD:refs/heads/upd && sudo git -c safe.directory=/opt/employee/app merge --ff-only upd`, then `systemctl restart employee`. Auto-deploy from `master` (TASK-085) is planned: `docs/specs/2026-12-04-autodeploy-spec.md` (Gate 1 pending).
+- The VPS can `git fetch` from GitHub over HTTPS without credentials (verified 2026-12-04: it reaches `github.com` and `api.github.com`; the repo `Lab-Work-Space/Assistant` is public). The git bundle flow remains a fallback for a host without GitHub access: `git bundle create u.bundle <old>..HEAD`, copy it over, then `sudo git -c safe.directory=/opt/employee/app fetch u.bundle HEAD:refs/heads/upd && sudo git -c safe.directory=/opt/employee/app merge --ff-only upd`, then `systemctl restart employee`. Auto-deploy from `master` (TASK-085) is built but not enabled: see 8.2.2.
 - The unit drops `ProtectHostname` and `RestrictSUIDSGID` because each one breaks bwrap 0.12 (G2T084-01/02). Probe the full `[Service]` block before adding any hardening.
 - `/usr/local` holds Node 24 (step 1b) and git 2.56.1. The git is built from the kernel.org tarball after checking Junio Hamano's signature, because Debian's 2.47.3 is below the code-tool floor (12.1).
   Rebuild (for example on a new host; build deps `build-essential libcurl4-openssl-dev libexpat1-dev libssl-dev zlib1g-dev` stay installed):
@@ -252,6 +253,39 @@ The backup timer is enabled only once `/var/lib/employee/employee.db` exists; th
 - To re-pin MCP tool hashes on the host, run as `employee` with `EMP_ENV_FILE=/etc/employee/employee.env DATABASE_PATH=/var/lib/employee/employee.db /opt/employee/venv/bin/python -m core.mcp dump <svc>`.
 - `/etc/fstab` bind-mounts `/var/lib/employee` onto itself with `bind,nosuid,nodev,nofail` (G2T084-01), so a setuid or setgid file written there has no effect. bwrap binds keep these flags. A new host needs the same line: `/var/lib/employee /var/lib/employee none bind,nosuid,nodev,nofail 0 0`.
 - No screen capture on Linux. The worker venv (`scripts/artifact-worker-install.sh`, run as root in `/opt/employee/app` with `PYTHON=python3.13`) is needed for code tasks and artifact builds.
+
+### 8.2.2 Auto-deploy from GitHub (TASK-085)
+
+A root timer on the VPS polls `master` every 5 minutes and deploys a commit only when its GitHub Actions run (`ci.yml`, tests on Linux) passed. Spec: `docs/specs/2026-12-04-autodeploy-spec.md`; Gate 1: `docs/security/2026-12-04-gate1-task085-autodeploy.md`; Gate 2: `docs/security/2026-12-04-gate2-task085-autodeploy.md`. Status: built; the timer is not enabled. It is a one-time manual install; the deployer never changes units, the env file, or held paths.
+
+**Pre-enable checklist (G1T085-02). Do not enable the timer until the owner has signed every line.** Without these, one phished admin login can push to `master` and run code as `employee` (all bot secrets) within about 10 minutes. CI green is a quality gate, not a security gate.
+- [ ] GitHub organisation: require 2FA for all members.
+- [ ] Ruleset on `master`, empty bypass list: restrict deletions and block force pushes (required); require a pull request and the status check `test` from `ci.yml` (recommended).
+- [ ] Actions settings: require actions pinned to a full-length commit SHA; allow GitHub-owned actions only; require approval for all external contributors.
+- [ ] `MCP_GITHUB_TOKEN` (fine-grained) does not list the repository `Assistant`. The policy also blocks every GitHub write tool for repo `assistant` (G1T085-03), but the token is the second wall.
+- [ ] Only the needed admin collaborators remain on the repository.
+- [ ] Probe P-AD0 passed (below), and the first `ci.yml` run on `master` is green (P-AD3).
+
+Install (as root, from a commit you have reviewed; the installed copy, not the checkout, is what root runs):
+```text
+install -o root -g root -m 0755 /opt/employee/app/deploy/autodeploy.py /usr/local/sbin/employee-autodeploy
+install -o root -g root -m 0644 /opt/employee/app/deploy/employee-autodeploy.service /opt/employee/app/deploy/employee-autodeploy.timer /etc/systemd/system/
+systemctl daemon-reload && systemd-analyze verify /etc/systemd/system/employee-autodeploy.service /etc/systemd/system/employee-autodeploy.timer
+```
+P-AD0 (hardening probe, global rule 30): run each check below under the unit's directives, then `systemctl start employee-autodeploy.service` once with a newer green commit on `master` (or `--fail-health` below), and confirm in `journalctl -u employee-autodeploy` that every step worked. If any directive breaks one of them, remove that directive and record it here. Then `systemctl enable --now employee-autodeploy.timer`.
+- [ ] `systemd-run --uid=employee --pipe --wait --collect --quiet -- id` prints the `employee` uid (the deployer also passes `--gid=employee`; check that too).
+- [ ] git fetch over HTTPS from the repo URL as root.
+- [ ] Venv build as `employee` in `/opt/employee/venv.new` and the pip step (`pip install --no-cache-dir --only-binary=:all: --require-hashes`), then the import checks.
+- [ ] `systemctl reset-failed`, `systemctl stop` and `systemctl start employee.service`.
+- [ ] PAUSE re-arm (G2T085-10a): `touch` PAUSE, wait two intervals, `rm` it, then `systemctl list-timers` shows the timer armed.
+- [ ] `/var/log/employee-deploy/deploy.jsonl` is written and `/var/lib/employee-deploy/state.json` is mode 0600.
+
+- **Held paths (manual deploy, alert `manual_required`):** `deploy/**`, `.github/**`, `core/migration/versions/**`, `scripts/*install*.sh`, `constraints/tools.*`, `constraints/artifact-worker.*`, and `mcp/**` except `mcp/*/policy.toml` and `mcp/access.toml`. After you deploy them by hand (8.2), the deployer adopts the new HEAD.
+- **Kill switch:** `touch /var/lib/employee-deploy/PAUSE` pauses; `rm` it to resume. Hard stop: `systemctl disable --now employee-autodeploy.timer`. Two rollbacks in a row, or a failed rollback, write `PAUSE` itself.
+- **Manual deploy while the timer runs:** take the same lock: `flock /var/lib/employee-deploy/deploy.lock <your install.sh command>`. The lock is in the root-only state directory (not `/run/lock`).
+- **Logs:** `journalctl -u employee-autodeploy`, `/var/log/employee-deploy/deploy.jsonl`, `/var/lib/employee-deploy/history.jsonl` (one line per start, success, rollback). `systemctl --failed` shows the unit after a refusal or rollback. A venv step that fails (for example PyPI down) marks that commit bad; to retry, remove its SHA from `bad_shas` in `/var/lib/employee-deploy/state.json`.
+- **Not auto-deployed:** the deployer itself (re-run the `install` line above after a change to `deploy/autodeploy.py`; the log says `deployer_stale`), units, env file, Node, git, MCP installs, migrations. It waits while any job or code task runs and never forces a restart.
+- **Rollback test (P-AD2):** `/usr/local/sbin/employee-autodeploy --once --fail-health` with a newer green commit; it must roll back and report `rolled_back reason=forced`. The test marks the target SHA bad and adds 1 to `consecutive_rollbacks`; afterwards remove that SHA from `bad_shas` in `state.json` and reset the counter (or the next rollback pauses the deployer).
 
 ### 8.3 Editing the env file
 

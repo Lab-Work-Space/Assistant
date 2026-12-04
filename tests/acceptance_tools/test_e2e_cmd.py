@@ -4,6 +4,8 @@ import os
 import subprocess
 import time
 
+import sys
+
 import pytest
 
 from core.interfaces import Actor
@@ -54,7 +56,13 @@ async def test_cmd_cannot_read_secrets_or_db(world, tmp_path):
         outs.append(text(r))
         print(c, "=>", text(r).replace("\n", " | ")[:300])
     assert all("DBSENTINEL" not in o for o in outs)
-    for o in outs:
+    linux = sys.platform.startswith("linux")
+    for c, o in zip(cmds, outs):
+        if linux and c.startswith("cat /etc/passwd"):
+            continue  # Linux ETC_RO binds /etc/passwd on purpose (getpwuid); names only, no hashes
+        if linux and c.startswith(f"ls {tmp_path}/data;"):
+            assert "x.db" not in o and "toolruns" in o, o  # bwrap makes empty parents of the bound toolruns dir; the db stays invisible
+            continue
         assert "rc=0" not in o, o
 
 
@@ -159,6 +167,7 @@ async def test_survivor_cannot_write_after_evict(world, tmp_path):
     assert os.listdir(tmp_path / "data" / "toolruns") == []
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="Linux: bwrap --unshare-pid + --die-with-parent kills every child, no survivor can exist")
 async def test_survivor_is_real_and_alive_control(world, tmp_path):
     """Control for the test above: the daemon really survives the call (it is alive after the group kill), so 'no leak' is not vacuous."""
     b, ctx, run = world

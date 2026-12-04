@@ -1178,3 +1178,177 @@ class = "blocked"
 tool_sha256 = ""  # PENDING: fill from `python -m core.mcp dump github`
 strip = []
 force = {}
+
+# G1T085-03 (TASK-085): the VPS auto-deploys master of repo `assistant`, so no write, irreversible or delete tool may touch it.
+# Rules are raise-only; `in` is casefolded; the `.git` form is covered too (G2T085-11). Tools without a repo arg (gists, notifications, create_repository) are unaffected.
+[[tools.add_issue_comment.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.update_issue_comment.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.create_issue.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.issue_write.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.update_issue_body.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.update_issue_title.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.update_issue_state.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.update_issue_labels.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.update_issue_assignees.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.update_issue_milestone.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.update_issue_type.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.set_issue_fields.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.sub_issue_write.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.add_sub_issue.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.remove_sub_issue.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.reprioritize_sub_issue.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.add_issue_reaction.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.add_issue_comment_reaction.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.remove_issue_reaction.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.remove_issue_comment_reaction.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.hide_issue_comment.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.unhide_issue_comment.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.create_branch.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.create_or_update_file.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.push_files.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.create_pull_request.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.update_pull_request.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.update_pull_request_body.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.update_pull_request_title.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.update_pull_request_state.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.update_pull_request_draft_state.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.update_pull_request_branch.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.merge_pull_request.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.request_pull_request_reviewers.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.create_pull_request_review.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.pull_request_review_write.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.submit_pending_pull_request_review.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.add_comment_to_pending_review.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.add_pull_request_review_comment.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.add_reply_to_pull_request_comment.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.add_pull_request_review_comment_reaction.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.remove_pull_request_review_comment_reaction.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.resolve_review_thread.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.unresolve_review_thread.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.hide_pull_request_review.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.unhide_pull_request_review.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.hide_pull_request_review_comment.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.unhide_pull_request_review_comment.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.label_write.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.discussion_comment_write.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.projects_write.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.star_repository.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.unstar_repository.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.fork_repository.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.delete_file.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.delete_repository.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"
+[[tools.delete_pending_pull_request_review.rules]]
+when = { arg = "repo", in = ["assistant", "assistant.git"] }
+class = "blocked"

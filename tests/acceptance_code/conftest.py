@@ -30,7 +30,7 @@ def pytest_collection_modifyitems(config, items):
     for it in items:
         if "live_net" in it.keywords and "live_net" not in (config.getoption("-m") or ""):
             it.add_marker(pytest.mark.skip(reason="live_net: run with -m live_net"))
-        if sys.platform != "darwin" and "sandbox" in it.keywords:
+        if sys.platform != "darwin" and it.get_closest_marker("sandbox"):  # marker, not keyword: this hook sees every item, incl. the tests/sandbox folder
             it.add_marker(pytest.mark.skip(reason="needs macOS"))
 
 

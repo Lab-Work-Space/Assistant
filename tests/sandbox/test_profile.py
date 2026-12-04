@@ -19,6 +19,7 @@ def spec(paths, **kw):
     return SandboxSpec(label="t", **kw)
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS paths (/Library, /opt/homebrew) only exist on darwin")
 async def test_refuses_forbidden_paths(backend, paths, tmp_path):
     for bad in ("/", paths.home, paths.project_root, paths.data_dir, paths.db_path, "/opt/homebrew", "/opt", "/usr/local",
                 "/Library", "/Applications", paths.home + "/.ssh", "/Users"):

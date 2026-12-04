@@ -1,0 +1,30 @@
+[Unit]
+Description=Employee auto-deploy from GitHub master (TASK-085; runs the installed copy only, I1)
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=!/var/lib/employee-deploy/PAUSE
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3.13 -I -S /usr/local/sbin/employee-autodeploy
+Environment=PATH=/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=/var/lib/employee-deploy LANG=C.UTF-8
+StateDirectory=employee-deploy
+StateDirectoryMode=0700
+LogsDirectory=employee-deploy
+UMask=0022
+TimeoutStartSec=60min
+Nice=10
+IOSchedulingClass=idle
+# Spec 5 directive list. NOT yet probe-tested on the VPS (global rule 30): probe P-AD0 before the first enable (setup.md 8.2.2).
+# No ProtectSystem=strict (employee steps write /var/lib/employee/knowledge) and no CapabilityBoundingSet (systemd-run, chown, systemctl need root).
+PrivateTmp=yes
+ProtectHome=yes
+NoNewPrivileges=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+LockPersonality=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+ProtectSystem=full

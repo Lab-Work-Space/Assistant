@@ -54,7 +54,10 @@ async def test_founder_with_other_roles_is_a_founder_and_ping_pong_inside_the_ga
     w.mgr._follow_task = None
     w.clock.t += 31
     w.mgr._schedule_next()
-    await tick()
+    for _ in range(200):  # wait for the join to be logged (Linux CI needs more than a fixed number of loop turns)
+        if len(w.log.events("voice.follow_joined")) == 2:
+            break
+        await asyncio.sleep(0.01)
     assert w.mgr.session.voice_channel is w.c2 and len(w.log.events("voice.follow_joined")) == 2
 
 

@@ -28,12 +28,12 @@ def pytest_collection_modifyitems(config, items):
     skip_l = _linux_skip()
     if skip_l:
         for it in items:
-            if "sandbox_linux" in it.keywords:
+            if it.get_closest_marker("sandbox_linux"):
                 it.add_marker(skip_l)
     if sys.platform != "darwin":
         skip = pytest.mark.skip(reason="sandbox tests need macOS")
         for it in items:
-            if "sandbox" in it.keywords:
+            if it.get_closest_marker("sandbox"):  # not `in keywords`: the folder name tests/sandbox is a keyword too
                 it.add_marker(skip)
 
 

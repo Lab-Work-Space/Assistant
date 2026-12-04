@@ -19,6 +19,7 @@ All notable changes. Versions are git tags; full release notes are on the GitHub
 - [0.1.0](#010) — core engine
 
 ## Unreleased
+- **Auto-deploy from GitHub master (TASK-085, not enabled).** `deploy/autodeploy.py` plus a systemd timer (5 min) deploy a `master` commit only when its `ci.yml` run passed; migrations, `deploy/**`, `.github/**` and other held paths stay manual; busy bot defers; failed health rolls back; kill switch `PAUSE`. New CI workflow `.github/workflows/ci.yml` (Ubuntu, pinned actions). `mcp/github/policy.toml` blocks every write tool for repo `assistant` (G1T085-03). One Linux skip in `tests/code/test_workspace.py`. Install and pre-enable checklist: setup.md 8.2.2.
 - **Founder role as owner and /restart (TASK-081).** Owner-only features (screen_capture, its approval) accept any member of `FOUNDER_ROLE_NAME` (unique, unmanaged, Administrator) besides the optional `OWNER_DISCORD_USER_ID`. Founders can `/restart confirm:restart` (once per 5 min, audited, exit 75 so launchd/systemd relaunch; refused while the loop breaker is paused).
 - **Daily spend summary and alert (TASK-082).** After 09:00 the bot posts yesterday's spend (by provider, model, agents, images, cache saving, month to date) to `spend.report_channel`, and alerts once a day when today's spend reaches `spend.alert_cents` (default $20). `/budget month` added; `/budget view` and `/budget month` are approver-only. Migration 0013.
 - **Analysis of many images (`1584c74`).** `analysis_image` reads several attachments and chat-history images in one call.

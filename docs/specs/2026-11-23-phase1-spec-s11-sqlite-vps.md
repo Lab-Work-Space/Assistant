@@ -32,59 +32,59 @@ overrides: docs/specs/2026-11-23-phase1-spec.md (all sections where they conflic
 - 11.11 Native VPS runtime (TASK-005; replaces §10.9 and every Docker/Compose rule) — L1030
   - 11.11.1 Layout — L1031
   - 11.11.2 `deploy/employee.service` — PASTE VERBATIM — L1043
-  - 11.11.3 `deploy/logrotate-employee` → `/etc/logrotate.d/employee` — PASTE VERBATIM — L1114
-  - 11.11.4 Backup timer — PASTE VERBATIM — L1129
-  - 11.11.5 Host packages and upgrades (`deploy/install.sh`, run as root, idempotent) — L1178
-  - 11.11.6 Retired files — L1205
-  - 11.11.7 Host acceptance checks (devops runs; security re-runs) — L1212
+  - 11.11.3 `deploy/logrotate-employee` → `/etc/logrotate.d/employee` — PASTE VERBATIM — L1116
+  - 11.11.4 Backup timer — PASTE VERBATIM — L1131
+  - 11.11.5 Host packages and upgrades (`deploy/install.sh`, run as root, idempotent) — L1180
+  - 11.11.6 Retired files — L1207
+  - 11.11.7 Host acceptance checks (devops runs; security re-runs) — L1214
 - 11.12 Job subprocess isolation (replaces §10.6.1 restatement, §10.6.3 tmpfs note, RC-4 list, §6.4) — L1225
-  - 11.12.1 `core/jobs/runner.py` module docstring — PASTE VERBATIM — L1224
-  - 11.12.2 What systemd gives Slice A workers — L1238
-  - 11.12.3 Phase-2 roadmap rule (not built; mandatory before any RC-4 kind merges) — L1249
+  - 11.12.1 `core/jobs/runner.py` module docstring — PASTE VERBATIM — L1226
+  - 11.12.2 What systemd gives Slice A workers — L1240
+  - 11.12.3 Phase-2 roadmap rule (not built; mandatory before any RC-4 kind merges) — L1251
 - 11.13 Development on the VPS — L1273
 - 11.14 Test strategy (replaces every throwaway-Postgres instruction) — L1287
-  - 11.14.1 Fixtures — L1286
-  - 11.14.2 New tests (TASK-006 unless noted). Location: `core/migration/tests/test_migration.py`, rewritten, plus `tests/test_db.py`. — L1317
-  - 11.14.3 `assumed` behaviours: tester probes first and reports before the build continues — L1382
-  - 11.14.4 Invalidated existing assertions (sa rule 4) — L1391
+  - 11.14.1 Fixtures — L1288
+  - 11.14.2 New tests (TASK-006 unless noted). Location: `core/migration/tests/test_migration.py`, rewritten, plus `tests/test_db.py`. — L1319
+  - 11.14.3 `assumed` behaviours: tester probes first and reports before the build continues — L1384
+  - 11.14.4 Invalidated existing assertions (sa rule 4) — L1393
 - 11.15 Files affected and order — L1414
 - 11.16 Diagrams — L1430
 - 11.17 Open questions (owner / pm) — L1490
 - 11.18 Gate 1 conditions (overrides earlier §11 text) — L1498
-  - 11.18.0 Overlap with §11.3–§11.8 (database, built in parallel) — L1505
-  - 11.18.1 S11-01: root never writes through paths the service owns — L1514
-  - 11.18.2 S11-02: dev account, admin account, SSH (owner checklist plus TASK-005) — L1527
-  - 11.18.3 S11-03: backups bounded by age, restore keeps opt-outs, busy checkpoint — L1576
-  - 11.18.4 S11-04: patch coverage (venv, ffmpeg, kernel) — L1682
-  - 11.18.5 S11-05: deploy pinned by commit SHA — L1726
-  - 11.18.6 S11-06: env-file guard on every start — L1741
-  - 11.18.7 S11-07: backup unit hardening; timer only after a prod DB exists — L1813
-  - 11.18.8 S11-08: phase-2 unit details (not built) — L1872
-  - 11.18.9 S11-09: SQLite DB config on every connection — L1887
-  - 11.18.10 S11-10: host checks replacing the Docker tests — L1929
-  - 11.18.11 S11-11: CLI dev mode refused under the service user — L1947
-  - 11.18.12 Files added to §11.15 — L1976
-  - 11.18.13 Open questions added to §11.17 — L1986
+  - 11.18.0 Overlap with §11.3–§11.8 (database, built in parallel) — L1507
+  - 11.18.1 S11-01: root never writes through paths the service owns — L1516
+  - 11.18.2 S11-02: dev account, admin account, SSH (owner checklist plus TASK-005) — L1529
+  - 11.18.3 S11-03: backups bounded by age, restore keeps opt-outs, busy checkpoint — L1578
+  - 11.18.4 S11-04: patch coverage (venv, ffmpeg, kernel) — L1684
+  - 11.18.5 S11-05: deploy pinned by commit SHA — L1728
+  - 11.18.6 S11-06: env-file guard on every start — L1743
+  - 11.18.7 S11-07: backup unit hardening; timer only after a prod DB exists — L1816
+  - 11.18.8 S11-08: phase-2 unit details (not built) — L1875
+  - 11.18.9 S11-09: SQLite DB config on every connection — L1890
+  - 11.18.10 S11-10: host checks replacing the Docker tests — L1932
+  - 11.18.11 S11-11: CLI dev mode refused under the service user — L1950
+  - 11.18.12 Files added to §11.15 — L1979
+  - 11.18.13 Open questions added to §11.17 — L1989
 - 11.19 Target host: Debian 13 (overrides §11 where they conflict) — L1999
-  - 11.19.1 Platform floor (replaces §11.2 bullets 1 and 4) — L2005
-  - 11.19.2 Locks and venv (TASK-005; replaces the "Python 3.12" text in §11.11.1, §11.11.5 step 4 and §11.13) — L2015
-  - 11.19.3 Host packages (`deploy/install.sh` step 1; replaces §11.11.5 step 1) — L2041
-  - 11.19.4 Patch coverage without Ubuntu Pro (replaces the Pro/ESM text in §11.18.2 step 6, §11.18.4 and §11.10) — L2071
-  - 11.19.5 Unattended upgrades on Debian (replaces §11.11.5 step 8 and the §11.18.4 step 8b block) — L2102
-  - 11.19.6 Memory and CPU sizing for 4 GB / 1 vCPU (replaces the §11.11.2 and §11.18.6 `MemoryMax=3G` line and the §11.11.2 "Memory bound" rule) — L2139
-  - 11.19.7 sshd and firewall on Debian (replaces §11.18.2 `install.sh` step 9) — L2161
-  - 11.19.8 Units on Debian (no other change) — L2194
-  - 11.19.9 Knowledge directory: local backup and restore (owner decision; TASK-006, database; extends §11.8.3 and §11.18.3) — L2205
-  - 11.19.10 Off-host copies (rule placeholder; not built in Slice A) — L2352
-  - 11.19.11 Data location (record for the privacy notice; document) — L2395
-  - 11.19.12 Files affected (added to §11.15 / §11.18.12) — L2405
-  - 11.19.13 Open questions added to §11.17 — L2414
+  - 11.19.1 Platform floor (replaces §11.2 bullets 1 and 4) — L2008
+  - 11.19.2 Locks and venv (TASK-005; replaces the "Python 3.12" text in §11.11.1, §11.11.5 step 4 and §11.13) — L2018
+  - 11.19.3 Host packages (`deploy/install.sh` step 1; replaces §11.11.5 step 1) — L2044
+  - 11.19.4 Patch coverage without Ubuntu Pro (replaces the Pro/ESM text in §11.18.2 step 6, §11.18.4 and §11.10) — L2074
+  - 11.19.5 Unattended upgrades on Debian (replaces §11.11.5 step 8 and the §11.18.4 step 8b block) — L2105
+  - 11.19.6 Memory and CPU sizing for 4 GB / 1 vCPU (replaces the §11.11.2 and §11.18.6 `MemoryMax=3G` line and the §11.11.2 "Memory bound" rule) — L2142
+  - 11.19.7 sshd and firewall on Debian (replaces §11.18.2 `install.sh` step 9) — L2164
+  - 11.19.8 Units on Debian (no other change) — L2197
+  - 11.19.9 Knowledge directory: local backup and restore (owner decision; TASK-006, database; extends §11.8.3 and §11.18.3) — L2208
+  - 11.19.10 Off-host copies (rule placeholder; not built in Slice A) — L2355
+  - 11.19.11 Data location (record for the privacy notice; document) — L2398
+  - 11.19.12 Files affected (added to §11.15 / §11.18.12) — L2408
+  - 11.19.13 Open questions added to §11.17 — L2417
 - 11.20 Shared-host profile (owner decision 2026-11-23; overrides §11.11.5, §11.18, §11.19 host steps) — L2423
   - 11.20.1 Host facts (verified) — L2423
-  - 11.20.2 Rule: the installer never changes host-owned configuration — L2434
-  - 11.20.3 Resource caps on the shared host — L2445
-  - 11.20.4 Coexistence — L2451
-  - 11.20.5 Acceptance (shared host) — L2457
+  - 11.20.2 Rule: the installer never changes host-owned configuration — L2437
+  - 11.20.3 Resource caps on the shared host — L2448
+  - 11.20.4 Coexistence — L2454
+  - 11.20.5 Acceptance (shared host) — L2460
 
 ## 11. OWNER PIVOT: SQLITE + NATIVE VPS (owner decisions 2026-11-23; overrides all earlier text)
 

@@ -1,0 +1,52 @@
+# TASK-085 CI gate: the VPS deployer (deploy/autodeploy.py) deploys a master commit only when this workflow passed on it.
+# Changing this file is a held path (manual deploy). Keep the job name "test" (ruleset status check, setup.md 8.2.2).
+name: ci
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Python 3.13 under /usr (the bwrap sandbox binds /usr only; setup-python's /opt/hostedtoolcache is invisible inside it)
+        run: |
+          sudo add-apt-repository -y ppa:deadsnakes/ppa
+          sudo apt-get install -y --no-install-recommends python3.13 python3.13-venv
+      - name: System packages and bwrap userns sysctl (OQ-8)
+        run: |
+          sudo apt-get install -y --no-install-recommends libopus0 meson ninja-build pkg-config libcap-dev
+          # Ubuntu 24.04 ships bwrap 0.9 (< MIN_BWRAP 0.11); build the VPS version (Debian 13: 0.12.0) from the pinned release tarball
+          curl -fsSLo /tmp/bwrap.tar.xz https://github.com/containers/bubblewrap/releases/download/v0.12.0/bubblewrap-0.12.0.tar.xz
+          echo "9760d007363e3abba7c747489910f9f82d9fca53ba3bd3282e396fa3c97a3314  /tmp/bwrap.tar.xz" | sha256sum -c -
+          tar -xJf /tmp/bwrap.tar.xz -C /tmp
+          (cd /tmp/bubblewrap-0.12.0 && meson setup build --prefix=/usr -Dman=disabled -Dtests=false -Dselinux=disabled && sudo ninja -C build install)
+          bwrap --version
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || echo "sysctl unavailable; sandbox_linux tests may skip"
+      - name: Runtime lock smoke (install.sh venv checks)
+        run: |
+          python3.13 -m venv "$RUNNER_TEMP/rt"
+          "$RUNNER_TEMP/rt/bin/pip" install --only-binary=:all: --require-hashes -r constraints/requirements.lock
+          "$RUNNER_TEMP/rt/bin/python" -c "import discord, discord.player, discord.voice, nacl.secret, davey; assert hasattr(discord.voice.VoiceClient, 'is_dave_connection')"
+          "$RUNNER_TEMP/rt/bin/python" -c "import discord.opus as o; o.load_opus('libopus.so.0'); assert o.is_loaded()"
+      - name: Install runtime + dev locks into .venv
+        # .venv at the repo root: some tests run scripts that use .venv/bin/python (same layout as a dev machine).
+        # dev.lock lacks the runtime pins added after it was generated (mcp, httpx, ...); install both, same hashes.
+        run: |
+          # venv outside /home: the Linux sandbox refuses reads under /home (the VPS venv is under /opt too); .venv links to it
+          sudo install -d -o "$USER" /opt/ci-venv
+          python3.13 -m venv /opt/ci-venv
+          ln -s /opt/ci-venv .venv
+          .venv/bin/pip install --only-binary=:all: --require-hashes -r constraints/requirements.lock -r constraints/dev.lock
+      - name: Tests
+        run: /opt/ci-venv/bin/python -m pytest -q -rs -p no:cacheprovider  # real venv path: sandbox_linux tests exec sys.executable inside bwrap, /home is not mounted

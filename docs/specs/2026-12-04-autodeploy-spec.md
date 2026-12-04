@@ -1,7 +1,7 @@
 ---
 title: "Auto-deploy from GitHub master — spec (TASK-085)"
 date: 2026-12-04
-status: "Gate 1 pending"
+status: "Built; Gate 1 and Gate 2 CONDITIONAL_APPROVE; timer not enabled (owner checklist G1T085-02, live probes P-AD0..4)"
 ---
 
 # Auto-deploy from GitHub master — spec (TASK-085)
@@ -17,7 +17,7 @@ Status: the owner's answers below are adopted as defaults for Gate 1. The "recom
 | OQ-1 | Auto-deploy commits that add migrations? | **Hold for manual.** Migration commits are never auto-deployed. Option B (pre-deploy backup and restore) is not in this build. |
 | OQ-2 | Busy policy | **Defer** while `jobs` or `code_tasks` are live. **Never force.** Alert once at 60 min busy (`deploy.busy_long`). |
 | OQ-3 | Deploy window | **Any time.** |
-| OQ-4 | Discord failure notices through a webhook in #bot-log? | **NOT in this build.** Optional later. The webhook design in §5 is recorded but not built. |
+| OQ-4 | Discord failure notices through a webhook in #bot-log? | **NOT in this build.** No webhook code, file or design is kept; a new spec is needed if it is wanted later. |
 | OQ-5 | Verify signed commits on the VPS? | **Off.** Rely on 2FA, and on the ruleset that blocks force-push and deletion. |
 | OQ-6 | Auto-rebuild the venv when `requirements.lock` changes? | **Yes.** |
 | OQ-7 | Interval | **5 min.** |
@@ -49,12 +49,12 @@ Trust boundary: anyone who can push to master can run code as `employee` (and so
 ## 3 Logic
 
 ### 3.1 Constants
-`REPO_URL=https://github.com/Lab-Work-Space/Assistant.git`, `API=https://api.github.com/repos/Lab-Work-Space/Assistant`, `WORKFLOW=ci.yml`, `APP=/opt/employee/app`, `VENV=/opt/employee/venv`, `STATE=/var/lib/employee-deploy` (root 0700), `GIT=/usr/local/bin/git`. Git is always called as `git -c safe.directory=/opt/employee/app`. `SETTLE_TIMEOUT_S=120` (client.py).
+`REPO_URL=https://github.com/Lab-Work-Space/Assistant.git`, `API=https://api.github.com/repos/Lab-Work-Space/Assistant`, `WORKFLOW=ci.yml`, `APP=/opt/employee/app`, `VENV=/opt/employee/venv`, `STATE=/var/lib/employee-deploy` (root 0700), `GIT=/usr/local/bin/git`. Git is called with fixed flags (`core.hooksPath=/dev/null`, `core.fsmonitor=false`, `submodule.recurse=false`, `protocol.allow=never`, `protocol.https.allow=always`) and NO `safe.directory` (G1T085-06). `tree_ok` runs before any root git call (including recovery): `APP`, `APP/.git` and `APP/.git/config` must be root-owned and not group- or other-writable, else `deploy.tree_owner`, exit 1. `LOCK=STATE/deploy.lock` (G1T085-07). Employee steps run as transient units: `systemd-run --uid=employee --gid=employee --pipe --wait --collect --quiet -- <argv>` (G2T085-05).
 
 ### 3.2 Pre-conditions
 Any failure ends the tick and logs the event named in brackets.
 - **P1.** `STATE/PAUSE` absent. The unit also carries `ConditionPathExists=!` for it.
-- **P2.** Non-blocking `fcntl.flock` on `/run/lock/employee-deploy.lock`. If the lock is held, exit 0 silently.
+- **P2.** Non-blocking `fcntl.flock` on `STATE/deploy.lock` (root-only state dir). If the lock is held, exit 0 silently.
 - **P3.** If `STATE/inflight.json` exists, run Recovery (§3.6) first.
 - **P4.** Tree clean: `status --porcelain --untracked-files=all` is empty [`deploy.tree_dirty`, exit 1].
 - **P5.** If sha256 of `APP/deploy/autodeploy.py` differs from the installed copy, log [`deploy.deployer_stale`] once per HEAD and continue.
@@ -71,7 +71,7 @@ Any failure ends the tick and logs the event named in brackets.
 5. Ancestry:
    - `merge-base --is-ancestor T HEAD` holds: [`deploy.head_ahead`] once, no-op (a manual deploy is ahead of master).
    - `merge-base --is-ancestor HEAD T` fails: [`deploy.not_descendant`] (force push or divergence), exit 1, alert.
-6. Hold paths: `git diff --name-only HEAD T`. The diff is cumulative, so a change anywhere in the range counts. If any path matches, log [`deploy.manual_required paths=[<=20]`], exit 1, alert. Held patterns:
+6. Hold paths: `git -c core.quotePath=false diff --no-renames -z --name-only HEAD T`, NUL-separated. The diff is cumulative, so a change anywhere in the range counts; `--no-renames` lists both sides of a rename. If any path matches, log [`deploy.manual_required paths=[<=20]`], exit 1, alert. Held patterns:
    - `deploy/**`
    - `.github/**` (a change there changes the gate itself)
    - `core/migration/versions/**` (OQ-1)
@@ -79,17 +79,18 @@ Any failure ends the tick and logs the event named in brackets.
    - `constraints/tools.*`
    - `constraints/artifact-worker.*`
    - `mcp/**`, except `mcp/*/policy.toml` and `mcp/access.toml`
-7. Busy check, read-only as root with `sqlite3 -readonly /var/lib/employee/employee.db`:
+7. Busy check, run as `employee` (`systemd-run`, `sqlite3 -init /dev/null -readonly /var/lib/employee/employee.db`), because the DB is employee-writable (G1T085-04). Any error counts as unknown and defers:
    - `SELECT count(*) FROM jobs WHERE status IN ('running','queued')`
    - `SELECT count(*) FROM code_tasks WHERE status IN ('cloning','running','shipping')` (`code/service.py` `LIVE`).
    - If either is above 0: [`deploy.deferred jobs= code=`], keep `busy_since`. If busy for 60 min or more: one [`deploy.busy_long`] alert. The deployer never forces (OQ-2).
    - Why wait: a restart turns running jobs into failed rows (`core/jobs/repo.py` `orphan_running`).
-8. Venv, only if `sha256(git show T:constraints/requirements.lock)` differs from `VENV/.lock-sha256` (a missing marker counts as different). The bot keeps running during this step. Commands mirror `install.sh` L115–122:
-   - `rm -rf VENV.new && python3.13 -m venv VENV.new`
-   - `VENV.new/bin/pip install --no-cache-dir --only-binary=:all: --require-hashes -r STATE/requirements.lock`
-   - remove pip as in L117
-   - write `.lock-sha256`
-   - run the L121 and L122 import checks as `employee` with the VENV.new python
+8. Venv, only if `sha256(git show T:constraints/requirements.lock)` differs from `VENV/.lock-sha256` (a missing marker counts as different). The bot keeps running during this step. The lock is read with `cat-file -s` first and capped at 256 KiB, must be ASCII, and must pass `lock_ok` (only `name==ver` lines, `--hash=` lines, an env marker with no leading `-`, and `\` continuations). Build (G1T085-01, G2T085-01/05):
+   - remove `VENV.new` (root), then `install -d -o employee` `VENV.new` and `python3.13 -I -m venv VENV.new`, both as `employee`
+   - root writes `VENV.new/requirements.lock` (the copy lives inside `VENV.new`, because STATE is 0700 and employee cannot read it), with `O_CREAT|O_EXCL|O_NOFOLLOW`
+   - `pip install --no-cache-dir --only-binary=:all: --require-hashes -r VENV.new/requirements.lock` as `employee` (timeout 1500 s)
+   - remove pip as `employee`, then the `DISCORD_CHECK` and `OPUS_CHECK` import checks as `employee` with `python -I`
+   - root: `find VENV.new ! -type d -links +1` must be empty (no hard link planted by wheel code); then `chown -R -h root:root` and `chmod -R go-w`; then `find -perm /6000` must be empty (no setuid or setgid)
+   - root writes `.lock-sha256` (`O_EXCL|O_NOFOLLOW`)
    - any failure: [`deploy.venv_failed step=`], T goes into `bad_shas`, the service is not touched.
 9. Stop window:
    - Re-run step 7. If busy, stop here.
@@ -97,10 +98,10 @@ Any failure ends the tick and logs the event named in brackets.
    - `systemctl stop employee`.
    - `checkout --detach T`, then check that HEAD==T and the tree is clean.
    - If the venv was built: `rm -rf VENV.prev; mv VENV VENV.prev; mv VENV.new VENV`.
-   - Run the MIN_SQLITE check (`install.sh` L119) as `employee` with `PYTHONDONTWRITEBYTECODE=1`.
-   - Knowledge seed (`install.sh` L126) as `employee`.
+   - Run the MIN_SQLITE check (`SQLITE_CHECK`, mirrors `install.sh` L119) as `employee` through `systemd-run`, with `PYTHONDONTWRITEBYTECODE=1` and `python -I`.
+   - Knowledge seed (`install.sh` L126 equivalent, `cp -r --update=none`) as `employee`.
    - Record `NRestarts` and the wall clock T0 in UTC.
-   - `systemctl start employee`. The migration runs in ExecStartPre; with migrations held it is a no-op.
+   - `systemctl reset-failed employee.service`, then `systemctl start employee` (G2T085-03: a crash-loop leaves start-limit-hit, which refuses a start). The migration runs in ExecStartPre; with migrations held it is a no-op.
    - Log [`deploy.started sha prev venv_rebuilt`].
 10. Health. HEALTHY when, within 180 s:
     - `/var/log/employee/app.jsonl` has a line with `ts>=T0` (`ts` is a UTC isoformat string, `logsystem.py` `_render`) and `system=="discord"`, `event=="gate.allowlist_applied"` (emitted in `_intake_ready` just before `ready.set()`);
@@ -115,7 +116,7 @@ Any failure ends the tick and logs the event named in brackets.
 
 ### 3.4 Rollback
 Triggered by any of: inactive, restarted, `refused:<code>`, `no_ready`.
-- Stop; `checkout --detach prev_sha`; if `venv_swapped`, `rm -rf VENV; mv VENV.prev VENV`; start; run the step 10 health check.
+- Stop; `checkout --detach prev_sha`, then require rc 0, HEAD==prev_sha and a clean tree (G2T085-04). If the checkout cannot be verified, do not start: [`deploy.rollback_failed reason=checkout`], write PAUSE, exit 1. Otherwise: if `venv_swapped`, `rm -rf VENV; mv VENV.prev VENV`; `reset-failed` and start; run the step 10 health check.
 - If healthy: [`deploy.rolled_back sha prev reason`], T goes into `bad_shas` (keep the last 50), `consecutive_rollbacks+=1`. At 2, write PAUSE with reason [`deploy.paused`].
 - If the rollback is unhealthy too: [`deploy.rollback_failed`] at CRITICAL, write PAUSE, exit 1. The unit keeps `Restart=on-failure`. This also catches an environment fault such as a Discord outage, so a good SHA is not marked bad forever.
 
@@ -124,8 +125,8 @@ Code behind the DB: `core/migration/runner.py` raises `schema_ahead`, ExecStartP
 
 ### 3.6 Recovery and controls
 - **Recovery** (`inflight` exists, e.g. a crash or reboot mid-deploy): if HEAD==target and the health check passes, finalize as success; otherwise roll back to `prev_sha` as in §3.4. Log [`deploy.recovered`].
-- **Kill switch:** `touch /var/lib/employee-deploy/PAUSE` pauses; `rm` resumes. The hard switch is `systemctl disable --now employee-autodeploy.timer`.
-- **Manual deploys** (install.sh, migrations, held paths) run under `flock /run/lock/employee-deploy.lock <command>`. The deployer then adopts the new HEAD as its baseline, because the baseline is always the real HEAD.
+- **Kill switch:** `touch /var/lib/employee-deploy/PAUSE` pauses; `rm` resumes (the service's `ConditionPathExists` and the tick both check it). The hard switch is `systemctl disable --now employee-autodeploy.timer`. PAUSE is written by `paused` (two rollbacks) and `rollback_failed`.
+- **Manual deploys** (install.sh, migrations, held paths) run under `flock /var/lib/employee-deploy/deploy.lock <command>` (the same lock file as `LOCK`, §3.2 P2). The deployer then adopts the new HEAD as its baseline, because the baseline is always the real HEAD.
 - **Log noise:** an event is written only when `(event, sha)` differs from `state.last_event`.
 - **Exit codes:** 0 for no-op, pending, deferred or success; 1 for refusals, rollbacks and rollback_failed. Exit 1 makes the unit show in `systemctl --failed`.
 
@@ -180,12 +181,12 @@ sequenceDiagram
 - **Service** `employee-autodeploy.service`:
   - `Type=oneshot`
   - `ExecStart=/usr/bin/python3.13 -I -S /usr/local/sbin/employee-autodeploy`
-  - `Environment=PATH=/usr/local/bin:/usr/bin:/bin HOME=/var/lib/employee-deploy LANG=C.UTF-8`
+  - `Environment=PATH=/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=/var/lib/employee-deploy LANG=C.UTF-8` (G2T085-02: `/usr/sbin` and `/sbin` were missing)
   - `StateDirectory=employee-deploy`, `StateDirectoryMode=0700`, `UMask=0022`
   - `TimeoutStartSec=40min`, `Nice=10`, `IOSchedulingClass=idle`
   - `ConditionPathExists=!/var/lib/employee-deploy/PAUSE`
   - Hardening: `PrivateTmp ProtectHome NoNewPrivileges ProtectKernelModules ProtectControlGroups ProtectClock LockPersonality RestrictRealtime SystemCallArchitectures=native RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK ProtectSystem=full`
-  - Do not use `ProtectSystem=strict`: runuser writes `/var/lib/employee/knowledge`. No `CapabilityBoundingSet`: runuser, chown and systemctl need root.
+  - Do not use `ProtectSystem=strict`: root writes `/opt/employee/app` and the venv. No `CapabilityBoundingSet`: root needs chown, git and systemctl.
   - Probe P-AD0 (§8) is required before adding anything else (global rule).
 - **`STATE/state.json`**: `{last_ok:str40, bad_shas:[str40] (<=50), consecutive_rollbacks:int, busy_since:iso|null, last_event:[event, sha]}`.
 - **`STATE/inflight.json`**: `{prev_sha, target, venv_swapped:bool, t0:iso}`.
@@ -215,13 +216,16 @@ Events and levels:
 | rollback_failed | CRITICAL | 1 |
 | recovered | WARNING | 0 |
 | deployer_stale | WARNING | 0 |
+| tree_owner | ERROR | 1 |
+| git_failed | ERROR | 1 |
+| bad_sha | INFO | 0 |
 
-- **Webhook (OQ-4): NOT in this build.** Recorded for later. If built: root 0600 file `/etc/employee/deploy-webhook`; sends only not_descendant, manual_required, busy_long, venv_failed, rolled_back, rollback_failed and paused; body is a fixed template with event, 12-character SHA and reason token; `allowed_mentions: {parse: []}`; never sends commit messages or file contents (untrusted text).
+- **No webhook in this build** (OQ-4). The deployer reads no secret and sends nothing outside the journal, `deploy.jsonl` and GitHub reads.
 
 ## 6 Security and privacy (requires Security Gate 1)
 
 ### 6.1 Threat model
-- **T1.** GitHub account or push compromise: code runs as `employee`, which exposes all bot secrets. CI green is a quality gate, NOT a security gate: a pusher can write malicious code that passes the tests. `.github/**` changes are held, so the gate cannot be edited silently. Mitigations: org 2FA required; a master ruleset that blocks force-push and deletion; I1; held paths; kill switch. Signed commits are off (OQ-5).
+- **T1.** GitHub account or push compromise: code runs as `employee`, which exposes all bot secrets. CI green is a quality gate, NOT a security gate: a pusher can write malicious code that passes the tests. `.github/**` changes are held, so the gate cannot be edited silently. Mitigations: 2FA on the owner and org accounts (owner checklist G1T085-02, not checkable from code); a master ruleset that blocks force-push and deletion; I1; held paths; kill switch. Signed commits are off (OQ-5).
 - **T2.** Compromise of Actions or a third-party action: it can only change the verdict, not push (`contents: read`, `persist-credentials: false`, no secrets, actions pinned by SHA).
 - **T3.** Spoofed status: not possible through the workflow-runs endpoint. The filter on path, event, branch, head_sha and repo replaces an app-id check. If check-runs is ever used instead, require `app.slug=="github-actions"` (app id 15368 is assumed and must be verified).
 - **T4.** MITM: TLS only, system CA store, no TLS opt-out.
@@ -234,9 +238,9 @@ Events and levels:
 - API body capped at 1 MiB, with strict field checks.
 - Paths from `git diff` are only matched, never executed.
 - Subprocess argv lists only (no shell).
-- No secrets are read by the deployer (the OQ-4 webhook is not built).
+- No secrets are read by the deployer (no webhook in this build).
 - Never log API bodies or commit messages.
-- Mask in logs: a webhook URL, if ever built, is never logged.
+- The root state dir (`STATE`, 0700, root-owned) holds `state.json` (0600), `deploy.lock`, `inflight.json` and `history.jsonl`; `employee` cannot read it.
 
 ## 7 Tests
 
@@ -266,7 +270,14 @@ Fake runner, fake HTTP and fake clock.
 One Linux-only skip is added (`test_workspace.py`, as in §1). Each further Linux-only skip needs a reason that names the platform dependency; the count is recorded in the Stage 6 report. No deletions.
 
 ## 8 Live probes (not yet run)
-- **P-AD0.** Full `[Service]` block probe (fetch, pip, runuser, stop/start). Required before anything else is added to the units.
+- **P-AD0.** Full `[Service]` block probe. Required before anything else is added to the units. It must show, under the unit's directives:
+  - `systemd-run --uid=employee --pipe --wait --collect --quiet -- id` returns the employee uid;
+  - git fetch; the venv build as employee and the pip step (`--require-hashes`) and the import checks;
+  - `systemctl reset-failed`, stop and start;
+  - a rollback (`--fail-health`) after the G2T085-03 and -04 fixes;
+  - the PAUSE re-arm probe: touch PAUSE, wait two intervals, `rm` it, then `systemctl list-timers` shows the timer re-armed (G2T085-10a);
+  - `deploy.jsonl` is written and `state.json` is 0600.
+  - Open (G2T085-10b): `TimeoutStartSec=40min` is below the worst case of about 50 min; raise it to 60 min or lower the pip timeout.
 - **P-AD1.** Doc-only push is deployed; the online line shows the new version.
 - **P-AD2.** Rollback through the operator flag `--once --fail-health` (root CLI only).
 - **P-AD3.** The first green CI run on `master`.
@@ -281,9 +292,10 @@ One Linux-only skip is added (`test_workspace.py`, as in §1). Each further Linu
   - `actions/checkout@<full SHA> # vX` with `persist-credentials: false`
   - `actions/setup-python@<full SHA> # vX` with python 3.13, `cache: pip`, `cache-dependency-path: constraints/dev.lock`
   - `sudo apt-get install -y --no-install-recommends libopus0 bubblewrap` and `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` (OQ-8)
-  - runtime-lock smoke: a venv, `pip install --only-binary=:all: --require-hashes -r constraints/requirements.lock`, then the `install.sh` L121/L122 import checks
-  - `pip install --only-binary=:all: --require-hashes -r constraints/dev.lock` (already compiled for 3.13 and linux, `dev.lock` L2–3)
-  - `python -m pytest -q -p no:cacheprovider`
+  - runtime-lock smoke: a venv, `pip install --only-binary=:all: --require-hashes -r constraints/requirements.lock`, then the `install.sh` import checks
+  - "Install runtime + dev locks into .venv": `python -m venv .venv`, then `.venv/bin/pip install --only-binary=:all: --require-hashes -r constraints/requirements.lock -r constraints/dev.lock` (repo-root `.venv`, same layout as a dev machine; the tests run `.venv/bin/python` scripts)
+  - `.venv/bin/python -m pytest -q -rs -p no:cacheprovider` (`-rs` prints each skip reason)
+- Known gap: `constraints/dev.lock` lacks about 12 runtime pins (mcp, httpx, ...), so both locks are installed together. Regenerate `dev.lock` with uv later (owner or devops task).
 - Action SHAs are resolved at build time from the latest release tags. They are not invented in this spec.
 - Making it pass on Linux:
   - Known failure: `tests/code/test_workspace.py` `test_rm_clears_uchg_and_mode_000` calls `os.chflags` unconditionally. Fixed by the skipif in §1.
@@ -309,8 +321,10 @@ Assumed and not verified (the suite was not run on Linux, and the systemd harden
 - The `github-actions` app id 15368 (not used by this design).
 
 Open items:
-- P-AD0 to P-AD4 (§8).
-- `docs/helper/setup.md` §8.2.2 (unit and deployer install) and the CHANGELOG Unreleased entry are still to be written (brief §8).
+- Live probes P-AD0 to P-AD4 (§8) and the owner checklist G1T085-02 (`docs/helper/setup.md` §8.2.2) must pass before `systemctl enable --now employee-autodeploy.timer`. The timer is not enabled.
+- G2T085-10b (`TimeoutStartSec=40min`), G2T085-05 residual (`systemd-run` without extra sandbox directives), G2T085-12 notes, and the CI `apt-get update` gap are open.
+- `constraints/dev.lock` regeneration (§9).
+- The CHANGELOG Unreleased entry is not written.
 
 ## 12 Book
-Chapters affected once built: `operations.md` (deploy units, timers, auto-deploy, kill switch), `architecture.md` (deploy decision, CI), and the index status. The Book is updated after Stage 5, not by this spec.
+Chapters updated with this build: `operations.md` (deploy units, kill switch, state: built, not enabled), `architecture.md` (deploy decision, CI gate), and `00-INDEX.md` (status and Docs Map).

@@ -125,6 +125,7 @@ Folder index: [helper/_index.md](helper/_index.md)
     - [8.1 Accounts (owner checklist, spec §11.18.2)](helper/setup.md#81-accounts-owner-checklist-spec-11182)
     - [8.2 Deploy or upgrade](helper/setup.md#82-deploy-or-upgrade)
     - [8.2.1 Live VPS notes (TASK-084, 2026-12-04)](helper/setup.md#821-live-vps-notes-task-084-2026-12-04)
+    - [8.2.2 Auto-deploy from GitHub (TASK-085)](helper/setup.md#822-auto-deploy-from-github-task-085)
     - [8.3 Editing the env file](helper/setup.md#83-editing-the-env-file)
     - [8.4 Weekly dependency scan (dev account)](helper/setup.md#84-weekly-dependency-scan-dev-account)
     - [8.5 Restore a backup (spec §11.18.3)](helper/setup.md#85-restore-a-backup-spec-11183)
@@ -1063,6 +1064,13 @@ Folder index: [security/_index.md](security/_index.md)
   - [Fixed in this audit](security/2026-12-04-gate2-task084-vps.md#fixed-in-this-audit)
   - [Conditions](security/2026-12-04-gate2-task084-vps.md#conditions)
   - [Follow-up (2026-12-04)](security/2026-12-04-gate2-task084-vps.md#follow-up-2026-12-04)
+- [Gate 2 - TASK-085 auto-deploy (code audit)](security/2026-12-04-gate2-task085-autodeploy.md) — CONDITIONAL_APPROVE. I1 holds: root runs only the installed copy, every subprocess is an argv list (one `sh -c` with constant paths), git is
+  - [Verdict](security/2026-12-04-gate2-task085-autodeploy.md#verdict)
+  - [Gate 1 amendments check](security/2026-12-04-gate2-task085-autodeploy.md#gate-1-amendments-check)
+  - [Findings](security/2026-12-04-gate2-task085-autodeploy.md#findings)
+  - [Unit hardening: expected P-AD0 results](security/2026-12-04-gate2-task085-autodeploy.md#unit-hardening-expected-p-ad0-results)
+  - [Fixed in this audit (uncommitted)](security/2026-12-04-gate2-task085-autodeploy.md#fixed-in-this-audit-uncommitted)
+  - [Audited files (md5, at review end)](security/2026-12-04-gate2-task085-autodeploy.md#audited-files-md5-at-review-end)
 
 ## specs
 
