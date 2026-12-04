@@ -43,7 +43,10 @@ jobs:
         # .venv at the repo root: some tests run scripts that use .venv/bin/python (same layout as a dev machine).
         # dev.lock lacks the runtime pins added after it was generated (mcp, httpx, ...); install both, same hashes.
         run: |
-          python3.13 -m venv .venv
+          # venv outside /home: the Linux sandbox refuses reads under /home (the VPS venv is under /opt too); .venv links to it
+          sudo install -d -o "$USER" /opt/ci-venv
+          python3.13 -m venv /opt/ci-venv
+          ln -s /opt/ci-venv .venv
           .venv/bin/pip install --only-binary=:all: --require-hashes -r constraints/requirements.lock -r constraints/dev.lock
       - name: Tests
         run: .venv/bin/python -m pytest -q -rs -p no:cacheprovider

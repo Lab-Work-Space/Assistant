@@ -219,7 +219,8 @@ class LinuxBackend(MacosBackend):
         with tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as e, socket.socket() as ls:
             d, e = os.path.realpath(d), os.path.realpath(e)
             sentinel = os.path.join(e, "sentinel")
-            open(sentinel, "w").write("x")
+            with open(sentinel, "w") as f:
+                f.write("x")
             ls.bind(("127.0.0.1", 0))
             ls.listen(1)
             argv = build_argv([], [d], [], "", [], 1, _base_python(), ["-I", "-S", "-c", _PROBE, sentinel, d, str(ls.getsockname()[1]),
