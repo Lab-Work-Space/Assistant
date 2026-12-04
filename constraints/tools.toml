@@ -1,6 +1,6 @@
 # Pins for the round 2-3 tool binaries (TASK-062, spec 3.5, G062-05). Keys are what core/tools_builtin/pins.py reads:
 # [<section>] exe_sha256.<sys.platform>-<machine> and [chromium] revision. Empty pin = not installed; scripts/tools-install.sh
-# prints the computed hash and exits non-zero until it is committed here. Platform key below: darwin-arm64 only.
+# prints the computed hash and exits non-zero until it is committed here. Platform keys: darwin-arm64, linux-x86_64 (Debian 13 VPS; Linux has no signer check, sha256 pins are the control).
 
 [playwright]
 version = "1.65.2"   # must equal constraints/tools.in; chromium revision below comes from its driver/package/browsers.json
@@ -12,12 +12,17 @@ signer_team = "none"   # ad-hoc signed, no TeamIdentifier (owner-accepted; sha25
 browser_version = "159.0.8154.6"
 [chromium.url]
 darwin-arm64 = "https://cdn.playwright.dev/builds/cft/159.0.8154.6/mac-arm64/chrome-headless-shell-mac-arm64.zip"
+linux-x86_64 = "https://cdn.playwright.dev/builds/cft/159.0.8154.6/linux64/chrome-headless-shell-linux64.zip"
 [chromium.sha256]
 # independent source: identical bytes from Google's own bucket https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.6/mac-arm64/chrome-headless-shell-mac-arm64.zip (2026-11-29)
 darwin-arm64 = "b08e7beaf02a19e2ee5ed6955f9c3853ab9176cd5bb57ba87afbb82e9f81cc29"
+# linux-x86_64: identical bytes from cdn.playwright.dev and https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.6/linux64/chrome-headless-shell-linux64.zip (2026-12-04; Google publishes no checksum file)
+linux-x86_64 = "77a6442fd3c8acd3bef9e1067fc26f5ef464277d22f0e8cb58dc3e4077a3e458"
 [chromium.exe_sha256]
 # sha256 of chrome-headless-shell-mac-arm64/chrome-headless-shell after unzip (computed locally 2026-11-29; ad-hoc signed, no TeamIdentifier)
 darwin-arm64 = "605805a90bbf1ed37d35929c086a829a7b4e67d4324032e813853de61d0b7170"
+# linux-x86_64: chrome-headless-shell-linux64/chrome-headless-shell after unzip (computed locally 2026-12-04)
+linux-x86_64 = "24eb0a14de64ab0c9c2e283a5512ca817db64af8fd853cdb4d818f19a8e23b9b"
 
 [ffmpeg]
 # Martin Riedl static build 9.1 (listed on ffmpeg.org/download.html). Independent trust root: Developer ID Application "Martin Riedl",
@@ -26,10 +31,14 @@ version = "9.1"
 signer_team = "KU3N25YGLU"
 [ffmpeg.url]
 darwin-arm64 = "https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1/ffmpeg.zip"
+# linux-x86_64: release 9.1 of the same publisher; sha256 = https://ffmpeg.martin-riedl.de/download/linux/amd64/1795205506_9.1/ffmpeg.zip.sha256 (no signing on Linux)
+linux-x86_64 = "https://ffmpeg.martin-riedl.de/download/linux/amd64/1795205506_9.1/ffmpeg.zip"
 [ffmpeg.sha256]
 darwin-arm64 = "1f66e9a690a7f1c9e60b012379f8869c11818d1797f45b21dbb2f2564ba61ae1"
+linux-x86_64 = "707d4fa675932cc310e39e1506ac9224049786119689e345fed1c453a8a0896e"
 [ffmpeg.exe_sha256]
 darwin-arm64 = "bc18dd239c4e699e080f0d92d3707004a160da54e12f8d4946e4145080143d40"
+linux-x86_64 = "25b41f7a182aa9d84e25533f9f70ce659e2ce04d3141e047950af2a7e4b0abdb"   # computed locally 2026-12-04 after unzip
 
 [deno]
 # deno 2.9.8; sha256 = publisher .sha256sum file on the GitHub release = GitHub asset digest (two channels); Developer ID TeamIdentifier 2H4KBF436B.
@@ -37,7 +46,11 @@ version = "2.9.8"
 signer_team = "2H4KBF436B"
 [deno.url]
 darwin-arm64 = "https://github.com/denoland/deno/releases/download/v2.9.8/deno-aarch64-apple-darwin.zip"
+linux-x86_64 = "https://github.com/denoland/deno/releases/download/v2.9.8/deno-x86_64-unknown-linux-gnu.zip"
 [deno.sha256]
 darwin-arm64 = "9f0bf660393da2eaff044cdc7444cb08c73f235849b61d224d825a194ce7c98e"
+# linux-x86_64: .../v2.9.8/deno-x86_64-unknown-linux-gnu.zip.sha256sum
+linux-x86_64 = "e890975bc2549807bbcc0b584ffafda72cc7c93349dd99c80483dd784f6c4609"
 [deno.exe_sha256]
 darwin-arm64 = "d1e99265e5e6ee096c5780d88ff7d3e6cfdf33b1953a118b4889cab8ca6980ba"
+linux-x86_64 = "368bca08999e02c6911b8f248167b582276b1f547db5712b6e736d7eda1dbda7"   # computed locally 2026-12-04 after unzip

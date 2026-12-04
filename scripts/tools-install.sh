@@ -12,8 +12,12 @@ die() { echo "tools-install: $*" >&2; exit 1; }
 
 "$PY" -c 'import sys; sys.exit(sys.version_info < (3, 11))' || die "need Python >= 3.11 (set PYTHON=...)"
 grep -q -- '--hash=sha256:' "$ROOT/constraints/tools.lock" || die "constraints/tools.lock has no hashes"
-[ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = arm64 ] || die "only darwin-arm64 is pinned"
-PLAT=darwin-arm64
+case "$(uname -s)-$(uname -m)" in
+  Darwin-arm64) PLAT=darwin-arm64; CHR=chrome-headless-shell-mac-arm64 ;;
+  Linux-x86_64) PLAT=linux-x86_64; CHR=chrome-headless-shell-linux64 ;;
+  *) die "only darwin-arm64 and linux-x86_64 are pinned" ;;
+esac
+command -v unzip >/dev/null || die "unzip not found"
 
 chmod -R u+w "$VENV" "$T" 2>/dev/null || true
 "$PY" -m venv "$VENV"
@@ -21,7 +25,7 @@ chmod -R u+w "$VENV" "$T" 2>/dev/null || true
 
 # pin <section> <key> -> value ("" if empty/absent)
 pin() { "$VENV/bin/python" -I -c 'import sys,tomllib; d=tomllib.load(open(sys.argv[1],"rb"))[sys.argv[2]]; d=d.get(sys.argv[3],"") if len(sys.argv)<5 else d.get(sys.argv[3],{}).get(sys.argv[4],""); print(d)' "$PIN" "$@"; }
-sha() { shasum -a 256 "$1" | cut -d' ' -f1; }
+sha() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
 need() { [ -n "$2" ] || die "empty pin $1; computed $3 - review, then commit it to constraints/tools.toml"; }
 
 # dist-info versions must equal tools.in (name==version lines)
@@ -65,11 +69,13 @@ fetch_unpack() {
 }
 
 REV="$(pin chromium revision)"
-fetch_unpack chromium chrome-headless-shell-mac-arm64/chrome-headless-shell \
-  "$T/ms-playwright/chromium_headless_shell-$REV/chrome-headless-shell-mac-arm64" chrome-headless-shell
+fetch_unpack chromium "$CHR/chrome-headless-shell" \
+  "$T/ms-playwright/chromium_headless_shell-$REV/$CHR" chrome-headless-shell
 mkdir -p "$T/bin"
 fetch_unpack ffmpeg ffmpeg "$T/bin" ffmpeg
 fetch_unpack deno deno "$T/bin" deno
+CHROME="$T/ms-playwright/chromium_headless_shell-$REV/$CHR/chrome-headless-shell"
+if [ "$(uname -s)" = Darwin ]; then
 # signer check: verify --strict, then exact TeamIdentifier= line (a substring match is spoofable); "none" = ad-hoc, reported as "not set"
 check_signer() {
   local n="$1" exe="$2" team id
@@ -79,11 +85,16 @@ check_signer() {
   id="$(codesign -dv "$exe" 2>&1 | sed -n 's/^TeamIdentifier=//p')"
   [ "$id" = "$team" ] || die "$n TeamIdentifier '$id' != '$team'"
 }
-check_signer chromium "$T/ms-playwright/chromium_headless_shell-$REV/chrome-headless-shell-mac-arm64/chrome-headless-shell"
+check_signer chromium "$CHROME"
 check_signer ffmpeg "$T/bin/ffmpeg"
 check_signer deno "$T/bin/deno"
 bad="$(otool -L "$T/bin/ffmpeg" | tail -n +2 | awk '{print $1}' | grep -v -e '^/usr/lib/' -e '^/System/' || true)"
 [ -z "$bad" ] || die "ffmpeg links outside /usr/lib and /System: $bad"
+else
+# Linux has no code signing: the sha256 pins are the trust root. ffmpeg may only link system libc-family libs.
+bad="$(ldd "$T/bin/ffmpeg" | grep -o '/[^ ]*' | grep -v -e '^/lib/' -e '^/lib64/' -e '^/usr/lib/' || true)"
+[ -z "$bad" ] || die "ffmpeg links outside /lib, /lib64, /usr/lib: $bad"
+fi
 [[ "$("$T/bin/ffmpeg" -hide_banner -encoders 2>&1)" == *libopus* ]] || die "ffmpeg has no libopus"
 chmod -R go-w "$VENV" "$T"
 echo "tools-install: ok $PLAT"
