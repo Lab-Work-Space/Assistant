@@ -30,7 +30,8 @@ LogsDirectoryMode=0700
 RuntimeDirectory=employee
 RuntimeDirectoryMode=0700
 ReadWritePaths=/var/lib/employee /var/log/employee /run/employee
-MemoryMax=1G
+# bot baseline 512 MB + JOB_MAX_CONCURRENCY 2 x JOB_MEMORY_LIMIT_MB 1024 (core.config _check_memory)
+MemoryMax=2600M
 CPUQuota=60%
 TasksMax=256
 LimitNOFILE=4096

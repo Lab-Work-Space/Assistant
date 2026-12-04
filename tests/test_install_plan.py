@@ -28,7 +28,7 @@ def test_dedicated_host_plan_keeps_hardening_steps():
 
 def test_resource_caps():
     svc = (DEPLOY / "employee.service").read_text()
-    for line in ("MemoryMax=1G", "CPUQuota=60%", "TasksMax=256", "Nice=5"):
+    for line in ("MemoryMax=2600M", "CPUQuota=60%", "TasksMax=256", "Nice=5"):
         assert line in svc.splitlines()
     bk = (DEPLOY / "employee-backup.service").read_text().splitlines()
     assert {"MemoryMax=256M", "Nice=10", "IOSchedulingClass=idle"} <= set(bk)
