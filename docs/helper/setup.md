@@ -26,39 +26,39 @@ referenced_plan: "docs/plans/2026-11-23-phase1-plan.md"
   - 8.1 Accounts (owner checklist, spec §11.18.2) — L198
   - 8.2 Deploy or upgrade — L220
   - 8.2.2 Auto-deploy from GitHub (TASK-085) — L257
-  - 8.3 Editing the env file — L290
-  - 8.4 Weekly dependency scan (dev account) — L306
-  - 8.5 Restore a backup (spec §11.18.3) — L318
-  - 8.6 Restore the knowledge directory (spec §11.19.9) — L336
-  - 8.7 Restoring a Hostinger backup (spec §11.19.10) — L352
-- 9. Checks for a new environment — L362
-- 10. Company tools (Phase 2A, MCP) — L368
-  - 10.1 Install the pinned servers — L372
-  - 10.2 Env names (names only) — L386
-  - 10.3 Least privilege per service — L399
-  - 10.4 Google login (one time) — L406
-  - 10.5 Fill tool hashes into policy.toml — L417
-  - 10.6 Department scopes (`mcp/access.toml`, OWN-05) — L428
-  - 10.7 Status and kill switch — L437
-  - 10.8 Rate limits — L442
-  - 10.9 Web search (SearXNG, TASK-074) — L455
-- 11. Self-built artifacts (Phase 2B, v0.5.0) — L467
-  - 11.1 Install the worker — L471
-  - 11.2 Env names (names only) — L484
-  - 11.3 Settings — L495
-  - 11.4 Approve and manage artifacts — L506
-  - 11.5 Known limits — L516
-- 12. Code tasks (Phase 3) — L522
-  - 12.1 Pre-enable checklist — L526
-  - 12.2 Env names (names only) — L550
-  - 12.3 Settings and limits — L561
-  - 12.4 Usage: who starts a task, the pull request and merge — L574
-  - 12.5 Turn it off — L587
-  - 12.6 Accepted residuals — L593
-- 13. Round 2-3 tools (Phase 3B) — L606
-  - 13.y Reminders and appointments (TASK-066) — L630
-  - 13.z Loop breaker (TASK-067) — L646
-- 14. Related documents — L681
+  - 8.3 Editing the env file — L292
+  - 8.4 Weekly dependency scan (dev account) — L308
+  - 8.5 Restore a backup (spec §11.18.3) — L320
+  - 8.6 Restore the knowledge directory (spec §11.19.9) — L338
+  - 8.7 Restoring a Hostinger backup (spec §11.19.10) — L354
+- 9. Checks for a new environment — L364
+- 10. Company tools (Phase 2A, MCP) — L370
+  - 10.1 Install the pinned servers — L374
+  - 10.2 Env names (names only) — L388
+  - 10.3 Least privilege per service — L401
+  - 10.4 Google login (one time) — L408
+  - 10.5 Fill tool hashes into policy.toml — L419
+  - 10.6 Department scopes (`mcp/access.toml`, OWN-05) — L430
+  - 10.7 Status and kill switch — L439
+  - 10.8 Rate limits — L444
+  - 10.9 Web search (SearXNG, TASK-074) — L457
+- 11. Self-built artifacts (Phase 2B, v0.5.0) — L469
+  - 11.1 Install the worker — L473
+  - 11.2 Env names (names only) — L486
+  - 11.3 Settings — L497
+  - 11.4 Approve and manage artifacts — L508
+  - 11.5 Known limits — L518
+- 12. Code tasks (Phase 3) — L524
+  - 12.1 Pre-enable checklist — L528
+  - 12.2 Env names (names only) — L552
+  - 12.3 Settings and limits — L563
+  - 12.4 Usage: who starts a task, the pull request and merge — L576
+  - 12.5 Turn it off — L589
+  - 12.6 Accepted residuals — L595
+- 13. Round 2-3 tools (Phase 3B) — L608
+  - 13.y Reminders and appointments (TASK-066) — L632
+  - 13.z Loop breaker (TASK-067) — L648
+- 14. Related documents — L683
 
 > Status (v0.2.0 release candidate): the owner pivoted to SQLite and a native systemd service on the Hostinger VPS (spec §11, `docs/specs/2026-11-23-phase1-spec-s11-sqlite-vps.md`). There is no Docker, Compose or Postgres. Deploy files live in `deploy/`. The Discord layer (one client per persona, System log bot, approvals routing) is built in code. It is not live on the VPS; the service is enabled only at B1-ENABLE.
 
@@ -259,9 +259,9 @@ The backup timer is enabled only once `/var/lib/employee/employee.db` exists; th
 A root timer on the VPS polls `master` every 5 minutes and deploys a commit only when its GitHub Actions run (`ci.yml`, tests on Linux) passed. Spec: `docs/specs/2026-12-04-autodeploy-spec.md`; Gate 1: `docs/security/2026-12-04-gate1-task085-autodeploy.md`; Gate 2: `docs/security/2026-12-04-gate2-task085-autodeploy.md`. Status: built; the timer is not enabled. It is a one-time manual install; the deployer never changes units, the env file, or held paths.
 
 **Pre-enable checklist (G1T085-02). Do not enable the timer until the owner has signed every line.** Without these, one phished admin login can push to `master` and run code as `employee` (all bot secrets) within about 10 minutes. CI green is a quality gate, not a security gate.
-- [ ] GitHub organisation: require 2FA for all members.
-- [ ] Ruleset on `master`, empty bypass list: restrict deletions and block force pushes (required); require a pull request and the status check `test` from `ci.yml` (recommended).
-- [ ] Actions settings: require actions pinned to a full-length commit SHA; allow GitHub-owned actions only; require approval for all external contributors.
+- [ ] GitHub organisation: require 2FA for all members. (Owner decision 2026-12-04: not required; accepted risk.)
+- [x] Ruleset on `master`, empty bypass list: restrict deletions and block force pushes (required); require a pull request and the status check `test` from `ci.yml` (recommended).
+- [x] Actions settings: require actions pinned to a full-length commit SHA; allow GitHub-owned actions only; require approval for all external contributors.
 - [ ] `MCP_GITHUB_TOKEN` (fine-grained) does not list the repository `Assistant`. The policy also blocks every GitHub write tool for repo `assistant` (G1T085-03), but the token is the second wall.
 - [ ] Only the needed admin collaborators remain on the repository.
 - [ ] Probe P-AD0 passed (below), and the first `ci.yml` run on `master` is green (P-AD3).
@@ -274,11 +274,13 @@ systemctl daemon-reload && systemd-analyze verify /etc/systemd/system/employee-a
 ```
 P-AD0 (hardening probe, global rule 30): run each check below under the unit's directives, then `systemctl start employee-autodeploy.service` once with a newer green commit on `master` (or `--fail-health` below), and confirm in `journalctl -u employee-autodeploy` that every step worked. If any directive breaks one of them, remove that directive and record it here. Then `systemctl enable --now employee-autodeploy.timer`.
 - [x] `systemd-run --uid=employee --pipe --wait --collect --quiet -- id` prints the `employee` uid (the deployer also passes `--gid=employee`; check that too). VPS 2026-12-04: uid=994(employee) gid=985(employee).
-- [ ] git fetch over HTTPS from the repo URL as root.
-- [ ] Venv build as `employee` in `/opt/employee/venv.new` and the pip step (`pip install --no-cache-dir --only-binary=:all: --require-hashes`), then the import checks.
-- [ ] `systemctl reset-failed`, `systemctl stop` and `systemctl start employee.service`.
-- [ ] PAUSE re-arm (G2T085-10a): `touch` PAUSE, wait two intervals, `rm` it, then `systemctl list-timers` shows the timer armed.
-- [ ] `/var/log/employee-deploy/deploy.jsonl` is written and `/var/lib/employee-deploy/state.json` is mode 0600. VPS 2026-12-04: state.json 0600 after the first no-op tick (Result=success under the unit hardening).
+- [x] git fetch over HTTPS from the repo URL as root.
+- [x] Venv build as `employee` in `/opt/employee/venv.new` and the pip step (`pip install --no-cache-dir --only-binary=:all: --require-hashes`), then the import checks.
+- [x] `systemctl reset-failed`, `systemctl stop` and `systemctl start employee.service`.
+- [x] PAUSE re-arm (G2T085-10a): `touch` PAUSE, wait two intervals, `rm` it, then `systemctl list-timers` shows the timer armed.
+- [x] `/var/log/employee-deploy/deploy.jsonl` is written and `/var/lib/employee-deploy/state.json` is mode 0600. VPS 2026-12-04: state.json 0600 after the first no-op tick (Result=success under the unit hardening).
+
+VPS 2026-12-04 results: ruleset `master-protection` (no deletion, no force push, pull request, status check `test`, empty bypass list). Rollback probe P-AD2 rolled back 94c2db9 to df6c42e in about 70 s (`reason=forced`). Deploys through the unit: 94c2db9, 42bcb72, 6ed2bdb (about 70 s each; the venv is rebuilt only when `constraints/requirements.lock` changes, here only on the first deploy). PAUSE: two ticks skipped (`unmet condition`), timer re-armed after `rm`. Timer enabled 2026-12-04. Actions settings done 2026-12-04 (GitHub-owned actions only, full-SHA pinning required, approval for all external contributors). Org 2FA: owner decision 2026-12-04, not required (the official admin account has no 2FA); accepted risk, the ruleset and Actions settings still apply.
 
 - **Held paths (manual deploy, alert `manual_required`):** `deploy/**`, `.github/**`, `core/migration/versions/**`, `scripts/*install*.sh`, `constraints/tools.*`, `constraints/artifact-worker.*`, and `mcp/**` except `mcp/*/policy.toml` and `mcp/access.toml`. After you deploy them by hand (8.2), the deployer adopts the new HEAD.
 - **Kill switch:** `touch /var/lib/employee-deploy/PAUSE` pauses; `rm` it to resume. Hard stop: `systemctl disable --now employee-autodeploy.timer`. Two rollbacks in a row, or a failed rollback, write `PAUSE` itself.
