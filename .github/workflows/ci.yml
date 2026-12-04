@@ -49,4 +49,4 @@ jobs:
           ln -s /opt/ci-venv .venv
           .venv/bin/pip install --only-binary=:all: --require-hashes -r constraints/requirements.lock -r constraints/dev.lock
       - name: Tests
-        run: .venv/bin/python -m pytest -q -rs -p no:cacheprovider
+        run: /opt/ci-venv/bin/python -m pytest -q -rs -p no:cacheprovider  # real venv path: sandbox_linux tests exec sys.executable inside bwrap, /home is not mounted
