@@ -65,7 +65,7 @@ overrides: docs/specs/2026-11-23-phase1-spec.md (all sections where they conflic
   - 11.18.11 S11-11: CLI dev mode refused under the service user — L1947
   - 11.18.12 Files added to §11.15 — L1976
   - 11.18.13 Open questions added to §11.17 — L1986
-- 11.19 Target host: Debian 13 (overrides §11 where they conflict) — L1998
+- 11.19 Target host: Debian 13 (overrides §11 where they conflict) — L1999
   - 11.19.1 Platform floor (replaces §11.2 bullets 1 and 4) — L2005
   - 11.19.2 Locks and venv (TASK-005; replaces the "Python 3.12" text in §11.11.1, §11.11.5 step 4 and §11.13) — L2015
   - 11.19.3 Host packages (`deploy/install.sh` step 1; replaces §11.11.5 step 1) — L2041
@@ -79,7 +79,7 @@ overrides: docs/specs/2026-11-23-phase1-spec.md (all sections where they conflic
   - 11.19.11 Data location (record for the privacy notice; document) — L2395
   - 11.19.12 Files affected (added to §11.15 / §11.18.12) — L2405
   - 11.19.13 Open questions added to §11.17 — L2414
-- 11.20 Shared-host profile (owner decision 2026-11-23; overrides §11.11.5, §11.18, §11.19 host steps) — L2422
+- 11.20 Shared-host profile (owner decision 2026-11-23; overrides §11.11.5, §11.18, §11.19 host steps) — L2423
   - 11.20.1 Host facts (verified) — L2423
   - 11.20.2 Rule: the installer never changes host-owned configuration — L2434
   - 11.20.3 Resource caps on the shared host — L2445

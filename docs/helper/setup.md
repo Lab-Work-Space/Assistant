@@ -25,39 +25,39 @@ referenced_plan: "docs/plans/2026-11-23-phase1-plan.md"
 - 8. Native VPS deploy (spec §11.11, §11.18) — L193
   - 8.1 Accounts (owner checklist, spec §11.18.2) — L197
   - 8.2 Deploy or upgrade — L219
-  - 8.3 Editing the env file — L234
-  - 8.4 Weekly dependency scan (dev account) — L250
-  - 8.5 Restore a backup (spec §11.18.3) — L262
-  - 8.6 Restore the knowledge directory (spec §11.19.9) — L280
-  - 8.7 Restoring a Hostinger backup (spec §11.19.10) — L296
-- 9. Checks for a new environment — L306
-- 10. Company tools (Phase 2A, MCP) — L312
-  - 10.1 Install the pinned servers — L316
-  - 10.2 Env names (names only) — L330
-  - 10.3 Least privilege per service — L343
-  - 10.4 Google login (one time) — L350
-  - 10.5 Fill tool hashes into policy.toml — L361
-  - 10.6 Department scopes (`mcp/access.toml`, OWN-05) — L372
-  - 10.7 Status and kill switch — L381
-  - 10.8 Rate limits — L386
-  - 10.9 Web search (SearXNG, TASK-074) — L399
-- 11. Self-built artifacts (Phase 2B, v0.5.0) — L411
-  - 11.1 Install the worker — L415
-  - 11.2 Env names (names only) — L428
-  - 11.3 Settings — L439
-  - 11.4 Approve and manage artifacts — L450
-  - 11.5 Known limits — L460
-- 12. Code tasks (Phase 3) — L466
-  - 12.1 Pre-enable checklist — L470
-  - 12.2 Env names (names only) — L494
-  - 12.3 Settings and limits — L505
-  - 12.4 Usage: who starts a task, the pull request and merge — L518
-  - 12.5 Turn it off — L531
-  - 12.6 Accepted residuals — L537
-- 13. Round 2-3 tools (Phase 3B) — L550
-  - 13.y Reminders and appointments (TASK-066) — L574
-  - 13.z Loop breaker (TASK-067) — L590
-- 14. Related documents — L625
+  - 8.3 Editing the env file — L256
+  - 8.4 Weekly dependency scan (dev account) — L272
+  - 8.5 Restore a backup (spec §11.18.3) — L284
+  - 8.6 Restore the knowledge directory (spec §11.19.9) — L302
+  - 8.7 Restoring a Hostinger backup (spec §11.19.10) — L318
+- 9. Checks for a new environment — L328
+- 10. Company tools (Phase 2A, MCP) — L334
+  - 10.1 Install the pinned servers — L338
+  - 10.2 Env names (names only) — L352
+  - 10.3 Least privilege per service — L365
+  - 10.4 Google login (one time) — L372
+  - 10.5 Fill tool hashes into policy.toml — L383
+  - 10.6 Department scopes (`mcp/access.toml`, OWN-05) — L394
+  - 10.7 Status and kill switch — L403
+  - 10.8 Rate limits — L408
+  - 10.9 Web search (SearXNG, TASK-074) — L421
+- 11. Self-built artifacts (Phase 2B, v0.5.0) — L433
+  - 11.1 Install the worker — L437
+  - 11.2 Env names (names only) — L450
+  - 11.3 Settings — L461
+  - 11.4 Approve and manage artifacts — L472
+  - 11.5 Known limits — L482
+- 12. Code tasks (Phase 3) — L488
+  - 12.1 Pre-enable checklist — L492
+  - 12.2 Env names (names only) — L516
+  - 12.3 Settings and limits — L527
+  - 12.4 Usage: who starts a task, the pull request and merge — L540
+  - 12.5 Turn it off — L553
+  - 12.6 Accepted residuals — L559
+- 13. Round 2-3 tools (Phase 3B) — L572
+  - 13.y Reminders and appointments (TASK-066) — L596
+  - 13.z Loop breaker (TASK-067) — L612
+- 14. Related documents — L647
 
 > Status (v0.2.0 release candidate): the owner pivoted to SQLite and a native systemd service on the Hostinger VPS (spec §11, `docs/specs/2026-11-23-phase1-spec-s11-sqlite-vps.md`). There is no Docker, Compose or Postgres. Deploy files live in `deploy/`. The Discord layer (one client per persona, System log bot, approvals routing) is built in code. It is not live on the VPS; the service is enabled only at B1-ENABLE.
 
@@ -235,7 +235,7 @@ The backup timer is enabled only once `/var/lib/employee/employee.db` exists; th
 
 - The bot runs on a dedicated host (`--dedicated-host`); the Mac LaunchAgent is disabled.
 - Ops login is `empops` (SSH key, passwordless sudo). Root SSH is off, and sshd allows only `lw` and `empops`. ufw rate-limits port 22, so reuse one SSH connection (ControlMaster).
-- The VPS cannot reach GitHub. Ship code as a git bundle: `git bundle create u.bundle <old>..HEAD`, copy it over, then `sudo git -c safe.directory=/opt/employee/app fetch u.bundle HEAD:refs/heads/upd && sudo git -c safe.directory=/opt/employee/app merge --ff-only upd`, then `systemctl restart employee`.
+- The VPS can `git fetch` from GitHub over HTTPS without credentials (verified 2026-12-04: it reaches `github.com` and `api.github.com`; the repo `Lab-Work-Space/Assistant` is public). The git bundle flow remains a fallback for a host without GitHub access: `git bundle create u.bundle <old>..HEAD`, copy it over, then `sudo git -c safe.directory=/opt/employee/app fetch u.bundle HEAD:refs/heads/upd && sudo git -c safe.directory=/opt/employee/app merge --ff-only upd`, then `systemctl restart employee`. Auto-deploy from `master` (TASK-085) is planned: `docs/specs/2026-12-04-autodeploy-spec.md` (Gate 1 pending).
 - The unit drops `ProtectHostname` and `RestrictSUIDSGID` because each one breaks bwrap 0.12 (G2T084-01/02). Probe the full `[Service]` block before adding any hardening.
 - `/usr/local` holds Node 24 (step 1b) and git 2.56.1. The git is built from the kernel.org tarball after checking Junio Hamano's signature, because Debian's 2.47.3 is below the code-tool floor (12.1).
   Rebuild (for example on a new host; build deps `build-essential libcurl4-openssl-dev libexpat1-dev libssl-dev zlib1g-dev` stay installed):
@@ -251,7 +251,7 @@ The backup timer is enabled only once `/var/lib/employee/employee.db` exists; th
   `NO_RUST=1` is needed (no cargo on the host). Then `sudo systemctl restart employee`; the log must not show `code.git_unsupported`.
 - To re-pin MCP tool hashes on the host, run as `employee` with `EMP_ENV_FILE=/etc/employee/employee.env DATABASE_PATH=/var/lib/employee/employee.db /opt/employee/venv/bin/python -m core.mcp dump <svc>`.
 - `/etc/fstab` bind-mounts `/var/lib/employee` onto itself with `bind,nosuid,nodev,nofail` (G2T084-01), so a setuid or setgid file written there has no effect. bwrap binds keep these flags. A new host needs the same line: `/var/lib/employee /var/lib/employee none bind,nosuid,nodev,nofail 0 0`.
-- No screen capture and no macOS artifact worker on Linux.
+- No screen capture on Linux. The worker venv (`scripts/artifact-worker-install.sh`, run as root in `/opt/employee/app` with `PYTHON=python3.13`) is needed for code tasks and artifact builds.
 
 ### 8.3 Editing the env file
 
@@ -496,7 +496,7 @@ Do not set `code.enabled` to `on` until every line is signed. Lines marked *requ
 | # | Check (owner signs each line) | How to verify | Sign-off |
 | :--- | :--- | :--- | :--- |
 | 1 | *Required.* Git is at or above the floor. | `git --version`. Accepted: 2.50.2, 2.51.3, 2.52.1, 2.53.1, 2.54.1, 2.55.1, 2.56.1, or a later series. Below 2.50 is refused (`not_configured`). Gate 2 saw 2.56.1 locally. | ____ / ____ |
-| 2 | *Required.* Worker venv installed. | Run `scripts/artifact-worker-install.sh` from the repo root (§11.1). Shared with 2B. Build and code tasks run on macOS only; other platforms refuse with `sandbox_unavailable`. | ____ / ____ |
+| 2 | *Required.* Worker venv installed. | Run `scripts/artifact-worker-install.sh` from the repo root (§11.1). Shared with 2B. Build and code tasks run on macOS and on Linux (bwrap sandbox, TASK-075); the Linux pin was added 2026-12-04 (TASK-084). | ____ / ____ |
 | 3 | *Required.* `CODE_COMMIT_EMAIL` set in `.env.local`. | Use the noreply address of the GitHub account that owns `MCP_GITHUB_TOKEN` (spec §0). It is not a secret. Empty gives `not_configured`. | ____ / ____ |
 | 4 | *Required.* `mcp/access.toml` scope set. | `github_default_owner = "Lab-Work-Space"` and `[scopes.DEV]` with `github_repos = ["ai-sandbox"]` (owner 2026-11-29: the free plan has no rulesets on private repos, so the DEV scope stays on the sandbox repo; add real repos one by one). Praw is not limited by this scope. Check `/mcp status` shows GitHub running. | ____ / ____ |
 | 5 | *Required.* Org ruleset protects the default branch of every in-scope repo (OQ-9). | In the org rules settings, block direct pushes and deletion of the default branch for every repo that code tasks can reach. Until this exists, R-6 applies. | ____ / ____ |

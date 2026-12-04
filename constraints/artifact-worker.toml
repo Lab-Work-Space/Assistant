@@ -7,5 +7,5 @@ sdk = "0.2.188"
 [pin.sha256]
 darwin_arm64 = "4874591dc39bff1188921b82cbeb8a44e3a33b0f92c888b3d43639b9344101f7"  # CLI 2.1.331, codesign Anthropic PBC (Q6L2SF6YDW) verified 2026-11-25
 darwin_x86_64 = ""
-linux_x86_64 = ""
+linux_x86_64 = "4c00839cf46beb2b38ec310105f2d538f7f9321fe46c636299b74bcab94626b1"  # CLI 2.1.331, equals the RECORD hash of the hash-locked manylinux_2_17 wheel, VPS 2026-12-04
 linux_aarch64 = ""
