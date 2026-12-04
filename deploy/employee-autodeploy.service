@@ -12,11 +12,11 @@ StateDirectory=employee-deploy
 StateDirectoryMode=0700
 LogsDirectory=employee-deploy
 UMask=0022
-TimeoutStartSec=40min
+TimeoutStartSec=60min
 Nice=10
 IOSchedulingClass=idle
 # Spec 5 directive list. NOT yet probe-tested on the VPS (global rule 30): probe P-AD0 before the first enable (setup.md 8.2.2).
-# No ProtectSystem=strict (runuser writes /var/lib/employee/knowledge) and no CapabilityBoundingSet (runuser, chown, systemctl need root).
+# No ProtectSystem=strict (employee steps write /var/lib/employee/knowledge) and no CapabilityBoundingSet (systemd-run, chown, systemctl need root).
 PrivateTmp=yes
 ProtectHome=yes
 NoNewPrivileges=yes
