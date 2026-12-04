@@ -1050,6 +1050,12 @@ Folder index: [security/_index.md](security/_index.md)
     - [Diff review](security/2026-12-03-gate2-task083.md#diff-review)
     - [Tests](security/2026-12-03-gate2-task083.md#tests)
     - [md5 of the re-checked files](security/2026-12-03-gate2-task083.md#md5-of-the-re-checked-files)
+- [Gate 2 - TASK-084 VPS move (commit ae7267d)](security/2026-12-04-gate2-task084-vps.md) — CONDITIONAL_APPROVE. Dropping both directives leaves an acceptable residual risk. The Node version parse fails closed. G040-09 and G2T040-01
+  - [Verdict](security/2026-12-04-gate2-task084-vps.md#verdict)
+  - [Findings](security/2026-12-04-gate2-task084-vps.md#findings)
+  - [Regression check](security/2026-12-04-gate2-task084-vps.md#regression-check)
+  - [Fixed in this audit](security/2026-12-04-gate2-task084-vps.md#fixed-in-this-audit)
+  - [Conditions](security/2026-12-04-gate2-task084-vps.md#conditions)
 
 ## specs
 

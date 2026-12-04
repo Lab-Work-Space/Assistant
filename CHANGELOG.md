@@ -3,7 +3,7 @@
 All notable changes. Versions are git tags; full release notes are on the GitHub Releases page of the repository.
 
 ## Contents
-- [Unreleased](#unreleased) — Founder role as owner and /restart, daily spend summary and alert
+- [Unreleased](#unreleased) — file library (TASK-083, off), dedicated-host VPS move (TASK-084), Founder role as owner and /restart, daily spend summary and alert
 - [0.9.0](#090) — voice talk, web search, Linux sandbox, Praw manages work, design study, prompt caching and tool catalog, Gemini cache, image edits and code files
 - [0.8.0](#080) — Phase 3C rounds A and C: images, documents, search, calc, audio, screen capture, data
 - [0.7.0](#070) — built-in tools (Phase 3B)
@@ -21,6 +21,14 @@ All notable changes. Versions are git tags; full release notes are on the GitHub
 ## Unreleased
 - **Founder role as owner and /restart (TASK-081).** Owner-only features (screen_capture, its approval) accept any member of `FOUNDER_ROLE_NAME` (unique, unmanaged, Administrator) besides the optional `OWNER_DISCORD_USER_ID`. Founders can `/restart confirm:restart` (once per 5 min, audited, exit 75 so launchd/systemd relaunch; refused while the loop breaker is paused).
 - **Daily spend summary and alert (TASK-082).** After 09:00 the bot posts yesterday's spend (by provider, model, agents, images, cache saving, month to date) to `spend.report_channel`, and alerts once a day when today's spend reaches `spend.alert_cents` (default $20). `/budget month` added; `/budget view` and `/budget month` are approver-only. Migration 0013.
+- **Analysis of many images (`1584c74`).** `analysis_image` reads several attachments and chat-history images in one call.
+- **Anthropic stream fix (`1df90c4`).** The stream survives silent adaptive thinking instead of timing out.
+- **File library (TASK-083, `4f39b42`).** Category folders, Drive copy and document templates through the `file_library` tool; migration 0014 (`library_categories`, `library_files`). Switch `tools.library.enabled` seeds `off`; Drive roots `library.drive_general` and `library.drive_founder` seed `none` until the owner sets folder ids. Template part names are compared case-insensitively (G2T083-01).
+- **Dedicated-host VPS (TASK-084).** `deploy/install.sh --dedicated-host` runs the bot on its own Debian 13 host. The sshd drop-in sets `PermitRootLogin no` (`f000c3c`). `MemoryMax` is 2600M to pass the bot's memory bound check (`bc5a17d`). `ProtectHostname` and `RestrictSUIDSGID` are removed from the unit because bwrap 0.12 fails with them (`ae7267d`).
+- **Node 22.13 minimum for MCP servers (`d673669`).** Node below 22.13 is not given the permission-model flag, and MCP servers that need it fail closed. The Node 20 fallback is removed.
+- **Linux build pins (`7003768`).** `constraints/tools.toml` and the GitHub MCP binary pin `linux-x86_64`.
+- **MCP dump and Google login read the env file (`5d38f97`).** `python -m core.mcp dump` and `google-auth` read `EMP_ENV_FILE`, the same file as the bot.
+- **Drive tool pins (`d763f5a`).** Five Google Drive tools are re-pinned from a live VPS dump (P-FL0).
 
 ## 0.9.0
 - **Images and files (TASK-080).** `image_generate` can edit a picture the human attached or replied to (Google provider and paid tier only; billed as one image). New built-in `file_send` posts SVG, HTML, CSS, JS, TS, Python, JSON, CSV, Markdown, TXT, XML or YAML as one attachment; SVG must pass a namespace-aware XML allowlist. New prompt fragment `images-and-files` (Praw, Nicha, Somo, Pim). Switch `tools.file.enabled` (seeded off). `AGENT_MAX_OUTPUT_TOKENS=8192` recommended so whole files fit in one call.

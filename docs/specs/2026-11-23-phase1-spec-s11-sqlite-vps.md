@@ -37,20 +37,20 @@ overrides: docs/specs/2026-11-23-phase1-spec.md (all sections where they conflic
   - 11.11.5 Host packages and upgrades (`deploy/install.sh`, run as root, idempotent) — L1178
   - 11.11.6 Retired files — L1205
   - 11.11.7 Host acceptance checks (devops runs; security re-runs) — L1212
-- 11.12 Job subprocess isolation (replaces §10.6.1 restatement, §10.6.3 tmpfs note, RC-4 list, §6.4) — L1223
+- 11.12 Job subprocess isolation (replaces §10.6.1 restatement, §10.6.3 tmpfs note, RC-4 list, §6.4) — L1225
   - 11.12.1 `core/jobs/runner.py` module docstring — PASTE VERBATIM — L1224
   - 11.12.2 What systemd gives Slice A workers — L1238
   - 11.12.3 Phase-2 roadmap rule (not built; mandatory before any RC-4 kind merges) — L1249
-- 11.13 Development on the VPS — L1271
-- 11.14 Test strategy (replaces every throwaway-Postgres instruction) — L1285
+- 11.13 Development on the VPS — L1273
+- 11.14 Test strategy (replaces every throwaway-Postgres instruction) — L1287
   - 11.14.1 Fixtures — L1286
   - 11.14.2 New tests (TASK-006 unless noted). Location: `core/migration/tests/test_migration.py`, rewritten, plus `tests/test_db.py`. — L1317
   - 11.14.3 `assumed` behaviours: tester probes first and reports before the build continues — L1382
   - 11.14.4 Invalidated existing assertions (sa rule 4) — L1391
-- 11.15 Files affected and order — L1412
-- 11.16 Diagrams — L1428
-- 11.17 Open questions (owner / pm) — L1488
-- 11.18 Gate 1 conditions (overrides earlier §11 text) — L1496
+- 11.15 Files affected and order — L1414
+- 11.16 Diagrams — L1430
+- 11.17 Open questions (owner / pm) — L1490
+- 11.18 Gate 1 conditions (overrides earlier §11 text) — L1498
   - 11.18.0 Overlap with §11.3–§11.8 (database, built in parallel) — L1505
   - 11.18.1 S11-01: root never writes through paths the service owns — L1514
   - 11.18.2 S11-02: dev account, admin account, SSH (owner checklist plus TASK-005) — L1527
@@ -65,7 +65,7 @@ overrides: docs/specs/2026-11-23-phase1-spec.md (all sections where they conflic
   - 11.18.11 S11-11: CLI dev mode refused under the service user — L1947
   - 11.18.12 Files added to §11.15 — L1976
   - 11.18.13 Open questions added to §11.17 — L1986
-- 11.19 Target host: Debian 13 (overrides §11 where they conflict) — L1996
+- 11.19 Target host: Debian 13 (overrides §11 where they conflict) — L1998
   - 11.19.1 Platform floor (replaces §11.2 bullets 1 and 4) — L2005
   - 11.19.2 Locks and venv (TASK-005; replaces the "Python 3.12" text in §11.11.1, §11.11.5 step 4 and §11.13) — L2015
   - 11.19.3 Host packages (`deploy/install.sh` step 1; replaces §11.11.5 step 1) — L2041
@@ -79,7 +79,7 @@ overrides: docs/specs/2026-11-23-phase1-spec.md (all sections where they conflic
   - 11.19.11 Data location (record for the privacy notice; document) — L2395
   - 11.19.12 Files affected (added to §11.15 / §11.18.12) — L2405
   - 11.19.13 Open questions added to §11.17 — L2414
-- 11.20 Shared-host profile (owner decision 2026-11-23; overrides §11.11.5, §11.18, §11.19 host steps) — L2420
+- 11.20 Shared-host profile (owner decision 2026-11-23; overrides §11.11.5, §11.18, §11.19 host steps) — L2422
   - 11.20.1 Host facts (verified) — L2423
   - 11.20.2 Rule: the installer never changes host-owned configuration — L2434
   - 11.20.3 Resource caps on the shared host — L2445
@@ -1103,6 +1103,8 @@ SystemCallErrorNumber=EPERM
 [Install]
 WantedBy=multi-user.target
 ```
+> **TASK-084 note (2026-12-04):** `ProtectHostname=yes` and `RestrictSUIDSGID=yes` (shown above) are no longer in the main unit `deploy/employee.service`. On Debian 13 with bwrap 0.12 they make bwrap fail ("Can't open source /usr: Function not implemented"), so commit `ae7267d` removed them; the empty capability bounding set and `~@privileged` still block hostname changes (G2T084-01, G2T084-02 in `docs/security/2026-12-04-gate2-task084-vps.md`). `deploy/employee-backup.service` keeps both directives. The block above is a Slice A-era snapshot and is stale in other lines too (for example `MemoryMax=3G`, now 2600M in `bc5a17d`, and no `EMP_ENV_FILE`); the live unit is `deploy/employee.service`.
+
 Rules:
 - **Enabling:** the unit is installed in Slice A but enabled only after `core/__main__.py` exists (TASK-008, Slice B). Slice A on the VPS means CLI dev plus tests (§11.13).
 - **No MemoryDenyWriteExecute:** it is deliberately not set, because the py-cord voice path (ctypes/cffi via opus and PyNaCl) may need W+X trampolines. Re-evaluate after TASK-016.
