@@ -324,8 +324,8 @@ def test_node_permission_flags_one_per_path(tmp_path):
                     f"--allow-fs-write={svc}", "dist/index.js"] and env["HOME"] == svc
 
 
-@pytest.mark.parametrize("version,flag", [("v20.19.2", "--experimental-permission"), ("v22.12.0", "--experimental-permission"),
-                                          ("v24.1.0", "--permission"), ("v20.6.1", None), ("garbage", None)])
+@pytest.mark.parametrize("version,flag", [("v20.19.2", None), ("v22.12.0", None), ("v22.13.0", "--permission"),
+                                          ("v24.1.0", "--permission"), ("garbage", None)])
 def test_node_permission_flag_by_version(tmp_path, version, flag):
     root = _node_cfg(tmp_path, version=version)
     data = tmp_path / "data"

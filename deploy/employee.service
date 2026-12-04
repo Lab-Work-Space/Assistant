@@ -47,7 +47,7 @@ PrivateDevices=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
 ProtectClock=yes
-# TASK-084 P0 (Debian 13, bwrap 0.12): ProtectHostname=yes and RestrictSUIDSGID=yes each make bwrap fail ("Can't open source /usr: Function not implemented"); both removed. NoNewPrivileges and the empty bounding set still block setuid gain and sethostname.
+# TASK-084 P0 (Debian 13, bwrap 0.12): ProtectHostname=yes and RestrictSUIDSGID=yes each make bwrap fail ("Can't open source /usr: Function not implemented"); both removed. NoNewPrivileges blocks setuid gain in this unit's tree; the empty bounding set (no CAP_SYS_ADMIN) and ~@privileged block sethostname. G2T084-01: writable paths stay under 0700 dirs so no other uid can run a setgid file made here.
 ProtectProc=invisible
 RestrictNamespaces=user mnt pid ipc uts net
 RestrictRealtime=yes

@@ -182,8 +182,8 @@ _NODE_FLAG: dict[str, str | None] = {}
 
 
 def node_permission_flag(node: str) -> str | None:
-    """The Node permission-model switch for this binary: --permission on Node >= 22.13, --experimental-permission on
-    20.7..22.12 (Debian 13 ships 20.19), None when older (one --allow-fs-* flag per path needs >= 20.7: fail closed).
+    """The Node permission-model switch: --permission on Node >= 22.13, None when older (G2T084-05: Node 20 is EOL and
+    its sandbox fetch ignores the egress proxy; fail closed).
     shortcut: cached per path for the process life; a Node upgrade needs a bot restart."""
     if node not in _NODE_FLAG:
         try:
@@ -193,7 +193,7 @@ def node_permission_flag(node: str) -> str | None:
             out = ""
         m = re.fullmatch(r"v(\d+)\.(\d+)\.\d+\s*", out)
         v = (int(m[1]), int(m[2])) if m else (0, 0)
-        _NODE_FLAG[node] = "--permission" if v >= (22, 13) else "--experimental-permission" if v >= (20, 7) else None
+        _NODE_FLAG[node] = "--permission" if v >= (22, 13) else None
     return _NODE_FLAG[node]
 
 
