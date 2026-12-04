@@ -18,7 +18,7 @@ class _Out:
 
 def _env() -> dict[str, str]:
     env = dict(os.environ)
-    f = Path(PROJECT_ROOT) / ".env.local"
+    f = Path(os.environ.get("EMP_ENV_FILE") or Path(PROJECT_ROOT) / ".env.local")  # VPS: same file as the unit
     if f.exists():
         env = {**parse_env_file(f), **env}
     return env
