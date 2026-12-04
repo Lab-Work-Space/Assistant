@@ -1743,6 +1743,7 @@ chown -R root:root /opt/employee/app && chmod -R go-w /opt/employee/app
 #### 11.18.6 S11-06: env-file guard on every start
 Owner: devops TASK-005 (file lands now). Gate deadline: before enabling the service (TASK-008, Slice B).
 - The full unit replaces §11.11.2. The only changes are the new first `ExecStartPre=+` line and its comment. PASTE VERBATIM `deploy/employee.service`:
+- TASK-084 (2026-12-04): the live `deploy/employee.service` no longer has `ProtectHostname=yes` or `RestrictSUIDSGID=yes` (each breaks bwrap 0.12 on Debian 13) and uses `MemoryMax=2600M`; the repo file is authoritative, not the copy below. The backup unit keeps both directives.
 ```ini
 [Unit]
 Description=Employee AI team bot (spec §11)
