@@ -201,7 +201,7 @@ grep -Eq '^[[:space:]]*Include[[:space:]]+/etc/ssh/sshd_config\.d/\*\.conf' /etc
 ! systemctl is-active --quiet ssh.socket || { echo "sshd_socket_activation" >&2; exit 1; }
 SSHP="$(sshd -T | awk '$1=="port"{print $2; exit}')"
 case "$SSHP" in ''|*[!0-9]*) echo "sshd_port_unknown" >&2; exit 1 ;; esac
-ufw default deny incoming && ufw allow "$SSHP/tcp" && ufw --force enable
+ufw default deny incoming && ufw limit "$SSHP/tcp" && ufw --force enable
 if grep -Eqs '(^|[[:space:]])(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp[0-9]+|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) ' /root/.ssh/authorized_keys /home/*/.ssh/authorized_keys; then
   # 00- sorts before any other drop-in (cloud-init's 50-cloud-init.conf, if the image has one); sshd keeps the first value it reads.
   printf '%s\n' 'PasswordAuthentication no' 'KbdInteractiveAuthentication no' 'PermitRootLogin no' > /etc/ssh/sshd_config.d/00-employee.conf  # owner 2026-12-04: no root over SSH (admin user empops)

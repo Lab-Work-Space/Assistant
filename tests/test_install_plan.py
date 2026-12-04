@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 DEPLOY = Path(__file__).resolve().parents[1] / "deploy"
-FORBIDDEN = re.compile(r"ufw (default|allow|--force|enable)|sshd_config|20auto-upgrades|51employee|"
+FORBIDDEN = re.compile(r"ufw (default|allow|limit|--force|enable)|sshd_config|20auto-upgrades|51employee|"
                        r"unattended|needrestart|try-reload-or-restart ssh|timedatectl|hostnamectl")
 
 
@@ -85,7 +85,7 @@ def _run(tmp_path, *flags, fail=False, drift=False, pin=SHA, sx_env=None, bwrap_
 def test_shared_run_never_invokes_host_config_commands(tmp_path):
     r, log = _run(tmp_path)
     assert r.returncode == 0, r.stderr
-    assert not re.search(r"^(needrestart|apt-listchanges|timedatectl) |ufw (default|allow|--force|enable)|sshd_config|51employee|libpam-systemd|unattended", log, re.M)
+    assert not re.search(r"^(needrestart|apt-listchanges|timedatectl) |ufw (default|allow|limit|--force|enable)|sshd_config|51employee|libpam-systemd|unattended", log, re.M)
     assert "--no-upgrade" in log and "DPkg::Lock::Timeout=600" in log
     assert "skip:needrestart shared-host" in r.stdout
     assert "libopus0" in log and "ffmpeg" not in log
