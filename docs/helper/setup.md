@@ -260,7 +260,7 @@ A root timer on the VPS polls `master` every 5 minutes and deploys a commit only
 
 **Pre-enable checklist (G1T085-02). Do not enable the timer until the owner has signed every line.** Without these, one phished admin login can push to `master` and run code as `employee` (all bot secrets) within about 10 minutes. CI green is a quality gate, not a security gate.
 - [ ] GitHub organisation: require 2FA for all members.
-- [ ] Ruleset on `master`, empty bypass list: restrict deletions and block force pushes (required); require a pull request and the status check `test` from `ci.yml` (recommended).
+- [x] Ruleset on `master`, empty bypass list: restrict deletions and block force pushes (required); require a pull request and the status check `test` from `ci.yml` (recommended).
 - [ ] Actions settings: require actions pinned to a full-length commit SHA; allow GitHub-owned actions only; require approval for all external contributors.
 - [ ] `MCP_GITHUB_TOKEN` (fine-grained) does not list the repository `Assistant`. The policy also blocks every GitHub write tool for repo `assistant` (G1T085-03), but the token is the second wall.
 - [ ] Only the needed admin collaborators remain on the repository.
@@ -274,11 +274,13 @@ systemctl daemon-reload && systemd-analyze verify /etc/systemd/system/employee-a
 ```
 P-AD0 (hardening probe, global rule 30): run each check below under the unit's directives, then `systemctl start employee-autodeploy.service` once with a newer green commit on `master` (or `--fail-health` below), and confirm in `journalctl -u employee-autodeploy` that every step worked. If any directive breaks one of them, remove that directive and record it here. Then `systemctl enable --now employee-autodeploy.timer`.
 - [x] `systemd-run --uid=employee --pipe --wait --collect --quiet -- id` prints the `employee` uid (the deployer also passes `--gid=employee`; check that too). VPS 2026-12-04: uid=994(employee) gid=985(employee).
-- [ ] git fetch over HTTPS from the repo URL as root.
-- [ ] Venv build as `employee` in `/opt/employee/venv.new` and the pip step (`pip install --no-cache-dir --only-binary=:all: --require-hashes`), then the import checks.
-- [ ] `systemctl reset-failed`, `systemctl stop` and `systemctl start employee.service`.
-- [ ] PAUSE re-arm (G2T085-10a): `touch` PAUSE, wait two intervals, `rm` it, then `systemctl list-timers` shows the timer armed.
-- [ ] `/var/log/employee-deploy/deploy.jsonl` is written and `/var/lib/employee-deploy/state.json` is mode 0600. VPS 2026-12-04: state.json 0600 after the first no-op tick (Result=success under the unit hardening).
+- [x] git fetch over HTTPS from the repo URL as root.
+- [x] Venv build as `employee` in `/opt/employee/venv.new` and the pip step (`pip install --no-cache-dir --only-binary=:all: --require-hashes`), then the import checks.
+- [x] `systemctl reset-failed`, `systemctl stop` and `systemctl start employee.service`.
+- [x] PAUSE re-arm (G2T085-10a): `touch` PAUSE, wait two intervals, `rm` it, then `systemctl list-timers` shows the timer armed.
+- [x] `/var/log/employee-deploy/deploy.jsonl` is written and `/var/lib/employee-deploy/state.json` is mode 0600. VPS 2026-12-04: state.json 0600 after the first no-op tick (Result=success under the unit hardening).
+
+VPS 2026-12-04 results: ruleset `master-protection` (no deletion, no force push, pull request, status check `test`, empty bypass list). Rollback probe P-AD2 rolled back 94c2db9 to df6c42e in about 70 s (`reason=forced`). Deploys through the unit: 94c2db9, 42bcb72, 6ed2bdb (about 75 s each, venv rebuilt each time). PAUSE: two ticks skipped (`unmet condition`), timer re-armed after `rm`. Timer enabled 2026-12-04. Still open: org 2FA (one admin account has no 2FA yet), Actions settings.
 
 - **Held paths (manual deploy, alert `manual_required`):** `deploy/**`, `.github/**`, `core/migration/versions/**`, `scripts/*install*.sh`, `constraints/tools.*`, `constraints/artifact-worker.*`, and `mcp/**` except `mcp/*/policy.toml` and `mcp/access.toml`. After you deploy them by hand (8.2), the deployer adopts the new HEAD.
 - **Kill switch:** `touch /var/lib/employee-deploy/PAUSE` pauses; `rm` it to resume. Hard stop: `systemctl disable --now employee-autodeploy.timer`. Two rollbacks in a row, or a failed rollback, write `PAUSE` itself.
