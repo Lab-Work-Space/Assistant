@@ -26,7 +26,13 @@ jobs:
           cache-dependency-path: constraints/dev.lock
       - name: System packages and bwrap userns sysctl (OQ-8)
         run: |
-          sudo apt-get install -y --no-install-recommends libopus0 bubblewrap
+          sudo apt-get install -y --no-install-recommends libopus0 meson ninja-build pkg-config libcap-dev
+          # Ubuntu 24.04 ships bwrap 0.9 (< MIN_BWRAP 0.11); build the VPS version (Debian 13: 0.12.0) from the pinned release tarball
+          curl -fsSLo /tmp/bwrap.tar.xz https://github.com/containers/bubblewrap/releases/download/v0.12.0/bubblewrap-0.12.0.tar.xz
+          echo "9760d007363e3abba7c747489910f9f82d9fca53ba3bd3282e396fa3c97a3314  /tmp/bwrap.tar.xz" | sha256sum -c -
+          tar -xJf /tmp/bwrap.tar.xz -C /tmp
+          (cd /tmp/bubblewrap-0.12.0 && meson setup build --prefix=/usr -Dman=disabled -Dtests=false -Dselinux=disabled && sudo ninja -C build install)
+          bwrap --version
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || echo "sysctl unavailable; sandbox_linux tests may skip"
       - name: Runtime lock smoke (install.sh venv checks)
         run: |

@@ -1,4 +1,6 @@
 """SandboxSpec.rules / macos.EXTRA typed rule sets (G062-01)."""
+import sys
+
 import pytest
 
 from core.sandbox import SandboxSpec, macos
@@ -37,6 +39,7 @@ def test_mach_deny_additions(n):
         check_mach([n])
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS paths (/Library, /opt/homebrew) only exist on darwin")
 def test_typed_extra_renders_before_deny_and_never_after():
     x = {"mach": ("org.chromium.x",), "register": (r"^org\.chromium\.Chromium\.rendezvous$".replace(" ", ""),), "reads": ("/Library/Fonts",),
          "shm": "chromium"}
