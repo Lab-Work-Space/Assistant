@@ -57,6 +57,7 @@ _H = {
     "invalid_participants": ("not enough valid participants: add extra:<persona id> from another department", "ผู้เข้าร่วมไม่พอหรือไม่ถูกต้อง: เพิ่ม extra:<persona id> จากแผนกอื่น"),
     "too_many_participants": ("too many participants; at most {n} extra fit", "ผู้เข้าร่วมมากเกินไป เพิ่มได้อีกไม่เกิน {n} คน"),
     "huddle_open": ("a huddle is already open in this channel: {link}", "มี huddle เปิดอยู่แล้วในห้องนี้: {link}"),
+    "missing_permission": ("{persona} lacks the Discord permission {perm} in this channel", "{persona} ไม่มีสิทธิ์ Discord {perm} ในห้องนี้"),
     "discord_error": ("could not create the thread", "สร้างเธรดไม่สำเร็จ"),
     "not_open": ("this huddle is already ending or closed", "huddle นี้กำลังปิดหรือปิดแล้ว"),
     "ok_start": ("huddle started: {link}", "เริ่ม huddle แล้ว: {link}"),

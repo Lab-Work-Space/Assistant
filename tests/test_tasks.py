@@ -11,7 +11,7 @@ from core.agent_tools import brainstorm as bt
 from core.agent_tools import task as tt
 from core.agent_tools.registry import Registry
 from core.interfaces import Actor, AgentResult, Persona, ToolCall, ToolContext, Usage
-from core.tasks.brainstorm import Orchestrator
+from core.tasks.brainstorm import Orchestrator, ThreadError
 from core.tasks.service import TaskService
 from tests.conftest import task_card
 
@@ -43,7 +43,8 @@ _N = [5000]
 
 
 class Port:
-    def __init__(self): self.posts, self.embeds, self.edits, self.fail_thread = [], [], [], False
+    def __init__(self): self.posts, self.embeds, self.edits, self.fail_thread, self.missing = [], [], [], False, {}
+    def missing_permission(self, ch, persona, needs): return self.missing.get(persona.id if persona else "intake")
     def mid(self): _N[0] += 1; return _N[0]
     def sink_for(self, cid, p): return Sink(self, cid, p)
     async def create_thread(self, ch, mid, name):
@@ -412,3 +413,47 @@ async def test_task_tools_only_for_praw_among_all_prompt_files(env):  # G1T076-0
     for p in [*reg.all(), hired]:
         got = {s.name for s in env.ctx.tools.for_agent(p)}
         assert ({"task_edit", "task_cancel"} <= got) == (p.id == "praw"), p.id
+
+
+async def test_task086_missing_permission_refused_before_row(pool):
+    e = make(pool)
+    e.port.missing = {"dev": "send_messages_in_threads"}
+    r = await call(e, tctx(e), "brainstorm_start", {"topic": "NOPERM", "participants": ["praw", "dev"]})
+    assert r.error == "missing_permission" and r.data == {"persona": "Dev", "perm": "send_messages_in_threads"}
+    assert await pool.fetchrow("SELECT 1 FROM brainstorm_threads WHERE topic='NOPERM'") is None
+    assert not e.port.embeds
+    e.port.missing = {"intake": "create_public_threads"}
+    r = await call(e, tctx(e), "brainstorm_start", {"topic": "NOPERM", "participants": ["praw", "dev"]})
+    assert r.error == "missing_permission" and r.data["perm"] == "create_public_threads"
+
+
+async def test_task086_forbidden_logs_step_and_persona(pool):
+    import discord
+    e = make(pool)
+
+    async def forbid(ch, mid, name): raise discord.Forbidden(types.SimpleNamespace(status=403, reason="x"), "no")
+    e.port.create_thread = forbid
+    r = await call(e, tctx(e), "brainstorm_start", {"topic": "T", "participants": ["praw", "dev"]})
+    assert r.error == "discord_error"
+    f = [f for ev, f in e.ctx.log.recs if ev == "brainstorm.aborted"][0]
+    assert (f["exc_type"], f["step"], f["persona"]) == ("Forbidden", "create_thread", "praw")
+
+
+async def test_task086_huddle_exclusive_refused_no_row_and_reply(pool):
+    from core.discord import strings
+    e = make(pool)
+    e.port.missing = {"qa": "embed_links"}
+    with pytest.raises(ThreadError) as x:
+        await e.orch.start(guild_id=GUILD, channel_id=CH, topic="HUDDLE086", participants=["praw", "qa"], caller="qa",
+                           kind="brainstorm", by_id="1", exclusive=True)
+    assert x.value.code == "missing_permission" and x.value.data == {"persona": "Qa", "perm": "embed_links"}  # qa is owner: needs embed_links
+    assert await pool.fetchrow("SELECT 1 FROM brainstorm_threads WHERE topic='HUDDLE086'") is None and not e.port.embeds
+    assert strings.huddle_reply(x.value.code, **x.value.data) == "Qa lacks the Discord permission embed_links in this channel / Qa ไม่มีสิทธิ์ Discord embed_links ในห้องนี้"
+
+
+async def test_task086_no_secrets_in_refusal_logs(pool):
+    e = make(pool)
+    e.port.missing = {"dev": "send_messages_in_threads"}
+    await call(e, tctx(e), "brainstorm_start", {"topic": "SECRET-TOPIC-xyz", "participants": ["praw", "dev"]})
+    recs = [f for ev, f in e.ctx.log.recs if ev == "brainstorm.missing_permission"]
+    assert recs == [{"persona": "dev", "perm": "send_messages_in_threads"}]
