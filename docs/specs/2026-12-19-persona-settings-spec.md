@@ -1,7 +1,7 @@
 ---
 title: "Persona settings from Discord — spec (TASK-087)"
 date: 2026-12-19
-status: "requires Security Gate 1"
+status: "built; Gate 1 and Gate 2 CONDITIONAL_APPROVE, all findings closed"
 design: docs/specs/2026-12-19-persona-settings-design.md
 ---
 
@@ -427,9 +427,9 @@ Backend regression (main thread finding, §9): a test with the real `StaffServic
 - Main thread finding, in backend scope: `growth_commands._run` calls `call(s, actor.ref)` (`core/discord/growth_commands.py:68`), but `StaffService.hire`, `fire`, `move`, `_clear_head` and `_audit` read `actor.ref` (`core/growth/personas.py:186,230,251,260`). This raises `AttributeError` on `/hire`, `/fire` and `/move`; `dept_add` is likely affected too. The tests use a fake service, so they do not catch it. Fix: pass the `Actor` to the staff calls (check what lessons and overlays callers expect; they may expect a str), and add a test with the real `StaffService`.
 
 ## 10 Book
-Chapters affected (updated after the build, not in this spec run):
+Chapters affected (updated 2026-12-19 after the build):
 - `data.md`: migration 0015, `head`, `ov_*` columns including `ov_deny`.
 - `modules/core.md`: runtime personas, `/persona`, merge order.
 - `modules/tools-and-extensions.md`: grantable rule, deny list, call-time enforcement.
 - `operations.md`: Change Nickname permission for persona bots.
-- `00-INDEX.md`: also stale. The chapter list says "0001 to 0013 (24 tables)", while other places say 0014 and 26 tables.
+- `00-INDEX.md`: the stale "0001 to 0013 (24 tables)" line is fixed (now 0001 to 0015, 26 tables).

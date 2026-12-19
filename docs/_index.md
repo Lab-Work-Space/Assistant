@@ -1087,6 +1087,7 @@ Folder index: [security/_index.md](security/_index.md)
   - [6. Tests and probes run](security/2026-12-19-gate2-task087-persona-settings.md#6-tests-and-probes-run)
   - [7. Residuals](security/2026-12-19-gate2-task087-persona-settings.md#7-residuals)
   - [8. Missing context and audited files](security/2026-12-19-gate2-task087-persona-settings.md#8-missing-context-and-audited-files)
+  - [9. Closure (2026-12-19)](security/2026-12-19-gate2-task087-persona-settings.md#9-closure-2026-12-19)
 
 ## specs
 

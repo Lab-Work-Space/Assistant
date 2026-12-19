@@ -18,11 +18,12 @@ spec: docs/specs/2026-12-19-persona-settings-spec.md
 - [6. Tests and probes run](#6-tests-and-probes-run)
 - [7. Residuals](#7-residuals)
 - [8. Missing context and audited files](#8-missing-context-and-audited-files)
+- [9. Closure (2026-12-19)](#9-closure-2026-12-19)
 
 ## 1. Verdict
 **CONDITIONAL_APPROVE.** There is no High or Medium finding. The block list holds on every offer path and at dispatch, the owner gate is in the service, and reload drops bad overrides one row at a time. Two Low findings remain:
-- G2T087-01: owner, fix test-first.
-- G2T087-02: Book update. I fixed the spec part myself.
+- G2T087-01: owner, fix test-first. Fixed after this audit, see §9.
+- G2T087-02: Book update. I fixed the spec part myself. Book part done, see §9.
 
 Release may proceed once G2T087-01 is fixed, or once the owner accepts it as a known limit. It fails closed (the result is narrower than intended, never wider).
 
@@ -63,7 +64,7 @@ Remediation (backend, test-first): when `+x` removes `x` from deny, also add `x`
 
 **G2T087-02 Low — rollback export note (G1T087-06b).** The spec did not tell the operator to export the `ov_*` columns before a rollback, and did not say that rollback restores file-level tool access or that Praw's override row is deleted.
 - Fixed in this audit: the prose of spec §5.2 "Rollback" (the SQL blocks are unchanged; `tests/test_migration_0015.py` passes).
-- Still open: Book `operations.md` (BOOK_UPDATES).
+- Book `operations.md` (BOOK_UPDATES): done after this audit, see §9.
 
 ## 5. Checked, no finding
 - Each GRANTABLE tool is safe for the owner to grant to any persona, because its handler guards itself:
@@ -109,3 +110,13 @@ d5f8d667afe60205855d17c91f24239f core/interfaces.py
 26270849805631566a6bed9d290cb2f0 tests/test_migration_0015.py
 c925e54a94ca166659fb2d7adfeffcc4 tests/test_migration_0004.py
 ```
+
+## 9. Closure (2026-12-19)
+
+Fixed after this audit (verified by reading the code and running the tests named below):
+- **G2T087-01:** `core/growth/personas.py` `_tools_value`, branch `if x in deny`: `+x` now also adds `x` to the tools when `x` is grantable or the base persona's tools allow it, mirroring the reload keep rule. Tests written first: `tests/test_persona_settings_g2.py` (`test_plus_restores_base_tool_that_is_not_grantable`, `test_plus_does_not_grant_a_non_base_tool`; 2 passed). Full suite on branch `persona-settings`: 4633 passed, 26 skipped.
+- **G2T087-02:** the Book's `operations.md` now carries the rollback export note, the Change Nickname permission and the manual (held-path) deploy of migration 0015.
+
+Gate 1 condition G1T087-06 is now MET: (b) is closed by G2T087-02.
+
+Still open: none. Not done here: a live `/persona` probe on Discord, and applying migration 0015 on the VPS by hand.
