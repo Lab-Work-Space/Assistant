@@ -3,7 +3,7 @@
 All notable changes. Versions are git tags; full release notes are on the GitHub Releases page of the repository.
 
 ## Contents
-- [Unreleased](#unreleased) — file library (TASK-083, off), dedicated-host VPS move (TASK-084), Founder role as owner and /restart, daily spend summary and alert
+- [Unreleased](#unreleased) — persona settings from Discord (TASK-087), file library (TASK-083, off), dedicated-host VPS move (TASK-084), Founder role as owner and /restart, daily spend summary and alert
 - [0.9.0](#090) — voice talk, web search, Linux sandbox, Praw manages work, design study, prompt caching and tool catalog, Gemini cache, image edits and code files
 - [0.8.0](#080) — Phase 3C rounds A and C: images, documents, search, calc, audio, screen capture, data
 - [0.7.0](#070) — built-in tools (Phase 3B)
@@ -19,6 +19,7 @@ All notable changes. Versions are git tags; full release notes are on the GitHub
 - [0.1.0](#010) — core engine
 
 ## Unreleased
+- **Persona settings from Discord (TASK-087).** Owner-only `/persona view|set|reset` changes a persona's name, model, effort and tools from the next run, with no restart. Overrides live in new `ov_*` columns (migration 0015); reset returns to the file or hired value. `-tool` blocks any tool for one persona through a deny list enforced at every offer path and at call time (`tool_denied`); `+tool` grants only the allowlisted `GRANTABLE` tools. Models must be priced and from a configured provider; names are checked against other names, voice forms and common words. Also fixes `/hire`, `/fire`, `/move` and `/dept add`, which passed a string where the staff service reads `actor.ref`. Persona bots need the Change Nickname permission for the server nickname. Praw is editable too: migration 0015 keeps reserved ids out of hired rows only.
 - **Auto-deploy from GitHub master (TASK-085, not enabled).** `deploy/autodeploy.py` plus a systemd timer (5 min) deploy a `master` commit only when its `ci.yml` run passed; migrations, `deploy/**`, `.github/**` and other held paths stay manual; busy bot defers; failed health rolls back; kill switch `PAUSE`. New CI workflow `.github/workflows/ci.yml` (Ubuntu, pinned actions). `mcp/github/policy.toml` blocks every write tool for repo `assistant` (G1T085-03). One Linux skip in `tests/code/test_workspace.py`. Install and pre-enable checklist: setup.md 8.2.2.
 - **Founder role as owner and /restart (TASK-081).** Owner-only features (screen_capture, its approval) accept any member of `FOUNDER_ROLE_NAME` (unique, unmanaged, Administrator) besides the optional `OWNER_DISCORD_USER_ID`. Founders can `/restart confirm:restart` (once per 5 min, audited, exit 75 so launchd/systemd relaunch; refused while the loop breaker is paused).
 - **Daily spend summary and alert (TASK-082).** After 09:00 the bot posts yesterday's spend (by provider, model, agents, images, cache saving, month to date) to `spend.report_channel`, and alerts once a day when today's spend reaches `spend.alert_cents` (default $20). `/budget month` added; `/budget view` and `/budget month` are approver-only. Migration 0013.

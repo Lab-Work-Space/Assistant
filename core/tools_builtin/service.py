@@ -126,7 +126,7 @@ class BuiltinTools:
         loaded, already, refused, reasons = [], [], [], set()
         for n in args["names"]:
             sp = self._specs.get(n)
-            if sp is None or n not in self.catalog or not self.allowed(ctx.agent, n):
+            if sp is None or n not in self.catalog or n in getattr(ctx.agent, "deny", ()) or not self.allowed(ctx.agent, n):  # G1T087-01c
                 why = "not_allowed"
             elif any(sp is o for o in ctx.offered):
                 already.append(n)

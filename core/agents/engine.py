@@ -130,6 +130,7 @@ class Engine:
             text += "\n\n[link previews made by Discord]\n" + "\n".join(req.link_previews)
         body.append(wrap_untrusted(text, src, str(req.human_user_id or ""), req.author_name))
         msgs = [ChatMessage("user", "\n".join(body))]
+        deny = getattr(persona, "deny", ())  # TASK-087: owner-set block list (G1T087-01)
         allowed = self.ctx.tools.for_agent(persona, req.tools_override) if self.ctx.tools else []
         rctx, catalog = [], []  # rctx: message-matched MCP tools, offered after the stable prefix (TASK-078)
         if req.tools_override is None:  # R-CTX (G040-05): tctx.offered aliases `allowed`, also when no module is present
@@ -144,16 +145,22 @@ class Engine:
                 allowed += await self.ctx.code.initial(persona, req.text)
             if self.ctx.tools_builtin:  # TASK-061: analysis_* / cmd; TASK-078: catalog tools wait behind tool_use
                 tb = self.ctx.tools_builtin
-                got, cat = await tb.initial(persona, req.text), getattr(tb, "catalog", frozenset())
+                got, cat = [t for t in await tb.initial(persona, req.text) if t.name not in deny], getattr(tb, "catalog", frozenset())
                 allowed += [t for t in got if t.name not in cat]
                 catalog = [t for t in got if t.name in cat]
                 if catalog and getattr(tb, "use_spec", None) is not None:
-                    allowed.append(tb.use_spec)
+                    if tb.use_spec.name in deny:  # tool_use is blocked: the catalog stays unloadable and is not described
+                        catalog = []
+                    else:
+                        allowed.append(tb.use_spec)
                 else:
                     allowed += catalog  # no loader: keep today's behaviour, nothing is hidden
                     catalog = []
             if getattr(self.ctx, "reminders", None):  # TASK-066: reminder
                 allowed += await self.ctx.reminders.initial(persona, req.text)
+        if deny:  # G1T087-01b: in place (tctx.offered aliases `allowed`); covers module initial() and message-matched tools
+            allowed[:] = [t for t in allowed if t.name not in deny]
+            rctx = [t for t in rctx if t.name not in deny]
         stable_tools = len(allowed)
         allowed += rctx
         try:
