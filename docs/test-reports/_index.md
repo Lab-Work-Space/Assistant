@@ -132,6 +132,13 @@ Up: [docs index](../_index.md)
   - [Anthropic hotfix](2026-12-03-task083-file-library.md#anthropic-hotfix)
   - [Not checked](2026-12-03-task083-file-library.md#not-checked)
   - [Live probes on the VPS (2026-12-04, main thread)](2026-12-03-task083-file-library.md#live-probes-on-the-vps-2026-12-04-main-thread)
+- [TASK-086 brainstorm permission pre-check and empty spend summary, stage 6 test report](2026-12-19-task086-brainstorm-spend.md) — PASS. No defect in product code. The tester's first full run had 3 failures: 2 were older spend tests that assumed a post on a day with no u
+  - [Verdict](2026-12-19-task086-brainstorm-spend.md#verdict)
+  - [Commands and results](2026-12-19-task086-brainstorm-spend.md#commands-and-results)
+  - [Tests added or changed](2026-12-19-task086-brainstorm-spend.md#tests-added-or-changed)
+  - [Acceptance](2026-12-19-task086-brainstorm-spend.md#acceptance)
+  - [Defects](2026-12-19-task086-brainstorm-spend.md#defects)
+  - [Not checked](2026-12-19-task086-brainstorm-spend.md#not-checked)
 - [Phase 1 Slice A acceptance report (TASK-021A)](phase1-sliceA.md) — TASK-021A acceptance via CLI script; DEFECT-1..2 | test, phase1
   - [Results (all rc=0 unless noted)](phase1-sliceA.md#results-all-rc0-unless-noted)
   - [AC-10 secret grep](phase1-sliceA.md#ac-10-secret-grep)
