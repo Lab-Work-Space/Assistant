@@ -81,6 +81,7 @@ def test_fwd_parse_as_mb():
             fwd.parse(["nproc=1", bad, "--", "x"])
 
 
+@pytest.mark.linux_sandbox
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="RLIMIT_AS enforcement is Linux only")
 def test_fwd_applies_rlimit_as():
     import subprocess
@@ -193,6 +194,7 @@ def test_fixture_discovers(monkeypatch):
     assert [s.name for s in specs] == ["self_echo"]
 
 
+@pytest.mark.linux_sandbox
 @pytest.mark.skipif(not sys.platform.startswith("linux") or R.get_backend() is None, reason="needs the Linux sandbox")
 async def test_real_sandbox_echo_no_network():
     h = R.make_handler_factory(R.get_backend, Log())("echo", str(FIX), {"timeout_s": 10, "input_schema": {}})
