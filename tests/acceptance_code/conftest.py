@@ -70,7 +70,7 @@ def worker_run(env, monkeypatch):
         monkeypatch.setattr(CT, "_sh", fake_sh)
         x = SimpleNamespace(venv=VENV, pin_file="unused", be=env.be, key="sk-ant-api03-CANARYKEYNOTREAL0123456789", model="claude-x",
                             usage_path=env.ws.usage, deadline=timeout + 300, ws=env.ws.ws, src=env.ws.src, review=None, goal="g", repo="r",
-                            base="main", branch="ai/ct-dev-0001-x", followup=False, conventions=None, ws_max_mb=500, max_turns=80, meter=None)
+                            base="main", branch="ai/ct-dev-0001-x", followup=False, self_target=False, conventions=None, ws_max_mb=500, max_turns=80, meter=None)
         await CT._real_worker(x)
         st = got["st"]
         return SimpleNamespace(rc=st.rc, out=st.out.decode("utf-8", "replace"), err=st.err.decode("utf-8", "replace"), timed_out=st.timed_out,

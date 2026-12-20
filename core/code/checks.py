@@ -26,7 +26,7 @@ def _rel(p: str) -> str:
     return p.replace("\\", "/")
 
 
-def path_rule(path: str) -> str | None:
+def path_rule(path: str, self_row: bool = False) -> str | None:
     """Rules that need only the path; applied to every status letter incl. D."""
     p = _rel(path).casefold()
     parts = p.split("/")
@@ -36,7 +36,7 @@ def path_rule(path: str) -> str | None:
         return "gitlink"
     if parts[0] == ".ai":
         return "ai_dir_committed"
-    if any(c in p for c in _CI) or parts[-1] in ("action.yml", "action.yaml"):
+    if (self_row and parts[0] == ".github") or any(c in p for c in _CI) or parts[-1] in ("action.yml", "action.yaml"):
         return "ci_change_refused"
     return None
 
@@ -62,14 +62,14 @@ def parse_status(raw: bytes) -> list[str]:
     return out
 
 
-def prefilter(paths, lstat, readlink) -> None:
+def prefilter(paths, lstat, readlink, self_row: bool = False) -> None:
     """Worktree pass. lstat(path) -> os.stat_result|None (deleted); readlink(path) -> str. Raises Refused."""
     if not paths:
         raise Refused("no_changes")
     if len(paths) > MAX_FILES:
         raise Refused("too_many_files")
     for p in paths:
-        t = path_rule(p)
+        t = path_rule(p, self_row)
         if t:
             raise Refused(t)
         st = lstat(p)
@@ -124,12 +124,12 @@ def _any(name, pats):
     return any(fnmatch.fnmatchcase(name, p) for p in pats)
 
 
-def check_index(entries, read_blob, sizes) -> list[str]:
+def check_index(entries, read_blob, sizes, self_row: bool = False) -> list[str]:
     """G060-05: all path rules on the immutable index entries. read_blob(sha)->bytes, sizes {sha: size}.
     Raises Refused; returns sorted flags."""
     flags, total = set(), 0
     for om, nm, sha, letter, path in entries:
-        t = path_rule(path)
+        t = path_rule(path, self_row)
         if t:
             raise Refused(t)
         base = _rel(path).rsplit("/", 1)[-1]
