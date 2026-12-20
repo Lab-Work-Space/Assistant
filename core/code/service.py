@@ -7,9 +7,11 @@ import dataclasses
 import json
 import os
 import re
+import sys
 from pathlib import Path
 
 from core.approvals.depts import code_of
+from core.approvals.service import is_owner
 from core.artifacts.checks import _forms, reuse_set
 from core.artifacts.service import SYSTEM, _j, usage_from
 from core.code import checks as K, git as G, prompts, workspace as W
@@ -131,15 +133,24 @@ class CodeService:
         a = args if isinstance(args, dict) else {}
 
         async def refuse(tok):
-            if tok in ("not_allowed", "scope_denied"):
+            if tok in ("not_allowed", "scope_denied", "not_founder", "tainted_run", "self_limit_open", "self_limit_day"):
                 await self._audit(a.get("task") or "-", "refuse", "request", None, tok, f"agent:{p.id}")
             self._log("code.refused", agent=p.id, status=tok)
             return ToolResult(ok=False, error=f"code_refused:{tok}")
 
         if not self._is_requester(p):
             return await refuse("not_allowed")
+        follow = "task" in a
+        prior = await self.ctx.db.fetchrow("SELECT target, dept FROM code_tasks WHERE code=?1", a["task"]) if follow and isinstance(a["task"], str) else None
+        selfy = a.get("target") == "self" or bool(prior and prior["target"] == "self")
+        if selfy and p.id != "praw":
+            return await refuse("not_allowed")
         if not await st.code_enabled():
             return await refuse("code_disabled")
+        if selfy and not await st.self_enabled("code.self_enabled"):
+            return await refuse("self_disabled")
+        if selfy and sys.platform == "darwin":  # G1T088-02: self target is Linux only
+            return await refuse("not_configured")
         if self.backend is None:
             return await refuse("sandbox_unavailable")
         venv = c.artifact_worker_venv
@@ -148,21 +159,36 @@ class CodeService:
         if await asyncio.to_thread(self.pin_check or (lambda: self._pin_bad(venv))):
             return await refuse("worker_pin_mismatch")
         gw, access = self._gw, self._access()
-        if (gw is None or gw.host.state("github") != "running" or not self._tok({}) or not getattr(c, "code_commit_email", "")
-                or not access or not access.github_default_owner or not self.git_ok):
+        if selfy:  # spec 3.1 step 4: three distinct github_pat_ tokens; the gateway is not needed
+            ta, tc, tb = (self.environ.get(k) or "" for k in ("SELF_FORK_TOKEN", "SELF_PR_TOKEN", "MCP_GITHUB_TOKEN"))
+            bad = (any(len(t) < 12 or not t.startswith("github_pat_") for t in (ta, tc)) or not tb.startswith("github_pat_")
+                   or len({ta, tc, tb}) < 3 or not getattr(c, "code_commit_email", "") or not self.git_ok)
+        else:
+            bad = (gw is None or gw.host.state("github") != "running" or not self._tok({}) or not getattr(c, "code_commit_email", "")
+                   or not access or not access.github_default_owner or not self.git_ok)
+        if bad:
             return await refuse("not_configured")
         if not validate_args(args):
             return await refuse("invalid_args")
-        owner = access.github_default_owner
-        follow = "task" in a
-        if not follow:
-            repo = a["repo"]
-            ok = ID_KINDS["gh_repo"](repo) if p.id == "praw" else repo_in_scope(
-                owner, repo, owner, (access.scopes.get("DEV") or {}).get("github_repos", ()))
-            if not ok:
-                return await refuse("scope_denied")
+        if selfy:
+            if ctx.trigger != "human_message" or not await is_owner(c, self.ctx.approver_policy, ctx.human_actor):
+                return await refuse("not_founder")
+            if ctx.tainted:  # G1T088-01: no row, no publish
+                return await refuse("tainted_run")
+            owner = G.UPSTREAM[0]
         else:
-            old = await self.ctx.db.fetchrow("SELECT dept FROM code_tasks WHERE code=?1", a["task"])
+            owner = access.github_default_owner
+        if not follow:
+            repo = a["repo"] if not selfy else G.UPSTREAM[1]
+            if not selfy and (owner.casefold(), repo.casefold()) == tuple(x.casefold() for x in G.UPSTREAM):
+                return await refuse("use_target_self")
+            if not selfy:
+                ok = ID_KINDS["gh_repo"](repo) if p.id == "praw" else repo_in_scope(
+                    owner, repo, owner, (access.scopes.get("DEV") or {}).get("github_repos", ()))
+                if not ok:
+                    return await refuse("scope_denied")
+        else:
+            old = prior or await self.ctx.db.fetchrow("SELECT target, dept FROM code_tasks WHERE code=?1", a["task"])
             if old is None:
                 return await refuse("task_not_found")
             if p.id != "praw" and old["dept"] != "DEV":
@@ -174,26 +200,36 @@ class CodeService:
                 if follow:
                     row = await tx.fetchrow(
                         "UPDATE code_tasks SET status='cloning', runs=runs+1, goal=?2, last_requested_by=?3, error=NULL, job_id=NULL, "
-                        "origin=?4, human_user_id=?5, origin_channel_id=?6, origin_thread_id=?7, activity_at=" + _NOW + ", updated_at="
+                        "origin=?4, human_user_id=?5, origin_channel_id=?6, origin_thread_id=?7, tainted=max(tainted, ?8), activity_at=" + _NOW + ", updated_at="
                         + _NOW + " WHERE code=?1 AND status IN ('open','failed','swept') RETURNING *",
-                        a["task"], goal, p.id, ctx.origin, ctx.human_user_id, ctx.channel_id, ctx.thread_id)
+                        a["task"], goal, p.id, ctx.origin, ctx.human_user_id, ctx.channel_id, ctx.thread_id, int(selfy and ctx.tainted))
                     if row is None:
                         cur = await tx.fetchval("SELECT status FROM code_tasks WHERE code=?1", a["task"])
                         raise _Refused("task_busy" if cur in LIVE else "task_closed")
                     code = a["task"]
                 else:
+                    if selfy:  # spec 3.7, inside the transaction
+                        if await tx.fetchval("SELECT count(*) FROM code_tasks WHERE target='self' AND (status IN ('cloning','running','shipping','open')"
+                                             " OR (status IN ('failed','swept') AND pr_number IS NOT NULL))") >= 3:
+                            raise _Refused("self_limit_open")
+                        if await tx.fetchval("SELECT count(*) FROM code_tasks WHERE target='self' AND created_at >= "
+                                             "strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day')") >= 10:
+                            raise _Refused("self_limit_day")
                     n = await tx.fetchval("INSERT INTO code_counters (kind, dept, last) VALUES ('code', ?1, 1) "
                                           "ON CONFLICT (kind, dept) DO UPDATE SET last = last + 1 RETURNING last", dept)
                     code = f"CT-{dept}-{n:04d}"
                     # base 'HEAD' is the placeholder for "the repo's default branch" (resolved by `_start`)
                     await tx.execute(
                         "INSERT INTO code_tasks (code, dept, requested_by, last_requested_by, owner, repo, base, branch, goal, origin,"
-                        " human_user_id, origin_channel_id, origin_thread_id) VALUES (?1,?2,?3,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
-                        code, dept, p.id, owner, repo, a.get("base") or "HEAD", branch_name(code, goal), goal, ctx.origin,
-                        ctx.human_user_id, ctx.channel_id, ctx.thread_id)
+                        " human_user_id, origin_channel_id, origin_thread_id, target, fork_owner, tainted)"
+                        " VALUES (?1,?2,?3,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)",
+                        code, dept, p.id, owner, repo, "master" if selfy else a.get("base") or "HEAD", branch_name(code, goal), goal, ctx.origin,
+                        ctx.human_user_id, ctx.channel_id, ctx.thread_id, "self" if selfy else "repo", G.FORK_OWNER if selfy else None,
+                        int(selfy and ctx.tainted))
                     row = await tx.fetchrow("SELECT * FROM code_tasks WHERE code=?1", code)
                 await tx.execute("INSERT INTO audit_log (scope, ref, action, field, old_value, new_value, actor) "
-                                 "VALUES ('code', ?1, 'request', 'repo', NULL, ?2, ?3)", code, f"{row['owner']}/{row['repo']}", f"agent:{p.id}")
+                                 "VALUES ('code', ?1, 'request', ?4, NULL, ?2, ?3)", code, f"{row['owner']}/{row['repo']}", f"agent:{p.id}",
+                                 "self" if selfy else "repo")
         except _Refused as e:
             return await refuse(str(e))
         self._spawn(self._start(code), code)
@@ -313,7 +349,7 @@ class CodeService:
             "root": W._ROOT, "worker_venv": c.artifact_worker_venv,
             "sandbox_paths": dataclasses.asdict(self.backend.paths) if hasattr(self.backend, "paths") else {},
             "goal": row["goal"], "repo": row["repo"], "owner": row["owner"], "base": row["base"], "branch": row["branch"],
-            "followup": row["runs"] > 1, "review": review}
+            "followup": row["runs"] > 1, "review": review, "self_target": row["target"] == "self"}
         jid = await self.ctx.jobs.enqueue("code_task", payload, f"agent:{row['last_requested_by']}", payload["timeout_s"])
         await self.ctx.db.execute("UPDATE code_tasks SET status='running', job_id=?2, updated_at=" + _NOW + " WHERE code=?1 AND status='cloning'",
                                   code, jid)
