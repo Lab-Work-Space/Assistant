@@ -66,6 +66,8 @@ def discover(root: Path, log, make_handler, taken=()) -> list[ToolSpec]:
     except Exception:
         return out
     for name in names:
+        if name == "README.md":  # the zone's own protocol doc, not a tool
+            continue
         try:
             if not M.NAME_RE.fullmatch(name):
                 raise _Skip("bad_name")
