@@ -26,6 +26,16 @@ G = "implement the thing please"
     ({"task": "ct-dev-1"}, False), ({"task": "CT-DEV-1"}, False),
     ({"repo": "app", "goal": G, "extra": "x"}, False),
     ({"repo": 5, "goal": G}, False),
+    ({"target": "self", "goal": G}, True),
+    ({"target": "self"}, False),
+    ({"target": "self", "goal": G, "repo": "app"}, False),
+    ({"target": "self", "goal": G, "base": "main"}, False),
+    ({"target": "self", "goal": G, "task": "CT-DEV-0001"}, False),
+    ({"target": "self", "task": "CT-DEV-0001"}, False),
+    ({"target": "repo", "goal": G}, False),
+    ({"target": "SELF", "goal": G}, False),
+    ({"target": ["self"], "goal": G}, False),
+    ({"target": "self", "goal": "short"}, False),
 ])
 def test_validate(a, ok):
     assert t.validate_args(a) is ok
@@ -41,3 +51,8 @@ def test_spec():
     assert s.parameters["additionalProperties"] is False
     assert asyncio.run(s.handler(None, {"x": 1})) == ("got", {"x": 1})
     assert re.fullmatch(s.parameters["properties"]["base"]["pattern"], "main")
+
+
+def test_target_schema_and_description():
+    assert t.CODE_TASK_SCHEMA["properties"]["target"]["enum"] == ["self"]
+    assert 'Use target "self" (Praw only, on a Founder\'s request) to change this bot\'s own repository.' in t.DESCRIPTION
