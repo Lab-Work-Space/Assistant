@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import re
+import stat
 import tomllib
 import unicodedata
 import urllib.error
@@ -29,6 +30,11 @@ TRUSTED = ("OWNER", "MEMBER", "COLLABORATOR")  # author_association of review te
 REVIEW_CAP = 20 * 1024
 MANIFEST_CAP = 65536
 CLASSIFY = "<!-- self-classify"
+# Deployer status file (OQ-1, T88-34): one contract, mirrored from deploy/autodeploy.py (a test asserts they match). Never deploy.jsonl.
+STATUS_PATH = "/var/lib/employee-deploy-status/deploy-status.json"
+STATUS_RE = {"sha": r"^[0-9a-f]{40}$", "outcome": r"^(deployed|rolled_back|paused|failed)$", "reason": r"^[a-z_]{1,40}$",
+             "ts": r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$"}
+STATUS_CAP = 4096
 
 _REPO = "%s/repos/%s/%s" % (API, *UPSTREAM)
 _FORK = "%s/repos/%s/%s" % (API, FORK_OWNER, UPSTREAM[1])
@@ -180,6 +186,27 @@ def head_sha(root):
     return t if _SHA_RE.fullmatch(t) else None
 
 
+def deploy_reason(sha, path=STATUS_PATH, owner=0):
+    """Fixed `reason` token from the deployer status file when it is valid and for `sha`, else 'unknown'. Never goes to a model.
+    O_NOFOLLOW, regular file owned by `owner` (root) and not group/other writable, 4 KiB cap, exact field set, a regex per field."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode) or st.st_uid != owner or st.st_mode & 0o022:
+                return "unknown"
+            raw = os.read(fd, STATUS_CAP + 1)
+        finally:
+            os.close(fd)
+        d = json.loads(raw) if len(raw) <= STATUS_CAP else None
+    except (OSError, ValueError):
+        return "unknown"
+    if isinstance(d, dict) and set(d) == set(STATUS_RE) and all(isinstance(d[k], str) and re.fullmatch(rx, d[k]) for k, rx in STATUS_RE.items()) \
+            and d["sha"] == sha:
+        return d["reason"]
+    return "unknown"
+
+
 def _num(n):
     if type(n) is not int or not 1 <= n <= 9999999999:
         raise SelfPrError("self_pr_invalid")
@@ -205,6 +232,9 @@ class SelfPR:
 
     def expiring(self, now):
         return sorted(k for k, d in self._exp.items() if d is not None and d <= EXPIRY_DAYS)
+
+    def days_left(self, which):
+        return self._exp.get(which)
 
     def _do(self, which, method, url, headers, data):
         hdr = {"Authorization": "Bearer " + self._tok[which], "Accept": "application/vnd.github+json",
@@ -330,6 +360,12 @@ class SelfPR:
             raise SelfPrError("self_pr_invalid")
         r = await self._call("compare", "pr", "GET", "%s/compare/%s...%s" % (_REPO, base_sha, head_sha), (200,))
         return r.get("status") if isinstance(r, dict) else None
+
+    async def ci_runs(self, sha):
+        """Raw workflow-runs body for the push CI of `sha` (same query as autodeploy); the caller filters it with autodeploy.ci_verdict."""
+        if not (isinstance(sha, str) and _SHA_RE.fullmatch(sha)):
+            raise SelfPrError("self_pr_invalid")
+        return await self._call("ci_runs", "pr", "GET", "%s/actions/workflows/ci.yml/runs?head_sha=%s&event=push&branch=master&per_page=20" % (_REPO, sha), (200,))
 
     async def merge_upstream(self):
         """Fork sync with token A (spec 3.2); anything but 200 raises."""

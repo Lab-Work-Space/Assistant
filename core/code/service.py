@@ -32,6 +32,9 @@ _NOW = "strftime('%Y-%m-%dT%H:%M:%fZ','now')"
 DEFAULT_GOAL = "Address the latest pull request review comments."
 TRUSTED, REVIEW_CAP = SP.TRUSTED, SP.REVIEW_CAP
 WATCH_S = 120
+CHECK_S = 600  # deploy and reopen checks (spec 3.5)
+DEPLOY_WAIT_S = 7200
+_TOKEN_NAMES = {"fork": "SELF_FORK_TOKEN", "pr": "SELF_PR_TOKEN"}
 _TOKEN = re.compile(r"[a-z_]{1,40}")
 _ACTOR = re.compile(r"^(discord|cli|agent):")
 RUN_TOKENS = {"clone_failed", "clone_timeout", "base_not_found", "branch_exists", "branch_diverged", "workspace_too_large", "commit_failed",
@@ -55,6 +58,13 @@ S10 = "{code}: no tier verdict for PR #{n} after 30 minutes; check the self-clas
 S11 = "{code}: auto-tier PR #{n} is not merged after 2 hours (CI or merge is blocked). / PR #{n} ระดับ auto ยังไม่ merge หลัง 2 ชั่วโมง (CI หรือการ merge ติดอยู่)"
 S15 = "{code}: GitHub refused the self-change token ({token}); check SELF_PR_TOKEN. / GitHub ปฏิเสธ token ของงานแก้โค้ดตัวเอง ({token}) ตรวจ SELF_PR_TOKEN"
 S19 = "{code}: PR #{n} merged without classifier verdict. / PR #{n} merge แล้วโดยไม่มีผลจัดระดับจากบอท"
+S6 = "{code}: deployed and live ({sha7}). / deploy แล้ว ใช้งานได้ ({sha7})"
+S7 = "{code}: CI failed on master for {sha7}; not deployed. / CI บน master ไม่ผ่านสำหรับ {sha7} ยังไม่ได้ deploy"
+S8 = ("{code}: {sha7} is not live 2 hours after merge (deploy failed, rolled back or paused). Reason: {reason}. Check the deploy log. "
+      "/ ผ่านไป 2 ชั่วโมงหลัง merge ยังไม่ขึ้นระบบ (deploy ล้มเหลว ถูก rollback หรือหยุดไว้) สาเหตุ: {reason} ตรวจ deploy log")
+S14 = "Self-change token {name} expires in {d} days; renew it. / token {name} จะหมดอายุใน {d} วัน ให้ต่ออายุ"
+S18 = ("{code}: PR #{n} shows merged, but the task was closed or cancelled. Check GitHub and the fork branch. "
+       "/ PR #{n} แสดงว่า merge แล้ว แต่งานถูกปิดหรือยกเลิก ตรวจ GitHub และ fork branch")
 S20 = "(manifest unreadable) / (อ่าน manifest ไม่ได้)"
 
 
@@ -89,6 +99,8 @@ class CodeService:
         self.clock = None  # tests set a fake `() -> aware datetime`
         self.root = PROJECT_ROOT  # .git/HEAD and deploy/autodeploy.py for the watcher
         self._held, self._auth_n, self._watcher = None, 0, None
+        self._ad, self._sp, self._sp_key, self._check_at, self._run_sha = None, None, None, None, None
+        self.status_path, self.status_owner = SP.STATUS_PATH, 0  # tests point these at a tmp file
         self._run: dict[str, asyncio.Task] = {}  # code -> the `_start` task (cancel kills its git children)
         self._sem = asyncio.Semaphore(2)
         self._specs = specs(self)
@@ -515,7 +527,11 @@ class CodeService:
             await self._fail(code, "internal_error")
 
     def _selfpr(self):
-        return SP.SelfPR(self.environ.get("SELF_FORK_TOKEN") or "", self.environ.get("SELF_PR_TOKEN") or "", opener=self.sp_opener or SP.urllib_opener)
+        """One instance per token pair and opener, so the token-expiry data (`_exp`) survives between calls."""
+        key = (self.environ.get("SELF_FORK_TOKEN") or "", self.environ.get("SELF_PR_TOKEN") or "", self.sp_opener or SP.urllib_opener)
+        if self._sp is None or self._sp_key != key:
+            self._sp, self._sp_key = SP.SelfPR(key[0], key[1], opener=key[2]), key
+        return self._sp
 
     async def _pr(self, row, res, text=()):
         if row["target"] == "self":  # spec 3.3 step 6: find before create (a restart may have lost the number); a foreign author raises
@@ -615,10 +631,17 @@ class CodeService:
         """One tick. An error on one row is logged as WARNING and retried next tick."""
         if not all(self.environ.get(k) for k in ("SELF_FORK_TOKEN", "SELF_PR_TOKEN")):
             return
-        rows = await self.ctx.db.fetch("SELECT * FROM code_tasks WHERE target='self' AND pr_number IS NOT NULL AND status IN ('open','failed','swept') "
-                                       "ORDER BY created_at, code")
+        now = self._now()
+        due = self._check_at is None or (now - self._check_at).total_seconds() >= CHECK_S
+        # shortcut: reopen polling has no age bound (one GET per unmerged closed row per 10 min); add a window once rows reach ~100
+        rows = await self.ctx.db.fetch(
+            "SELECT * FROM code_tasks WHERE target='self' AND pr_number IS NOT NULL AND (status IN ('open','failed','swept') "
+            "OR (?1 AND status='closed' AND deploy='waiting') OR (?1 AND status IN ('closed','cancelled') AND merge_sha IS NULL)) "
+            "ORDER BY created_at, code", 1 if due else 0)
         if not rows:
             return
+        if due:
+            self._check_at = now
         on, sp = await self.ctx.settings.self_enabled("code.self_enabled"), self._selfpr()
         for row in rows:
             try:
@@ -630,6 +653,16 @@ class CodeService:
                 await self._watch_err(row, e.code)
             except Exception as e:
                 self._log("code.self_watch_failed", "WARNING", code=row["code"], error=type(e).__name__)
+        await self._token_expiry(sp, rows[0], now)
+
+    async def _token_expiry(self, sp, row, now):
+        """S14 to HQ once per token per day (audit escalate/token, new_value = name:date)."""
+        for which in sp.expiring(now):
+            name, day = _TOKEN_NAMES[which], now.strftime("%Y-%m-%d")
+            self._log("code.self_token_expiring", "WARNING", token=name, days=sp.days_left(which))
+            if not await self._seen("self", "escalate", "token", f"{name}:{day}"):
+                await self._hq(row, S14.format(name=name, d=max(sp.days_left(which), 0)))
+                await self._audit("self", "escalate", "token", None, f"{name}:{day}")
 
     async def _watch_err(self, row, token):
         self._log("code.self_watch_failed", "WARNING", code=row["code"], status=token)
@@ -641,6 +674,8 @@ class CodeService:
 
     async def _watch_row(self, sp, row, on):
         n, pr = row["pr_number"], await sp.read(row["pr_number"])
+        if row["status"] in ("closed", "cancelled"):  # deploy check or reopen check (read above already refused a foreign author)
+            return await (self._deploy(sp, row) if row["deploy"] == "waiting" else self._reopen(row, pr, n))
         body, merged = pr.get("body") if isinstance(pr.get("body"), str) else "", pr.get("merged") is True
         if not on and pr.get("state") == "open" and not merged and "employee-self" in body.lower():  # G1T088-05c: once, the marker is gone after
             await sp.update_body(n, "\n".join(ln for ln in body.split("\n") if "employee-self" not in ln.lower()))
@@ -739,6 +774,49 @@ class CodeService:
             await self._post(r, S9.format(code=code, n=row["pr_number"]))
             with contextlib.suppress(Exception):
                 await asyncio.to_thread(W.rm, code)
+
+    async def _reopen(self, row, pr, n):
+        if pr.get("merged") is True and not await self._seen(row["code"], "escalate", "merge", row["pushed_sha"]):
+            await self._hq(row, S18.format(code=row["code"], n=n))
+            await self._audit(row["code"], "escalate", "merge", None, row["pushed_sha"])
+
+    async def _deploy(self, sp, row):
+        """Spec 3.5 deploy check: compare, then CI, then the 2 h limit. A failing API call counts as 'not yet'."""
+        code, msha = row["code"], row["merge_sha"]
+        if self._run_sha is None:
+            self._run_sha = SP.head_sha(self.root)  # R: read once (the service restarts after a deploy)
+        outcome = None
+        try:
+            if self._run_sha and await sp.compare(msha, self._run_sha) in ("ahead", "identical"):
+                outcome = "deployed"
+            elif self._ci_verdict(await sp.ci_runs(msha), msha) == "failed":
+                outcome = "ci_failed"
+        except SP.SelfPrError as e:
+            self._log("code.self_watch_failed", "WARNING", code=code, status=e.code)
+        if outcome is None:
+            try:
+                age = (self._now() - dt.datetime.strptime(row["merged_at"], "%Y-%m-%dT%H:%M:%S.%fZ").replace(tzinfo=dt.timezone.utc)).total_seconds()
+            except (TypeError, ValueError):
+                age = 0.0
+            if age <= DEPLOY_WAIT_S:
+                return
+            outcome = "not_live"
+        r = await self.ctx.db.fetchrow("UPDATE code_tasks SET deploy=?2, updated_at=" + _NOW + " WHERE code=?1 AND deploy='waiting' RETURNING *", code, outcome)
+        if r is None:
+            return
+        await self._audit(code, "activate", "deploy", None, outcome)
+        reason = SP.deploy_reason(msha, self.status_path, self.status_owner) if outcome == "not_live" else None
+        text = {"deployed": S6, "ci_failed": S7, "not_live": S8}[outcome].format(code=code, sha7=msha[:7], reason=reason)
+        await self._post(r, text)
+        if outcome != "deployed":
+            await self._hq(r, text)
+
+    def _ci_verdict(self, body, sha):
+        if self._ad is None:  # same loader as _held_fn: the deployer's own strict CI filter
+            spec = importlib.util.spec_from_file_location("_autodeploy_held", PROJECT_ROOT / "deploy" / "autodeploy.py")
+            self._ad = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(self._ad)
+        return self._ad.ci_verdict(json.dumps(body).encode(), sha)
 
     def _s3(self, row, reasons, files):
         from core.tasks.ports import default_embed

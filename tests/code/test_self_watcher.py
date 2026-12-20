@@ -65,12 +65,17 @@ class GH:
         self.author, self.files, self.issue, self.reviews = SP.BOT, [pfile("README.md")], [], []
         self.manifest = TOML
         self.status = {}  # (method, route) -> status override
+        self.hdr, self.compare_status, self.runs = {}, "behind", []
 
     def pr(self):
         return {"number": 7, "user": {"login": self.author}, "state": self.state, "merged": self.merged, "merge_commit_sha": self.merge_sha,
                 "body": self.body, "changed_files": len(self.files), "head": {"sha": PUSHED}}
 
     def __call__(self, method, url, headers, data, timeout):
+        st, _, raw = self._route(method, url, headers, data, timeout)
+        return st, dict(self.hdr), raw
+
+    def _route(self, method, url, headers, data, timeout):
         self.calls.append((method, url, headers["Authorization"], json.loads(data) if data else None))
         route = re.sub(r"\?.*", "", url.split("/repos/", 1)[1])
         route = route.replace("Lab-Work-Space/Assistant", "UP").replace("Labworkspace309/Assistant", "FORK")
@@ -88,6 +93,10 @@ class GH:
             if self.manifest is None:
                 return 404, {}, b"{}"
             return 200, {}, json.dumps({"encoding": "base64", "size": len(self.manifest), "content": base64.b64encode(self.manifest).decode()}).encode()
+        if method == "GET" and route.startswith("UP/compare/"):
+            return 200, {}, json.dumps({"status": self.compare_status}).encode()
+        if method == "GET" and route == "UP/actions/workflows/ci.yml/runs":
+            return 200, {}, json.dumps({"workflow_runs": self.runs}).encode()
         if method == "DELETE" and route.startswith("FORK/git/refs/heads/"):
             return 204, {}, b""
         return 500, {}, b"{}"
@@ -465,3 +474,184 @@ async def test_request_needs_bot_id(w):
     from tests.code.test_self_request import ask
     w.ctx.config.self_app_bot_id = None
     assert (await ask(w)).error == "code_refused:not_configured"
+
+
+# ---- T88-12: deploy check, reopen check, status file, token expiry
+def ci_run(conclusion="failure", sha=MERGE):
+    return {"head_sha": sha, "path": ".github/workflows/ci.yml", "event": "push", "head_branch": "master", "status": "completed",
+            "conclusion": conclusion, "repository": {"full_name": "Lab-Work-Space/Assistant"}}
+
+
+def status_file(tmp_path, sha=MERGE, reason="pip", **o):
+    d = {"sha": sha, "outcome": "failed", "reason": reason, "ts": "2026-12-20T10:00:00Z", **o}
+    p = tmp_path / "deploy-status.json"
+    p.write_text(json.dumps(d))
+    p.chmod(0o644)
+    return p
+
+
+async def waiting(w, **o):
+    w.gh.merged, w.gh.merge_sha, w.gh.state = True, MERGE, "closed"
+    return await mkrow(w, status="closed", merge_sha=MERGE, deploy="waiting", merged_at="2026-12-20T10:00:00.000Z", error=None, **o)
+
+
+def later(w, **kw):
+    w.svc.clock = lambda: T0 + dt.timedelta(**kw)
+
+
+async def test_deploy_ahead_marks_deployed_s6(w):
+    await waiting(w)
+    w.gh.compare_status = "ahead"
+    r = await tick(w)
+    assert r["deploy"] == "deployed" and len(texts(w, THREAD)) == 1 and "deployed and live (bbbbbbb)" in texts(w, THREAD)[0] and texts(w, HQ) == []
+    assert [a["new_value"] for a in await audits(w, "activate", "deploy")] == ["deployed"]
+    assert any("/compare/%s...%s" % (MERGE, "c" * 40) in c[1] for c in w.gh.calls)
+    await tick(w)
+    assert len(texts(w)) == 1
+
+
+async def test_deploy_identical_marks_deployed(w):
+    await waiting(w)
+    w.gh.compare_status = "identical"
+    assert (await tick(w))["deploy"] == "deployed"
+
+
+async def test_deploy_pending_nothing_until_check_due(w):
+    await waiting(w)
+    r = await tick(w)  # behind, CI none, under 2 h
+    assert r["deploy"] == "waiting" and texts(w) == []
+    n = len(w.gh.calls)
+    w.gh.compare_status = "ahead"
+    later(w, minutes=15)  # under 10 min after the last check: no calls
+    assert (await tick(w))["deploy"] == "waiting" and len(w.gh.calls) == n
+    later(w, minutes=21)
+    assert (await tick(w))["deploy"] == "deployed"
+
+
+async def test_deploy_ci_failed_s7(w):
+    await waiting(w)
+    w.gh.runs = [ci_run()]
+    r = await tick(w)
+    assert r["deploy"] == "ci_failed" and "CI failed on master for bbbbbbb" in texts(w, THREAD)[0] and len(texts(w, HQ)) == 1
+    assert [a["new_value"] for a in await audits(w, "activate", "deploy")] == ["ci_failed"]
+    assert any("head_sha=%s" % MERGE in c[1] and "event=push" in c[1] and "branch=master" in c[1] for c in w.gh.calls)
+
+
+async def test_deploy_not_live_after_2h_s8_unknown_reason(w, monkeypatch, tmp_path):
+    monkeypatch.setattr(w.svc, "status_path", str(tmp_path / "absent"), raising=False)
+    await waiting(w)
+    later(w, hours=2, minutes=1)
+    r = await tick(w)
+    assert r["deploy"] == "not_live" and "is not live 2 hours after merge" in texts(w, THREAD)[0] and "Reason: unknown." in texts(w, THREAD)[0]
+    assert len(texts(w, HQ)) == 1
+    assert [a["new_value"] for a in await audits(w, "activate", "deploy")] == ["not_live"]
+    await tick(w)
+    assert len(texts(w)) == 2
+
+
+async def test_deploy_not_live_shows_status_reason(w, monkeypatch, tmp_path):
+    monkeypatch.setattr(w.svc, "status_path", str(status_file(tmp_path)), raising=False)
+    monkeypatch.setattr(w.svc, "status_owner", __import__("os").getuid(), raising=False)
+    await waiting(w)
+    later(w, hours=2, minutes=1)
+    await tick(w)
+    assert "Reason: pip." in texts(w, THREAD)[0]
+
+
+async def test_deploy_check_errors_still_reach_not_live(w):
+    await waiting(w)
+    w.gh.status[("GET", "UP/compare/%s...%s" % (MERGE, "c" * 40))] = 404
+    assert (await tick(w))["deploy"] == "waiting"
+    later(w, hours=2, minutes=1)
+    assert (await tick(w))["deploy"] == "not_live"
+
+
+async def test_deploy_foreign_pr_skipped(w):
+    await waiting(w)
+    w.gh.author, w.gh.compare_status = "mallory", "ahead"
+    assert (await tick(w))["deploy"] == "waiting" and texts(w) == []
+
+
+async def test_deploy_ignores_manual_rows(w):
+    await waiting(w)
+    await w.db.execute("UPDATE code_tasks SET deploy='manual_required'")
+    await tick(w)
+    assert w.gh.calls == []
+
+
+@pytest.mark.parametrize("status", ["closed", "cancelled"])
+async def test_reopen_alert(w, status):
+    w.gh.merged, w.gh.state = True, "closed"
+    await mkrow(w, status=status)
+    await tick(w)
+    await tick(w)
+    assert len(texts(w, HQ)) == 1 and "shows merged" in texts(w, HQ)[0] and texts(w, THREAD) == []
+    (a,) = await audits(w, "escalate", "merge")
+    assert a["new_value"] == PUSHED
+
+
+async def test_reopen_alert_not_merged_or_recorded_merge(w):
+    w.gh.state = "closed"
+    await mkrow(w, status="closed")
+    await tick(w)
+    assert texts(w) == []
+    await w.db.execute("UPDATE code_tasks SET merge_sha=?1, merged_at='2026-12-20T10:00:00.000Z', deploy='deployed'", MERGE)
+    w.gh.merged = True
+    await tick(w)
+    assert texts(w) == []
+
+
+async def test_status_file_reader(tmp_path):
+    import os
+    me = os.getuid()
+    rd = lambda p, **k: SP.deploy_reason(MERGE, str(p), owner=me, **k)  # noqa: E731
+    assert rd(status_file(tmp_path)) == "pip"
+    assert rd(tmp_path / "absent") == "unknown"
+    assert SP.deploy_reason(MERGE, str(status_file(tmp_path)), owner=me + 1) == "unknown"  # not root-owned
+    assert SP.deploy_reason("d" * 40, str(status_file(tmp_path))) == "unknown"  # sha mismatch
+    for bad in ({"reason": "Pip!"}, {"outcome": "ok"}, {"ts": "yesterday"}, {"sha": "B" * 40}, {"reason": "pip\n"}):
+        assert rd(status_file(tmp_path, **bad)) == "unknown"
+    p = status_file(tmp_path)
+    p.chmod(0o666)
+    assert rd(p) == "unknown"  # mode refused
+    p.chmod(0o644)
+    p.write_text(json.dumps({"sha": MERGE, "outcome": "failed", "reason": "pip", "ts": "2026-12-20T10:00:00Z", "x": "y"}))
+    assert rd(p) == "unknown"  # extra field
+    p.write_text(json.dumps({"sha": MERGE, "outcome": "failed", "reason": "pip", "ts": "2026-12-20T10:00:00Z", "pad": "x" * 5000}))
+    assert rd(p) == "unknown"  # 4 KiB cap
+    p.write_text("not json")
+    assert rd(p) == "unknown"
+    link = tmp_path / "link.json"
+    link.symlink_to(status_file(tmp_path))
+    assert rd(link) == "unknown"  # O_NOFOLLOW
+    assert rd(tmp_path) == "unknown"  # not a regular file
+
+
+def test_status_contract_matches_deployer():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("_ad", Path(__file__).resolve().parents[2] / "deploy" / "autodeploy.py")
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    assert SP.STATUS_PATH == m.STATUS_PATH and SP.STATUS_RE == m.STATUS_RE and "deploy.jsonl" not in SP.STATUS_PATH
+
+
+async def test_token_expiry_s14_once_per_day(w):
+    await mkrow(w, tier="founder")
+    soon = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=5, hours=1)).strftime("%Y-%m-%d %H:%M:%S UTC")
+    w.gh.hdr = {SP.EXPIRY_HEADER: soon}
+    await tick(w)
+    await tick(w)
+    hq = texts(w, HQ)
+    assert len(hq) == 1 and "SELF_PR_TOKEN expires in 5 days" in hq[0] and C not in hq[0]
+    (a,) = await audits(w, "escalate", "token")
+    assert a["new_value"] == "SELF_PR_TOKEN:2026-12-20"
+    later(w, days=1, minutes=10)
+    await tick(w)
+    assert len(texts(w, HQ)) == 2
+
+
+async def test_token_far_expiry_silent(w):
+    await mkrow(w)
+    w.gh.hdr = {SP.EXPIRY_HEADER: (dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=60)).strftime("%Y-%m-%d %H:%M:%S UTC")}
+    await tick(w)
+    assert texts(w) == []
