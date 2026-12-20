@@ -1,0 +1,248 @@
+---
+title: "Security Gate 1 — TASK-088 self-change pipeline (fork PRs, classifier, self-tool zone)"
+date: 2026-12-20
+status: conditional
+verdict: CONDITIONAL_APPROVE
+spec_brief: sa brief TASK-088 (scratchpad); target spec docs/specs/2026-12-20-self-change-spec.md (section numbers checked, same as the brief)
+design: docs/specs/2026-12-20-self-change-design.md
+---
+
+# Security Gate 1 — TASK-088 self-change pipeline
+
+## Contents
+- [1. Verdict](#1-verdict)
+- [2. Focus items](#2-focus-items)
+- [3. Conditions G1T088-01..17](#3-conditions)
+- [4. Open questions OQ-1, OQ-2](#4-open-questions)
+- [5. Reverse operations (spec 3.8)](#5-reverse-operations)
+- [6. Checked, no finding](#6-checked-no-finding)
+- [7. Residuals](#7-residuals)
+- [8. Missing context and audited files](#8-missing-context-and-audited-files)
+- [Owner decisions (2026-12-20)](#owner-decisions-2026-12-20) (appended after the owner's answers; the spec carries them in §6.1)
+
+## 1. Verdict
+**CONDITIONAL_APPROVE.** The build can start once G1T088-01..17 are in spec §6.1 and built test-first. Feature switches stay `off` until every owner item (01, 02, 04, 05, 10, 13, 14) is signed and every probe passes: P-SC1..P-SC9 from the spec, plus P-SC3b and P-SC10..P-SC12 from this report.
+
+There are five High findings:
+- 01: a tainted run still publishes to a public repo.
+- 02: on macOS, self tools inherit R-0.
+- 03: the worker keeps registry egress.
+- 04: write role plus token C can approve other people's PRs.
+- 05: the emergency stops do not stop merges.
+
+Owner decisions D1–D7 and Q1=b are not reopened. Four findings ask the owner to narrow them (01, 02, 04, 14).
+
+The design gets these right:
+- Fork flow plus `pull_request_target` from base. No PR checkout, the classifier judges itself from master, and approve and merge are bound to sha H.
+- Token C never enters the gateway.
+- Token B excludes `Assistant`.
+- The host writes the marker.
+- A self tool never runs in-process.
+- Every spawn in `core/` already passes `env=`, so SELF_* values loaded by `load_env_file` ("environ.update(vals)") never reach a child exec env. `tests/test_secret_scrub.py` `test_every_spawn_in_core_passes_env_explicitly` scans `core/`, `tools/analysis` and `tools/CMD`, with a 2-entry `_ALLOW` for the launch/fwd re-exec. It therefore also covers the new `core/selftools/` and `core/code/selfpr.py`. Of the other in-process tool dirs, only `tools/screen/capture/tool.py` `_grab` spawns, and it passes an explicit `env=`.
+
+GitHub platform behaviour below is stated as a probe to run, not as fact. No network check was made (USER_CONFIRMED_REMOTE: no).
+
+## 2. Focus items
+| Focus | Verdict | Ref |
+|---|---|---|
+| Bot credentials (A, B, C) or a model path that merges, approves, pushes master, or edits the classifier or ruleset | FAIL until 04, 06, 10 | Token C plus the write role can approve non-bot PRs |
+| `pull_request_target` safety (no PR code, pinned actions, App key, injection) | PASS with 09 | |
+| Marker forgery and taint downgrade | FAIL until 01, 06, 12 | |
+| Tier bypass (renames, symlinks, modes, submodules, .gitattributes, LFS, binaries, paths, Unicode, case, counts) | PASS with 17 | §6 |
+| Fork sync and the workflow-permission edge | PASS with 11; OQ-2 (a) | §4 |
+| Self-tool sandbox, Linux bwrap | PASS for network, secrets, `/etc/employee` and writes; FAIL for resource exhaustion until 07 | |
+| Self-tool sandbox, macOS | FAIL until 02 | R-0 |
+| Prompt injection via tool output | PASS (wrap plus taint); tool-list text: 12 | |
+| Public-repo leakage (PR body, branch, commit) | FAIL until 08 | |
+| Token scrubbing and masking of SELF_* | PASS with 10 (shape check) | |
+| Auto-deploy (held paths, rollback) | PASS with 17(d) | |
+| OQ-1, OQ-2 | Recommendations in §4 | |
+| Reverse operations table 3.8 | FAIL until 05, 15 | §5 |
+
+## 3. Conditions
+Each condition has a severity, evidence and a test or probe that proves it.
+
+**G1T088-01 [High, owner: narrows D5] A tainted run must not publish.**
+- Problem: spec 3.3 pushes to the public fork and opens the public PR before any human sees it. A tainted task only changes the tier. A Praw run steered by a web page can put internal text (Discord context, persona or overlay text) into `goal` and the code, and GitHub publishes it at once. The ship scan only matches exact secret forms (`core/code/service.py` `_scan` "reuse_set ... _forms(v)").
+- Condition: `code_task` with `target:"self"` (new task or follow-up) returns `tainted_run` when `ctx.tainted`. This is the same pattern as `core/agent_tools/task.py:31` "an assignee never starts from tainted text" and `core/agent_tools/brainstorm.py:22`. Keep `code_tasks.tainted` and the marker as a second layer.
+- Test: a tainted run gets `tainted_run`, no row is created, and the refusal is audited.
+
+**G1T088-02 [High, owner] Self tools and the self-target worker run on Linux only.**
+- Problem: on macOS, a sandboxed process reads the exec env of every same-uid process through `KERN_PROCARGS2`, and no SBPL change closes it (`docs/security/2026-11-29-gate1-task060.md:28`, `2026-11-29-gate1-task062.md:52` P5, `2026-11-29-gate2-task061.md:57`). That env holds MCP children's tokens, token B among them (R-0).
+- Why the existing acceptance does not cover this: R-0 was accepted for human-approved artifacts and for code tasks aimed at org repos. An auto-tier self tool has no human review, and the self target publishes to a public repo. Masking can be beaten by encoding the value.
+- Condition: on `sys.platform == "darwin"`, the self-tool handler and discovery return `sandbox_unavailable`, and `target:"self"` is refused `not_configured`. The only exception is a signed owner acceptance recorded in setup.md §12, read as a separate setting.
+- Probe: P-SC5 adds a procargs canary on Linux (expect not read). On macOS it asserts the refusal instead of a sandbox run.
+- The VPS stays a valid host: `constraints/artifact-worker.toml:10` `linux_x86_64` is pinned, so the pin check in `service.py` "worker_pin_mismatch" passes on Linux.
+
+**G1T088-03 [High] The self-target worker has no registry egress.**
+- Problem: `core/jobs/kinds/code_task.py:56` gives the worker `hosts=PY_HOSTS + NPM_HOSTS`, and `core/code/prompts.py:14` tells it to use them. Package content and install scripts are untrusted input that spec 3.4 never counts as taint ("worker reads do not taint"). That breaks anti-goal 4 by way of the auto tier.
+- Condition: for `self_target`, the SandboxSpec has `hosts=()` (only the API forward), and SELF_NOTE says "no network".
+- Test: assert the spec built for a self job.
+
+**G1T088-04 [High, owner: narrows D2 "write"] Lower `Labworkspace309` to read, not write.**
+- Problem: token C has Pull requests RW. With a write role it can APPROVE PRs the bot did not author, and that approval counts toward the 1 required approval. It can also PATCH bodies of foreign PRs, and any other credential of the account can push upstream branches. This contradicts D1 "no token the bot holds can ... approve" and anti-goal 1.
+- Why read is enough: opening a PR from a fork into a public repo needs no write role, and approvals from read users do not count.
+- Condition: owner prerequisite 4 lowers the account to read (triage only if P-SC1 fails on read). P-SC1 runs with the final role.
+- New probe P-SC3b: token C APPROVE on a PR by another account does not satisfy the ruleset. Token C PATCH on a foreign PR is refused.
+- Also P-SC3: `GET /repos/Lab-Work-Space/Assistant/collaborators/Labworkspace309/permission` returns read, the org membership role is `member`, and no team grants maintain or admin.
+
+**G1T088-05 [High, owner for the D7 text] Emergency stops must stop merges.**
+- Problem 1: D7 says "turn off the Actions approval setting". That setting only governs `GITHUB_TOKEN`, and the App approves, so it stops nothing.
+- Problem 2: the fallback in spec 5.6 step 5, `PUT /pulls/{n}/merge`, does not depend on `allow_auto_merge`.
+- Problem 3: `code.self_enabled off` does not halt a PR that is already approved.
+- Conditions:
+  - (a) Before approving, the classifier reads `GET /repos/{repo}` `allow_auto_merge`. If it is false, the verdict is `pending` with reason `auto_merge_off`, followed by the undo.
+  - (b) The D7 and setup text lists three stops: `allow_auto_merge` off, disable the self-classify workflow, suspend the App installation. Remove the Actions-approval item.
+  - (c) When `code.self_enabled` turns off, the watcher PATCHes every open self PR's body without the marker (token C, the existing update call in spec 5.4). The `edited` run then gives `marker_missing`, which means founder plus undo. This needs no draft API and no new trigger type.
+  - (d) If `allow_auto_merge` is missing from the `GET /repos` response, treat it as off (fail closed).
+- Probe P-SC10: each stop, applied with a clean auto PR waiting, leaves the PR unmerged. This includes the case where `allow_auto_merge` is missing from the response.
+
+**G1T088-06 [Medium] Never adopt a PR the bot did not open.**
+- Problem: spec 5.4 find/create checks the head repo but not the PR author. Branch names are predictable and the fork is public, so anyone can open `head=Labworkspace309:ai/...` first. The host would then adopt that PR and PATCH a marker into it.
+- Condition: find, create, update, close and the watcher require `user.login == "Labworkspace309"`. Otherwise the task fails with `self_pr_foreign` and nothing is PATCHed.
+- Test: a fake find result authored by someone else.
+
+**G1T088-07 [Medium] Bound self-tool memory and disk.**
+- Problem: SandboxSpec has no memory field (`core/sandbox/__init__.py` SandboxSpec), and `launch.py` sets only CPU, FSIZE, NOFILE and CORE. The unit's `MemoryMax=2600M` (`deploy/employee.service:34`) covers the whole bot, so one tool can OOM the bot. `run` is a host bind under the data dir, and `fsize_mb=16` limits each file, not the total, so the tool can fill the SQLite disk.
+- Condition (Linux): HOME and TMPDIR are a bwrap `--size 64MiB --tmpfs` (both options are already in `ALLOWED_OPTS`, `core/sandbox/linux.py`) instead of a host bind. RLIMIT_AS is 512 MiB, set in the runner or `fwd.py`.
+- Probe P-SC5: allocate 3 GB, write 100 × 16 MB, fork-loop. The bot stays healthy and the data disk is unchanged.
+
+**G1T088-08 [Medium] Keep internal data out of the public repo.**
+- What is public today, in `prompts.pr_body`, `clean()` = `mask_secrets` only (`core/code/prompts.py:33-35`): the goal, the summary and a test tail of up to 2500 characters. The tail can hold local paths such as `/Users/<name>/`.
+- The commit title comes from the goal (`code_task.py` "title = summary["title"] or K.clean_title(v.goal...)") and is never scanned: `_scan` uses `--format=`.
+- git `ENV` sets no `TZ` (`core/code/git.py:24-27`), so commit dates show the host's offset (global rule 18).
+- PR refs (`refs/pull/N/head`) cannot be deleted.
+- Conditions, for self rows:
+  - scan the commit messages (`--format=%B`), the branch, the PR title and the PR body against the reuse_set forms
+  - mask email, phone and 13-digit national IDs, and scrub home paths, in title, body and commit message
+  - commit with `TZ=UTC`
+  - the request reply (new string) tells the Founder that the goal and code become public
+  - a scan hit refuses the push, and S-text advises rotation
+- Test: each with a planted marker.
+
+**G1T088-09 [Medium] Keep the App token away from parsing, and stop workflow-command injection.**
+- Problem: in spec 5.6 the App token, which can merge any approved PR, sits in the same step that parses attacker data. Git file names can contain newlines, so a script that prints them can emit `::` workflow commands.
+- Conditions:
+  - Step 1 classifies with `GITHUB_TOKEN` (read) only. It writes outputs `verdict` (`^(auto|founder|pending)$`), `head` (`^[0-9a-f]{40}$`) and `reasons` (`^[a-z_,]+$`), and step 2 re-checks each against its regex.
+  - Step 2 mints the App token after step 1 and acts on that output.
+  - The script never prints PR-derived strings, only tokens and counts.
+  - `skip-token-revoke` is not set.
+  - Action shas are re-verified at Gate 2 (the brief already notes this).
+- Test: a filename containing `\n::stop-commands::x` changes no output.
+
+**G1T088-10 [Medium, owner checklist] Token shape and account hygiene.**
+- Problem: the spec 3.1 step 4 precheck (length ≥ 12, distinct) accepts a classic PAT.
+- Condition: SELF_FORK_TOKEN and SELF_PR_TOKEN must start with `github_pat_`, and MCP_GITHUB_TOKEN must too whenever `code.self_enabled` is on. Otherwise `not_configured`.
+- Owner checklist before the switch goes on:
+  - the classic PAT gives 401 on both the dev Mac and the VPS (the VPS token was never checked)
+  - list and remove `Labworkspace309` SSH keys, other PATs, OAuth or App authorisations, and `gh` CLI logins on hosts
+- Test: the prefix check.
+
+**G1T088-11 [Medium] For self rows, the worker may not touch `.github/` at all.**
+- Problem: `core/code/checks.py:12` `_CI` covers `.github/workflows` and `.github/actions` but not `.github/scripts/`, where the classifier code lives. Token A's missing Workflows permission does not cover it either. The design non-goal says the bot never changes workflows in any tier.
+- Condition: for self target, `path_rule` returns `ci_change_refused` for any `.github/` path. `pyproject.toml` and any `conftest.py` stay founder tier because they are outside the zone.
+- Test.
+
+**G1T088-12 [Medium] Bound tool-list text and list every taint carry-over.**
+- Problem: spec §6 says self-tool text is "limited to 300 characters". `input_schema` strings may each be 200 characters, up to 16 KiB in total (`core/artifacts/manifest.py:17-18`, `check_schema`). That text enters every Praw run's tool list without tainting it.
+- Conditions:
+  - Auto tier (classifier and discovery) caps the `input_schema` JSON at 2048 bytes.
+  - S1 posts the tool name and description to HQ.
+  - Spec 3.4 adds a table of every store a tainted run can write that a later untainted Praw run reads (global rule 7): reminders (1 tainted create allowed, `core/reminders/service.py:194`; fires as a scheduled trigger, refused by step 6), tasks (refused, `task.py:31`), memory, knowledge and file library (reads taint), lessons (human approval), self-tool descriptions (this cap). Each entry has a test reference.
+
+**G1T088-13 [Low, owner] Required check source and fork hygiene.**
+- Owner settings:
+  - the ruleset's required check `test` is pinned to the GitHub Actions integration
+  - the fork has Actions disabled, no collaborators and no deploy keys
+- Probe P-SC11: a `test` check run or status created in the fork for head H does not satisfy the upstream rule.
+
+**G1T088-14 [Low, owner: Q1=b detail] Admin bypass is PR-only.**
+- Condition: the bypass actor entry uses `bypass_mode: pull_request`, so admins cannot push directly to master, force-push or delete it. Apply it only after P-SC3 shows `Labworkspace309` is no longer an effective admin.
+
+**G1T088-15 [Low] Reverse gaps.**
+- Problem: `/code cancel` and watcher (b) close the PR but leave the fork branch public. A closed PR can then be reopened, which re-runs the classifier and allows an untracked auto merge.
+- Conditions:
+  - Cancel, and watcher (b), delete the fork branch with token A through the host REST client: `DELETE /repos/Labworkspace309/Assistant/git/refs/heads/{branch}`, with `branch` fullmatching `BRANCH_RE`. Use REST, because `push_argv` refuses delete refspecs.
+- Probe P-SC12: after the delete, the closed PR cannot be reopened.
+  - The watcher alerts HQ if a row in `closed` or `cancelled` shows `merged`.
+  - Add the rows in §5.
+
+**G1T088-16 [Low] Display text.**
+- Problem: S3 renders the changed paths, which are PR filenames (any characters, Cf bidi, markdown links), through `prompts.clean`, which strips neither.
+- Conditions:
+  - Remove Cc/Cf characters and escape markdown on S3 paths, or show them as code spans with backticks removed.
+  - Neutralise `<!--` and `-->` in worker text in the PR body, so it cannot hide content from reviewers.
+
+**G1T088-17 [Low] Classifier and discovery robustness.**
+- (a) `len(files) == changed_files`, else founder (`files_mismatch`).
+- (b) The `tools` and `self` tree entries at H are mode `040000`, type `tree`.
+- (c) No `re.IGNORECASE` on path or name regexes. Test with `ſ` (U+017F) and `K` (U+212A).
+- (d) Discovery never raises: each dir is wrapped, tested with bad TOML and with 16 KiB of deep nesting. A broken tool then cannot fail the health check and pause auto-deploy.
+- (e) The watcher accepts an `auto` comment only if the PR has a non-dismissed App APPROVED review on `pushed_sha`; otherwise it treats the verdict as founder and still posts S3.
+
+## 4. Open questions
+- **OQ-1 (deploy log read): do not grant read access to `deploy.jsonl`.** Pip output tails go there (`deploy/autodeploy.py` "venv_fail(t, "pip", tail=out...")"), and it is a root-owned 0750 directory. If exact reasons are wanted:
+  - autodeploy (held path, manual deploy) writes a status file of fixed tokens, `{sha, outcome, reason, ts}`, mode 0644
+  - the bot reads it with O_NOFOLLOW and a 4 KiB cap, checks each field against a regex, and never passes it to a model
+  - default: S8 `not_live`
+- **OQ-2 (fork sync): choose (a), a human clicks Sync fork.** Option (b) is acceptable only with all of these: G1T088-11 in place, the fork's Actions disabled (13), and token A still fork-only with ≤ 90 days expiry.
+  - Reorder the prerequisites: merge and deploy the classifier (prereq 5) before forking (prereq 2). Otherwise the fork is behind on a workflow file on day one and every first push needs a manual sync.
+
+## 5. Reverse operations
+Global rule 3. Spec 3.8 is sound for the switches, persona deny, PR close and the classifier undo, and none of them grants more than the state before. Add these rows:
+- **Fork branch:** delete on cancel or close (15).
+- **Open auto PR when the switch goes off:** convert to draft (05c).
+- **App:** suspend the installation (05b).
+- **Admin bypass:** remove the bypass actor.
+- **Role change:** restore the previous role (owner).
+- **Published content:** no reverse. A PR ref is permanent, so a leaked secret means rotation.
+
+There is no per-tool kill without a deploy; `tools.self.enabled` is global. This is accepted (Low).
+
+## 6. Checked, no finding
+- **Linux self-tool sandbox:**
+  - `--unshare-pid`, `--unshare-net`, a fresh `/proc`
+  - `/etc` only through `ETC_RO`
+  - `/etc/employee`, `/home` and `/proc` refused by `_LIN_TREE`
+  - `NPROC` 128 (`core/sandbox/linux.py`)
+  - So no network, no reads from `/etc/employee` and no access to host procargs.
+- **macOS file reads:** limited to the allowlist (`core/sandbox/macos.py` `_TEMPLATE`). The open issue is procargs only (02).
+- **Tier paths:** `fullmatch` on `^tools/self/<name>/(manifest.toml|tool.py|cases.json)$`, with `previous_filename` checked too. Each case has a reason:
+  - renames: `rename`
+  - symlinks, exec bit and submodules: mode `100644` from the trees API
+  - `.gitattributes` and LFS: outside the zone
+  - more than 20 files: `too_many_files`
+  - files over 64 KiB: `too_large`
+  - deletions: `partial_delete` and `mixed_delete`
+  - binary files: blobs ≤ 64 KiB, parsed as data or run sandboxed
+- **Merge drift:** without strict up-to-date branches, the merged tree can differ from the judged tree. The difference stays inside the zone, and a manifest that gains grants is skipped (`needs_grants`).
+- **Marker:** the host appends it last, `employee-self` is neutralised case-insensitively, the classifier counts exact ASCII, and the head sha is bound.
+- **Masking:** `github_pat_` and `gh[pousr]_` regexes (`core/functions/logs/masking.py`) plus `add_exact`. git uses a per-call 0600 credential file (`core/code/git.py` `_cred`).
+- **Browser tool:** no persistent GitHub login; it launches an ephemeral Playwright profile (`tools/browser/chrome/child.py` `launch`).
+- **Auto-deploy:**
+  - an auto-tier change never touches a held path (`deploy/autodeploy.py` `HELD`, `held()`)
+  - root runs no tree code; the venv and checks run as `employee`
+  - a failed health check rolls back
+- **CI on fork PRs:** a read-only token and no secrets, so tool code run by the core test is contained even if the sandbox is escaped.
+
+## 7. Residuals
+- **R-1:** the marker is unauthenticated. Its integrity rests on every `Labworkspace309` credential (04, 10), including the human web session used for Sync fork.
+- **R-2:** auto-merged master content under `tools/self/` is bot-written and not human-reviewed, so "master content is reviewed" in D5 is true only outside the zone.
+- **R-3:** each auto merge restarts the production bot (at most 10 per day).
+
+## 8. Missing context and audited files
+- Missing: `<PROJECT_ROOT>/CLAUDE.md` and `<PROJECT_ROOT>/.claude/rules/`.
+- Brief rule 31 is now global rule 3 after the 2026-12-19 consolidation.
+- Book index stale: it lists PRs #7–#9 as open, but they are merged (`bccfb05`).
+- Read: the design, the sa brief, spec headings, `core/config.py`, `core/agents/engine.py`, `core/discord/threads.py`, `core/discord/client.py`, `core/gate/reply_gate.py`, `core/agent_tools/task.py`, `core/reminders/service.py`, `core/sandbox/{__init__,linux,macos,launch,pyrun}.py`, `core/artifacts/{manifest,checks}.py`, `core/code/{service,git,checks,prompts}.py`, `core/jobs/kinds/code_task.py`, `core/functions/logs/masking.py`, `deploy/autodeploy.py`, `deploy/employee.service`, `.github/workflows/ci.yml`, `mcp/github/server.toml`, `tests/test_secret_scrub.py`, and prior gates 060, 061, 062 and 085.
+
+## Owner decisions (2026-12-20)
+Recorded by the owner after this gate. Source: the design doc "Owner decisions" section and the spec status line. The spec now carries them in §6.1 and §6.2 (`docs/specs/2026-12-20-self-change-spec.md`).
+- **01 accepted:** a tainted run is refused (`tainted_run`), with no row and no PR. Narrows D5.
+- **02 accepted:** self tasks and self tools run on Linux only. macOS gives `not_configured` / `sandbox_unavailable`.
+- **04 NOT accepted:** `Labworkspace309` keeps the **write** role. This is an owner-accepted risk. Compensating control: a `pull_request_review` workflow (no PR code checkout) in which the App dismisses every review submitted by `Labworkspace309` on any PR. Probe P-SC3b is changed to: "a Labworkspace309 approval is dismissed before it can satisfy the ruleset; token C PATCH on a foreign PR is refused or detected." **Gate 2 must verify this control**, including that the workflow receives the App secret for a fork-PR review and that the environment branch policy admits it (see spec §5.6b). Doubt to check first: a `pull_request_review` run may take the workflow file from the PR's merge ref, which would let a PR alter the guard; the control holds only if the base-branch copy runs.
+- **OQ-1 decided:** the deployer writes a short status file of fixed tokens; the bot never reads `deploy.jsonl`. Held-path change to `deploy/autodeploy.py` and install; manual deploy.
+- **OQ-2 decided:** option (a). A human clicks "Sync fork"; token A never gets Workflows.
+- **05 decided:** three stops: `allow_auto_merge` off, disable the self-classify workflow, suspend the App. The classifier checks `allow_auto_merge` (missing = off) and returns `pending` with `auto_merge_off`. The Actions approval item is removed from D7.
+- **10, 13, 14:** owner checklist items as this gate states them (`github_pat_` prefix; classic PAT revoked and 401 on Mac and VPS; account hygiene; required check `test` pinned to the Actions integration; fork with Actions disabled, no collaborators, no deploy keys; admin bypass in `pull_request` mode, applied only after `Labworkspace309` is no longer admin).
+- Not decided by the owner in this step: none of the 17 conditions is left open. Condition G1T088-04 is accepted as a risk with the control above, not as a fix.

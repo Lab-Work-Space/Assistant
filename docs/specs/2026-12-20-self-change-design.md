@@ -55,7 +55,7 @@ The team can add the tools and fixes it finds it needs, with the owner reviewing
 - Ruleset `master-protection`: required approvals **1**, `dismiss_stale_reviews_on_push` **true**, `require_last_push_approval` **true**, status check `test` stays required, no bypass actors. The PR author's own approval never counts, so the bot cannot satisfy the rule.
 - Repo setting `allow_auto_merge` **true**.
 - A **GitHub App** owned by the org ("Employee self-merge"), installed on `Assistant` only, permissions Contents RW and Pull requests RW, no other. Its app id and private key are Actions secrets readable only by the classifier workflow. The classifier approves and enables auto-merge **with the App's installation token, never `GITHUB_TOKEN`**: GitHub starts no workflow for events caused by `GITHUB_TOKEN`, so a `GITHUB_TOKEN` merge would get no `ci.yml` push run on master and auto-deploy (`deploy/autodeploy.py:80-101`, push run on the exact sha) would never ship it. The Actions approval setting stays off.
-- `Labworkspace309` lowered from admin to write. Existing ruleset fields stay: `require_extra_approval_for_unattributed_changes` true, merge methods squash and merge.
+- `Labworkspace309` lowered from admin to write (owner kept write after Gate 1 G1T088-04; see Owner decisions). Existing ruleset fields stay: `require_extra_approval_for_unattributed_changes` true, merge methods squash and merge.
 - The classifier refuses (founder tier) any PR touching `.github/**`; GitHub runs `pull_request_target` from the base branch, so a PR cannot change the classifier that judges it.
 - Human PRs (owner decision 2026-12-20, Q1 = b): the repository **admin** role is a bypass actor on `master-protection`, so a Founder can merge their own PR without a second approval. Safe only because `Labworkspace309` is lowered to write first (bypass follows the account's role); the ruleset change and the role change happen in that order.
 
@@ -100,7 +100,7 @@ No model tool can open a PR on `Assistant`: token B excludes it (D1) and token C
 ### D7. Kill switches and limits
 - `code.self_enabled` off stops new self tasks; `tools.self.enabled` off stops all self tools at once (no deploy needed).
 - At most 3 open self PRs; at most 10 self tasks per day; each counts against the existing budget guard.
-- Owner emergency stop on GitHub: turn off `allow_auto_merge` or the Actions approval setting; every PR then waits for a human.
+- Owner emergency stops on GitHub (G1T088-05): turn off `allow_auto_merge`, disable the self-classify workflow, or suspend the App installation. The classifier reads `allow_auto_merge` before approving and treats a missing value as off.
 
 ## Constraints
 - Public repo: the existing secret scan runs on every push; the PR body carries no internal data beyond the goal text the requester wrote.
@@ -134,6 +134,14 @@ No model tool can open a PR on `Assistant`: token B excludes it (D1) and token C
 
 ## Owner decisions
 - 2026-12-20: design approved. Q1 (human PRs under the 1-approval rule): (b) admin role bypasses, after `Labworkspace309` is lowered to write. Option (a), every human PR needs the other Founder, was not chosen.
+
+- 2026-12-20, after Security Gate 1 (`docs/security/2026-12-20-gate1-task088-self-change.md`):
+  - G1T088-01 accepted: a tainted run cannot start or continue a self task (`tainted_run`); no PR is published. Narrows D5.
+  - G1T088-02 accepted: self tasks and self tools run on Linux only; macOS returns `not_configured` / `sandbox_unavailable`.
+  - G1T088-04 **not accepted**: `Labworkspace309` keeps the **write** role (owner choice). Accepted risk: with write and token C (Pull requests RW), the account can approve PRs it did not author and that approval counts. Compensating control (main thread, to be confirmed at Gate 2): a `pull_request_review` workflow in which the App dismisses any review by `Labworkspace309` on any PR, plus probe P-SC3b showing the dismissal happens before merge.
+  - OQ-1: the deployer writes a short status file of fixed tokens that the bot may read; the bot never reads `deploy.jsonl`.
+  - OQ-2: (a) a human clicks "Sync fork" when needed; token A never gets Workflows.
+  - G1T088-05: D7's stop list is replaced by: `allow_auto_merge` off, disable the self-classify workflow, suspend the App installation (the Actions approval setting does not stop App approvals).
 
 ## Builder check (2026-12-20)
 A fresh reviewer read this design against the repository. Fixed from its findings: merge via App token instead of `GITHUB_TOKEN` (no push CI run otherwise); token C split out of token B (one permission set per fine-grained PAT); host opens the self PR outside the gateway; taint source defined; `knowledge/**` moved to founder tier (seeding never updates existing files); tool name rule aligned with the artifact rule; `class = "read"` required for auto; bot-written tests replaced by data-only `cases.json`.
