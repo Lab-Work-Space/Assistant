@@ -12,53 +12,54 @@ referenced_plan: "docs/plans/2026-11-23-phase1-plan.md"
 
 ## Contents
 
-- 1. Before you start — L67
-- 2. Secrets (environment only) — L73
-- 3. Process-only flag (CLI dev mode) — L85
-- 4. Required configuration (spec §5.7) — L98
-- 4.1 Runtime settings (TASK-031) — L133
-- 4.2 Reply streaming (STREAM_MODE) — L154
-- 5. Retention settings (spec §10.0) — L157
-- 6. Startup checks you will hit — L164
-  - 6.1 Live-test fixes you may hit (TASK-033 era) — L175
-- 7. Local run (CLI) — L178
-- 8. Native VPS deploy (spec §11.11, §11.18) — L194
-  - 8.1 Accounts (owner checklist, spec §11.18.2) — L198
-  - 8.2 Deploy or upgrade — L220
-  - 8.2.2 Auto-deploy from GitHub (TASK-085) — L257
-  - 8.3 Editing the env file — L292
-  - 8.4 Weekly dependency scan (dev account) — L308
-  - 8.5 Restore a backup (spec §11.18.3) — L320
-  - 8.6 Restore the knowledge directory (spec §11.19.9) — L338
-  - 8.7 Restoring a Hostinger backup (spec §11.19.10) — L354
-- 9. Checks for a new environment — L364
-- 10. Company tools (Phase 2A, MCP) — L370
-  - 10.1 Install the pinned servers — L374
-  - 10.2 Env names (names only) — L388
-  - 10.3 Least privilege per service — L401
-  - 10.4 Google login (one time) — L408
-  - 10.5 Fill tool hashes into policy.toml — L419
-  - 10.6 Department scopes (`mcp/access.toml`, OWN-05) — L430
-  - 10.7 Status and kill switch — L439
-  - 10.8 Rate limits — L444
-  - 10.9 Web search (SearXNG, TASK-074) — L457
-- 11. Self-built artifacts (Phase 2B, v0.5.0) — L469
-  - 11.1 Install the worker — L473
-  - 11.2 Env names (names only) — L486
-  - 11.3 Settings — L497
-  - 11.4 Approve and manage artifacts — L508
-  - 11.5 Known limits — L518
-- 12. Code tasks (Phase 3) — L524
-  - 12.1 Pre-enable checklist — L528
-  - 12.2 Env names (names only) — L552
-  - 12.3 Settings and limits — L563
-  - 12.4 Usage: who starts a task, the pull request and merge — L576
-  - 12.5 Turn it off — L589
-  - 12.6 Accepted residuals — L595
-- 13. Round 2-3 tools (Phase 3B) — L608
-  - 13.y Reminders and appointments (TASK-066) — L632
-  - 13.z Loop breaker (TASK-067) — L648
-- 14. Related documents — L683
+- 1. Before you start — L68
+- 2. Secrets (environment only) — L74
+- 3. Process-only flag (CLI dev mode) — L86
+- 4. Required configuration (spec §5.7) — L99
+- 4.1 Runtime settings (TASK-031) — L134
+- 4.2 Reply streaming (STREAM_MODE) — L155
+- 5. Retention settings (spec §10.0) — L158
+- 6. Startup checks you will hit — L165
+  - 6.1 Live-test fixes you may hit (TASK-033 era) — L176
+- 7. Local run (CLI) — L179
+- 8. Native VPS deploy (spec §11.11, §11.18) — L195
+  - 8.1 Accounts (owner checklist, spec §11.18.2) — L199
+  - 8.2 Deploy or upgrade — L221
+  - 8.2.2 Auto-deploy from GitHub (TASK-085) — L258
+  - 8.3 Editing the env file — L293
+  - 8.4 Weekly dependency scan (dev account) — L309
+  - 8.5 Restore a backup (spec §11.18.3) — L321
+  - 8.6 Restore the knowledge directory (spec §11.19.9) — L339
+  - 8.7 Restoring a Hostinger backup (spec §11.19.10) — L355
+- 9. Checks for a new environment — L365
+- 10. Company tools (Phase 2A, MCP) — L371
+  - 10.1 Install the pinned servers — L375
+  - 10.2 Env names (names only) — L389
+  - 10.3 Least privilege per service — L402
+  - 10.4 Google login (one time) — L409
+  - 10.5 Fill tool hashes into policy.toml — L420
+  - 10.6 Department scopes (`mcp/access.toml`, OWN-05) — L431
+  - 10.7 Status and kill switch — L440
+  - 10.8 Rate limits — L445
+  - 10.9 Web search (SearXNG, TASK-074) — L458
+- 11. Self-built artifacts (Phase 2B, v0.5.0) — L470
+  - 11.1 Install the worker — L474
+  - 11.2 Env names (names only) — L487
+  - 11.3 Settings — L498
+  - 11.4 Approve and manage artifacts — L509
+  - 11.5 Known limits — L519
+- 12. Code tasks (Phase 3) — L525
+  - 12.1 Pre-enable checklist — L529
+  - 12.2 Env names (names only) — L553
+  - 12.3 Settings and limits — L564
+  - 12.4 Usage: who starts a task, the pull request and merge — L577
+  - 12.5 Turn it off — L590
+  - 12.6 Accepted residuals — L596
+  - 12.7 Self-change prerequisites and probes (TASK-088) — L609
+- 13. Round 2-3 tools (Phase 3B) — L688
+  - 13.y Reminders and appointments (TASK-066) — L712
+  - 13.z Loop breaker (TASK-067) — L728
+- 14. Related documents — L763
 
 > Status (v0.2.0 release candidate): the owner pivoted to SQLite and a native systemd service on the Hostinger VPS (spec §11, `docs/specs/2026-11-23-phase1-spec-s11-sqlite-vps.md`). There is no Docker, Compose or Postgres. Deploy files live in `deploy/`. The Discord layer (one client per persona, System log bot, approvals routing) is built in code. It is not live on the VPS; the service is enabled only at B1-ENABLE.
 
@@ -604,6 +605,85 @@ Owner-accepted or carried, from spec §6 and the Gate 1 report §7.5.
 - **R-5:** `setsid` survivors keep write access to the children of `src`, `home` and `tmp`. They cannot rename or replace those directories. Host git runs on the parked `<CODE>.wt`, which no sandbox can write (G2T060-01). Between jobs `src` is back under their reach, so line 10 (stop leftovers) still matters.
 - **R-6:** until an org ruleset exists (§12.1 line 5), the host refspec rules and the four irreversible GitHub tools are the only default-branch protection.
 - **G060-11**: accepted for `["*"]`, then narrowed by the owner to `["ai-sandbox"]` (§12.1 line 4). Widening it again re-opens org-wide DEV writes.
+
+### 12.7 Self-change prerequisites and probes (TASK-088)
+
+The bot can change its own code (`target:"self"`): a fork `Labworkspace309/Assistant`, a PR into `Lab-Work-Space/Assistant`, a classifier workflow and a merge under Founder and CODEOWNERS control. Both switches ship `off` (`code.self_enabled`). Spec: `docs/specs/2026-12-20-self-change-spec.md` (§3.9, §5.3, §5.6, §5.6b). Plan: `docs/plans/2026-12-20-task088-self-change-plan.md` (§5, §6). Gate 1: `docs/security/2026-12-20-gate1-task088-self-change.md`. Self tools and the self worker run on Linux only; on macOS the result is `not_configured`. Do not set `code.self_enabled` to `on` until every step below is done and probes P-SC1..P-SC12 pass. Names only; never write a token value anywhere.
+
+#### O-1 Fork, tokens, account hygiene
+
+1. Fork `Lab-Work-Space/Assistant` to `Labworkspace309/Assistant`. Settings: Actions disabled, no collaborators, no deploy keys (G1T088-13).
+2. Create three **fine-grained** tokens (each starts with `github_pat_`; give each an expiry):
+   - Token A `SELF_FORK_TOKEN`: repository `Labworkspace309/Assistant` only, Contents read and write. No Workflows permission (a fork push that touches a workflow is refused by design).
+   - Token C `SELF_PR_TOKEN`: created while logged in as `Labworkspace309`, so the PR author is the bot. Pull requests read and write, Contents read, on `Lab-Work-Space/Assistant`.
+   - Token B `MCP_GITHUB_TOKEN`: the existing github MCP token (§10.2). With `code.self_enabled` on it must also be a `github_pat_` token.
+3. Put A and C in `.env.local` (dev) and `/etc/employee/employee.env` (VPS). Check on **both** the dev Mac and the VPS: each token works, and a classic PAT gives 401 (the VPS token was never checked). Anything not starting with `github_pat_` gives `not_configured`.
+4. Account hygiene for `Labworkspace309`, on GitHub and on every host: list and remove SSH keys, other PATs, OAuth and App authorisations, and `gh` CLI logins (`gh auth status` on each host).
+
+#### O-2 GitHub App, environment, event policy
+
+5. Create a GitHub App and install it on `Lab-Work-Space/Assistant` only. It must not be a ruleset bypass actor (G1R2-06).
+6. Environment `self-merge` on the upstream repo: deployment branches `master` only. Secrets `SELF_APP_CLIENT_ID` and `SELF_APP_PRIVATE_KEY` live here and nowhere else. Only job `act` of `self-classify.yml` uses it. `master` must be the default branch.
+7. Set `SELF_APP_SLUG` (the App slug) and `SELF_APP_BOT_ID` in the bot env (not secrets). `SELF_APP_BOT_ID` is the numeric `id` returned by `GET /users/<slug>%5Bbot%5D`. It is not the App id, the client id or the installation id. A wrong value silently makes every PR a founder PR; unset or invalid gives `not_configured` (G1R2-09).
+8. Actions event policy (G1R2-04): the repo is public, so GitHub blocks `pull_request_target` unless a policy allows it. Allow `pull_request_target` **only** for the file `.github/workflows/self-classify.yml`. No actor allowlist (it would drop a Founder's `edited` run and its undo). Without the policy the classifier never runs and PRs wait. Removing the policy is not a stop: a PR already approved with auto-merge on still merges.
+
+#### O-3 Account role and ruleset
+
+9. `Labworkspace309` is a repo collaborator with **write**, not admin or maintain; org role `member`; no team grants maintain or admin (P-SC3 proves this).
+10. `.github/CODEOWNERS` (T88-32, a Founder PR) is on `master` (G1T088-04).
+11. Ruleset `master-protection`: 1 required approval; dismiss stale approvals on new push; require approval of the last push; `require_code_owner_review: true`; required status check `test` **pinned to the GitHub Actions integration**, not "any source" (G1T088-13; P-SC11 proves it). Keep the job name `test` in `ci.yml`.
+12. Bypass actor with `bypass_mode: pull_request`, added **only after P-SC3 passes**. Admins then cannot push to master, force-push or delete it (G1T088-14).
+
+#### O-4 Repo settings and labels
+
+13. Repo setting `allow_auto_merge` on. The classifier reads it in `act`; not exactly `true` or missing means off and every open PR waits.
+14. Labels `self:auto` and `self:founder` exist.
+
+#### O-5 Linux host
+
+15. A Linux host with bwrap (the VPS or the CI runner), with the self-tool code deployed. `ci.yml` already installs bwrap 0.12.0 and runs `pytest -rs`, so no `ci.yml` change is needed: P-SC9 only needs a CI run to show the sandbox core test is passed and not skipped. If it shows as skipped, fix `ci.yml` (a held path, manual deploy) then.
+
+#### O-6 Manual VPS deploy of held paths
+
+Auto-deploy holds `deploy/`, `.github/`, `core/migration/versions/` and `mcp/**` (plan §5). Self-change touches these: `core/migration/versions/0016_self_change.sql`, `.github/scripts/self_classify.py`, `.github/workflows/self-classify.yml`, `.github/CODEOWNERS`, `deploy/autodeploy.py`, `deploy/install.sh`. After the human merge, deploy by hand as in §8.2 (the restart runs the migration; rollback is the pre-deploy DB backup). Ship all held paths first, then the code PR, so new code never meets the old schema.
+
+Deploy status file (T88-34, read by the watcher): `/var/lib/employee-deploy-status/deploy-status.json`, written by the deployer. The directory is root-owned 0755 and the file is 0644; the bot only reads it. Fields are fixed tokens: `sha`, `outcome` (`deployed`, `rolled_back`, `paused`, `failed`), `reason`, `ts`. A missing file gives reason `unknown`. `install.sh` must create the directory: check it exists after the manual deploy.
+
+#### Emergency stops
+
+Three stops, each leaves a clean auto PR unmerged (P-SC10). The Actions-approval setting is **not** a stop, because it does not govern App approvals.
+
+1. Turn `allow_auto_merge` off on the repo (the classifier then gives `pending`).
+2. Disable the `self-classify` workflow.
+3. Suspend the App installation.
+
+Also: `/setting set code.self_enabled off` strips the marker from every open self PR (the next classifier run gives founder plus undo). Revoke tokens A and C on GitHub to cut host access (HQ message S15). Undo of a control (event policy, bypass actor, role, CODEOWNERS) is in spec §3.8; set `code.self_enabled` off before reducing any of them.
+
+#### Probes (run before Gate 2)
+
+| Probe | What it proves |
+| :--- | :--- |
+| P-SC1 (run first) | Token C opens a PR with head `Labworkspace309:<branch>` at the final write role. Fine-grained PATs may fail here; a failure stops the feature (no fallback approved). |
+| P-SC2 | End to end on a throwaway self tool: an App approval counts, auto-merge fires after `test`, the push run on master passes, auto-deploy ships it. Re-run after P-SC3b. |
+| P-SC3 | `collaborators/Labworkspace309/permission` is `write`; role `member`; ruleset read-back shows `bypass_mode: pull_request` and no App in the bypass list; tokens A, B, C cannot merge, approve, push master or edit the ruleset. |
+| P-SC3b | CODEOWNERS works (six steps): `codeowners/errors` is empty; a `core/` fork PR approved by the account stays BLOCKED until a Founder approves; a zone-only PR is mergeable (documented residual); App approval still satisfies the rule on a bot PR; a rename `core/a.py` to `tools/self/x/tool.py` stays BLOCKED; a PR editing `.github/CODEOWNERS` needs a Founder. If step 1, 2, 4, 5 or 6 fails the control is absent and the feature stays off. |
+| P-SC3c | Token C gets 403 on merge and cannot enable auto-merge. |
+| P-SC4 | A PR that edits `self-classify.yml` is judged by master's copy and gets `self:founder`. |
+| P-SC5 | Linux only: a planted env value is not read by a self tool (procargs canary); stress (3 GB allocate, 100 x 16 MB writes, fork loop) leaves the bot healthy and the data disk unchanged. On macOS it asserts the refusal. |
+| P-SC6 | Token A reads the public upstream; a depth-1 push to an unsynced fork works or fails cleanly; `merge-upstream` works or fails cleanly. |
+| P-SC7 | From the VPS the unauthenticated runs API and token C `compare` work within rate limits. |
+| P-SC8 | The App dismisses its own review and disables auto-merge; labels, comments and approvals work with the App token; the `self-merge` branch policy admits `pull_request_target`; fork-PR `ci.yml` runs without manual approval; `enablePullRequestAutoMerge` accepts `expectedHeadOid`. Re-check 2: the event-policy read-back shows only `self-classify.yml`, a bot PR gets a run, a second `pull_request_target` workflow is blocked; a forced `decide` failure dismisses an App approval; re-running `act` alone adds no approval. |
+| P-SC9 | CI bwrap is available, so the core test fails rather than skips. |
+| P-SC10 | Each of the three stops leaves a clean auto PR unmerged, including `allow_auto_merge` missing from `GET /repos`; the field is present for the App token; with the event policy removed an unapproved auto PR gets no run. Record the exact clean-status error text as the test fixture. |
+| P-SC11 | A `test` check created in the fork does not satisfy the upstream ruleset. |
+| P-SC12 | After the fork branch is deleted, the closed PR cannot be reopened. |
+
+#### Open security notes (Gate 1 Re-check 2)
+
+- Re-running only `act` is not a way to approve: it runs the undo when `GITHUB_RUN_ATTEMPT` is not `1`. Recovery is a new PR event, never a re-run (G1R2-02).
+- A write holder, including the `Labworkspace309` web session, can still merge PRs whose rules pass, enable auto-merge, edit foreign PR bodies and push non-master branches (residual, not detected; spec §3.9). An approval by that account counts only on zone-only PRs (`tools/self/*/{manifest.toml,tool.py,cases.json}`).
+- GitHub behaviour on `pull_request_target` in public repos, the event policy and environment rules comes from changelog pages read by a summariser. Treat it as unproven until P-SC8 (a)-(c) and P-SC10 pass.
+- Without the event policy the classifier never runs; with it removed, an already approved PR with auto-merge on still merges. Use the three stops.
 
 ## 13. Round 2-3 tools (Phase 3B)
 
