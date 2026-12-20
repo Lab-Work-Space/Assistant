@@ -1,6 +1,6 @@
 # Self-change pipeline — design (TASK-088)
 
-Owner request 2026-12-13 (translated): the bot can change its own code to grow, and develop its own harness so it covers every situation it is used in; the system runs smoothly and on its own, end to end. Owner decisions: "narrowed B" (split by file), limited write on its own repo (push branches and open PRs, never master), and on 2026-12-20 the fork + fine-grained tokens direction below (the builder check later split it into three tokens plus an org GitHub App; see D1, D2). Status: design, approved direction; needs the sa spec, then Security Gate 1.
+Owner request 2026-12-13 (translated): the bot can change its own code to grow, and develop its own harness so it covers every situation it is used in; the system runs smoothly and on its own, end to end. Owner decisions: "narrowed B" (split by file), limited write on its own repo (push branches and open PRs, never master), and on 2026-12-20 the fork + fine-grained tokens direction below (the builder check later split it into three tokens plus an org GitHub App; see D1, D2). Status: design approved by the owner 2026-12-20; needs the sa spec, then Security Gate 1.
 
 ## Contents
 - Facts · Intent · Goals / non-goals / anti-goals · Approaches · Decisions (accounts and tokens, repository rules, tiers, the classifier, the self-tool zone, the flow, kill switches) · Constraints · Owner prerequisites · Probes · Left to the sa spec
@@ -57,7 +57,7 @@ The team can add the tools and fixes it finds it needs, with the owner reviewing
 - A **GitHub App** owned by the org ("Employee self-merge"), installed on `Assistant` only, permissions Contents RW and Pull requests RW, no other. Its app id and private key are Actions secrets readable only by the classifier workflow. The classifier approves and enables auto-merge **with the App's installation token, never `GITHUB_TOKEN`**: GitHub starts no workflow for events caused by `GITHUB_TOKEN`, so a `GITHUB_TOKEN` merge would get no `ci.yml` push run on master and auto-deploy (`deploy/autodeploy.py:80-101`, push run on the exact sha) would never ship it. The Actions approval setting stays off.
 - `Labworkspace309` lowered from admin to write. Existing ruleset fields stay: `require_extra_approval_for_unattributed_changes` true, merge methods squash and merge.
 - The classifier refuses (founder tier) any PR touching `.github/**`; GitHub runs `pull_request_target` from the base branch, so a PR cannot change the classifier that judges it.
-- Human PRs: see open question Q1 at the end (the 1-approval rule also applies to the Founders' own PRs).
+- Human PRs (owner decision 2026-12-20, Q1 = b): the repository **admin** role is a bypass actor on `master-protection`, so a Founder can merge their own PR without a second approval. Safe only because `Labworkspace309` is lowered to write first (bypass follows the account's role); the ruleset change and the role change happen in that order.
 
 ### D3. Tiers (first match wins, decided on the changed path list only)
 | Tier | Rule |
@@ -106,6 +106,7 @@ No model tool can open a PR on `Assistant`: token B excludes it (D1) and token C
 - Public repo: the existing secret scan runs on every push; the PR body carries no internal data beyond the goal text the requester wrote.
 - The worker and model never see tokens A, B or C, or the App key.
 - No change to auto-deploy logic; held paths stay manual.
+- Step 4 of the owner prerequisites: lower `Labworkspace309` to write **before** adding the admin bypass.
 - Existing tests and the `test` check stay required on every PR.
 
 ## Owner prerequisites (before the feature is switched on)
@@ -131,8 +132,8 @@ No model tool can open a PR on `Assistant`: token B excludes it (D1) and token C
 - Strings (Thai/English) for the HQ card and thread messages.
 - Reverse operations for every grant (sa rule 19): turning a tool off, closing a self PR, reverting a merged self tool.
 
-## Open question for the owner
-- **Q1. Human PRs under the 1-approval rule.** With required approvals 1 and no bypass, a Founder's own PR needs another human's approval (PRs #5 to #9 merged with 0). Choices: (a) keep it: every human PR needs the other Founder; (b) add the repository **admin** role as a bypass actor, so Founders can merge their own PRs without approval. (b) is safe only after `Labworkspace309` is lowered to write (D2), because bypass follows the account's role.
+## Owner decisions
+- 2026-12-20: design approved. Q1 (human PRs under the 1-approval rule): (b) admin role bypasses, after `Labworkspace309` is lowered to write. Option (a), every human PR needs the other Founder, was not chosen.
 
 ## Builder check (2026-12-20)
 A fresh reviewer read this design against the repository. Fixed from its findings: merge via App token instead of `GITHUB_TOKEN` (no push CI run otherwise); token C split out of token B (one permission set per fine-grained PAT); host opens the self PR outside the gateway; taint source defined; `knowledge/**` moved to founder tier (seeding never updates existing files); tool name rule aligned with the artifact rule; `class = "read"` required for auto; bot-written tests replaced by data-only `cases.json`.

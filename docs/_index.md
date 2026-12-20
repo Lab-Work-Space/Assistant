@@ -1976,7 +1976,7 @@ Folder index: [specs/_index.md](specs/_index.md)
   - [Owner prerequisites (before the feature is switched on)](specs/2026-12-20-self-change-design.md#owner-prerequisites-before-the-feature-is-switched-on)
   - [Probes (run before Gate 2; results recorded in the test report)](specs/2026-12-20-self-change-design.md#probes-run-before-gate-2-results-recorded-in-the-test-report)
   - [Left to the sa spec](specs/2026-12-20-self-change-design.md#left-to-the-sa-spec)
-  - [Open question for the owner](specs/2026-12-20-self-change-design.md#open-question-for-the-owner)
+  - [Owner decisions](specs/2026-12-20-self-change-design.md#owner-decisions)
   - [Builder check (2026-12-20)](specs/2026-12-20-self-change-design.md#builder-check-2026-12-20)
 
 ## spikes
