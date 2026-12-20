@@ -76,6 +76,24 @@ def clean(text, n):
     return " ".join(t.split())[:n]
 
 
+_PII = ((re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+"), "<email>"), (re.compile(r"(?<!\d)\d{13}(?!\d)"), "<id>"),
+        (re.compile(r"(?<![\w.-])\+?(?:\d[ -]?){9,14}\d(?![\w-])"), "<phone>"), (re.compile(r"/(?:Users|home)/[^/\s]+"), "/<home>"))
+
+
+def mask_pii(text):
+    """Public repo: email, 13-digit national ID, phone (9+ digits) and home paths (G1T088-08). shortcut: any 10+ digit run is masked as a phone."""
+    t = str(text)
+    for rx, sub in _PII:
+        t = rx.sub(sub, t)
+    return t
+
+
+def path_span(p):
+    """S3 changed path: Cc/Cf and backticks removed, markdown escaped, in a code span (G1T088-16)."""
+    t = "".join(c for c in str(p) if unicodedata.category(c) not in ("Cc", "Cf") and c != "`")
+    return "`" + re.sub(r"([\\*_\[\]()<>|~@])", r"\\\1", t) + "`"
+
+
 def neutralise(text):
     """Worker text must not hide content or forge the host marker (G1T088-16, spec 5.5)."""
     t = re.sub("employee-self", "employee_self", str(text), flags=re.I)
@@ -237,6 +255,10 @@ class SelfPR:
             raise SelfPrError("self_pr_invalid")
         r = await self._call("compare", "pr", "GET", "%s/compare/%s...%s" % (_REPO, base_sha, head_sha), (200,))
         return r.get("status") if isinstance(r, dict) else None
+
+    async def merge_upstream(self):
+        """Fork sync with token A (spec 3.2); anything but 200 raises."""
+        await self._call("merge_upstream", "fork", "POST", _FORK + "/merge-upstream", (200,), {"branch": BASE})
 
     async def delete_branch(self, branch):
         """Token A against the fork (not upstream); REST because push_argv refuses delete refspecs."""

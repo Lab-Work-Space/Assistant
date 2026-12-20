@@ -14,7 +14,7 @@ from core.approvals.depts import code_of
 from core.approvals.service import is_owner
 from core.artifacts.checks import _forms, reuse_set
 from core.artifacts.service import SYSTEM, _j, usage_from
-from core.code import checks as K, git as G, prompts, workspace as W
+from core.code import checks as K, git as G, prompts, selfpr as SP, workspace as W
 from core.code.tools import specs, validate_args
 from core.functions.logs.masking import add_exact
 from core.interfaces import ToolResult
@@ -32,7 +32,11 @@ REVIEW_CAP = 20 * 1024
 _TOKEN = re.compile(r"[a-z_]{1,40}")
 _ACTOR = re.compile(r"^(discord|cli|agent):")
 RUN_TOKENS = {"clone_failed", "clone_timeout", "base_not_found", "branch_exists", "branch_diverged", "workspace_too_large", "commit_failed",
-              "push_refused", "push_rejected", "push_failed", "pr_failed", "secret_found", "interrupted", "internal_error"}
+              "push_refused", "push_rejected", "push_failed", "pr_failed", "secret_found", "self_disabled", "fork_behind", "interrupted", "internal_error"}
+S12 = ("{code}: the bot's fork is behind master and cannot sync by itself. Click \"Sync fork\" on github.com/Labworkspace309/Assistant, then ask again. "
+       "/ fork ของบอทตามหลัง master และ sync เองไม่ได้ ให้กด \"Sync fork\" แล้วสั่งใหม่")
+S17 = ("{code}: the self-change push was refused: a secret-like value was found in the change. If it is a real secret, rotate it now. "
+       "/ งานแก้โค้ดตัวเองถูกปฏิเสธ พบค่าที่เหมือนความลับในการเปลี่ยนแปลง ถ้าเป็นความลับจริงให้เปลี่ยนค่าทันที")
 LIVE = ("cloning", "running", "shipping")
 
 
@@ -62,6 +66,7 @@ class CodeService:
         self.pin_check = pin_check
         self.environ = os.environ if environ is None else environ
         self.git_ok = git_ok  # set by ext after G.version_ok()
+        self.sp_opener = None  # selfpr opener; None = real HTTPS (tests set a fake)
         self._tasks: set = set()
         self._run: dict[str, asyncio.Task] = {}  # code -> the `_start` task (cancel kills its git children)
         self._sem = asyncio.Semaphore(2)
@@ -395,23 +400,66 @@ class CodeService:
             self._spawn(self._ship(code, res), code)
 
     # ---- ship (3.9): background, never inline in the runner
-    async def _scan(self, row) -> bool:
-        """True when a secret form (every reuse_set value, MCP_GITHUB_TOKEN included) is in the added lines not on any remote ref."""
-        diff = await G._local(row["code"], ["log", "-p", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--format=", row["head_sha"],
-                                            "--not", "--remotes"], cap=8 << 20)
-        added = "\n".join(K.added_lines(diff)).encode()
-        return any(f in added for v in reuse_set(self.environ) for f in _forms(v))
+    def _hit(self, *texts) -> bool:
+        blob = "\n".join(texts).encode()
+        return any(f in blob for v in reuse_set(self.environ) for f in _forms(v))
+
+    async def _scan(self, row, extra=()) -> bool:
+        """True when a secret form (every reuse_set value, MCP_GITHUB_TOKEN included) is in the added lines not on any remote ref.
+        Self rows also scan commit messages, branch and `extra` (PR title and body), and refuse PII in messages and branch (G1T088-08)."""
+        base = ["log", "-p", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--format=", row["head_sha"], "--not", "--remotes"]
+        added = "\n".join(K.added_lines(await G._local(row["code"], base, cap=8 << 20)))
+        if row["target"] != "self":
+            return self._hit(added)
+        msgs = (await G._local(row["code"], base[:6] + ["--format=%B"] + base[7:], cap=1 << 20)).decode(errors="replace")
+        return self._hit(added, msgs, row["branch"], *extra) or any(SP.mask_pii(x) != x for x in (msgs, row["branch"]))
+
+    def _self_text(self, row, res):
+        """(title, body) for the public PR: scanned raw, PII masked, neutralised, marker last (spec 3.3 step 3-4)."""
+        s, persona = res.get("summary") or {}, self.ctx.personas.get(row["last_requested_by"])
+        title = s.get("title") or K.clean_title(row["goal"].split("\n")[0]) or "Code task"
+        body = prompts.pr_body(row["code"], persona.name if persona else "AI", row["branch"], SP.BASE, row["goal"], s, res.get("test_tail", ""),
+                               res.get("flags") or [], footer=prompts.SELF_FOOTER)
+        if self._hit(title, body):
+            raise G.GitError("secret_found")
+        return (SP.mask_pii(title), SP.body_with_marker(SP.mask_pii(body), row["code"], row["runs"], row["tainted"], row["head_sha"]))
+
+    async def _push(self, row):
+        """Push; a self row's first push that fails syncs the fork once and retries once (spec 3.2)."""
+        try:
+            return await G.push(row, self._tok(row))
+        except G.GitError as e:
+            if row["target"] != "self" or row["pushed_sha"] or e.token not in ("push_rejected", "push_failed"):
+                raise
+        try:
+            await SP.SelfPR(self.environ.get("SELF_FORK_TOKEN") or "", self.environ.get("SELF_PR_TOKEN") or "",
+                            opener=self.sp_opener or SP.urllib_opener).merge_upstream()
+            await G.push(row, self._tok(row))
+        except (SP.SelfPrError, G.GitError):
+            raise G.GitError("fork_behind") from None
 
     async def _ship(self, code, res):
         try:
             row = await self._row(code)
             if row is None or row["status"] != "shipping":
                 return
-            if await self._scan(row):
-                return await self._fail(code, "secret_found")
+            selfy, text = row["target"] == "self", ()
+            if selfy and not await self.ctx.settings.self_enabled("code.self_enabled"):
+                return await self._fail(code, "self_disabled")
+            try:
+                if selfy:
+                    text = self._self_text(row, res or {})
+                if await self._scan(row, text):
+                    raise G.GitError("secret_found")
+            except G.GitError as e:
+                if e.token != "secret_found":
+                    raise
+                if selfy:
+                    await self._post(row, S17.format(code=code))
+                return await self._fail(code, "secret_found", note=not selfy)
             if row["pushed_sha"] != row["head_sha"]:
-                await G.push(row, self._tok(row))
-                await self.ctx.db.execute("UPDATE code_tasks SET pushed_sha=head_sha WHERE code=?1", code)
+                await self._push(row)
+                await self.ctx.db.execute("UPDATE code_tasks SET pushed_sha=head_sha, tier=NULL WHERE code=?1", code)
                 await self._audit(code, "push", "sha", None, row["head_sha"])
             pr, url = row["pr_number"], row["pr_url"]
             if not pr:
@@ -430,12 +478,19 @@ class CodeService:
         except asyncio.CancelledError:
             raise
         except G.GitError as e:
-            await self._fail(code, _err(e, "push_failed"))
+            if e.token == "fork_behind":
+                row = await self._row(code)
+                msg = S12.format(code=code)
+                await self._post(row, msg)
+                await self._post(row, msg, getattr(self.ctx.config, "approval_channel_id", None))
+            await self._fail(code, _err(e, "push_failed"), note=e.token != "fork_behind")
         except Exception as e:
             self._log("code.ship_failed", "ERROR", code=code, error=type(e).__name__)
             await self._fail(code, "internal_error")
 
     async def _pr(self, row, res):
+        if row["target"] == "self":
+            return None, None  # T88-10: find/create/patch through SelfPR with the `_self_text` title and body
         code, owner, repo, branch = row["code"], row["owner"], row["repo"], row["branch"]
         persona = self.ctx.personas.get(row["last_requested_by"])
         rid, rx = f"code:{code}:{row['runs']}", re.compile(rf"https://github\.com/{re.escape(owner)}/{re.escape(repo)}/pull/(\d+)", re.I)
@@ -454,12 +509,12 @@ class CodeService:
         return await call("create_pull_request", {"title": "[AI] " + prompts.clean(title, 72), "head": branch, "base": row["base"],
                                                   "body": body, "draft": False}) or (None, None)
 
-    async def _post(self, row, text: str) -> None:
-        """Thread message as the last requester (worker-written text is marked by prompts.thread_text)."""
+    async def _post(self, row, text: str, cid=None) -> None:
+        """Thread message (or channel `cid`, e.g. HQ) as the last requester (worker-written text is marked by prompts.thread_text)."""
         try:
             ctx = self.ctx
             persona, sinks = ctx.personas.get(row["last_requested_by"]), getattr(ctx, "sinks", None)
-            cid = row["origin_thread_id"] or row["origin_channel_id"]
+            cid = cid or row["origin_thread_id"] or row["origin_channel_id"]
             if persona is None or sinks is None:
                 return
             chan = ctx.bot.get_channel(cid) if getattr(ctx, "bot", None) else cid

@@ -5,7 +5,7 @@ import pytest
 
 from core.interfaces import Actor
 from tests.artifacts.envhelp import PS, tctx
-from tests.code.test_code_service import e, remote  # noqa: F401  (fixtures)
+from tests.code.test_code_service import e, remote, sh  # noqa: F401  (fixtures)
 
 A, C, B = "github_pat_AAAAAAAAAAAA", "github_pat_CCCCCCCCCCCC", "github_pat_BBBBBBBBBBBB"
 OWNER = "111111111111111111"
@@ -13,7 +13,8 @@ GOAL = {"target": "self", "goal": "Add a self tool that lists open tasks"}
 
 
 @pytest.fixture
-async def s(e, monkeypatch):  # noqa: F811
+async def s(e, remote, monkeypatch):  # noqa: F811
+    sh("--git-dir=" + remote, "branch", "master", "main")  # the self base is master
     monkeypatch.setattr(sys, "platform", "linux")
     await e.db.execute("INSERT INTO settings (key, value, updated_by) VALUES ('code.self_enabled','on','cli:x')")
     e.svc.environ.update(SELF_FORK_TOKEN=A, SELF_PR_TOKEN=C, MCP_GITHUB_TOKEN=B)
@@ -149,8 +150,7 @@ async def test_use_target_self(e, repo):
 
 
 async def test_self_payload_flag(s):  # G1T088-03: the worker gets self_target, so it drops hosts and adds SELF_NOTE
-    await ask(s)  # the self clone needs the fork (T88-09), so enqueue the stored row directly
-    await s.svc._enqueue(await s.row("CT-HQ-0001"), None)
+    assert (await ask(s)).ok
     assert s.jobs.q[-1][1]["self_target"] is True
 
 
