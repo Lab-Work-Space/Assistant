@@ -125,5 +125,5 @@ def test_config_entries_for_the_worker():
     assert {"ARTIFACT_WORKER_ANTHROPIC_KEY", "ARTIFACT_WORKER_MODEL", "ARTIFACT_WORKER_VENV"} <= set(config._SPEC)
     assert config._SPEC["ARTIFACT_WORKER_VENV"][1].endswith(".venv-artifact-worker")
     vals = {k: None for k in ("discord_bot_token", "anthropic_api_key", "google_api_token", "google_stt_api_key")}
-    vals.update(artifact_worker_anthropic_key="wk-" * 8, persona_tokens={}, system_token=None)
+    vals.update(artifact_worker_anthropic_key="wk-" * 8, self_fork_token=None, self_pr_token=None, persona_tokens={}, system_token=None)
     assert "wk-" * 8 in config._secret_values(vals)

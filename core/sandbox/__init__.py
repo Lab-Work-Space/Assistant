@@ -35,6 +35,7 @@ class SandboxSpec:
     proxy_token: str = field(default="", repr=False)  # caller-made secret for public_web; pass to the child via stdin only
     tunnels: int = 16                   # EgressProxy max concurrent CONNECT tunnels
     local_ports: tuple[int, ...] = ()   # loopback ports a mcp/ owner-config server may reach (TASK-074); never with public_web/artifacts
+    tmpfs_mb: int = 0                   # Linux only: >0 mounts a tmpfs of this size on env HOME and TMPDIR (no host dir) and sets RLIMIT_AS 512 MiB (TASK-088)
     rules: str = ""                     # name of a fixed typed rule set in macos.EXTRA ("chromium", "deno"); unknown -> ValueError
 
 
