@@ -91,8 +91,9 @@ def persona(pid):
 
 @pytest.mark.parametrize("pid", ["system", "praw", "admin", "hq", "everyone", "here"])
 def test_reserved_persona_ids_refused(db, pid):
-    with pytest.raises(sqlite3.IntegrityError):
-        db.execute(*persona(pid))
+    with pytest.raises(sqlite3.IntegrityError):  # 0015: override rows may use these ids (Praw settings); hired rows never
+        db.execute("INSERT INTO personas_runtime (id,kind,name,aliases,role,model,dept,updated_by) "
+                   "VALUES (?, 'hired', 'n', '[\"n\"]', 'r', 'google/x', 'dev', 'cli:a')", (pid,))
 
 
 def test_persona_ok_and_dept_reserved_code(db):

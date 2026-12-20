@@ -14,6 +14,15 @@ _NAME = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 _EXC = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,80}$")
 
 
+# TASK-087 G1T087-04: allowlist of tools the owner may grant with /persona set tools +x (live registry intersects it).
+# Every registered tool that is not override_only must be in exactly one of the two sets (a test enforces it).
+GRANTABLE = frozenset({"respond", "knowledge_read_index", "knowledge_read", "knowledge_search", "knowledge_write",
+                       "task_create", "task_update", "task_edit", "task_cancel", "brainstorm_start", "brainstorm_end",
+                       "brainstorm_pass", "pull_user", "image_generate"})
+NOT_GRANTABLE = frozenset({"approval_request", "screen_capture"})
+NEVER_DENY = frozenset({"respond"})  # the reply path
+
+
 def _allows(entry: str, name: str) -> bool:
     return entry == "*" or entry == name or (entry.endswith("_*") and name.startswith(entry[:-1]))
 
@@ -42,11 +51,23 @@ class Registry:
         self._tools.pop(name, None)
         self._validators.pop(name, None)
 
+    def listed(self) -> frozenset[str]:
+        """Registered tools a persona list can offer (not override_only)."""
+        return frozenset(n for n, s in self._tools.items() if not s.override_only)
+
+    def grantable(self) -> frozenset[str]:
+        return self.listed() & GRANTABLE
+
+    def is_override_only(self, name: str) -> bool | None:
+        s = self._tools.get(name)
+        return None if s is None else s.override_only
+
     def for_agent(self, persona: Persona, override: tuple[str, ...] | None = None) -> list[ToolSpec]:
         entries = persona.tools if override is None else override
+        deny = getattr(persona, "deny", ())  # G1T087-01: the block list narrows every offer, including tools_override
         # override-only tools (approval_decide/escalate) match an exact name in the override, never a wildcard
-        return [s for n, s in self._tools.items()
-                if (override is not None and n in entries if s.override_only else any(_allows(e, n) for e in entries))]
+        return [s for n, s in self._tools.items() if n not in deny
+                and (override is not None and n in entries if s.override_only else any(_allows(e, n) for e in entries))]
 
     def _log_call(self, ctx: ToolContext, name: str, ok: bool, error: str | None, t0: float) -> None:
         self._log.write_log("tools", "tool.call", agent=ctx.agent.id, run=ctx.run_id, name=name, ok=ok,
@@ -60,6 +81,9 @@ class Registry:
         return res
 
     async def _invoke(self, ctx: ToolContext, call: ToolCall, spec: ToolSpec | None) -> ToolResult:
+        if call.name in getattr(getattr(ctx, "agent", None), "deny", ()):  # G1T087-01a: the single dispatch; holds on every offer path
+            self._log.write_log("tools", "agent.tool_denied", "WARNING", id=ctx.agent.id, tool=call.name)
+            return ToolResult(ok=False, error="tool_denied")
         if spec is None or self._tools.get(spec.name) is not spec:
             return ToolResult(ok=False, error="tool_not_allowed")
         err = best_match(self._validators[spec.name].iter_errors(call.arguments))

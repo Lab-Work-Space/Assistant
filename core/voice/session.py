@@ -351,6 +351,10 @@ class VoiceManager:
             self._stt = make_stt(self.ctx)
         return self._stt
 
+    def personas_changed(self) -> None:
+        """TASK-087: a persona name changed; the STT keyword list is rebuilt on the next use."""
+        self._stt = None
+
     def log(self, event: str, level: str = "INFO", **f) -> None:
         self.ctx.log.write_log("voice", event, level, **f)
 

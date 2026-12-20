@@ -226,7 +226,7 @@ class Gateway:
         specs = await self.offer_service(p, svc)
         if not specs:
             return ToolResult(ok=False, error="mcp_refused:service_unavailable")
-        new = [s for s in specs if not any(s is o for o in ctx.offered)]
+        new = [s for s in specs if s.name not in getattr(p, "deny", ()) and not any(s is o for o in ctx.offered)]  # G1T087-01c
         ctx.offered.extend(new)
         return ToolResult(ok=True, content=f"{len(new)} {svc} tools added: " + ", ".join(s.name for s in new)[:1500])
 

@@ -57,6 +57,7 @@ class Persona:
     body: str
     path: str
     voice: str | None = None  # Gemini TTS prebuilt voice name; None = TTS_VOICE
+    deny: tuple[str, ...] = ()  # TASK-087: tools this persona is blocked from (owner /persona set tools -x); narrows only
 
 
 class PersonaRegistry(Protocol):

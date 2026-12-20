@@ -1,12 +1,15 @@
 """Growth slash commands (spec §2 G): /lesson, /overlay, /hire, /fire, /move, /dept. Settings channel + fresh approver
 check via _setting_gate; ephemeral replies via _say; logs carry fixed tokens / ids only (G033-11)."""
+import asyncio
 import re
 
 import discord
 
 from core.approvals.depts import DEPT_CODES
 from core.discord.client import env_suffix
-from core.discord.commands import _deny_log, _say, _setting_gate
+from core.discord.commands import _deny_log, _say, _setting_gate, _start
+from core.discord.split import split_message
+from core.functions.logs.masking import mask_secrets
 from core.growth import GrowthError
 
 _LSN = re.compile(r"^LSN-[A-Z]{2,4}-[0-9]{4,}$")
@@ -36,6 +39,31 @@ _ERR = {
     "dept_partial": "Department added, but its approval channel or head was not set. Fix with /setting or /move. / เพิ่มแผนกแล้ว แต่ตั้งห้องหรือหัวหน้าไม่สำเร็จ",
     "channel_invalid": "Invalid approval channel. / ห้องอนุมัติไม่ถูกต้อง",
 }
+_ERR.update({  # TASK-087 /persona
+    "not_owner": "Only the owner can change persona settings. / เฉพาะเจ้าของเท่านั้นที่ตั้งค่าพนักงานได้",
+    "field_invalid": "Unknown field (name, model, effort, tools). / ไม่รู้จักช่องนี้",
+    "model_invalid": "Model must be provider/id, e.g. anthropic/claude-sonnet-5-5. / รูปแบบโมเดลไม่ถูกต้อง",
+    "model_unpriced": "This model has no price in the spend table. / โมเดลนี้ไม่มีราคาในตารางค่าใช้จ่าย",
+    "provider_unconfigured": "That provider has no API key on this bot. / ผู้ให้บริการนี้ยังไม่ได้ตั้งค่า",
+    "effort_invalid": "Effort must be low, medium or high. / ระดับต้องเป็น low, medium หรือ high",
+    "tools_syntax": "Use +tool or -tool, space-separated (max 20). / ใช้ +ชื่อ หรือ -ชื่อ คั่นด้วยช่องว่าง (ไม่เกิน 20)",
+    "tool_wildcard": "Wildcards (*) are not allowed. / ห้ามใช้ *",
+    "tool_conflict": "The same tool is both added and removed. / เพิ่มและลบเครื่องมือเดียวกันพร้อมกันไม่ได้",
+    "tool_unknown": "Unknown tool. / ไม่รู้จักเครื่องมือนี้",
+    "tool_not_grantable": "That tool cannot be granted. See /persona view for the list. / ให้เครื่องมือนี้ไม่ได้ ดูรายการใน /persona view",
+    "tool_not_persona": "That tool follows department access and switches; it can only be removed. / เครื่องมือนี้ควบคุมด้วยสิทธิ์แผนกและสวิตช์ ถอดได้อย่างเดียว",
+    "tool_not_removable": "This tool cannot be removed. / ถอดเครื่องมือนี้ไม่ได้",
+    "no_change": "Nothing changed. / ไม่มีอะไรเปลี่ยน",
+    "nothing_to_reset": "No override to reset. / ไม่มีค่าที่ตั้งไว้ให้รีเซ็ต",
+    "reload_failed": "Saved, but active only after a restart. / บันทึกแล้ว แต่มีผลหลังรีสตาร์ท",
+})
+_NOTE = {  # fixed tokens from StaffService -> reply text (G1T087-08)
+    "alias_kept": " Old name kept as alias. / ชื่อเดิมใช้เรียกได้",
+    "alias_dropped": " Old name too long to keep as alias. / ชื่อเดิมยาวเกินจะเก็บเป็นชื่อเล่น",
+    "alias_common": " Old name is a common word, so it is not kept as alias. / ชื่อเดิมเป็นคำทั่วไป จึงไม่เก็บเป็นชื่อเล่น",
+    "cards_to_hq": " Approval cards for this head go to HQ. / การ์ดอนุมัติจะส่งไป HQ",
+    "paid": " This tool is paid and adds spend. / เครื่องมือนี้มีค่าใช้จ่าย",
+}
 for _k in ("id_taken", "id_reserved", "suffix_taken"):
     _ERR[_k] = "Id already used or reserved. / รหัสนี้ถูกใช้หรือสงวนไว้"
 for _k in ("name_invalid", "alias_invalid"):
@@ -54,8 +82,9 @@ def _target(raw: str) -> tuple[str, str] | None:
 
 
 async def _run(app, interaction, cmd: str, svc: str, call, ok):
-    """Gate, resolve the service (None -> growth_unavailable), run `call(service, actor_ref)`, map GrowthError.
-    `ok(result)` builds the success line."""
+    """Gate, resolve the service (None -> growth_unavailable), run `call(service, who)`, map GrowthError.
+    `who` is the Actor for the staff service (hire/fire/move/dept: it reads actor.ref itself) and the ref string for
+    lessons and overlays. `ok(result)` builds the success line."""
     actor = await _setting_gate(app, interaction, cmd, None)
     if actor is None:
         return
@@ -65,10 +94,13 @@ async def _run(app, interaction, cmd: str, svc: str, call, ok):
         _deny_log(app, cmd, actor, "growth_unavailable")
         return await _say(interaction, _UNAVAILABLE)
     try:
-        res = await call(s, actor.ref)
+        res = await call(s, actor if svc == "staff" else actor.ref)
     except GrowthError as e:
         _deny_log(app, cmd, actor, e.code)
         return await _say(interaction, _ERR.get(e.code, _UNAVAILABLE))
+    except Exception as e:  # G1T087-07: never an unhandled error at the boundary; no exception text in logs
+        app.log.write_log("commands", "command.failed", "ERROR", kind=cmd, exc_type=type(e).__name__)
+        return await _say(interaction, _UNAVAILABLE)
     await _say(interaction, ok(res))
 
 
@@ -172,6 +204,114 @@ async def dept_add(app, interaction, code: str, name: str, head: str | None = No
                lambda _r: f"Department {c} added. / เพิ่มแผนกแล้ว")
 
 
+# -- TASK-087: /persona view|set|reset (owner only; the service checks the owner, origin is checked here) ----------------
+def _source(app, pid: str) -> str:
+    files = getattr(app.ctx.personas, "files", None)
+    return "hired" if files is not None and files.get(pid) is None else "file"
+
+
+async def _persona(app, interaction, cmd: str, call, ok, after=None) -> None:
+    actor = await _start(app, interaction, cmd)
+    if actor is None:
+        return
+    g = getattr(app.ctx, "growth", None)
+    s = getattr(g, "staff", None) if g is not None else None
+    if s is None:
+        _deny_log(app, cmd, actor, "growth_unavailable")
+        return await _say(interaction, _UNAVAILABLE)
+    try:
+        res = await call(s, actor)
+    except GrowthError as e:
+        _deny_log(app, cmd, actor, e.code)
+        return await _say(interaction, _ERR.get(e.code, _UNAVAILABLE))
+    except Exception as e:
+        app.log.write_log("commands", "command.failed", "ERROR", kind=cmd, exc_type=type(e).__name__)
+        return await _say(interaction, _UNAVAILABLE)
+    parts = split_message(mask_secrets(ok(res))) or [""]
+    await _say(interaction, parts[0])
+    for p in parts[1:]:
+        await interaction.followup.send(p, ephemeral=True)
+    if after is not None:
+        asyncio.ensure_future(_guard(after, res))  # best effort, after the reply
+
+
+async def _none() -> None:
+    return None
+
+
+async def _guard(after, res) -> None:
+    try:
+        await after(res)
+    except Exception:  # never fatal; _nick logs its own outcome
+        pass
+
+
+async def _nick(app, pid: str, name: str) -> None:
+    """Server nickname for the persona's own bot. Never fatal: every outcome is a log line."""
+    reason = None
+    try:
+        bot = app.client_for(pid)
+        g = bot.get_guild(app.cfg.discord_guild_id) if bot is not None else None
+        if g is None:
+            reason = "no_bot"
+        elif len(name) > 32:
+            reason = "too_long"
+        else:
+            await asyncio.wait_for(g.me.edit(nick=name), 10)
+    except discord.Forbidden:
+        reason = "forbidden"
+    except Exception:  # HTTPException, timeout or anything else
+        reason = "http"
+    if reason is None:
+        app.log.write_log("growth", "persona.nick", "INFO", id=pid, ok=True)
+    else:
+        app.log.write_log("growth", "persona.nick", "WARNING", id=pid, ok=False, reason=reason)
+
+
+def _view_text(v: dict) -> str:
+    b, e, ov = v["base"], v["effective"], v["override"] or {}
+    src = v["source"]
+    lines = [f"{v['id']} · {src} · dept {v['dept']}"]
+    for f, key in (("name", "name"), ("model", "model"), ("effort", "effort")):
+        lines.append(f"{f}: {e[f]}  [override; {src}: {b[f]}]" if key in ov else f"{f}: {e[f]}  [{src}]")
+    if ov.get("aliases"):
+        lines.append("aliases kept: " + ", ".join(ov["aliases"]))
+    tools_ov = "tools" in ov or "deny" in ov
+    lines.append(f"tools: {', '.join(e['tools']) or '-'}" + (f"  [override; {src}: {', '.join(b['tools']) or '-'}]" if tools_ov else f"  [{src}]"))
+    lines.append(f"blocked: {', '.join(v['deny']) or '-'}")
+    if "approval_decide" in v["deny"]:
+        lines.append("Cards for this persona as a department head go to HQ. / การ์ดที่เป็นหัวหน้าแผนกจะส่งไป HQ")
+    lines.append(f"grantable: {', '.join(v['grantable'])}")
+    lines.append("Applies from the next run; running work keeps its settings. / มีผลตั้งแต่งานถัดไป")
+    return "\n".join(lines)
+
+
+async def persona_view(app, interaction, persona: str) -> None:
+    pid = (persona or "")[:32]
+    await _persona(app, interaction, "persona_view", lambda s, a: s.persona_view(pid, a), _view_text)
+
+
+async def persona_set(app, interaction, persona: str, field: str, value: str) -> None:
+    pid, field, value = (persona or "")[:32], (field or "")[:16], (value or "").strip()[:400]
+
+    def ok(r) -> str:
+        text = f"{pid} {field}: {r[0]} -> {r[1]}. Applies from the next run. / มีผลตั้งแต่งานถัดไป"
+        for n in r.notes:
+            text += f" Paid model: ${n[6:].replace('/', ' in / $')} out per 1M tokens. / โมเดลนี้มีค่าใช้จ่าย" if n.startswith("price:") else _NOTE.get(n, "")
+        if field == "name":
+            text += " Server nickname updates if the bot has permission. / ชื่อในเซิร์ฟเวอร์จะเปลี่ยนถ้าบอทมีสิทธิ์"
+        return text
+    await _persona(app, interaction, "persona_set", lambda s, a: s.persona_set(pid, field, value, a), ok,
+                   (lambda _r: _nick(app, pid, value)) if field == "name" else None)
+
+
+async def persona_reset(app, interaction, persona: str, field: str) -> None:
+    pid, field = (persona or "")[:32], (field or "")[:16]
+    await _persona(app, interaction, "persona_reset", lambda s, a: s.persona_reset(pid, field, a),
+                   lambda fs: f"{pid}: {', '.join(fs)} back to the {_source(app, pid)} value. / กลับเป็นค่าเดิมแล้ว",
+                   lambda fs: _nick(app, pid, app.ctx.personas.get(pid).name) if "name" in fs else _none())
+
+
 def register_growth_commands(app) -> None:
     S = lambda d, n=32, **k: discord.Option(str, d, max_length=n, **k)  # noqa: E731
     lsn, ovl, dpt = (discord.SlashCommandGroup(n, d) for n, d in (("lesson", "Growth lessons"), ("overlay", "Prompt overlays"),
@@ -222,5 +362,21 @@ def register_growth_commands(app) -> None:
                   approval_channel: S("approval channel id or hq", 20, required=False) = None):  # noqa: F821
         await dept_add(app, ctx.interaction, code, name, head, approval_channel)
 
-    for g in (lsn, ovl, dpt, *singles):
+    prs = discord.SlashCommandGroup("persona", "Persona settings (owner only)")
+    fields = ["name", "model", "effort", "tools"]
+
+    @prs.command(name="view", description="Show a persona's settings")
+    async def _pv(ctx, persona: S("persona id")):  # noqa: F821
+        await persona_view(app, ctx.interaction, persona)
+
+    @prs.command(name="set", description="Change name, model, effort or tools (+tool / -tool)")
+    async def _ps(ctx, persona: S("persona id"), field: discord.Option(str, "field", choices=fields),  # noqa: F821
+                  value: S("new value", 400)):  # noqa: F821
+        await persona_set(app, ctx.interaction, persona, field, value)
+
+    @prs.command(name="reset", description="Back to the file or hired value")
+    async def _pr(ctx, persona: S("persona id"), field: discord.Option(str, "field", choices=[*fields, "all"])):  # noqa: F821
+        await persona_reset(app, ctx.interaction, persona, field)
+
+    for g in (lsn, ovl, dpt, prs, *singles):
         app.intake.add_application_command(g)
