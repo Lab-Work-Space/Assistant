@@ -55,3 +55,29 @@ def test_thread():
     big = {"body": "Y" * 5000, "test_command": "c", "test_result": "passed"}
     t = p.thread_text("CT-DEV-0001", 7, "u", "b", big, "Z" * 5000, ["f"] * 500)
     assert len(t) <= 1900 and t.count("Y") == 800 and t.count("Z") == 600
+
+
+SELF_SPEC = Path(__file__).parents[2] / "docs/specs/2026-12-20-self-change-spec.md"
+
+
+def _spec_quote(label):
+    m = re.search(label + r".*?:\s*\n?\s*\"(.*?)\"\n", SELF_SPEC.read_text(), re.S)
+    return m.group(1).replace("\\n", "\n")
+
+
+def test_self_note_and_footer_verbatim():
+    assert p.SELF_NOTE == _spec_quote("SELF_NOTE text")
+    assert p.SELF_FOOTER == _spec_quote("`SELF_FOOTER`")
+
+
+def test_self_note_rules():
+    n = p.SELF_NOTE.lower()
+    for s in ("no network", "never change any file under .github/", "never write test_*.py or conftest.py"):
+        assert s in n
+
+
+def test_pr_body_self_footer():
+    b = p.pr_body("CT-SELF-0001", "Praw {x}", "ai/b", "master", "g", SUM, "", [], footer=p.SELF_FOOTER)
+    assert "Self-change task CT-SELF-0001 requested by Praw {x} (AI); branch ai/b from master." in b
+    assert "The AI cannot merge." in b and "A human must review and merge" not in b
+    assert "A human must review and merge" in p.pr_body("CT-DEV-0001", "n", "b", "m", "g", SUM, "", [])
