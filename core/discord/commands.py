@@ -225,7 +225,8 @@ async def huddle_start(app, interaction, topic: str, extra: str | None = None, e
     except ThreadError as e:
         _deny_log(app, "huddle_start", actor, e.code)
         link = f"<#{e.data['thread_id']}>" if e.data.get("thread_id") else ""
-        return await say(strings.huddle_reply(e.code, n=e.data.get("fit", 0), link=link))
+        return await say(strings.huddle_reply(e.code, n=e.data.get("fit", 0), link=link,
+                                          persona=e.data.get("persona", ""), perm=e.data.get("perm", "")))
     await say(strings.huddle_reply("ok_start", link=f"<#{r['thread_id']}>"))
 
 

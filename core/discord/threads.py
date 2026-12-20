@@ -59,6 +59,16 @@ class DiscordThreadPort:
         p = ch.permissions_for(ch.guild.me)
         return bool(p.view_channel and p.send_messages_in_threads)
 
+    def missing_permission(self, channel_id: int, persona, needs) -> str | None:
+        """First permission in `needs` the persona's client (None or disabled -> Praw) lacks in the channel; None when all held."""
+        app = self._app()
+        client = (app.client_for(persona.id) if persona else None) or app.intake
+        ch = client.get_channel(channel_id)
+        if ch is None or getattr(ch, "guild", None) is None:
+            return "view_channel"
+        p = ch.permissions_for(ch.guild.me)
+        return next((n for n in needs if not getattr(p, n, False)), None)
+
     async def create_thread(self, channel_id: int, message_id: int, name: str) -> int:
         app = self._app()
         ch = await self._channel(app, channel_id)
