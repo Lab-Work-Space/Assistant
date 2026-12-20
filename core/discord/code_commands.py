@@ -23,7 +23,8 @@ def _line(r: dict) -> str:
 
 def _detail(r: dict) -> str:
     return (_line(r) + f"\nError: {r.get('error') or 'none'}\nRuns: {r.get('runs', 0)}"
-            f"\nCreated: {r.get('created_at', '-')}\nUpdated: {r.get('updated_at', '-')}\nActivity: {r.get('activity_at', '-')}")[:_MAX]
+            f"\nTarget: {r.get('target') or 'repo'}\nTier: {r.get('tier') or '-'}\nDeploy: {r.get('deploy') or '-'}"
+            f"\nTaint: {'tainted' if r.get('tainted') else 'clean'}\nCreated: {r.get('created_at', '-')}\nUpdated: {r.get('updated_at', '-')}\nActivity: {r.get('activity_at', '-')}")[:_MAX]
 
 
 async def _svc(app, interaction, cmd: str):

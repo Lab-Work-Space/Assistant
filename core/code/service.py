@@ -37,6 +37,8 @@ S12 = ("{code}: the bot's fork is behind master and cannot sync by itself. Click
        "/ fork ของบอทตามหลัง master และ sync เองไม่ได้ ให้กด \"Sync fork\" แล้วสั่งใหม่")
 S17 = ("{code}: the self-change push was refused: a secret-like value was found in the change. If it is a real secret, rotate it now. "
        "/ งานแก้โค้ดตัวเองถูกปฏิเสธ พบค่าที่เหมือนความลับในการเปลี่ยนแปลง ถ้าเป็นความลับจริงให้เปลี่ยนค่าทันที")
+S16 = ("Note: the goal and the code of this task become public on GitHub (Lab-Work-Space/Assistant). Do not put private data in the request. "
+       "/ หมายเหตุ: goal และโค้ดของงานนี้จะเป็นสาธารณะบน GitHub ห้ามใส่ข้อมูลส่วนตัวในคำสั่ง")
 LIVE = ("cloning", "running", "shipping")
 
 
@@ -240,7 +242,7 @@ class CodeService:
         self._spawn(self._start(code), code)
         self._log("code.requested", code=code, agent=p.id)
         return ToolResult(ok=True, content=f"Code task started: {code} on {row['repo']}, branch {row['branch']}. "
-                          "I will post the pull request here.", data={"code": code})
+                          "I will post the pull request here." + ("\n" + S16 if selfy else ""), data={"code": code})
 
     # ---- bot: clone / recreate, then enqueue (3.3 step 4, 3.4)
     async def _row(self, code):
@@ -463,7 +465,9 @@ class CodeService:
                 await self._audit(code, "push", "sha", None, row["head_sha"])
             pr, url = row["pr_number"], row["pr_url"]
             if not pr:
-                pr, url = await self._pr(row, res or {})
+                pr, url = await self._pr(row, res or {}, text)
+            elif selfy:  # follow-up: the push is done, so the classifier's `edited` run sees the new head
+                await self._selfpr().update_body(pr, text[1])
             if not pr:
                 return await self._fail(code, "pr_failed")
             row = await self.ctx.db.fetchrow(
@@ -477,6 +481,8 @@ class CodeService:
                                                       r.get("flags") or []))
         except asyncio.CancelledError:
             raise
+        except SP.SelfPrError as e:
+            await self._fail(code, e.code)  # token matches [a-z_]{1,40}; the failure note is the thread message
         except G.GitError as e:
             if e.token == "fork_behind":
                 row = await self._row(code)
@@ -488,9 +494,20 @@ class CodeService:
             self._log("code.ship_failed", "ERROR", code=code, error=type(e).__name__)
             await self._fail(code, "internal_error")
 
-    async def _pr(self, row, res):
-        if row["target"] == "self":
-            return None, None  # T88-10: find/create/patch through SelfPR with the `_self_text` title and body
+    def _selfpr(self):
+        return SP.SelfPR(self.environ.get("SELF_FORK_TOKEN") or "", self.environ.get("SELF_PR_TOKEN") or "", opener=self.sp_opener or SP.urllib_opener)
+
+    async def _pr(self, row, res, text=()):
+        if row["target"] == "self":  # spec 3.3 step 6: find before create (a restart may have lost the number); a foreign author raises
+            sp = self._selfpr()
+            found = await sp.find(row["branch"])
+            if found is None:
+                return await sp.create(text[0], row["branch"], text[1], row["pushed_sha"] or row["head_sha"])
+            n, url = found.get("number"), found.get("html_url")
+            if (found.get("head") or {}).get("sha") != (row["pushed_sha"] or row["head_sha"]) or not SP._URL_RE.fullmatch(str(url)):
+                raise SP.SelfPrError("self_head_moved")
+            await sp.update_body(n, text[1])
+            return n, url
         code, owner, repo, branch = row["code"], row["owner"], row["repo"], row["branch"]
         persona = self.ctx.personas.get(row["last_requested_by"])
         rid, rx = f"code:{code}:{row['runs']}", re.compile(rf"https://github\.com/{re.escape(owner)}/{re.escape(repo)}/pull/(\d+)", re.I)
@@ -534,7 +551,8 @@ class CodeService:
 
     async def show_row(self, code) -> dict | None:
         return await self.ctx.db.fetchrow(
-            "SELECT code, status, owner, repo, branch, pr_number, pr_url, cost_micro_usd, error, runs, created_at, updated_at, activity_at "
+            "SELECT code, status, owner, repo, branch, pr_number, pr_url, cost_micro_usd, error, runs, created_at, updated_at, activity_at, "
+            "target, tier, deploy, tainted "
             "FROM code_tasks WHERE code=?1", str(code))
 
     async def cancel(self, code, actor) -> str:

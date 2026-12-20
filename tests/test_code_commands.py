@@ -19,7 +19,7 @@ class Svc:
 
     async def show_row(self, code):
         self.calls.append(("show", code))
-        return {**ROW, "error": "boom", "runs": 2, "created_at": "c1", "updated_at": "u1", "activity_at": "a1"} if code == "CT-HQ-0001" else None
+        return {**ROW, "error": "boom", "runs": 2, "created_at": "c1", "updated_at": "u1", "activity_at": "a1", "target": "self", "tier": "founder", "deploy": "waiting", "tainted": 1} if code == "CT-HQ-0001" else None
 
     async def cancel(self, code, actor):
         self.calls.append(("cancel", code, actor))
@@ -69,7 +69,7 @@ async def test_show_fields_no_goal_and_not_found(w):
     i = ok(w)
     await CC.code_show(w.app, i, "CT-HQ-0001")
     t = said(i)
-    assert all(x in t for x in ("boom", "Runs: 2", "c1", "u1", "a1", "acme/app")) and "SECRET" not in t
+    assert all(x in t for x in ("boom", "Runs: 2", "c1", "u1", "a1", "acme/app", "Target: self", "Tier: founder", "Deploy: waiting", "Taint: tainted")) and "SECRET" not in t
     i = ok(w)
     await CC.code_show(w.app, i, "CT-HQ-0009")
     assert said(i) == CC._NOT_FOUND

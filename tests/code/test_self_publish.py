@@ -115,8 +115,9 @@ async def test_fork_sync_then_retry_ok(s, monkeypatch):
     n = await fail_once(monkeypatch)
     row = await shipped(s)
     assert row["status"] == "running" or row["pushed_sha"] == row["head_sha"]  # push done; PR step is T88-10
-    assert len(n) == 2 and len(op.calls) == 1
-    m, url, auth, data = op.calls[0]
+    sync = [c for c in op.calls if "merge-upstream" in c[1]]  # the PR step (T88-10) adds its own calls
+    assert len(n) == 2 and len(sync) == 1
+    m, url, auth, data = sync[0]
     assert (m, url, auth, json.loads(data)) == ("POST", "https://api.github.com/repos/Labworkspace309/Assistant/merge-upstream", "Bearer " + A, {"branch": "master"})
 
 
@@ -140,4 +141,11 @@ async def test_no_sync_when_already_pushed(s, monkeypatch):
     await s.db.execute("UPDATE code_tasks SET status='shipping', pushed_sha=?2 WHERE code=?1", CODE, SHA)
     n = await fail_once(monkeypatch)
     await s.svc._ship(CODE, {})
-    assert not op.calls and len(n) == 1 and (await s.row(CODE))["error"] == "push_rejected"
+    assert not [c for c in op.calls if "merge-upstream" in c[1]] and len(n) == 1 and (await s.row(CODE))["error"] == "push_rejected"
+
+
+async def test_s16_reply(s):
+    r = await ask(s, args={"target": "self", "goal": "Add a self tool that lists open tasks"})
+    assert r.ok and "become public on GitHub" in r.content and "Code task started" in r.content
+    r = await ask(s, args={"goal": "x", "repo": "demo"})  # not a self task: no S16
+    assert "become public" not in (r.content or "")
