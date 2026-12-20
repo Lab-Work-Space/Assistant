@@ -4,6 +4,8 @@ push + PR (bot, tracked background task) -> human review. The AI never merges; e
 import asyncio
 import contextlib
 import dataclasses
+import datetime as dt
+import importlib.util
 import json
 import os
 import re
@@ -14,6 +16,7 @@ from core.approvals.depts import code_of
 from core.approvals.service import is_owner
 from core.artifacts.checks import _forms, reuse_set
 from core.artifacts.service import SYSTEM, _j, usage_from
+from core.config import PROJECT_ROOT
 from core.code import checks as K, git as G, prompts, selfpr as SP, workspace as W
 from core.code.tools import specs, validate_args
 from core.functions.logs.masking import add_exact
@@ -27,8 +30,8 @@ from core.sandbox import get_backend
 
 _NOW = "strftime('%Y-%m-%dT%H:%M:%fZ','now')"
 DEFAULT_GOAL = "Address the latest pull request review comments."
-TRUSTED = ("OWNER", "MEMBER", "COLLABORATOR")
-REVIEW_CAP = 20 * 1024
+TRUSTED, REVIEW_CAP = SP.TRUSTED, SP.REVIEW_CAP
+WATCH_S = 120
 _TOKEN = re.compile(r"[a-z_]{1,40}")
 _ACTOR = re.compile(r"^(discord|cli|agent):")
 RUN_TOKENS = {"clone_failed", "clone_timeout", "base_not_found", "branch_exists", "branch_diverged", "workspace_too_large", "commit_failed",
@@ -40,6 +43,19 @@ S17 = ("{code}: the self-change push was refused: a secret-like value was found 
 S16 = ("Note: the goal and the code of this task become public on GitHub (Lab-Work-Space/Assistant). Do not put private data in the request. "
        "/ หมายเหตุ: goal และโค้ดของงานนี้จะเป็นสาธารณะบน GitHub ห้ามใส่ข้อมูลส่วนตัวในคำสั่ง")
 LIVE = ("cloning", "running", "shipping")
+WATCHED = ("open", "failed", "swept")
+S1 = "{code}: PR #{n} is low-risk (auto tier). It merges by itself after CI passes. / PR #{n} ความเสี่ยงต่ำ (auto) จะ merge เองเมื่อ CI ผ่าน"
+S2 = "{code}: PR #{n} needs a Founder review on GitHub ({reasons}). / PR #{n} ต้องให้ Founder รีวิวบน GitHub ({reasons})"
+S3_FOOT = "Approve on GitHub; the bot cannot approve. / อนุมัติบน GitHub เท่านั้น บอทอนุมัติเองไม่ได้"
+S4 = "{code}: PR #{n} merged ({sha7}). Waiting for auto-deploy. / PR #{n} merge แล้ว รอ auto-deploy"
+S5 = "{code}: PR #{n} merged ({sha7}). It touches held paths; a human must deploy it. / PR #{n} merge แล้ว แต่แตะไฟล์ที่ต้อง deploy เอง ต้องให้คน deploy"
+S5B = "{code}: PR #{n} merged ({sha7}). This host does not auto-deploy; deploy it by hand. / PR #{n} merge แล้ว เครื่องนี้ไม่ auto-deploy ต้อง deploy เอง"
+S9 = "{code}: PR #{n} was closed without merge; the task is closed. / PR #{n} ถูกปิดโดยไม่ merge งานปิดแล้ว"
+S10 = "{code}: no tier verdict for PR #{n} after 30 minutes; check the self-classify workflow. / ผ่านไป 30 นาทียังไม่มีผลจัดระดับ PR #{n} ตรวจ workflow self-classify"
+S11 = "{code}: auto-tier PR #{n} is not merged after 2 hours (CI or merge is blocked). / PR #{n} ระดับ auto ยังไม่ merge หลัง 2 ชั่วโมง (CI หรือการ merge ติดอยู่)"
+S15 = "{code}: GitHub refused the self-change token ({token}); check SELF_PR_TOKEN. / GitHub ปฏิเสธ token ของงานแก้โค้ดตัวเอง ({token}) ตรวจ SELF_PR_TOKEN"
+S19 = "{code}: PR #{n} merged without classifier verdict. / PR #{n} merge แล้วโดยไม่มีผลจัดระดับจากบอท"
+S20 = "(manifest unreadable) / (อ่าน manifest ไม่ได้)"
 
 
 class _Refused(Exception):
@@ -70,6 +86,9 @@ class CodeService:
         self.git_ok = git_ok  # set by ext after G.version_ok()
         self.sp_opener = None  # selfpr opener; None = real HTTPS (tests set a fake)
         self._tasks: set = set()
+        self.clock = None  # tests set a fake `() -> aware datetime`
+        self.root = PROJECT_ROOT  # .git/HEAD and deploy/autodeploy.py for the watcher
+        self._held, self._auth_n, self._watcher = None, 0, None
         self._run: dict[str, asyncio.Task] = {}  # code -> the `_start` task (cancel kills its git children)
         self._sem = asyncio.Semaphore(2)
         self._specs = specs(self)
@@ -169,7 +188,8 @@ class CodeService:
         if selfy:  # spec 3.1 step 4: three distinct github_pat_ tokens; the gateway is not needed
             ta, tc, tb = (self.environ.get(k) or "" for k in ("SELF_FORK_TOKEN", "SELF_PR_TOKEN", "MCP_GITHUB_TOKEN"))
             bad = (any(len(t) < 12 or not t.startswith("github_pat_") for t in (ta, tc)) or not tb.startswith("github_pat_")
-                   or len({ta, tc, tb}) < 3 or not getattr(c, "code_commit_email", "") or not self.git_ok)
+                   or len({ta, tc, tb}) < 3 or not getattr(c, "code_commit_email", "") or not self.git_ok
+                   or not getattr(c, "self_app_slug", None) or type(getattr(c, "self_app_bot_id", None)) is not int or c.self_app_bot_id < 1)  # G1R2-09
         else:
             bad = (gw is None or gw.host.state("github") != "running" or not self._tok({}) or not getattr(c, "code_commit_email", "")
                    or not access or not access.github_default_owner or not self.git_ok)
@@ -544,6 +564,232 @@ class CodeService:
         except Exception as e:
             self._log("code.post_failed", "WARNING", code=row["code"], error=type(e).__name__)
 
+    # ---- watcher (spec 3.5, 3.5a, 3.5c): self rows only; the AI never merges
+    def _now(self):
+        return self.clock() if self.clock else dt.datetime.now(dt.timezone.utc)
+
+    def _age(self, row) -> float:
+        try:
+            return (self._now() - dt.datetime.strptime(row["activity_at"], "%Y-%m-%dT%H:%M:%S.%fZ").replace(tzinfo=dt.timezone.utc)).total_seconds()
+        except (TypeError, ValueError):
+            return 0.0
+
+    def _app(self):
+        c = self.ctx.config
+        return getattr(c, "self_app_slug", None), getattr(c, "self_app_bot_id", None)
+
+    async def _hq(self, row, text):
+        cid = getattr(self.ctx.config, "approval_channel_id", None)
+        if cid:
+            await self._post(row, text, cid)
+
+    async def _hq_embed(self, row, embed):
+        try:
+            persona, sinks, cid = self.ctx.personas.get(row["last_requested_by"]), getattr(self.ctx, "sinks", None), getattr(self.ctx.config, "approval_channel_id", None)
+            chan = (self.ctx.bot.get_channel(cid) if getattr(self.ctx, "bot", None) else cid) if cid else None
+            if persona is not None and sinks is not None and chan is not None:
+                await sinks.for_channel(chan, persona).send_embed(embed)
+        except Exception as e:
+            self._log("code.post_failed", "WARNING", code=row["code"], error=type(e).__name__)
+
+    async def _seen(self, code, action, field, new) -> bool:
+        return bool(await self.ctx.db.fetchval("SELECT count(*) FROM audit_log WHERE scope='code' AND ref=?1 AND action=?2 AND field=?3 AND new_value=?4",
+                                               code, action, field, new))
+
+    def start_watch(self):
+        """Every WATCH_S, first tick now (ext calls it once after `recover`)."""
+        if self._watcher is None or self._watcher.done():
+            self._watcher = asyncio.ensure_future(self._watch_loop())
+
+    async def _watch_loop(self):
+        while True:
+            try:
+                await self.watch()
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                self._log("code.self_watch_failed", "WARNING", error=type(e).__name__)
+            await asyncio.sleep(WATCH_S)
+
+    async def watch(self) -> None:
+        """One tick. An error on one row is logged as WARNING and retried next tick."""
+        if not all(self.environ.get(k) for k in ("SELF_FORK_TOKEN", "SELF_PR_TOKEN")):
+            return
+        rows = await self.ctx.db.fetch("SELECT * FROM code_tasks WHERE target='self' AND pr_number IS NOT NULL AND status IN ('open','failed','swept') "
+                                       "ORDER BY created_at, code")
+        if not rows:
+            return
+        on, sp = await self.ctx.settings.self_enabled("code.self_enabled"), self._selfpr()
+        for row in rows:
+            try:
+                await self._watch_row(sp, row, on)
+                self._auth_n = 0
+            except asyncio.CancelledError:
+                raise
+            except SP.SelfPrError as e:
+                await self._watch_err(row, e.code)
+            except Exception as e:
+                self._log("code.self_watch_failed", "WARNING", code=row["code"], error=type(e).__name__)
+
+    async def _watch_err(self, row, token):
+        self._log("code.self_watch_failed", "WARNING", code=row["code"], status=token)
+        if token == "self_pr_foreign":  # G1T088-06: nothing else is done to a foreign PR
+            await self.ctx.db.execute("UPDATE code_tasks SET error=?2 WHERE code=?1 AND error IS NOT ?2", row["code"], token)
+        self._auth_n = self._auth_n + 1 if token == "self_pr_auth" else 0
+        if self._auth_n == 2:  # two in a row: S15 once until a success or another error resets the count
+            await self._hq(row, S15.format(code=row["code"], token=token))
+
+    async def _watch_row(self, sp, row, on):
+        n, pr = row["pr_number"], await sp.read(row["pr_number"])
+        body, merged = pr.get("body") if isinstance(pr.get("body"), str) else "", pr.get("merged") is True
+        if not on and pr.get("state") == "open" and not merged and "employee-self" in body.lower():  # G1T088-05c: once, the marker is gone after
+            await sp.update_body(n, "\n".join(ln for ln in body.split("\n") if "employee-self" not in ln.lower()))
+            self._log("code.self_marker_stripped", "WARNING", code=row["code"])
+        if merged:
+            await self._merged(sp, row, pr)
+        elif pr.get("state") == "closed":
+            await self._closed(sp, row)
+        elif pr.get("state") == "open":
+            await self._open(sp, row)
+
+    def _held_fn(self):
+        if self._held is None:
+            spec = importlib.util.spec_from_file_location("_autodeploy_held", PROJECT_ROOT / "deploy" / "autodeploy.py")
+            m = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(m)
+            self._held = m.held
+        return self._held
+
+    def _manual(self, files, pr):
+        """None, or why a human must deploy: 'held' (held path, unknown file list, loader failure) or 'host' (no detached HEAD here)."""
+        try:
+            held = self._held_fn()
+        except Exception as e:
+            self._log("code.self_watch_failed", "WARNING", error=type(e).__name__)
+            return "held"
+        paths = [f[k] for f in files for k in ("filename", "previous_filename") if isinstance(f.get(k), str)]
+        full = type(pr.get("changed_files")) is int and len(files) >= pr["changed_files"]  # one page only: a longer PR fails closed
+        if not full or any(held(p) for p in paths):
+            return "held"
+        return "host" if SP.head_sha(self.root) is None else None
+
+    @staticmethod
+    def _tools(files):
+        """Distinct tool names in the zone (taken from the path regex), minus whole-tool deletions."""
+        names: dict[str, list] = {}
+        for f in files:
+            m = SP.ZONE_RE.fullmatch(f.get("filename") or "")
+            if m:
+                names.setdefault(m.group(1), []).append(f.get("status"))
+        return [k for k, v in sorted(names.items()) if not (len(v) == 3 and all(s == "removed" for s in v))]
+
+    async def _tool_lines(self, sp, names, sha):
+        out = []
+        for nm in names:
+            try:
+                d = prompts.clean(await sp.manifest_desc(nm, sha), 300)
+            except SP.SelfPrError as e:
+                self._log("code.self_watch_failed", "WARNING", status=e.code)
+                d = S20
+            out.append(f"self_{nm}: {d}")
+        return out
+
+    async def _fast_merge(self, sp, row, files, msha):
+        """Spec 3.5a (G1R-03, G1R2-08): merged with no tier. Posts the HQ new-tool notice at-least-once; returns the tier to record."""
+        names = self._tools(files)
+        if not names:
+            return None
+        code, slug, bid = row["code"], *self._app()
+        app = SP.approved_by(await sp.reviews(row["pr_number"]), slug, bid, row["pushed_sha"])
+        if not await self._seen(code, "decide", "tier", "fastmerge:" + msha):
+            head = (S1 if app else S19).format(code=code, n=row["pr_number"])
+            await self._hq(row, head + "\n" + "\n".join(await self._tool_lines(sp, names, msha)))
+            await self._audit(code, "decide", "tier", None, "fastmerge:" + msha)
+        return "auto" if app else None
+
+    async def _merged(self, sp, row, pr):
+        code, n, msha = row["code"], row["pr_number"], pr.get("merge_commit_sha")
+        if not (isinstance(msha, str) and SP._SHA_RE.fullmatch(msha)):
+            raise SP.SelfPrError("self_pr_unavailable")
+        files = [f for f in await sp.files(n) if isinstance(f, dict)]
+        manual = self._manual(files, pr)
+        tier = await self._fast_merge(sp, row, files, msha) if row["tier"] is None else None
+        now = self._now()
+        at = now.strftime("%Y-%m-%dT%H:%M:%S.") + "%03dZ" % (now.microsecond // 1000)
+        r = await self.ctx.db.fetchrow(
+            "UPDATE code_tasks SET status='closed', error=NULL, merge_sha=?2, merged_at=?3, deploy=?4, tier=COALESCE(?5, tier), updated_at=" + _NOW +
+            " WHERE code=?1 AND status IN ('open','failed','swept') RETURNING *", code, msha, at, "waiting" if manual is None else "manual_required", tier)
+        if r is None:
+            return
+        await self._audit(code, "activate", "merge", None, msha)
+        await self._post(r, {None: S4, "held": S5, "host": S5B}[manual].format(code=code, n=n, sha7=msha[:7]))
+        with contextlib.suppress(Exception):
+            await asyncio.to_thread(W.rm, code)
+
+    async def _closed(self, sp, row):
+        code = row["code"]
+        try:
+            await sp.delete_branch(row["branch"])  # before the status write: a failure is retried (G1T088-15)
+        except SP.SelfPrError as e:
+            if e.code != "self_pr_not_found":
+                raise
+        r = await self.ctx.db.fetchrow("UPDATE code_tasks SET status='closed', error='pr_closed', updated_at=" + _NOW +
+                                       " WHERE code=?1 AND status IN ('open','failed','swept') RETURNING *", code)
+        if r is not None:
+            await self._post(r, S9.format(code=code, n=row["pr_number"]))
+            with contextlib.suppress(Exception):
+                await asyncio.to_thread(W.rm, code)
+
+    def _s3(self, row, reasons, files):
+        from core.tasks.ports import default_embed
+        lines, n = [], 0
+        for f in files:
+            p = SP.path_span(f.get("filename", ""))
+            if len(lines) >= 15 or n + len(p) + 1 > 900:
+                break
+            lines.append(p)
+            n += len(p) + 1
+        if len(files) > len(lines):
+            lines.append("+%d more" % (len(files) - len(lines)))
+        e = default_embed("Self-change needs review / งานแก้โค้ดตัวเองรอรีวิว", "", [
+            ("Task", row["code"]), ("PR", row["pr_url"] or ""), ("Reasons", reasons), ("Taint", "tainted" if row["tainted"] else "clean"),
+            ("Changed paths", "\n".join(lines) or "-")])
+        e.set_footer(text=S3_FOOT)
+        return e
+
+    async def _open(self, sp, row):
+        code, n, sha, tier = row["code"], row["pr_number"], row["pushed_sha"], row["tier"]
+        slug, bid = self._app()
+        if tier is None:
+            v = None
+            for c in await sp.issue_comments(n):  # trusted by login + type + int id only (G1R2-09); the last valid one wins
+                v = SP.verdict_of(c, slug, bid) or v
+            if v and v[1] == sha and v[0] in ("auto", "founder"):
+                verdict, reasons = v[0], v[2]
+                if verdict == "auto" and not SP.approved_by(await sp.reviews(n), slug, bid, sha):  # G1T088-17e
+                    verdict, reasons = "founder", "no_approval"
+                files = [f for f in await sp.files(n) if isinstance(f, dict)]
+                lines = await self._tool_lines(sp, self._tools(files), sha) if verdict == "auto" else []
+                r = await self.ctx.db.fetchrow("UPDATE code_tasks SET tier=?2 WHERE code=?1 AND tier IS NULL AND pushed_sha=?3 AND status IN "
+                                               "('open','failed','swept') RETURNING *", code, verdict, sha)
+                if r is not None:
+                    tier = verdict
+                    await self._audit(code, "decide", "tier", None, f"{verdict}:{reasons}")
+                    if verdict == "auto":
+                        await self._post(r, S1.format(code=code, n=n))
+                        if lines:
+                            await self._hq(r, S1.format(code=code, n=n) + "\n" + "\n".join(lines))
+                    else:
+                        await self._post(r, S2.format(code=code, n=n, reasons=reasons))
+                        await self._hq_embed(r, self._s3(r, reasons, files))
+        if tier is None and self._age(row) > 1800 and not await self._seen(code, "escalate", "classifier", sha):
+            await self._post(row, S10.format(code=code, n=n))
+            await self._hq(row, S10.format(code=code, n=n))
+            await self._audit(code, "escalate", "classifier", None, sha)
+        elif tier == "auto" and self._age(row) > 7200 and not await self._seen(code, "escalate", "stuck", sha):
+            await self._post(row, S11.format(code=code, n=n))
+            await self._audit(code, "escalate", "stuck", None, sha)
+
     # ---- commands API (3.5, 3.11)
     async def list_rows(self, limit=20) -> list[dict]:
         return await self.ctx.db.fetch("SELECT code, status, owner, repo, branch, pr_number, cost_micro_usd FROM code_tasks "
@@ -583,13 +829,13 @@ class CodeService:
     # ---- daily sweep (3.10)
     async def sweep(self) -> None:
         db = self.ctx.db
-        for r in await db.fetch("SELECT code FROM code_tasks WHERE status IN ('open','failed','swept') AND pr_number IS NOT NULL"):
+        for r in await db.fetch("SELECT code FROM code_tasks WHERE target='repo' AND status IN ('open','failed','swept') AND pr_number IS NOT NULL"):
             try:
                 if await self._pr_closed(await self._row(r["code"])):
                     await self._retire(r["code"], "closed", ("open", "failed", "swept"))
             except Exception as e:
                 self._log("code.sweep_failed", "WARNING", code=r["code"], error=type(e).__name__)
-        for r in await db.fetch("SELECT code FROM code_tasks WHERE status IN ('open','failed') AND activity_at < "
+        for r in await db.fetch("SELECT code FROM code_tasks WHERE target='repo' AND status IN ('open','failed') AND activity_at < "
                                 "strftime('%Y-%m-%dT%H:%M:%fZ','now','-7 days')"):
             await self._retire(r["code"], "swept", ("open", "failed"))
 

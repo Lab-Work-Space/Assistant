@@ -23,7 +23,7 @@ _SPEC: dict[str, tuple[type, object]] = {
     "DISCORD_BOT_TOKEN": (str, _OPT), "DATABASE_PATH": (str, _REQ),
     "ANTHROPIC_API_KEY": (str, _OPT), "GOOGLE_API_TOKEN": (str, _OPT), "GOOGLE_STT_API_KEY": (str, _OPT),
     "ARTIFACT_WORKER_ANTHROPIC_KEY": (str, _OPT), "ARTIFACT_WORKER_MODEL": (str, "claude-opus-5-5"),  # bare Anthropic id in budget prices
-    "SELF_FORK_TOKEN": (str, _OPT), "SELF_PR_TOKEN": (str, _OPT), "SELF_APP_SLUG": (str, _OPT),  # TASK-088; slug is not a secret
+    "SELF_FORK_TOKEN": (str, _OPT), "SELF_PR_TOKEN": (str, _OPT), "SELF_APP_SLUG": (str, _OPT), "SELF_APP_BOT_ID": (int, _OPT),  # TASK-088; neither is a secret (bot id = `id` of users/<slug>[bot], G1R2-09)
     "CODE_COMMIT_EMAIL": (str, _OPT),  # not a secret; empty -> code_refused:not_configured
     "ARTIFACT_WORKER_VENV": (str, str(PROJECT_ROOT / ".venv-artifact-worker")),
     "DISCORD_GUILD_ID": (int, _REQ), "APPROVAL_CHANNEL_ID": (int, _REQ),
@@ -152,6 +152,8 @@ class Config:
                 vals[name.lower()] = _conv(name, typ, raw)
         v = type("V", (), vals)  # attribute view for the checks below
         _check_secrets(vals, env)
+        if vals["self_app_bot_id"] is not None and vals["self_app_bot_id"] < 1:
+            raise ConfigError("invalid:SELF_APP_BOT_ID")
         _check_bounds(v)
         vals["voice_tmp_dir"] = _check_voice_dir(v)
         vals["database_path"] = _check_db_path(v)

@@ -3,10 +3,13 @@
 Only status codes and endpoint labels are logged; never tokens or response bodies.
 """
 import asyncio
+import base64
 import datetime as dt
 import json
 import logging
+import os
 import re
+import tomllib
 import unicodedata
 import urllib.error
 import urllib.request
@@ -22,12 +25,18 @@ TIMEOUT, CAP = 20, 1 << 20
 BODY_CAP = 12000
 EXPIRY_HEADER = "github-authentication-token-expiration"
 EXPIRY_DAYS = 14
+TRUSTED = ("OWNER", "MEMBER", "COLLABORATOR")  # author_association of review text the worker may read (G060-07)
+REVIEW_CAP = 20 * 1024
+MANIFEST_CAP = 65536
+CLASSIFY = "<!-- self-classify"
 
 _REPO = "%s/repos/%s/%s" % (API, *UPSTREAM)
 _FORK = "%s/repos/%s/%s" % (API, FORK_OWNER, UPSTREAM[1])
 _URL_RE = re.compile(r"https://github\.com/%s/%s/pull/([1-9][0-9]{0,9})" % UPSTREAM)
 _SHA_RE = re.compile(r"[0-9a-f]{40}")
 _CODE_RE = re.compile(r"CT-[A-Z]{2,4}-[0-9]{4,}")
+_VERDICT_RE = re.compile(r"verdict=(auto|founder|pending) head=([0-9a-f]{40}) reasons=([a-z_]+(,[a-z_]+)*|none)")
+ZONE_RE = re.compile(r"tools/self/([a-z][a-z0-9]{1,15})/(manifest\.toml|tool\.py|cases\.json)")  # no IGNORECASE (G1T088-17c)
 MARKER_RE = re.compile(r"^<!-- employee-self v1 code=(CT-[A-Z]{2,4}-[0-9]{4,}) run=([1-9][0-9]{0,5}) taint=(clean|tainted) head=([0-9a-f]{40}) -->$")
 
 
@@ -126,6 +135,49 @@ def trusted_app(user, slug, bot_id):
     if not (isinstance(slug, str) and slug and type(bot_id) is int and bot_id > 0 and isinstance(user, dict)):
         return False
     return user.get("login") == slug + "[bot]" and user.get("type") == "Bot" and user.get("id") == bot_id
+
+
+def verdict_of(c, slug, bot_id):
+    """(verdict, head, reasons) from a trusted classifier comment (spec 3.5c), else None. Login, type and int id must all match."""
+    if not isinstance(c, dict) or not trusted_app(c.get("user"), slug, bot_id) or not isinstance(c.get("body"), str):
+        return None
+    lines = c["body"].split("\n")
+    m = _VERDICT_RE.fullmatch(lines[1]) if len(lines) > 1 and lines[0] == "<!-- self-classify v1 -->" else None
+    return m.group(1, 2, 3) if m else None
+
+
+def approved_by(reviews, slug, bot_id, sha):
+    """True when a non-dismissed APPROVED review by the classifier App is on exactly `sha`."""
+    return any(isinstance(r, dict) and r.get("state") == "APPROVED" and r.get("commit_id") == sha and trusted_app(r.get("user"), slug, bot_id)
+               for r in reviews)
+
+
+def trusted_comments(items):
+    """Comments by OWNER/MEMBER/COLLABORATOR, minus the classifier's, newest first, each <= 4000, total <= REVIEW_CAP."""
+    ok = [i for i in items if isinstance(i, dict) and i.get("author_association") in TRUSTED and isinstance(i.get("body"), str)
+          and not i["body"].startswith(CLASSIFY)]
+    ok.sort(key=lambda i: str(i.get("created_at") or ""), reverse=True)
+    out, n = [], 0
+    for i in ok:
+        i = {**i, "body": i["body"][:4000]}
+        if n + len(i["body"]) > REVIEW_CAP:
+            break
+        out.append(i)
+        n += len(i["body"])
+    return out
+
+
+def head_sha(root):
+    """The 40-hex in PROJECT_ROOT/.git/HEAD (read without following a symlink), else None (detached HEAD only)."""
+    try:
+        fd = os.open(os.path.join(root, ".git", "HEAD"), os.O_RDONLY | os.O_NOFOLLOW)
+        try:
+            t = os.read(fd, 256).decode().strip()
+        finally:
+            os.close(fd)
+    except (OSError, UnicodeDecodeError):
+        return None
+    return t if _SHA_RE.fullmatch(t) else None
 
 
 def _num(n):
@@ -241,11 +293,34 @@ class SelfPR:
         return (await self._pr("close", "PATCH", "/pulls/%d" % n, payload={"state": "closed"})).get("state")
 
     async def comments(self, n):
-        """Issue comments then review comments, minus the classifier's own (they start '<!-- self-classify')."""
+        """Review text: issue plus review comments through the TRUSTED filter and REVIEW_CAP."""
         n = _num(n)
         out = await self._list("comments", "/issues/%d/comments?per_page=100" % n)
-        out += await self._list("review_comments", "/pulls/%d/comments?per_page=100" % n)
-        return [c for c in out if not (isinstance(c, dict) and str(c.get("body") or "").startswith("<!-- self-classify"))]
+        return trusted_comments(out + await self._list("review_comments", "/pulls/%d/comments?per_page=100" % n))
+
+    async def issue_comments(self, n):
+        """Raw issue comments (the classifier verdict lives here); the caller trusts by `verdict_of` only."""
+        return await self._list("issue_comments", "/issues/%d/comments?per_page=100" % _num(n))
+
+    async def reviews(self, n):
+        return await self._list("reviews", "/pulls/%d/reviews?per_page=100" % _num(n))
+
+    async def manifest_desc(self, name, sha):
+        """Manifest `description` at `sha` as data (never run): size, TOML, name and length checked; raises SelfPrError otherwise."""
+        if not (isinstance(name, str) and ZONE_RE.fullmatch("tools/self/%s/tool.py" % name) and isinstance(sha, str) and _SHA_RE.fullmatch(sha)):
+            raise SelfPrError("self_pr_invalid")
+        r = await self._call("manifest", "pr", "GET", "%s/contents/tools/self/%s/manifest.toml?ref=%s" % (_REPO, name, sha), (200,))
+        try:
+            if r["encoding"] != "base64" or type(r["size"]) is not int or r["size"] > MANIFEST_CAP:
+                raise ValueError
+            raw = base64.b64decode(r["content"])
+            d = tomllib.loads(raw.decode()) if len(raw) <= MANIFEST_CAP else {}
+            desc = d.get("description")
+            if d.get("name") != name or not isinstance(desc, str) or not 1 <= len(desc) <= 300 or not clean(desc, 300):
+                raise ValueError
+        except (ValueError, KeyError, TypeError):  # binascii.Error and TOMLDecodeError are ValueErrors
+            raise SelfPrError("self_pr_unavailable") from None
+        return clean(desc, 300)
 
     async def files(self, n):
         return await self._list("files", "/pulls/%d/files?per_page=100" % _num(n))

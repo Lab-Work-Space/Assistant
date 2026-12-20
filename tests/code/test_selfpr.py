@@ -217,7 +217,7 @@ def test_bad_number_refused():
 
 
 def test_comments_files_compare():
-    c, f = mk((200, {}, [{"body": "<!-- self-classify x"}, {"body": "hi"}]), (200, {}, [{"body": "r"}, {"body": "<!-- self-classify"}]),
+    c, f = mk((200, {}, [{"body": "<!-- self-classify x", "author_association": "OWNER"}, {"body": "hi", "author_association": "OWNER"}, {"body": "spam", "author_association": "NONE"}]), (200, {}, [{"body": "r", "author_association": "MEMBER"}, {"body": "<!-- self-classify", "author_association": "OWNER"}]),
               (200, {}, [{"filename": "a"}]), (200, {}, {"status": "ahead"}))
     assert [x["body"] for x in run(c.comments(12))] == ["hi", "r"]
     assert f.calls[0][1].endswith("/issues/12/comments?per_page=100") and f.calls[1][1].endswith("/pulls/12/comments?per_page=100")

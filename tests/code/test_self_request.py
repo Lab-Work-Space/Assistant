@@ -19,6 +19,7 @@ async def s(e, remote, monkeypatch):  # noqa: F811
     await e.db.execute("INSERT INTO settings (key, value, updated_by) VALUES ('code.self_enabled','on','cli:x')")
     e.svc.environ.update(SELF_FORK_TOKEN=A, SELF_PR_TOKEN=C, MCP_GITHUB_TOKEN=B)
     e.ctx.config.owner_discord_user_id = int(OWNER)
+    e.ctx.config.self_app_slug, e.ctx.config.self_app_bot_id = "emp-self", 4242  # G1R2-09
     e.gw.host.state = lambda _s: "stopped"  # the self path does not need the gateway
     return e
 
