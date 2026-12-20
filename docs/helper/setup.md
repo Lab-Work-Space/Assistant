@@ -236,7 +236,7 @@ The backup timer is enabled only once `/var/lib/employee/employee.db` exists; th
 
 - The bot runs on a dedicated host (`--dedicated-host`); the Mac LaunchAgent is disabled.
 - Ops login is `empops` (SSH key, passwordless sudo). Root SSH is off, and sshd allows only `lw` and `empops`. ufw rate-limits port 22, so reuse one SSH connection (ControlMaster).
-- The VPS can `git fetch` from GitHub over HTTPS without credentials (verified 2026-12-04: it reaches `github.com` and `api.github.com`; the repo `Lab-Work-Space/Assistant` is public). The git bundle flow remains a fallback for a host without GitHub access: `git bundle create u.bundle <old>..HEAD`, copy it over, then `sudo git -c safe.directory=/opt/employee/app fetch u.bundle HEAD:refs/heads/upd && sudo git -c safe.directory=/opt/employee/app merge --ff-only upd`, then `systemctl restart employee`. Auto-deploy from `master` (TASK-085) is built but not enabled: see 8.2.2.
+- The VPS can `git fetch` from GitHub over HTTPS without credentials (verified 2026-12-04: it reaches `github.com` and `api.github.com`; the repo `Lab-Work-Space/Assistant` is public). The git bundle flow remains a fallback for a host without GitHub access: `git bundle create u.bundle <old>..HEAD`, copy it over, then `sudo git -c safe.directory=/opt/employee/app fetch u.bundle HEAD:refs/heads/upd && sudo git -c safe.directory=/opt/employee/app merge --ff-only upd`, then `systemctl restart employee`. Auto-deploy from `master` (TASK-085) runs on the VPS (timer enabled 2026-12-04): see 8.2.2.
 - The unit drops `ProtectHostname` and `RestrictSUIDSGID` because each one breaks bwrap 0.12 (G2T084-01/02). Probe the full `[Service]` block before adding any hardening.
 - `/usr/local` holds Node 24 (step 1b) and git 2.56.1. The git is built from the kernel.org tarball after checking Junio Hamano's signature, because Debian's 2.47.3 is below the code-tool floor (12.1).
   Rebuild (for example on a new host; build deps `build-essential libcurl4-openssl-dev libexpat1-dev libssl-dev zlib1g-dev` stay installed):
@@ -256,7 +256,7 @@ The backup timer is enabled only once `/var/lib/employee/employee.db` exists; th
 
 ### 8.2.2 Auto-deploy from GitHub (TASK-085)
 
-A root timer on the VPS polls `master` every 5 minutes and deploys a commit only when its GitHub Actions run (`ci.yml`, tests on Linux) passed. Spec: `docs/specs/2026-12-04-autodeploy-spec.md`; Gate 1: `docs/security/2026-12-04-gate1-task085-autodeploy.md`; Gate 2: `docs/security/2026-12-04-gate2-task085-autodeploy.md`. Status: built; the timer is not enabled. It is a one-time manual install; the deployer never changes units, the env file, or held paths.
+A root timer on the VPS polls `master` every 5 minutes and deploys a commit only when its GitHub Actions run (`ci.yml`, tests on Linux) passed. Spec: `docs/specs/2026-12-04-autodeploy-spec.md`; Gate 1: `docs/security/2026-12-04-gate1-task085-autodeploy.md`; Gate 2: `docs/security/2026-12-04-gate2-task085-autodeploy.md`. Status: the timer is enabled on the VPS since 2026-12-04 (results below). It is a one-time manual install; the deployer never changes units, the env file, or held paths.
 
 **Pre-enable checklist (G1T085-02). Do not enable the timer until the owner has signed every line.** Without these, one phished admin login can push to `master` and run code as `employee` (all bot secrets) within about 10 minutes. CI green is a quality gate, not a security gate.
 - [ ] GitHub organisation: require 2FA for all members. (Owner decision 2026-12-04: not required; accepted risk.)
