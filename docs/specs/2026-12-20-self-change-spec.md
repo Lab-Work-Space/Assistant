@@ -13,7 +13,7 @@ design: docs/specs/2026-12-20-self-change-design.md
 
 ## 0 Trace (each design decision and the section that implements it)
 - D1 tokens A/B/C → §3.2, §5.3, §6
-- D2 ruleset, App, admin bypass → §3.9 owner prerequisites, §5.6 workflow, P-SC2/3/8
+- D2 ruleset, App, admin bypass → §3.9 owner prerequisites, §5.6 workflow, §5.6b CODEOWNERS, P-SC2/3/3b/3c/8
 - D3 tiers → §5.7 classifier algorithm
 - D4 self-tool zone → §3.6, §5.8, §5.9
 - D5 flow, marker, taint → §3.1–3.5, §4, §5.4, §5.5
@@ -36,7 +36,7 @@ TASK-088 self-change pipeline. It covers:
 - new `core/code/selfpr.py` (constants, REST client, watcher helpers)
 - new `core/selftools/` (self-tool zone)
 - `.github/workflows/self-classify.yml` and `.github/scripts/self_classify.py`
-- `.github/workflows/self-review-guard.yml` (Gate 1 compensating control, §5.6b; no script)
+- `.github/CODEOWNERS` and the ruleset setting `require_code_owner_review` (Gate 1 control for G1T088-04, §5.6b; no workflow, no script)
 - migration 0016
 
 Code tasks of today (target `repo`) must behave exactly as before.
@@ -51,7 +51,7 @@ Actors:
 - Bot fork `Labworkspace309/Assistant`
 - Upstream `Lab-Work-Space/Assistant` (public)
 - Classifier (GitHub Actions, base checkout only, App token in `act` only)
-- Review guard (GitHub Actions, `pull_request_review`, no checkout, App token)
+- CODEOWNERS (`.github/CODEOWNERS`, read from base by the platform) and the ruleset's `require_code_owner_review` (platform-enforced at merge, no workflow)
 - CI `ci.yml` job `test`
 - autodeploy (VPS, root)
 - Self tools (sandbox, untrusted, no network, no secrets)
@@ -180,10 +180,11 @@ a. Merged (`merged` is true and `merge_commit_sha` is 40-hex):
      - else `waiting`
    - Audit `('code', CT, 'activate', 'merge', NULL, merge_sha, 'cli:system')`.
    - Post S4, S5 or S5b. Remove the workspace (`W.rm`).
+   - Fast merge (G1R-03): if `tier IS NULL` (the merge ran before the classifier comment, §5.6 step order) and a merged file matches `tools/self/<name>/`, post S1 for that tool, with the name and description from the manifest at `merge_sha`. Post it once per row. Open items, not specified by Gate 1: the dedupe record and the failure path when the manifest read fails.
 b. Closed and not merged: `status='closed', error='pr_closed'`. Post S9. Then delete the fork branch with token A (§5.4 `delete branch`), so a closed PR cannot be reopened (G1T088-15).
-c. Open and `tier IS NULL`: read the issue comments (§5.6 comment format). Only trust comments where `user.login == "{APP_SLUG}[bot]"` (the classifier App, `SELF_APP_SLUG`) and `user.type == "Bot"` and the second line matches the verdict regex. The comment is written by the App token in `act`, so the author is the App, not `github-actions[bot]`. Token split beyond Gate 1's literal text: needs sa and security confirmation.
+c. Open and `tier IS NULL`: read the issue comments (§5.6 comment format). Only trust comments where `user.login == "{APP_SLUG}[bot]"` (the classifier App, `SELF_APP_SLUG`), `user.id == SELF_APP_BOT_ID` (numeric, because a slug follows App renames), `user.type == "Bot"`, and the second line matches the verdict regex. The comment is written by the App token in `act`, so the author is the App, not `github-actions[bot]`.
    - If the comment's head equals `pushed_sha` and the verdict is `auto` or `founder`:
-     - for `auto`, an APPROVED review by the classifier App (login `{APP_SLUG}[bot]`, the App slug taken from new config value `SELF_APP_SLUG`, name to be confirmed at build; not dismissed) with `commit_id == pushed_sha` must exist. If not, treat the verdict as `founder` and post S3 (G1T088-17e). The classifier posts the auto comment last (§5.6), so this check does not race
+     - for `auto`, an APPROVED review by the classifier App (login `{APP_SLUG}[bot]` and `user.id == SELF_APP_BOT_ID`, the App slug taken from new config value `SELF_APP_SLUG`, name to be confirmed at build; not dismissed) with `commit_id == pushed_sha` must exist. If not, treat the verdict as `founder` and post S3 (G1T088-17e). The classifier posts the auto comment last (§5.6), so this check does not race
      - set `tier`
      - audit `('code', CT, 'decide', 'tier', NULL, '<verdict>:<reasons>', 'cli:system')`
      - auto: post S1
@@ -259,7 +260,7 @@ No network:
 - Linux bwrap always runs `--unshare-net` (`core/sandbox/linux.py:47`); the proxy is only used when hosts are set (`linux.py:270`).
 - Self tools are not run on macOS at all (G1T088-02), so the macOS sandbox is not part of this design.
 
-Read-only code: on the VPS the tree is root-owned and go-w (`deploy/install.sh:45`), and the sandbox write list holds only `run`.
+Read-only code: on the VPS the tree is root-owned and go-w (`deploy/install.sh:45`), and the sandbox write list is empty (`write=()`, §3.6 step 4).
 
 The result taints the run, because `self_*` is not in `UNTAINTED` (`engine.py:25-36`). The engine wraps it with `wrap_tool_result(..., mask_secrets(raw))` (`engine.py:192`).
 
@@ -296,16 +297,20 @@ Budget: no new code.
 | Classifier auto (label + App approval + auto-merge) | The next run with founder or pending removes `self:auto`, disables auto-merge and dismisses the App's APPROVED reviews | T-R5 (decide/undo plan) |
 | Merged self tool | A whole-tool deletion PR (all three files removed) is auto tier; after deploy and restart the registration is gone | T-R6 (classifier) + T-R7 (discovery) |
 | Tokens A and C | Owner revokes them on GitHub. Effect: `self_pr_auth` / `push_failed`, plus the HQ message S15 | P-SC3 |
+| Admin bypass (G1T088-14) | Remove the bypass actor from the ruleset (Founder). Admins then have no bypass and the PR gate applies to them too | P-SC3 ruleset read-back |
+| `Labworkspace309` role (G1T088-04) | Restore the previous role (Founder, repo collaborator settings). Before any reduction, `code.self_enabled` must be off | P-SC3 |
+| CODEOWNERS and `require_code_owner_review` (G1T088-04, R.3) | Revert `.github/CODEOWNERS` or the ruleset setting through a Founder PR. This returns to the pre-gate state, where a `Labworkspace309` approval counts on every PR, so `code.self_enabled` must be off first | P-SC3b (1) |
+| Published content (G1T088-08) | None. A PR ref cannot be deleted, so a leaked secret needs rotation | n/a (accepted residual, §6) |
 | Taint | None, by design (D5) | n/a |
 
 ### 3.9 Owner prerequisites (added to the design list)
 - Token C is created by the `Labworkspace309` account, so the PR author is the bot (D3 row 1).
-- Environment `self-merge`: deployment branches master only; holds secrets `SELF_APP_CLIENT_ID` and `SELF_APP_PRIVATE_KEY`.
+- Environment `self-merge`: deployment branches master only; holds secrets `SELF_APP_CLIENT_ID` and `SELF_APP_PRIVATE_KEY`; used by job `act` of the classifier only (§5.6).
 - Labels `self:auto` and `self:founder` exist.
 - Owner checklist (G1T088-10, before the switch goes on):
   - every token is a fine-grained `github_pat_` token; the classic PAT gives 401 on both the dev Mac and the VPS (the VPS token was never checked)
   - list and remove `Labworkspace309` SSH keys, other PATs, OAuth or App authorisations, and `gh` CLI logins on every host
-- Account (G1T088-04, owner decision: keeps write): `Labworkspace309` stays at write, not admin. Accepted risk: with write and token C (Pull requests RW), the account can approve PRs it did not author, and such an approval would count. Compensating control: the review guard (§5.6b) dismisses every review by `Labworkspace309` on any PR, and P-SC3b proves it. Gate 2 must verify it.
+- Account and CODEOWNERS (G1T088-04, owner decision 2026-12-20: option (ii); `Labworkspace309` keeps write, option (iv) declined): `Labworkspace309` stays at write, not admin. The control is platform-enforced: `.github/CODEOWNERS` (§5.6b) is owned by both Founders, and the ruleset `master-protection` sets `require_code_owner_review: true`. Residual of write, not detected: an approval by the account counts only on a PR whose changed files are all ownerless zone files (`tools/self/*/{manifest.toml,tool.py,cases.json}`); the account can still merge PRs whose rules pass, enable auto-merge, and push non-master branches (R.2 W1-W4). Gate 2 must verify P-SC3b.
 - Ruleset (G1T088-13): the required check `test` is pinned to the GitHub Actions integration. The fork has Actions disabled, no collaborators and no deploy keys.
 - Admin bypass (G1T088-14, Q1=b): the bypass actor uses `bypass_mode: pull_request`, so admins cannot push to master, force-push or delete it. Apply it only after P-SC3 shows `Labworkspace309` is no longer an effective admin.
 - Order: P-SC3 must show `Labworkspace309` is write (not admin, not maintain) before the bypass is added (design, Constraints).
@@ -325,7 +330,7 @@ Edge cases:
 | Concurrent classifier runs | `concurrency` with cancel-in-progress; the latest event wins and re-derives the state from scratch |
 | PR already mergeable when auto-merge is enabled | GraphQL "clean status" error: fall back to `PUT /pulls/{n}/merge {"sha":H,"merge_method":"squash"}` with the App token |
 | Host restart during ship | Existing `recover` (`service.py:507-515`) re-runs `_ship`. The find-before-create step stops duplicate PRs |
-| `Labworkspace309` approves a PR (G1T088-04 accepted risk) | The review guard (§5.6b) dismisses that review. Race window: between the approval and the dismissal the approval counts. P-SC3b must show the dismissal lands before merge |
+| `Labworkspace309` approves a PR (G1T088-04 residual) | Counts only if every changed file is an ownerless zone file (§5.6b). Any other PR needs a Founder code-owner approval. Not detected (G1R-02); P-SC3b (3) documents the zone-only case |
 | Foreign PR on the bot's branch name (G1T088-06) | `self_pr_foreign`, nothing PATCHed; the task fails and the owner is told in the thread |
 
 ## 4 Diagrams
@@ -464,7 +469,7 @@ Rule 18 for audit rows (latest audit_log DDL `0008_builtin_tools.sql:2-18`; no l
 
 Names: `SELF_FORK_TOKEN` (token A) and `SELF_PR_TOKEN` (token C). They live in `.env.local` (dev) or `/etc/employee/employee.env` (VPS), and `load_env_file` (`core/config.py:99-114`) loads them into `os.environ`. CodeService reads them from `self.environ`.
 
-Token shape (G1T088-10): each of `SELF_FORK_TOKEN`, `SELF_PR_TOKEN`, and `MCP_GITHUB_TOKEN` (when `code.self_enabled` is on) must start with `github_pat_`; otherwise `not_configured` (§3.1 step 4). The App slug for the classifier and watcher is the new config value `SELF_APP_SLUG` (name to be confirmed at build). The App key `SELF_APP_PRIVATE_KEY` and client id `SELF_APP_CLIENT_ID` are GitHub environment secrets (§3.9).
+Token shape (G1T088-10): each of `SELF_FORK_TOKEN`, `SELF_PR_TOKEN`, and `MCP_GITHUB_TOKEN` (when `code.self_enabled` is on) must start with `github_pat_`; otherwise `not_configured` (§3.1 step 4). The App slug for the classifier and watcher is the new config value `SELF_APP_SLUG` (name to be confirmed at build), and the numeric App bot id is `SELF_APP_BOT_ID` (G1R check 2a; not secret, not in SECRETS). The App key `SELF_APP_PRIVATE_KEY` and client id `SELF_APP_CLIENT_ID` are GitHub environment secrets (§3.9).
 
 Masking and scrubbing:
 - `config.SECRETS` (`core/config.py:17`) gains both names. `core_secret_names()` (`core/artifacts/checks.py:40-43`) then feeds `reuse_set`, which covers the ship scan (`service.py:359-364`) and artifact secret-reuse refusal.
@@ -545,11 +550,14 @@ concurrency:
   group: self-classify-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 jobs:
-  classify:
+  decide:
     if: github.event.pull_request.head.repo.full_name == 'Labworkspace309/Assistant' || github.event.pull_request.user.login == 'Labworkspace309'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    environment: self-merge
+    outputs:
+      verdict: ${{ steps.decide.outputs.verdict }}
+      head: ${{ steps.decide.outputs.head }}
+      reasons: ${{ steps.decide.outputs.reasons }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -561,6 +569,16 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
         run: python3 -I .github/scripts/self_classify.py decide
+  act:
+    needs: decide
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: self-merge
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
       - id: app
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
@@ -572,24 +590,23 @@ jobs:
         env:
           APP_TOKEN: ${{ steps.app.outputs.token }}
           APP_SLUG: ${{ steps.app.outputs.app-slug }}
-          VERDICT: ${{ steps.decide.outputs.verdict }}
-          HEAD: ${{ steps.decide.outputs.head }}
-          REASONS: ${{ steps.decide.outputs.reasons }}
+          VERDICT: ${{ needs.decide.outputs.verdict }}
+          HEAD: ${{ needs.decide.outputs.head }}
+          REASONS: ${{ needs.decide.outputs.reasons }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
         run: python3 -I .github/scripts/self_classify.py act
 ```
 
 Workflow rules:
-- The checkout has no `ref:`, so `pull_request_target` checks out the base (master). PR code is never checked out or run.
+- Two jobs (G1R-04). Job `decide` has no environment, `GITHUB_TOKEN` read only, and a checkout of base. It writes exactly three outputs, each checked against its regex before it is written: `verdict` `^(auto|founder|pending)$`, `head` `^[0-9a-f]{40}$`, `reasons` `^[a-z_]+(,[a-z_]+)*$` (or `none`). Job `act` has `needs: decide` and `environment: self-merge`, so the App key is exposed only to `act`, and only after `decide` has finished. It has its own fresh sparse base checkout (no shared workspace with `decide`), re-checks the three values against the same regexes, and only then acts on them.
+- The checkout has no `ref:`, so `pull_request_target` checks out the base (master). PR code is never checked out or run, in either job.
 - No title, body or ref is interpolated into `run:`. Outputs are passed through `env:` only.
-- Step `decide` (G1T088-09) runs with `GITHUB_TOKEN` read only. It writes exactly three outputs, each checked against its regex before it is written: `verdict` `^(auto|founder|pending)$`, `head` `^[0-9a-f]{40}$`, `reasons` `^[a-z_]+(,[a-z_]+)*$` (or `none`). Only then does the App token get minted.
-- Step `act` mints the App token after `decide`, re-checks the three values against the same regexes, and only then acts on them.
-- The script never prints PR-derived strings (titles, bodies, file names, branch names); it prints tokens and counts only. A file name with `\n::stop-commands::x` changes no output (test in §7).
+- `act` reads only ids, logins and states from the API. The script never prints PR-derived strings (titles, bodies, file names, branch names) in either job; it prints tokens and counts only. A file name with `\n::stop-commands::x` changes no output (test in §7). This is a limit on what is printed, not a claim that `act` never parses API data.
 - `skip-token-revoke` is not set (default: the App token is revoked after the job).
 - The checkout pin is the same sha as `ci.yml`.
 - The v3.4.0 sha and the `client-id` input (added in v3.1.0) were read from the release page by a fetch summariser, so Gate 2 re-verifies both. Action shas are re-verified at Gate 2.
-- The job is skipped for human PRs, which use the admin bypass (Q1=b).
+- Both jobs are skipped for human PRs (`decide` `if:`; `act` follows through `needs`), because human PRs use the admin bypass (Q1=b).
 - Labels, comments, approvals, dismissals and auto-merge are done in `act` by the App token, not by `GITHUB_TOKEN`. P-SC8 is amended to match.
 
 Labels: `self:auto` and `self:founder`.
@@ -601,7 +618,7 @@ verdict=<auto|founder|pending> head=<40hex> reasons=<comma list of [a-z_]+ token
 ```
 The bot accepts the second line with `^verdict=(auto|founder|pending) head=([0-9a-f]{40}) reasons=([a-z_]+(,[a-z_]+)*|none)$`.
 
-Pre-check in `decide` (G1T088-05a, G1T088-05d): `GET /repos/{repo}` gives `allow_auto_merge`. If it is not exactly `true`, or the key is missing, the reason `auto_merge_off` is added. That reason gives verdict `pending` (§5.7).
+Pre-check in `decide` (G1T088-05a, G1T088-05d): `GET /repos/{repo}` gives `allow_auto_merge`. If it is not exactly `true`, or the key is missing, the reason `auto_merge_off` is added. That reason gives verdict `pending` (§5.7). The `decide` token is `GITHUB_TOKEN` (read); whether `GET /repos` returns the field to it is unverified (G1R-07). Probe P-SC10 asserts the field is present for that token. If it is not, the read moves to `act` with the App token, and the verdict stays fail-closed.
 
 Actions per verdict (all in `act`):
 - auto, in order:
@@ -616,51 +633,25 @@ Actions per verdict (all in `act`):
 
 Stop (G1T088-05b, D7 as amended): with `allow_auto_merge` off, auto step 4 is not reached, so every PR waits. The owner stops are listed in §3.8.
 
-### 5.6b Review guard workflow (`.github/workflows/self-review-guard.yml`, held path, compensating control for G1T088-04)
-Owner decision 04 (not accepted as a narrowing; `Labworkspace309` keeps write): the App dismisses every review submitted by `Labworkspace309`, on any PR in the upstream repo, so such an approval cannot stay in force.
-```yaml
-name: self-review-guard
-on:
-  pull_request_review:
-    types: [submitted]
-permissions: {}
-jobs:
-  dismiss:
-    if: github.event.review.user.login == 'Labworkspace309'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    environment: self-merge
-    steps:
-      - id: app
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ secrets.SELF_APP_CLIENT_ID }}
-          private-key: ${{ secrets.SELF_APP_PRIVATE_KEY }}
-          permission-pull-requests: write
-      - name: dismiss
-        env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
-          REPO: ${{ github.repository }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          REVIEW_ID: ${{ github.event.review.id }}
-          REVIEW_STATE: ${{ github.event.review.state }}
-        run: |
-          case "$REVIEW_STATE" in
-            approved|changes_requested) ;;
-            *) echo "review guard: state not dismissable, nothing to do"; exit 0 ;;
-          esac
-          case "$PR_NUMBER$REVIEW_ID" in *[!0-9]*|"") echo "review guard: bad id"; exit 1 ;; esac
-          gh api -X PUT "repos/$REPO/pulls/$PR_NUMBER/reviews/$REVIEW_ID/dismissals" -f message="review guard: Labworkspace309 review dismissed" -f event=DISMISS
+### 5.6b Required code-owner review (`.github/CODEOWNERS`, held path, Gate 1 control for G1T088-04)
+Owner decision 2026-12-20: option (ii). The platform enforces it at merge; no workflow runs PR-triggered code (the review-guard workflow of the earlier draft is withdrawn, G1R-01). `.github/CODEOWNERS` is read from the base branch and is committed to master through a Founder PR, with exactly these lines (later lines win; an ownerless line leaves the path unowned):
+```text
+* @Pakawat-Tan @bhubadinn
+/tools/self/*/manifest.toml
+/tools/self/*/tool.py
+/tools/self/*/cases.json
 ```
+Ruleset `master-protection` (owner configuration): `require_code_owner_review: true`; required approvals stay at 1.
+
 Rules:
-- **Doubt first (unverified, flagged for Gate 2 and P-SC3b):** it is not confirmed which copy of this workflow file a `pull_request_review` run uses. If it is the PR's merge ref, a PR could alter or remove the guard. The control holds only if the run uses the base-branch file. P-SC3b must prove this.
-- Also unverified: a `pull_request_review` triggered by a fork PR may not receive secrets, and the `self-merge` environment branch policy (master only) may not match the review ref. P-SC3b must prove both (secret present, dismissal lands). If any part fails, the control is not in place and the feature stays off.
-- No checkout. The job never runs PR code. The dismissal is one `gh api` call inline in the workflow, so there is no script to fetch. The PR number, review id and state reach the shell only through `env:`.
-- Dismissal runs only when `REVIEW_STATE` is `approved` or `changes_requested`, for every review by `Labworkspace309` (the `if:`). A `commented` review cannot satisfy the approval rule and is left alone. The `case` checks reject non-digit ids.
-- The step prints no PR-derived strings.
+- The zone files of a self tool have no owner, so an approval by `Labworkspace309` or by the classifier App counts on them. Every other path needs a Founder approval. A PR that edits `.github/CODEOWNERS` needs a Founder approval.
+- Residual (R.2 option (ii), not detected): a PR whose every changed file is an ownerless zone file is mergeable with a `Labworkspace309` approval. Such a PR, from any author, still needs the required check `test`, the classifier rules and a write holder to merge.
+- Rename (P-SC3b 5): a rename from `core/a.py` to `tools/self/x/tool.py` with a `Labworkspace309` approval must stay blocked. If ownership followed only the new path, a rename of a `tests/` file into the zone would delete that test on an approval that counts, and CI would still pass.
+- Test `tests/test_self_workflows.py::test_codeowners_exact` (global rule 5) asserts: the file has exactly the four lines above; each zone pattern matches the fixture paths `tools/self/echo/{manifest.toml,tool.py,cases.json}`; `tools/self/README.md` and `tools/self/x/conftest.py` stay owned.
+- Probes: P-SC3b (CODEOWNERS and ruleset behaviour on GitHub) and P-SC3c (token C cannot merge or enable auto-merge).
 
 ### 5.7 Tier algorithm
-Pure `decide(pr, files, zone_tree, manifest_text, cases_text, auto_merge_allowed) -> (verdict, reasons)` in `.github/scripts/self_classify.py`; stdlib only, python3 ≥ 3.11 for `tomllib`, else exit 1. The `decide` step runs the fetches below and calls it; the `act` step is the only one with the App token.
+Pure `decide(pr, files, zone_tree, manifest_text, cases_text, auto_merge_allowed) -> (verdict, reasons)` in `.github/scripts/self_classify.py`; stdlib only, python3 ≥ 3.11 for `tomllib`, else exit 1. The `decide` job runs the fetches below and calls it; the `act` job is the only one with the App token.
 
 Data the script fetches:
 - `GET /pulls/{n}`
@@ -799,7 +790,7 @@ S1 also goes to HQ, with the self tool name and the `description` read from the 
 - Model reach: token B excludes Assistant (D1). The model can only pass `target:"self"` and a goal. Every GitHub write on Assistant uses host-built requests, with the host-written marker as the last line and worker text neutralised (§5.5).
 - Founder gate: `human_message` trigger plus `is_owner` with a fresh role check (`approvals/service.py:25-36`); brainstorm and scheduled runs are refused. A tainted run is refused too (`tainted_run`, G1T088-01, owner accepted).
 - Platform: self tasks and self tools run on Linux only (G1T088-02, owner accepted). On macOS the procargs read of same-uid env (R-0) is open, so the feature returns `not_configured` / `sandbox_unavailable`.
-- Accepted risk (owner decision 04, 2026-12-20): `Labworkspace309` keeps write, so token C can approve foreign PRs and PATCH foreign bodies. Compensating control: the review guard (§5.6b) and P-SC3b. Gate 2 must verify both.
+- Accepted risk (owner decision 2026-12-20, option (ii)): `Labworkspace309` keeps write. Control: CODEOWNERS and `require_code_owner_review` (§5.6b, P-SC3b). Residuals of write, not detected: an approval counts on zone-only PRs (W1, limited); the account can still merge PRs whose rules pass and enable auto-merge (W2); it can edit, close or reopen any PR, including PATCH of foreign bodies (W3); it can push non-master branches (W4). Gate 2 must verify P-SC3b and P-SC3c.
 - Classifier: `pull_request_target` from base only, `persist-credentials: false`, sparse checkout of `.github/scripts`, no PR expressions in `run:`, minimal `permissions`, App key in a master-only environment, approve and auto-merge bound to sha H (`commit_id`, `expectedHeadOid`, merge `sha`).
 - Classifier is fail-closed: any error leaves no approval or auto-merge.
 - Ruleset backstops: stale-dismiss and last-push approval.
@@ -821,12 +812,12 @@ Source: `docs/security/2026-12-20-gate1-task088-self-change.md` §3. Each condit
 - **G1T088-01 (High, owner: accepted, narrows D5).** A tainted run cannot start or continue a self task. `code_task` with `target:"self"` returns `tainted_run` when `ctx.tainted`, creates no row, publishes nothing, and is audited (§3.1 step 6a). `code_tasks.tainted` and the marker remain a second layer. Test: `tests/code/test_self_request.py::test_tainted_run_refused` (new task and follow-up).
 - **G1T088-02 (High, owner: accepted).** Self tools and the self-target worker run on Linux only. On darwin, discovery registers nothing, the handler returns `sandbox_unavailable`, and `target:"self"` gives `not_configured`. Test: `tests/code/test_self_request.py::test_darwin_not_configured`, `tests/selftools/test_discovery.py::test_darwin_registers_nothing`. Probe: P-SC5 canary on Linux. No signed-acceptance exception setting is built: the Gate 1 report's route to override this on macOS is not implemented, so macOS stays refused.
 - **G1T088-03 (High).** For `self_target` the SandboxSpec has `hosts=()` and SELF_NOTE says "no network" (§3.6). Test: `tests/code/test_code_task_spec.py::test_self_spec_has_no_hosts`.
-- **G1T088-04 (High, owner: NOT accepted as narrowed; `Labworkspace309` keeps write; accepted risk with compensating control).** The account keeps write. Compensating control: the review guard (§5.6b) dismisses every review by `Labworkspace309` on any PR, and P-SC3b proves that an approval by the account is dismissed before it can satisfy the ruleset, and that token C PATCH on a foreign PR is refused or detected. Gate 2 verifies the control. Test: P-SC3 (amended, below), P-SC3b, `tests/test_self_workflows.py::test_review_guard_inline_dismissal` (YAML: no checkout, `if:` on `Labworkspace309`, env-only values, state and id checks).
+- **G1T088-04 (High, owner decision 2026-12-20: option (ii) CODEOWNERS; `Labworkspace309` keeps write; option (iv) read role declined).** The account keeps write. Control, enforced by the platform at merge: `.github/CODEOWNERS` owned by both Founders with ownerless zone-file lines, and ruleset `require_code_owner_review: true` (§5.6b). Residual (not detected, G1R-02): an approval by the account counts on zone-only PRs; a foreign PR body PATCH by token C is not refused by this control. Gate 2 verifies the control. Tests: P-SC3 (write), P-SC3b (six steps), P-SC3c, `tests/test_self_workflows.py::test_codeowners_exact`.
 - **G1T088-05 (High, owner: D7 text replaced).** Emergency stops stop merges. (a) The classifier reads `allow_auto_merge` before approving; not `true` or missing gives `pending` with `auto_merge_off`, then the undo (§5.6, §5.7). Test: `tests/test_self_classify.py::test_auto_merge_off_is_pending`. (b) Three stops: `allow_auto_merge` off, disable the self-classify workflow, suspend the App (§3.8, setup §12). The Actions approval item is removed. Test: docs check at Gate 2 (setup §12 text). (c) When `code.self_enabled` is off, the watcher strips the marker from each open self PR (§3.5). Test: `tests/code/test_self_watcher.py::test_switch_off_strips_marker`. (d) Missing `allow_auto_merge` means off. Test: `tests/test_self_classify.py::test_auto_merge_missing_is_off`. Probe: P-SC10.
 - **G1T088-06 (Medium).** Find, create, update, close, read and the watcher require `user.login == "Labworkspace309"`; otherwise `self_pr_foreign`, nothing PATCHed (§5.4). Test: `tests/code/test_selfpr.py::test_foreign_pr_refused`.
 - **G1T088-07 (Medium).** Self-tool memory and disk bounded: HOME and TMPDIR are 64 MiB bwrap tmpfs; no host write path; RLIMIT_AS 512 MiB (§3.6). Test: `tests/selftools/test_runner.py::test_tmpfs_and_rlimit_in_spec`. Probe: P-SC5 stress.
 - **G1T088-08 (Medium).** Internal data kept out of the public repo for self rows: scan of commit messages, branch, PR title and body; masking of email, phone, 13-digit IDs and home paths; `TZ=UTC`; S16 in the request reply; S17 and refusal on a scan hit (§3.3 steps 3 and 4). Test: `tests/code/test_self_publish.py::test_scan_and_masking_planted_markers`, `::test_commit_tz_utc`, `::test_s16_reply`.
-- **G1T088-09 (Medium).** The App token never sits in a step that parses attacker data. `decide` runs with `GITHUB_TOKEN` read only and writes only the validated `verdict`, `head` and `reasons`; `act` mints the App token after `decide` and re-checks the values; no PR-derived string is printed; `skip-token-revoke` is not set (§5.6). Test: `tests/test_self_classify.py::test_stop_commands_filename_changes_no_output`; `tests/test_self_workflows.py::test_classify_yaml_matches_5_6` (asserts permissions and step order).
+- **G1T088-09 (Medium).** The App token is not present in job `decide`, which handles PR file names and bodies. Job `decide` has no environment and runs with `GITHUB_TOKEN` read only; it writes only the validated `verdict`, `head` and `reasons`. Job `act` (environment `self-merge`, `needs: decide`, fresh sparse base checkout) mints the App token and re-checks the values; it reads only ids, logins and states from the API; no PR-derived string is printed in either job; `skip-token-revoke` is not set (§5.6). Gate 2 re-verifies the action shas. Test: `tests/test_self_classify.py::test_stop_commands_filename_changes_no_output`; `tests/test_self_workflows.py::test_classify_yaml_matches_5_6` (asserts permissions and job order).
 - **G1T088-10 (Medium, owner checklist).** `SELF_FORK_TOKEN`, `SELF_PR_TOKEN` and `MCP_GITHUB_TOKEN` (when self is on) start with `github_pat_`, else `not_configured` (§3.1 step 4). Owner checklist before the switch: classic PAT gives 401 on both hosts; remove `Labworkspace309` SSH keys, other PATs, OAuth or App authorisations and `gh` logins on each host (§3.9). Test: `tests/code/test_self_request.py::test_github_pat_prefix`.
 - **G1T088-11 (Medium).** For self rows, any changed path under `.github/` gives `ci_change_refused` before the push (§3.3 step 2). `pyproject.toml` and `conftest.py` stay founder tier. Test: `tests/code/test_self_ship.py::test_github_path_refused`.
 - **G1T088-12 (Medium).** Tool-list text bounded: `input_schema` at most 2048 bytes in auto tier (`manifest_schema_size`, `schema_too_large`); S1 copies the tool name and description to HQ; the taint carry-over table (§3.4) with a test per store. Tests: `tests/test_self_classify.py::test_schema_over_2048_is_founder`, `tests/selftools/test_discovery.py::test_schema_too_large`, `tests/code/test_taint_carryover.py` (T-TC1..T-TC5).
@@ -837,22 +828,27 @@ Source: `docs/security/2026-12-20-gate1-task088-self-change.md` §3. Each condit
 - **G1T088-17 (Low).** Classifier and discovery robustness: (a) `files_mismatch`; (b) `tools` and `self` trees mode `040000` type `tree` (`tree_mode`); (c) no `re.IGNORECASE`, tested with `ſ` and `K`; (d) discovery never raises (bad TOML, 16 KiB nesting); (e) watcher trusts an `auto` comment only with an App APPROVED review on `pushed_sha`, else founder plus S3 (§3.5). Tests: `tests/test_self_classify.py::test_files_mismatch`, `::test_tree_mode`, `::test_ignorecase_unicode`; `tests/selftools/test_discovery.py::test_never_raises`; `tests/code/test_self_watcher.py::test_auto_comment_needs_approval`.
 
 ### 6.2 Probes (all to run before Gate 2)
-- P-SC1, P-SC2 and P-SC4 are kept as written in the design. P-SC1 runs with the final role of `Labworkspace309`, which is write (owner decision 04).
-- **P-SC3 (amended for owner decision 04 and G1T088-14).** `GET /repos/Lab-Work-Space/Assistant/collaborators/Labworkspace309/permission` returns `write` (not `admin`, not `maintain`); the org membership role is `member`; no team grants maintain or admin. Only then is the admin bypass applied. Read-back (G1T088-14): `GET` of the ruleset shows the bypass actor with `bypass_mode: pull_request`. The earlier expected value `read` is withdrawn by the owner decision.
-- **P-SC3b (as amended by owner decision 04).** A `Labworkspace309` approval is dismissed before it can satisfy the ruleset; token C PATCH on a foreign PR is refused or detected. The probe also shows (1) which copy of `self-review-guard.yml` a `pull_request_review` run uses: it must be the base-branch file, not the PR's merge ref; (2) the guard runs on a fork-PR review with the App secret present; (3) the `self-merge` environment branch policy admits the review ref. If any part fails, the control is not in place and the feature stays off.
+- **P-SC1 (run first).** Token C (Pull requests RW, Contents R) opens a PR whose head is `Labworkspace309:<branch>`, with the final role of `Labworkspace309` (write). It needs only O-1, so run it as early as possible: community reports say fine-grained PATs may fail to open fork-to-upstream PRs. No fallback is pre-approved; the owner declined option (iv), so a failure stops the feature and goes to sa and security.
+- **P-SC2 and P-SC4:** as written in the design. P-SC2 is re-run after P-SC3b, to show an App approval still satisfies the rule on a bot auto PR.
+- **P-SC3 (amended for owner decision 2026-12-20 and G1T088-14).** `GET /repos/Lab-Work-Space/Assistant/collaborators/Labworkspace309/permission` returns `write` (not `admin`, not `maintain`); the org membership role is `member`; no team grants maintain or admin. Only then is the admin bypass applied. Read-back (G1T088-14): `GET` of the ruleset shows the bypass actor with `bypass_mode: pull_request`. The earlier expected value `read` is withdrawn by the owner decision.
+- **P-SC3b (CODEOWNERS, G1T088-04, R.3).** Steps:
+  1. `GET /repos/Lab-Work-Space/Assistant/codeowners/errors` returns `[]`.
+  2. A fork PR from a test account touching `core/`, approved by `Labworkspace309`, stays BLOCKED. A Founder approval then unblocks it.
+  3. The same PR touching only `tools/self/x/tool.py` is mergeable. This documents the residual.
+  4. P-SC2 re-run: an App approval still satisfies the rule on a bot auto PR.
+  5. A rename from `core/a.py` to `tools/self/x/tool.py` with a `Labworkspace309` approval stays BLOCKED.
+  6. A PR that edits `.github/CODEOWNERS` needs a Founder approval.
+  If 1, 2, 4, 5 or 6 fails, the control is not in place and `code.self_enabled` stays off.
+- **P-SC3c (G1T088-04).** Token C gets 403 on `PUT /pulls/{n}/merge`, and `enablePullRequestAutoMerge` fails for token C. If either succeeds, the case returns to security.
 - **P-SC5 (amended by G1T088-02 and -07).** A procargs canary on Linux (a planted env value is not read by the self tool; on darwin the probe asserts the refusal instead). Stress: allocate 3 GB, write 100 × 16 MB, fork-loop; the bot stays healthy and the data disk is unchanged.
-- **P-SC10.** Each stop in §3.8 (`allow_auto_merge` off; self-classify workflow disabled; App suspended), applied with a clean auto PR waiting, leaves the PR unmerged. Includes the case where `allow_auto_merge` is missing from the `GET /repos` response.
+- **P-SC10.** Each stop in §3.8 (`allow_auto_merge` off; self-classify workflow disabled; App suspended), applied with a clean auto PR waiting, leaves the PR unmerged. Includes the case where `allow_auto_merge` is missing from the `GET /repos` response. G1R-07: the probe also asserts that the field is present in the `GET /repos` response for the `GITHUB_TOKEN` of job `decide`.
 - **P-SC11 (G1T088-13).** A `test` check run or status created in the fork for head H does not satisfy the upstream ruleset.
 - **P-SC12 (G1T088-15).** After the fork branch delete, the closed PR cannot be reopened.
-- P-SC6, P-SC7, P-SC8 and P-SC9 as listed below. P-SC8 is amended: labels, comments, approvals, dismissals and auto-merge are done by the App token in `act` (§5.6), so `GITHUB_TOKEN` need not have `pull-requests: write`.
-
-### 6.2 Probes (all to run before Gate 2)
-- P-SC1 to P-SC5 are kept exactly as written in the design.
-- New probes (each labelled assumed until run):
+- **P-SC6, P-SC7, P-SC9 as listed below.** Each labelled assumed until run:
   - P-SC6: token A can read the public upstream (ls-remote and clone); a push of a depth-1 branch to an unsynced fork either works or fails cleanly; `merge-upstream` with token A succeeds when master changed no workflow and fails cleanly when it did.
   - P-SC7: from the VPS, the unauthenticated runs API works and token C `compare` works, within rate limits.
-  - P-SC8: the App can dismiss its own review and disable auto-merge; labels, comments and approvals can be added with the App token (not `GITHUB_TOKEN`, which is read only in `decide`); the `self-merge` environment's branch policy allows `pull_request_target`; fork-PR `ci.yml` runs without manual approval; `enablePullRequestAutoMerge` accepts `expectedHeadOid`.
   - P-SC9: the CI sandbox (bwrap) is available, so the core test fails rather than skips there.
+- **P-SC8 (amended).** The App can dismiss its own review and disable auto-merge; labels, comments and approvals are done with the App token in `act`, not `GITHUB_TOKEN`, so `GITHUB_TOKEN` need not have `pull-requests: write`; the `self-merge` environment's branch policy allows `pull_request_target`; fork-PR `ci.yml` runs without manual approval; `enablePullRequestAutoMerge` accepts `expectedHeadOid`.
 
 ## 7 Tests
 
@@ -870,7 +866,7 @@ Source: `docs/security/2026-12-20-gate1-task088-self-change.md` §3. Each condit
 11. Migration 0016 equals §5.2 verbatim.
 12. Each Gate 1 condition G1T088-01..17 (§6.1) has its named test passing.
 13. A tainted run gets `tainted_run` and no row (§6.1 G1T088-01); on darwin, self requests give `not_configured` and no self tool is registered (G1T088-02).
-14. Probes P-SC1..P-SC12 (§6.2), including P-SC3b as amended, pass before Gate 2. Feature switches stay off until the owner checklist (§3.9) is signed.
+14. Probes P-SC1..P-SC12 (§6.2), including P-SC3b and P-SC3c, pass before Gate 2. Feature switches stay off until the owner checklist (§3.9) is signed.
 
 ### Test list (new)
 - `tests/test_migration_0016.py`:
@@ -915,7 +911,7 @@ Gate 1 additions (each is named in §6.1; written test-first):
 - `tests/code/test_selfpr.py` (extended): `test_foreign_pr_refused` (G1T088-06)
 - `tests/code/test_self_watcher.py` (extended): `test_switch_off_strips_marker`, `test_closed_deletes_branch`, `test_reopen_alert`, `test_auto_comment_needs_approval`, `test_status_file_reader` (G1T088-05c, -15, -17e; OQ-1)
 - `tests/test_self_classify.py` (extended): `test_auto_merge_off_is_pending`, `test_auto_merge_missing_is_off`, `test_stop_commands_filename_changes_no_output` (G1T088-09), `test_schema_over_2048_is_founder`, `test_files_mismatch`, `test_tree_mode`, `test_ignorecase_unicode` (G1T088-05, -09, -12, -17)
-- `tests/test_self_workflows.py`: `test_classify_yaml_matches_5_6` (permissions read in `decide`, step order, no PR expression in `run:`), and the same check for §5.6b (G1T088-09)
+- `tests/test_self_workflows.py`: `test_classify_yaml_matches_5_6` (two jobs: `decide` without environment and read-only; `act` with `needs: decide` and environment `self-merge`; no PR expression in `run:`) (G1T088-09), and `test_codeowners_exact` (§5.6b, G1T088-04)
 - `tests/selftools/test_discovery.py` (extended): `test_darwin_registers_nothing`, `test_schema_too_large`, `test_never_raises` (bad TOML, 16 KiB nesting) (G1T088-02, -12, -17d)
 - `tests/selftools/test_runner.py` (extended): `test_tmpfs_and_rlimit_in_spec` (G1T088-07)
 - `tests/test_settings_self.py` (extended): T-R8, the switch-off reverse (§3.8)
@@ -946,7 +942,7 @@ Gate 1 additions (each is named in §6.1; written test-first):
   - `pyproject.toml`
 - Gate 1 additions (2026-12-20):
   - backend: `core/code/checks.py` (`.github/` path rule, G1T088-11), `core/code/selfpr.py` (author check, branch delete, G1T088-06, -15), `core/code/git.py` (`TZ=UTC` for self rows), `core/jobs/kinds/code_task.py` (`hosts=()`, G1T088-03), `core/selftools/` (darwin, tmpfs, RLIMIT_AS, schema cap), `core/discord/code_commands.py` (S16, S18 wiring, cancel branch delete)
-  - devops: `.github/workflows/self-review-guard.yml` (§5.6b, inline, no script); `.github/workflows/self-classify.yml` split into `decide` and `act` (§5.6); `deploy/autodeploy.py` and install for the OQ-1 status file (held path, manual deploy); the owner checklist in `docs/helper/setup.md` §12 (three stops, `github_pat_`, account hygiene)
+  - devops: `.github/CODEOWNERS` (§5.6b, the four lines, Founder PR) and the ruleset setting `require_code_owner_review` (owner); `.github/workflows/self-classify.yml` split into jobs `decide` and `act` (§5.6); `deploy/autodeploy.py` and install for the OQ-1 status file (held path, manual deploy); the owner checklist in `docs/helper/setup.md` §12 (three stops, `github_pat_`, account hygiene)
 - devops and backend (not owner): the sandbox tmpfs wiring in `core/sandbox/linux.py` if the SandboxSpec needs a new field (named in the build report)
 - tester: §7 tests and the probes
 - document: the spec file, the Owner decisions section of `docs/security/2026-12-20-gate1-task088-self-change.md`, `tools/self/README.md`

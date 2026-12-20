@@ -19,6 +19,7 @@ design: docs/specs/2026-12-20-self-change-design.md
 - [7. Residuals](#7-residuals)
 - [8. Missing context and audited files](#8-missing-context-and-audited-files)
 - [Owner decisions (2026-12-20)](#owner-decisions-2026-12-20) (appended after the owner's answers; the spec carries them in §6.1)
+- [Re-check (2026-12-20)](#re-check-2026-12-20)
 
 ## 1. Verdict
 **CONDITIONAL_APPROVE.** The build can start once G1T088-01..17 are in spec §6.1 and built test-first. Feature switches stay `off` until every owner item (01, 02, 04, 05, 10, 13, 14) is signed and every probe passes: P-SC1..P-SC9 from the spec, plus P-SC3b and P-SC10..P-SC12 from this report.
@@ -246,3 +247,87 @@ Recorded by the owner after this gate. Source: the design doc "Owner decisions" 
 - **05 decided:** three stops: `allow_auto_merge` off, disable the self-classify workflow, suspend the App. The classifier checks `allow_auto_merge` (missing = off) and returns `pending` with `auto_merge_off`. The Actions approval item is removed from D7.
 - **10, 13, 14:** owner checklist items as this gate states them (`github_pat_` prefix; classic PAT revoked and 401 on Mac and VPS; account hygiene; required check `test` pinned to the Actions integration; fork with Actions disabled, no collaborators, no deploy keys; admin bypass in `pull_request` mode, applied only after `Labworkspace309` is no longer admin).
 - Not decided by the owner in this step: none of the 17 conditions is left open. Condition G1T088-04 is accepted as a risk with the control above, not as a fix.
+
+## Re-check (2026-12-20)
+Narrow re-check of the spec delta `89f79d4..c23b28d` (`docs/specs/2026-12-20-self-change-spec.md`) and plan `docs/plans/2026-12-20-task088-self-change-plan.md`. Verdict unchanged: **CONDITIONAL_APPROVE**, with G1T088-04 reopened. Build may start, except T88-32 (`self-review-guard.yml`), which is withdrawn. The frontmatter is left as it was because this re-check may only append. The main thread should keep `status: conditional`.
+
+**Owner decision (2026-12-20):** option (ii) chosen (CODEOWNERS plus `require_code_owner_review`, R.3); `Labworkspace309` keeps write; option (iv) declined. This supersedes the 04 control in "Owner decisions" above, which the re-check had already reopened.
+
+### R.1 Findings
+| ID | Sev | Evidence | Problem | Remediation |
+|---|---|---|---|---|
+| G1R-01 | High | spec §5.6b (YAML `on: pull_request_review`, `environment: self-merge`) | In the attack case, a fork PR approved by `Labworkspace309`, the run gets no secrets and only a read-only `GITHUB_TOKEN`. The `self-merge` branch rule is matched against `GITHUB_REF=refs/pull/N/merge`, so the job is refused. Both of these facts are documented. Which copy of the workflow file runs is undocumented; assume the worst case, the merge commit, which the PR controls. Even a working dismissal runs after the approval, and a scripted approve-then-merge, or auto-merge already enabled, beats it. Owner decision 04 therefore has no compensating control. | Replace it with the platform rule in R.3. Delete §5.6b and T88-32. |
+| G1R-02 | Low | spec §6.2 P-SC3b "token C PATCH on a foreign PR is refused or detected" | The condition is weaker than the original. With write access the PATCH succeeds, and nothing in the spec detects it. | State it as a residual of write (R.2 W3). Do not claim detection. |
+| G1R-03 | Low | spec §5.6 auto steps 4 then 5; §3.5 (a) vs (c) | The `PUT /merge` fallback, or a fast auto-merge, can merge the PR before step 5 writes the comment. Watcher (a) then closes the row with `tier` NULL, and S1 is never posted, so the G1T088-12 HQ notice of a new self tool is lost. | Keep the order. In watcher (a), when `tier IS NULL` and a merged file matches `tools/self/`, post S1 from the manifest at `merge_sha`. (Moving the comment before auto-merge would leave a stale `auto` comment whenever step 4 fails.) |
+| G1R-04 | Low | spec §5.6 YAML: one job `classify` with steps | G1T088-09 is met as written, but the steps share a runner and a workspace, and runner users have sudo. `act` runs the script from the workspace that `decide` used, and the job-level environment exposes the key to the whole job. `act` also parses API data (reviews, comments), so "never parses attacker data" overclaims. | Use two jobs. `decide` has no environment and reads with `GITHUB_TOKEN`. `act` has `needs: decide`, `environment: self-merge`, a fresh sparse base checkout, and re-runs the regex checks. `act` reads only ids, logins and states from the API and never prints them. |
+| G1R-05 | Low | spec has `### 6.2 Probes` twice (second at "P-SC1 to P-SC5 are kept exactly as written") | The second block contradicts the amended P-SC3, P-SC3b and P-SC5. | Merge the two blocks into one §6.2. |
+| G1R-06 | Low | spec §3.8 | The G1T088-15 "add the rows" item is only partly done. Three rows are missing: admin bypass removal, role restore, and "published content: no reverse" (that text is only in §6). The new R.3 control also needs a row. | Add the rows, including the R.3 row below. |
+| G1R-07 | Low, probe | spec §5.6 "Pre-check in `decide`" | It is unverified that `GET /repos` returns `allow_auto_merge` to a read-only `GITHUB_TOKEN`. If the field is missing the check fails closed (safe), but auto tier would never fire. | In P-SC10, assert the field is present for the `decide` token. Otherwise read it in `act`. |
+
+Check 1, condition text in §6.1 against §3:
+- G1T088-01, 03, 05, 06, 07, 08, 10, 11, 13, 14, 15 (rows aside, G1R-06), 16 and 17 keep their meaning.
+- G1T088-02 is stricter: the macOS exception was dropped.
+- G1T088-09 is stricter in its `reasons` regex.
+- G1T088-05c uses the marker strip. That matches the condition text; my §5 row "convert to draft" is superseded.
+- G1T088-12 is at risk through G1R-03.
+- G1T088-04 is reopened (G1R-01, G1R-02).
+- I read every line the delta removed (`git diff 89f79d4 c23b28d`, lines starting `-`). Each one is either kept elsewhere in the spec or replaced by a stricter rule:
+  - the token-distinct check, `refuse` tokens, route table and self-tool env are at §3.1, §3.2 and §3.6 step 6
+  - the `github-actions[bot]` trust is replaced (check 2a)
+  - the verdict rule is at §5.7
+- One stale line remains: §3.6 "the sandbox write list holds only `run`" now has `write=()`. Doc nit.
+
+Check 2:
+- (a) **App login as the trust key: accepted, and better than `github-actions[bot]`.** With write, any credential of `Labworkspace309` that can write contents can push a branch carrying a workflow whose `GITHUB_TOKEN` posts as `github-actions[bot]`. Only holders of the environment-protected key can post as the App. One addition: also compare `user.id` with a configured numeric bot id (`SELF_APP_BOT_ID`), because a slug follows App renames.
+- (b) **Decide/act split:** see G1R-04.
+- (c) **Comment last:** sound for the G1T088-17e race, but see G1R-03.
+- The classifier itself is unaffected by G1R-01. `pull_request_target` runs with `GITHUB_REF` set to the base branch, so `self-merge` (master only) admits it.
+
+### R.2 Review-guard options
+W lists what `Labworkspace309` with write can still do under every option except (iv). The token C items rely on the PR RW permission; whether token C (Contents R) can merge or enable auto-merge is probe P-SC3c.
+- **W1.** Approve any PR it did not author (token C).
+- **W2.** Merge any PR whose rules pass, and enable auto-merge on any PR (any credential that can write contents, such as the web session).
+- **W3.** Edit, close or reopen any PR (token C).
+- **W4.** Push non-master upstream branches, including workflow files (web session). Push-triggered runs get repository-level secrets and the default `GITHUB_TOKEN`. `self-merge` secrets stay out because of the master-only branch policy.
+
+| Option | Holds for fork PR | Race | Residual |
+|---|---|---|---|
+| (i) unprivileged `pull_request_review` plus privileged `workflow_run` (base file, secrets, `GITHUB_REF` is the default branch, no checkout, re-read via API) | Unverified | Yes | Three points are undocumented; assume the worst case for each. The trigger file may be read from the PR merge commit, so the PR could delete or rename it and no `workflow_run` would fire. A first-time fork contributor's run may wait for approval. `workflow_run.pull_requests` may be empty for fork PRs. Even if all three work out, the dismissal lands after the approval, so the option is out on the race alone. W1-W4. |
+| (ii) ruleset `require_code_owner_review` plus `.github/CODEOWNERS` owned by both Founders, with ownerless zone-file patterns | Yes. The platform enforces it at merge, and CODEOWNERS is read from the base branch. | No | The approval counts only on a PR whose every changed file is an ownerless zone file. Such a PR, from any author, skips the classifier but still needs: required check `test` (§5.9 zone guard, auto rules, sandbox run), discovery's auto rules (§3.6), and a write holder to merge. Its blast radius is the auto tier's, without the marker, taint check or S1. Rename handling is probe (5). W1 is limited to zone-only PRs; W2-W4 remain. Bonus: a fooled classifier cannot merge a non-zone PR. |
+| (iii) scheduled sweep with App dismissal | Yes | Yes. Cron runs at most every 5 min and can be delayed or dropped. | Detection only. W1-W4. |
+| (iv) read role (original G1T088-04) | Yes (platform: approvals from read users do not count) | No | Not W1 (the approval does not count), not W2, not W4, not W3 on others' PRs. Blocker: unverified whether a fine-grained PAT of a read collaborator can open a fork-to-upstream PR. Community reports describe fine-grained PATs failing at this even with write, which is already P-SC1's risk. Probe: run P-SC1 at read. Fallback: triage, whose approvals also do not count. The owner rejected this option. |
+
+### R.3 Recommendation: (ii); keep (iv) on offer
+This replaces §5.6b. No workflow and no code; it is owner configuration plus a test (global rule 22: use the platform's own enforcement).
+
+Replacement text for G1T088-04 (High, owner: keeps write; compensating control is platform-enforced):
+1. Commit `.github/CODEOWNERS` to master, through a Founder PR, with exactly these lines. Later lines win, and an ownerless line leaves the path unowned.
+   ```text
+   * @Pakawat-Tan @bhubadinn
+   /tools/self/*/manifest.toml
+   /tools/self/*/tool.py
+   /tools/self/*/cases.json
+   ```
+2. In ruleset `master-protection`, set `require_code_owner_review: true` and keep required approvals at 1.
+3. Test `tests/test_self_workflows.py::test_codeowners_exact` (global rule 5) asserts:
+   - the file has exactly these lines
+   - each zone pattern matches the fixture paths `tools/self/echo/{manifest.toml,tool.py,cases.json}`
+   - `tools/self/README.md` and `tools/self/x/conftest.py` stay owned
+4. Reverse row for §3.8: revert CODEOWNERS or the rule through a Founder PR. This returns to the pre-gate state, where a `Labworkspace309` approval counts everywhere, so `code.self_enabled` must be off first. Test: P-SC3b (1).
+
+Replacement probes:
+- **P-SC3:** unchanged (write, not admin or maintain).
+- **P-SC3b:**
+  1. `GET /repos/Lab-Work-Space/Assistant/codeowners/errors` returns `[]`.
+  2. A fork PR from a test account touching `core/`, approved by `Labworkspace309`, stays BLOCKED. A Founder approval then unblocks it.
+  3. The same PR touching only `tools/self/x/tool.py` is mergeable. This documents the residual.
+  4. P-SC2 re-run: an App approval still satisfies the rule on a bot auto PR.
+  5. A rename from `core/a.py` to `tools/self/x/tool.py` with a `Labworkspace309` approval stays BLOCKED.
+  6. A PR that edits `.github/CODEOWNERS` needs a Founder approval.
+  - Why 5 matters: if ownership follows only the new path, a rename of a `tests/` file into the zone would delete that test on a `Labworkspace309` approval, and CI would still pass.
+  - If 1, 2, 4, 5 or 6 fails, the control is not in place and `code.self_enabled` stays off.
+- **P-SC3c:** token C gets 403 on `PUT /pulls/{n}/merge` and fails on `enablePullRequestAutoMerge`. If either succeeds, the case returns to security.
+
+Edits for the document agent:
+- spec: §1 and §2 (remove the review guard), §3.8 (rows, G1R-06), §3.9 (account line, edge-case row), §5.6 (G1R-03, G1R-04), §5.6b (replace with the text above), §6.1 G1T088-04, §6.2 (G1R-05, P-SC3b, P-SC3c).
+- plan: §4 row 04, T88-32 (becomes owner config plus `test_codeowners_exact`), §5 held list, §6 O-3, §8.1, §9.
