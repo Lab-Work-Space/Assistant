@@ -96,10 +96,12 @@ class SpendReport:
             d = today - timedelta(days=1)
             if await repo.claim(self.ctx.db, "_spend", d, SUMMARY_LEVEL):
                 try:  # claim stays on any failure; the alert below must still run
-                    text, total = await self.summary(d)
-                    tgt = await self.deliver(text)
-                    if tgt:
-                        self._log("spend.summary_sent", day=d.isoformat(), total_micro=total, target=tgt)
+                    if not await repo.by_model(self.ctx.db, d):  # TASK-086: no usage rows, no post; the claim stays
+                        self._log("spend.summary_skipped", day=d.isoformat())
+                    else:
+                        text, total = await self.summary(d)
+                        if tgt := await self.deliver(text):
+                            self._log("spend.summary_sent", day=d.isoformat(), total_micro=total, target=tgt)
                 except Exception as e:
                     self._log("spend.tick_failed", "ERROR", error=type(e).__name__)
         limit = await self.ctx.settings._int("spend.alert_cents")

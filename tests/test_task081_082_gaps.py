@@ -49,6 +49,7 @@ async def test_deliver_timeout_is_logged_and_bounded(env, monkeypatch):
 
     async def slow(t): await asyncio.sleep(2)
     env.app._admin_line = slow
+    await use(env, "p", "google/x", 1)  # a no-usage day posts nothing (TASK-086)
     loop = asyncio.get_running_loop()
     t0 = loop.time()
     await run(env)
@@ -57,6 +58,7 @@ async def test_deliver_timeout_is_logged_and_bounded(env, monkeypatch):
 
 async def test_invalid_stored_target_logged_before_claim(env):
     await env.db.execute("INSERT INTO settings (key, value, updated_by) VALUES ('spend.report_channel','999999999999999999','cli:x')")
+    await use(env, "p", "google/x", 1)  # a no-usage day posts nothing (TASK-086)
     await run(env)
     assert env.log.events("spend.post_failed") == [{"error": "target_not_allowed"}]
 
