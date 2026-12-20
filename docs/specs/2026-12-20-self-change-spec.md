@@ -600,6 +600,7 @@ jobs:
         env:
           APP_TOKEN: ${{ steps.app.outputs.token }}
           APP_SLUG: ${{ steps.app.outputs.app-slug }}
+          DECIDE_RESULT: ${{ needs.decide.result }}  # G1R2-01: GitHub-controlled enum
           VERDICT: ${{ needs.decide.outputs.verdict }}
           HEAD: ${{ needs.decide.outputs.head }}
           REASONS: ${{ needs.decide.outputs.reasons }}
