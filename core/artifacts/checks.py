@@ -22,7 +22,7 @@ LIM_TOTAL, LIM_FILES, LIM_FILE = 1 << 20, 200, 256 * 1024
 LIM_INSTALL_BYTES, LIM_INSTALL_FILES = 200 << 20, 20000
 _FAIL_CLOSED = (RecursionError, MemoryError, ValueError, SyntaxError, TypeError, KeyError, AttributeError)
 CORE_REF = re.compile(r"\b(?:MCP_[A-Z0-9_]+|DISCORD_[A-Z0-9_]+|ANTHROPIC_[A-Z0-9_]+|ARTIFACT_WORKER_[A-Z0-9_]+"
-                      r"|GOOGLE_API_TOKEN|GOOGLE_STT_API_KEY|DATABASE_PATH|KNOWLEDGE_DIR|LOG_DIR)\b")
+                      r"|SELF_FORK_TOKEN|SELF_PR_TOKEN|GOOGLE_API_TOKEN|GOOGLE_STT_API_KEY|DATABASE_PATH|KNOWLEDGE_DIR|LOG_DIR)\b")
 _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 

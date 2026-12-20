@@ -14,6 +14,7 @@ from core.artifacts.checks import _forms, reuse_set
 from core.artifacts.service import SYSTEM, _j, usage_from
 from core.code import checks as K, git as G, prompts, workspace as W
 from core.code.tools import specs, validate_args
+from core.functions.logs.masking import add_exact
 from core.interfaces import ToolResult
 from core.jobs import repo as jobs_repo
 from core.jobs.kinds.artifact_build import PIN_FILE, verify_pin
@@ -64,6 +65,8 @@ class CodeService:
         self._sem = asyncio.Semaphore(2)
         self._specs = specs(self)
         W.root(Path(ctx.config.database_path).parent)
+        for n in ("SELF_FORK_TOKEN", "SELF_PR_TOKEN"):  # G1T088-10: runtime masking of both self tokens
+            add_exact(self.environ.get(n) or "")
 
     # ---- helpers
     def _log(self, event, level="INFO", **f):
@@ -91,9 +94,8 @@ class CodeService:
     def _gw(self):
         return self.ctx.mcp
 
-    @property
-    def _token(self) -> str:
-        return self.environ.get("MCP_GITHUB_TOKEN") or ""
+    def _tok(self, row) -> str:
+        return self.environ.get("SELF_FORK_TOKEN" if row.get("target") == "self" else "MCP_GITHUB_TOKEN") or ""
 
     def _access(self):
         return getattr(self._gw, "access", None)
@@ -146,7 +148,7 @@ class CodeService:
         if await asyncio.to_thread(self.pin_check or (lambda: self._pin_bad(venv))):
             return await refuse("worker_pin_mismatch")
         gw, access = self._gw, self._access()
-        if (gw is None or gw.host.state("github") != "running" or not self._token or not getattr(c, "code_commit_email", "")
+        if (gw is None or gw.host.state("github") != "running" or not self._tok({}) or not getattr(c, "code_commit_email", "")
                 or not access or not access.github_default_owner or not self.git_ok):
             return await refuse("not_configured")
         if not validate_args(args):
@@ -238,7 +240,8 @@ class CodeService:
 
     async def _prepare(self, row):
         """Workspace ready on the task branch. Returns the review text (follow-up with a PR) or False when the task was closed."""
-        code, owner, repo, branch, tok = row["code"], row["owner"], row["repo"], row["branch"], self._token
+        code, owner, repo, branch, tok = row["code"], row["owner"], row["repo"], row["branch"], self._tok(row)
+        dst = row.get("fork_owner") or owner  # branch calls go to the fork for self rows
         st, db = self.ctx.settings, self.ctx.db
         max_bytes = await st.code_int("code.workspace_max_mb") << 20
         have = os.path.isdir(W.paths(code).git)
@@ -250,9 +253,9 @@ class CodeService:
             if not await G.ref_exists(owner, repo, tok, base):
                 raise G.GitError("base_not_found")
             if row["pushed_sha"]:
-                await G.clone(code, owner, repo, base, tok, branch=branch, max_bytes=max_bytes)
+                await G.clone(code, dst, repo, base, tok, branch=branch, max_bytes=max_bytes)
             else:
-                if await G.ref_exists(owner, repo, tok, branch):
+                if await G.ref_exists(dst, repo, tok, branch):
                     raise G.GitError("branch_exists")
                 await G.clone(code, owner, repo, base, tok, max_bytes=max_bytes)
                 await G.switch_new(code, branch)
@@ -261,7 +264,7 @@ class CodeService:
             await G.checkout_head(code)
         if row["pushed_sha"]:
             head = await G.rev_parse(code, "HEAD")
-            tip = await G.fetch_branch(code, owner, repo, branch, tok)
+            tip = await G.fetch_branch(code, dst, repo, branch, tok)
             if tip is None:
                 await db.execute("UPDATE code_tasks SET status='closed', error='task_closed', updated_at=" + _NOW + " WHERE code=?1", code)
                 await asyncio.to_thread(W.rm, code)
@@ -371,7 +374,7 @@ class CodeService:
             if await self._scan(row):
                 return await self._fail(code, "secret_found")
             if row["pushed_sha"] != row["head_sha"]:
-                await G.push(row, self._token)
+                await G.push(row, self._tok(row))
                 await self.ctx.db.execute("UPDATE code_tasks SET pushed_sha=head_sha WHERE code=?1", code)
                 await self._audit(code, "push", "sha", None, row["head_sha"])
             pr, url = row["pr_number"], row["pr_url"]

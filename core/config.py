@@ -14,7 +14,7 @@ from core.functions.logs import masking
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 # Secrets: never in repr (spec 5.7).
-SECRETS = ("DISCORD_BOT_TOKEN", "ANTHROPIC_API_KEY", "GOOGLE_API_TOKEN", "GOOGLE_STT_API_KEY", "ARTIFACT_WORKER_ANTHROPIC_KEY")
+SECRETS = ("DISCORD_BOT_TOKEN", "ANTHROPIC_API_KEY", "GOOGLE_API_TOKEN", "GOOGLE_STT_API_KEY", "ARTIFACT_WORKER_ANTHROPIC_KEY", "SELF_FORK_TOKEN", "SELF_PR_TOKEN")
 _REQ = object()  # required marker
 _OPT = None      # optional, default None
 
@@ -23,6 +23,7 @@ _SPEC: dict[str, tuple[type, object]] = {
     "DISCORD_BOT_TOKEN": (str, _OPT), "DATABASE_PATH": (str, _REQ),
     "ANTHROPIC_API_KEY": (str, _OPT), "GOOGLE_API_TOKEN": (str, _OPT), "GOOGLE_STT_API_KEY": (str, _OPT),
     "ARTIFACT_WORKER_ANTHROPIC_KEY": (str, _OPT), "ARTIFACT_WORKER_MODEL": (str, "claude-opus-5-5"),  # bare Anthropic id in budget prices
+    "SELF_FORK_TOKEN": (str, _OPT), "SELF_PR_TOKEN": (str, _OPT), "SELF_APP_SLUG": (str, _OPT),  # TASK-088; slug is not a secret
     "CODE_COMMIT_EMAIL": (str, _OPT),  # not a secret; empty -> code_refused:not_configured
     "ARTIFACT_WORKER_VENV": (str, str(PROJECT_ROOT / ".venv-artifact-worker")),
     "DISCORD_GUILD_ID": (int, _REQ), "APPROVAL_CHANNEL_ID": (int, _REQ),
@@ -162,11 +163,11 @@ class Config:
 
 def _secret_values(vals) -> list[str]:
     return [vals["discord_bot_token"], vals["anthropic_api_key"], vals["google_api_token"], vals["google_stt_api_key"],
-            vals["artifact_worker_anthropic_key"], *vals["persona_tokens"].values(), vals["system_token"]]
+            vals["artifact_worker_anthropic_key"], vals["self_fork_token"], vals["self_pr_token"], *vals["persona_tokens"].values(), vals["system_token"]]
 
 
 def _check_secrets(vals, env) -> None:
-    for name in ("DISCORD_BOT_TOKEN", "ANTHROPIC_API_KEY", "GOOGLE_API_TOKEN", "GOOGLE_STT_API_KEY", "ARTIFACT_WORKER_ANTHROPIC_KEY"):
+    for name in SECRETS:
         s = vals[name.lower()]
         if s is not None and len(s) < masking.MIN_SECRET_LEN:
             raise ConfigError(f"secret_too_short:{name}")
