@@ -902,6 +902,21 @@ class CodeService:
         with contextlib.suppress(Exception):
             await asyncio.to_thread(W.rm, row["code"])
         await self._audit(row["code"], "cancel", None, None, None, actor if _ACTOR.match(str(actor)) else f"discord:{actor}")
+        if row["target"] == "self" and (row["pr_number"] or row["pushed_sha"]):
+            return await self._cancel_self(row)
+        return "ok"
+
+    async def _cancel_self(self, row) -> str:
+        """Spec 3.11 / G1T088-15: close the PR (token C), then delete the fork branch (token A; 404 = done). The row stays cancelled on any failure."""
+        sp = self._selfpr()
+        try:
+            if row["pr_number"] and await sp.close(row["pr_number"]) != "closed":
+                return "ok_pr_open"  # the branch stays: the Founder closes the PR by hand
+            await sp.delete_branch(row["branch"])
+        except SP.SelfPrError as e:
+            if e.code != "self_pr_not_found":
+                self._log("code.cancel_self_failed", "WARNING", code=row["code"], status=e.code)
+                return e.code
         return "ok"
 
     # ---- daily sweep (3.10)

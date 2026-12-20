@@ -12,7 +12,15 @@ _UNAVAILABLE = "Code tasks are not configured. / ยังไม่ได้ต�
 _BAD = "Invalid input. / ข้อมูลไม่ถูกต้อง"
 _NOT_FOUND = "Not found. / ไม่พบ"
 _CANCEL = {"ok": "Cancelled. / ยกเลิกแล้ว", "busy": "Task is busy; try again shortly. / งานกำลังทำอยู่ ลองใหม่ภายหลัง",
-           "not_found": _NOT_FOUND, "closed": "Task is already closed. / งานปิดไปแล้ว"}
+           "not_found": _NOT_FOUND, "closed": "Task is already closed. / งานปิดไปแล้ว",
+           "ok_pr_open": "Cancelled, but the pull request is still open; close it on GitHub. / ยกเลิกแล้ว แต่ PR ยังเปิดอยู่ ให้ปิดบน GitHub"}  # S13
+_TOKEN = re.compile(r"^self_[a-z_]{1,35}$")  # a SelfPrError.code from the PR close or branch delete: the task is cancelled anyway
+
+
+def _cancel_text(r) -> str:
+    if r in _CANCEL:
+        return _CANCEL[r]
+    return f"Cancelled, but GitHub cleanup failed ({r}); check the PR and the fork branch. / ยกเลิกแล้ว แต่ล้างบน GitHub ไม่สำเร็จ ({r})" if isinstance(r, str) and _TOKEN.fullmatch(r) else _BAD
 
 
 def _line(r: dict) -> str:
@@ -63,7 +71,7 @@ async def code_cancel(app, interaction, code: str) -> None:
         return
     if not _CODE.fullmatch(code or ""):
         return await _say(interaction, _BAD)
-    await _say(interaction, _CANCEL.get(await got[1].cancel(code, got[0].ref), _BAD))
+    await _say(interaction, _cancel_text(await got[1].cancel(code, got[0].ref)))
 
 
 def register_code_commands(app) -> None:
