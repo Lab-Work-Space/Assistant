@@ -17,6 +17,7 @@ EXTENSIONS = [
     "core.growth.ext",
     "core.tasks.ext",
     "core.reminders.ext",
+    "core.selftools.offer",
     "core.voice.ext",
     "core.agent_tools.knowledge",
     "core.agent_tools.image",

@@ -158,6 +158,8 @@ class Engine:
                     catalog = []
             if getattr(self.ctx, "reminders", None):  # TASK-066: reminder
                 allowed += await self.ctx.reminders.initial(persona, req.text)
+            if getattr(self.ctx, "selftools", None):  # TASK-088: self_* tools; their results taint (not in UNTAINTED)
+                allowed += await self.ctx.selftools.initial(persona, req.text)
         if deny:  # G1T087-01b: in place (tctx.offered aliases `allowed`); covers module initial() and message-matched tools
             allowed[:] = [t for t in allowed if t.name not in deny]
             rctx = [t for t in rctx if t.name not in deny]

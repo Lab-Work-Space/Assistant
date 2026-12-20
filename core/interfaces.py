@@ -367,6 +367,7 @@ class AppContext:
     spend: Any = None                 # SpendReport, set by core.budget.ext (TASK-082)
     library: Any = None               # LibraryService, set by core.tools_builtin.ext (TASK-083)
     reminders: Any | None = None      # ReminderService, set by core.reminders.ext (TASK-066)
+    selftools: Any | None = None      # SelfTools, set by core.selftools.offer (TASK-088)
 
 
 def require_real_budget(ctx: AppContext) -> None:
