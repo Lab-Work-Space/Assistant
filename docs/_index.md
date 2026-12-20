@@ -2103,6 +2103,13 @@ Folder index: [test-reports/_index.md](test-reports/_index.md)
   - [Anthropic hotfix](test-reports/2026-12-03-task083-file-library.md#anthropic-hotfix)
   - [Not checked](test-reports/2026-12-03-task083-file-library.md#not-checked)
   - [Live probes on the VPS (2026-12-04, main thread)](test-reports/2026-12-03-task083-file-library.md#live-probes-on-the-vps-2026-12-04-main-thread)
+- [TASK-086 brainstorm permission pre-check and empty spend summary, stage 6 test report](test-reports/2026-12-19-task086-brainstorm-spend.md) — PASS. No defect in product code. The tester's first full run had 3 failures: 2 were older spend tests that assumed a post on a day with no u
+  - [Verdict](test-reports/2026-12-19-task086-brainstorm-spend.md#verdict)
+  - [Commands and results](test-reports/2026-12-19-task086-brainstorm-spend.md#commands-and-results)
+  - [Tests added or changed](test-reports/2026-12-19-task086-brainstorm-spend.md#tests-added-or-changed)
+  - [Acceptance](test-reports/2026-12-19-task086-brainstorm-spend.md#acceptance)
+  - [Defects](test-reports/2026-12-19-task086-brainstorm-spend.md#defects)
+  - [Not checked](test-reports/2026-12-19-task086-brainstorm-spend.md#not-checked)
 - [TASK-087 persona settings, stage 6 test report](test-reports/2026-12-19-task087-persona-settings.md) — PASS. No defect found by the tester. Security Gate 2 then found one Low finding (G2T087-01, `+x` after `-x` did not restore a listed tool); 
   - [Verdict](test-reports/2026-12-19-task087-persona-settings.md#verdict)
   - [Commands and results](test-reports/2026-12-19-task087-persona-settings.md#commands-and-results)

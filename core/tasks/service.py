@@ -48,14 +48,17 @@ class TaskService:
                                         by_id=by, assignee=assignee, dept=code_of(persona.dept),
                                         priority=a.get("priority"), due=a.get("due"), value_thb=a.get("value_thb"))
         code = t["code"]
+        step = "send_embed"
         try:
             mid = await port.sink_for(channel, ctx.agent).send_embed(self._embed(t))
+            step = "create_thread"
             thread_id = await port.create_thread(channel, mid, f"{code} {t['title']}"[:100])
             row = await self.repo.link_task_thread(
                 t, thread_id=thread_id, embed_message_id=mid, kind=kind, by_id=by)
         except Exception as e:
             await self.repo.set_task(t["id"], "failed", "discord_error")
-            self.ctx.log.write_log("tasks", "task.failed", "ERROR", task=code, exc_type=type(e).__name__)
+            self.ctx.log.write_log("tasks", "task.failed", "ERROR", task=code, exc_type=type(e).__name__,
+                                step=step, persona=ctx.agent.id)
             raise ThreadError("discord_error") from None
         self.ctx.log.write_log("tasks", "task.created", "INFO", task=code)
         self.orch.spawn(f"task-{t['short_id']}", self._run(t, row, thread_id, persona))

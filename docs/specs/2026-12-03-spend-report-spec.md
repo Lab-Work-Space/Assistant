@@ -63,7 +63,7 @@ Cache saving / ประหยัดจากแคช: ~$5.10 (excl. unknown mo
 Month to date / ยอดเดือนนี้ 2026-12 (to 12-02): $7.80
 Estimate from the bot's usage records, not a bill. / ประมาณการจากบันทึกของบอท ไม่ใช่ใบแจ้งหนี้
 ```
-- No rows: `**Spend <D> / ค่าใช้จ่าย <D>** · $0.00 (no usage / ไม่มีการใช้งาน)` + MTD line.
+- No rows: `summary()` returns `**Spend <D> / ค่าใช้จ่าย <D>** · $0.00 (no usage / ไม่มีการใช้งาน)` + MTD line (for `/budget`), but the daily tick posts nothing: the day stays claimed and `spend.summary_skipped` is logged (TASK-086).
 - Alert: `**Spend alert / แจ้งเตือนค่าใช้จ่าย** <today>: today $20.40 ≥ limit $20.00 (<tz>). Estimate, not a bill. / วันนี้ใช้ไปเกินเกณฑ์แล้ว (ประมาณการ)`
 - No pings (send_notice with () → AllowedMentions(users=[], roles=False, everyone=False), masked, embeds suppressed; `_admin_line` uses AllowedMentions.none()).
 

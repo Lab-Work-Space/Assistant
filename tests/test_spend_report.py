@@ -214,6 +214,7 @@ async def test_t7_fallbacks_claim_stays(env):
 
 async def test_g1t082_05_invalid_stored_value_falls_back_to_admin(env):
     await env.db.execute("INSERT INTO settings (key, value, updated_by) VALUES ('spend.report_channel','999999999999999999','cli:x')")
+    await use(env, "p", "google/x", 1)  # a no-usage day posts nothing (TASK-086)
     await run(env)
     assert len(env.admin) == 1 and not env.out and len(await notices(env)) == 1
 
@@ -338,3 +339,28 @@ async def test_run_waits_for_all_clients_settled_before_first_tick(env):
     with pytest.raises(asyncio.CancelledError):
         await t
     assert calls == [1]
+
+
+async def test_task086_no_usage_day_claimed_but_not_posted(env):
+    await run(env, at(10))
+    assert not env.admin
+    assert [tuple(r.values()) for r in await notices(env)] == [("_spend", "2026-12-02", "summary")]
+    assert env.log.events("spend.summary_skipped") == [{"day": "2026-12-02"}]
+    await run(env, at(11))
+    assert not env.admin and len(env.log.events("spend.summary_skipped")) == 1
+
+
+async def test_task086_usage_day_still_posts_and_zero_day_alert_still_fires(env):
+    await use(env, "p", "google/x", 1_000_000)
+    await run(env, at(10))
+    assert len(env.admin) == 1 and "Spend 2026-12-02" in env.admin[0] and not env.log.events("spend.summary_skipped")
+    env.admin.clear()
+    await set_setting(env.db, "spend.alert_cents", "100")
+    await use(env, "p", "google/x", 2_000_000, day=date(2026, 12, 4))
+    await run(env, at(10, d=5))  # day 12-04 has rows; fine. Now a zero-row day 12-05 -> skipped, alert (today=12-05) quiet
+    assert env.admin and "Spend 2026-12-04" in env.admin[0]
+    env.admin.clear()
+    await use(env, "p", "google/x", 5_000_000, day=date(2026, 12, 6))  # today's spend over limit
+    await run(env, at(10, d=6))  # yesterday 12-05 has no rows: skipped; alert for today fires
+    assert env.log.events("spend.summary_skipped")[-1] == {"day": "2026-12-05"}
+    assert len(env.admin) == 1 and "limit" in env.admin[0] and "Spend 2026" not in env.admin[0]

@@ -70,6 +70,20 @@ class Orchestrator:
         while self._jobs:
             await asyncio.gather(*list(self._jobs.values()), return_exceptions=True)
 
+    def _check_permissions(self, port, channel_id, ids, owner) -> None:
+        """TASK-086: refuse before any DB row when a client lacks a Discord permission (Discord port only; the CLI has none)."""
+        missing = getattr(port, "missing_permission", None)
+        if missing is None:
+            return
+        checks = [(None, "Praw", ("create_public_threads", "send_messages"))]
+        for i in ids:
+            need = ("view_channel", "send_messages", "embed_links") if i == owner else ("view_channel", "send_messages_in_threads")
+            checks.append((self.ctx.personas.get(i), self.ctx.personas.get(i).name, need))
+        for p, name, need in checks:
+            if (perm := missing(channel_id, p, need)) is not None:
+                self._log("brainstorm.missing_permission", "WARNING", persona=p.id if p else "intake", perm=perm)
+                raise ThreadError("missing_permission", persona=name, perm=perm)
+
     async def start(self, *, guild_id, channel_id, topic, participants, caller, kind, by_id,
                     task_id=None, exclusive=False) -> dict:
         ids = list(participants)
@@ -79,6 +93,7 @@ class Orchestrator:
             raise ThreadError("invalid_participants")
         port = self._port()
         owner = caller if caller in ids else ids[0]
+        self._check_permissions(port, channel_id, ids, owner)
         await self.sweep()
         async with self._lock:  # check and insert together: one open huddle per channel (G068-04)
             if exclusive and (o := await self.repo.open_in_channel(channel_id)) is not None:
@@ -87,15 +102,18 @@ class Orchestrator:
                 guild_id=guild_id, channel_id=channel_id, topic=topic, owner=owner, participants=ids,
                 kind=kind, by_id=by_id, task_id=task_id)
         rid = str(row["id"])
+        step = "send_embed"
         try:
             persona = self.ctx.personas.get(owner)
             mid = await port.sink_for(channel_id, persona).send_embed(self.embed(
                 "Brainstorm", topic, [("Participants", ", ".join(ids))], 0x5865F2))
+            step = "create_thread"
             thread_id = await port.create_thread(channel_id, mid, f"Brainstorm {topic}"[:100])
+            step = "set_thread"
             await self.repo.set_thread(row["id"], thread_id)
         except Exception as e:
             await self.repo.abort(row["id"], "error")
-            self._log("brainstorm.aborted", "ERROR", id=rid, exc_type=type(e).__name__)
+            self._log("brainstorm.aborted", "ERROR", id=rid, exc_type=type(e).__name__, step=step, persona=owner)
             raise ThreadError("discord_error") from None
         self._log("brainstorm.started", id=rid, owner=owner, kind=kind)
         self.spawn(rid, self._loop(row["id"], thread_id))
@@ -212,6 +230,7 @@ class Orchestrator:
     async def _loop(self, row_id, thread_id) -> None:
         c, port, errors = self.ctx.config, self._port(), 0
         lg, i = getattr(self.ctx, "loopguard", None), 0
+        speaker = None
         board, own, rmsgs, rpass = "", {}, [], 0  # TASK-071: board, each speaker's messages, this round's messages and passes
         try:
             while True:  # ends only on owner_ended, cancel, 2 consecutive errors, restart or pause-close (TASK-067/068)
@@ -295,7 +314,8 @@ class Orchestrator:
             raise
         except Exception as e:
             await self.repo.abort(row_id, "error")
-            self._log("brainstorm.aborted", "ERROR", id=str(row_id), exc_type=type(e).__name__)
+            self._log("brainstorm.aborted", "ERROR", id=str(row_id), exc_type=type(e).__name__,
+                      step="turn_post", persona=speaker)  # speaker: the last persona whose turn began (None before the first)
 
     async def after_task_turn(self, thread_id, tokens) -> None:
         """After every agent run in a task thread (turn already taken via reserve_turn): adds tokens."""

@@ -300,3 +300,24 @@ async def test_followup_passes_attachment_refs(w):
                               type=None, reference=None, attachments=[a], author=types.SimpleNamespace(id=HUMAN, bot=False, display_name="h"))
     await w.ctx.discord_message_handler(w.app, m)
     assert [x.id for x in w.ctx.engine.reqs[-1].attachments] == ["a1"]
+
+
+async def test_task086_missing_permission_reads_client_view(w):
+    port, tek = w.ctx.threads, w.ps["tek"]
+    assert port.missing_permission(ALLOWED, tek, ("view_channel", "embed_links")) is None
+    w.tek.get_channel(ALLOWED).denied.add(0)  # the bot member (me.id == 0) is denied in tek's view
+    assert port.missing_permission(ALLOWED, tek, ("send_messages", "embed_links")) == "send_messages"
+    assert port.missing_permission(ALLOWED, None, ("create_public_threads",)) is None  # Praw's own view is unaffected
+    assert port.missing_permission(123, tek, ("view_channel",)) == "view_channel"
+
+
+async def test_task086_disabled_persona_and_uncached_channel_use_praw_view(w):
+    port, tek = w.ctx.threads, w.ps["tek"]
+    w.app.disabled.add("tek")  # client_for -> None: Praw's client answers for tek
+    w.praw.get_channel(ALLOWED).denied.add(0)
+    assert port.missing_permission(ALLOWED, tek, ("send_messages",)) == "send_messages"
+    w.tek.get_channel(ALLOWED).denied.add(0)
+    w.app.disabled.discard("tek")
+    w.praw.get_channel(ALLOWED).denied.discard(0)
+    assert port.missing_permission(ALLOWED, tek, ("send_messages",)) == "send_messages"  # tek's own view now
+    assert port.missing_permission(ALLOWED + 7, None, ("view_channel",)) == "view_channel"  # not cached

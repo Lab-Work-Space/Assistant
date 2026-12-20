@@ -38,7 +38,7 @@ class Msg:
 
 class Perms:
     def __init__(self, ok=True):
-        self.view_channel = self.send_messages = self.send_messages_in_threads = ok
+        self.view_channel = self.send_messages = self.send_messages_in_threads = self.embed_links = self.create_public_threads = ok
         self.administrator = self.mention_everyone = False
 
 
