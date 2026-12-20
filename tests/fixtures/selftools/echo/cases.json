@@ -1,0 +1,1 @@
+{"cases":[{"args":{"t":"hi"},"expect":{"ok":true,"content":"hi"}},{"args":{"t":"boom"},"expect":{"ok":false,"error":"boom"}}]}

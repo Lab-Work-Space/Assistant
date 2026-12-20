@@ -87,3 +87,114 @@ def test_fwd_applies_rlimit_as():
     r = subprocess.run([sys.executable, "-I", "-S", fwd.__file__, "nproc=0", "as_mb=512", "--", sys.executable, "-c",
                         "import resource;print(resource.getrlimit(resource.RLIMIT_AS))"], capture_output=True, text=True, timeout=20)
     assert r.stdout.strip() == f"({512 << 20}, {512 << 20})"
+
+
+# ---- T88-22: the runner (spec 3.6 steps 1-8)
+import asyncio
+import json
+from pathlib import Path
+
+from core.artifacts.toolhost import PYRUN
+from core.mcp.host import HostError
+from core.selftools import discovery, runner as R
+
+FIX = Path(__file__).resolve().parents[1] / "fixtures" / "selftools" / "echo"
+MAN = {"timeout_s": 7, "input_schema": {}}
+
+
+class Be:
+    def __init__(self, line=b'{"ok":true,"content":"hi"}\n', exc=None, delay=0):
+        self.calls, self.line, self.exc, self.delay, self.live, self.peak = [], line, exc, delay, 0, 0
+
+    async def spawn(self, backend, spec, py, argv, env, cwd, stdin_line, timeout):
+        self.calls.append((spec, argv, env, cwd, stdin_line, timeout))
+        self.live += 1
+        self.peak = max(self.peak, self.live)
+        try:
+            await asyncio.sleep(self.delay)
+            if self.exc:
+                raise self.exc
+            return self.line
+        finally:
+            self.live -= 1
+
+
+class Log:
+    def write_log(self, *a, **k):
+        pass
+
+
+def _h(be, backend=object(), plat="linux", monkeypatch=None):
+    monkeypatch.setattr(R, "spawn_once", be.spawn)
+    monkeypatch.setattr(R.sys, "platform", plat)
+    return R.make_handler_factory(lambda: backend, Log())("echo", "/t/self/echo", MAN)
+
+
+async def test_runner_protocol_env_and_spec(monkeypatch):
+    be = Be()
+    r = await _h(be, monkeypatch=monkeypatch)(None, {"t": "x"})
+    assert (r.ok, r.content) == (True, "hi")
+    spec, argv, env, cwd, line, to = be.calls[0]
+    assert line == json.dumps({"args": {"t": "x"}}) + "\n" and to == 7
+    assert argv == ["-I", "-S", "-B", PYRUN, "/t/self/echo", "tool.py"]
+    assert set(env) == {"PATH", "HOME", "TMPDIR", "LANG", "PYTHONDONTWRITEBYTECODE"}
+    assert os.path.isabs(env["HOME"]) and os.path.isabs(env["TMPDIR"]) and env["HOME"] != env["TMPDIR"]
+    assert spec.hosts == () and spec.write == () and spec.fsize_mb == 16 and spec.nofile == 64
+    assert spec.cpu_s == 12 and spec.tmpfs_mb == 64 and spec.label == "self.echo" and spec.api is None
+    assert "/t/self/echo" in spec.read and PYRUN in spec.read
+
+
+async def test_runner_tool_error_token_and_shape(monkeypatch):
+    r = await _h(Be(b'{"ok":false,"error":"boom"}\n'), monkeypatch=monkeypatch)(None, {})
+    assert (r.ok, r.error) == (False, "boom")
+    r = await _h(Be(b"garbage\n"), monkeypatch=monkeypatch)(None, {})
+    assert (r.ok, r.error) == (False, "self_tool_error")
+    r = await _h(Be(b'{"ok":false,"error":"Bad Token"}\n'), monkeypatch=monkeypatch)(None, {})
+    assert (r.ok, r.error) == (False, "self_tool_error")
+
+
+async def test_runner_hosterror_mapping(monkeypatch):
+    r = await _h(Be(exc=HostError("tool_timeout")), monkeypatch=monkeypatch)(None, {})
+    assert r.error == "tool_timeout"
+    r = await _h(Be(exc=HostError("service_error")), monkeypatch=monkeypatch)(None, {})
+    assert r.error == "self_tool_error"
+
+
+async def test_runner_semaphore_two(monkeypatch):
+    be = Be(delay=0.05)
+    h = _h(be, monkeypatch=monkeypatch)
+    await asyncio.gather(*(h(None, {}) for _ in range(6)))
+    assert be.peak == 2
+
+
+async def test_runner_semaphore_shared_across_tools(monkeypatch):
+    be = Be(delay=0.05)
+    monkeypatch.setattr(R, "spawn_once", be.spawn)
+    monkeypatch.setattr(R.sys, "platform", "linux")
+    f = R.make_handler_factory(lambda: object(), Log())
+    hs = [f(n, f"/t/{n}", MAN) for n in ("a", "b", "c")]
+    await asyncio.gather(*(h(None, {}) for h in hs for _ in range(2)))
+    assert be.peak == 2
+
+
+async def test_runner_darwin_and_no_backend(monkeypatch):
+    be = Be()
+    assert (await _h(be, plat="darwin", monkeypatch=monkeypatch)(None, {})).error == "sandbox_unavailable"
+    assert (await _h(be, backend=None, monkeypatch=monkeypatch)(None, {})).error == "sandbox_unavailable"
+    assert not be.calls
+
+
+def test_fixture_discovers(monkeypatch):
+    monkeypatch.setattr(sys, "platform", "linux")
+    import shutil, tempfile
+    with tempfile.TemporaryDirectory() as t:
+        shutil.copytree(FIX, Path(t) / "tools" / "self" / "echo")
+        specs = discovery.discover(Path(t), Log(), lambda n, d, m: None)
+    assert [s.name for s in specs] == ["self_echo"]
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux") or R.get_backend() is None, reason="needs the Linux sandbox")
+async def test_real_sandbox_echo_no_network():
+    h = R.make_handler_factory(R.get_backend, Log())("echo", str(FIX), {"timeout_s": 10, "input_schema": {}})
+    assert (await h(None, {"t": "hi"})).content == "hi"
+    assert (await h(None, {"t": "boom"})).error == "boom"
