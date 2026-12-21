@@ -1,12 +1,24 @@
 """/gap list|build|ungroup|dismiss (spec 3.10). Every handler: _start, G15 when ctx.gaps is None, ephemeral _say, denials via _deny_log.
 Output carries gap ids, kinds, statuses and masked needs only; never person ids."""
+import hashlib
+import io
+
 import discord
 
 from core.approvals.service import is_owner
+from core.code.service import GrowCtx
 from core.discord.commands import _deny_log, _say, _start
+from core.functions.logs.masking import mask_secrets
 
 G9 = "Only founders can do this. / เฉพาะ Founder เท่านั้นที่ทำได้"
 G10 = "Run /gap list in your department channel, or ask a founder. / ใช้ /gap list ในช่องของแผนกคุณ หรือให้ Founder ดู"
+G4 = ("Goal for {gid} is attached as goal.txt{tool} (confirm code {h}). Read all of it, then run /gap build id:{gid} confirm:{h} to start. / "
+      "เป้าหมายของ {gid} แนบเป็นไฟล์ goal.txt{tool} (รหัสยืนยัน {h}) อ่านให้ครบ แล้วสั่ง /gap build id:{gid} confirm:{h} เพื่อเริ่ม")
+G5 = "Started {code} for {gid}. The pull request will be posted here. / เริ่ม {code} สำหรับ {gid} แล้ว จะโพสต์ pull request ที่นี่"
+G6 = "Could not start: {token}. / เริ่มไม่ได้: {token}"
+G7 = "The gaps changed since the card was shown. Check the new goal. / ข้อมูลเปลี่ยนไปหลังแสดงการ์ด โปรดตรวจเป้าหมายใหม่"
+G11 = "No such gap or group. / ไม่พบรายการนี้"
+G14 = "Access gaps need a permission or secret, not code. / ช่องว่างด้านสิทธิ์ต้องให้สิทธิ์หรือรหัส ไม่ใช่เขียนโค้ด"
 G15 = "Gap tracking is not available. / ระบบบันทึกช่องว่างยังไม่พร้อม"
 G16 = "No gaps. / ไม่มีรายการ"
 STATUS = ["active", "open", "building", "shipped", "live", "failed", "parked", "dismissed", "all"]
@@ -98,11 +110,43 @@ async def gap_list(app, interaction, status: str = "active") -> None:
     await _say(interaction, text.rstrip() or G16)
 
 
+async def gap_build(app, interaction, ref: str, confirm: str | None = None) -> None:
+    got = await _founder(app, interaction, "gap_build")
+    if got is None:
+        return
+    actor, svc = got
+    gs = await svc.build_goal(ref)
+    if isinstance(gs, str):
+        _deny_log(app, "gap_build", actor, gs)
+        return await _say(interaction, G11 if gs == "gap_unknown" else G14 if gs == "gap_access" else G6.format(token=gs))
+    b = gs.goal.encode("utf-8")
+    h, gid = hashlib.sha256(b).hexdigest()[:6], f"GG-{gs.group_id}"
+    if confirm != h:  # first step, or the goal changed (or a malformed code): show the card again
+        card = G4.format(gid=gid, h=h, tool=f" (tool: self_{gs.tool_name})" if gs.tool_name else "")
+        await interaction.response.send_message(mask_secrets(card if confirm is None else G7 + "\n" + card)[:2000], ephemeral=True,
+                                                file=discord.File(io.BytesIO(b), filename="goal.txt"))  # the bytes that would be dispatched
+        return
+    code, agent = getattr(app.ctx, "code", None), app.ctx.personas.get("praw") if getattr(app.ctx, "personas", None) else None
+    if code is None or agent is None:
+        _deny_log(app, "gap_build", actor, "not_configured")
+        return await _say(interaction, G6.format(token="not_configured"))
+    r = await code.start_grow(GrowCtx(agent, "human_message", actor, "discord", int(actor.user_id), interaction.channel_id, None),
+                              {"target": "self", "goal": gs.goal}, gs)
+    if not r.ok:
+        _deny_log(app, "gap_build", actor, "start_refused")
+    await _say(interaction, G5.format(code=r.data["code"], gid=gid) if r.ok else G6.format(token=r.error))
+
+
 def register_gap_commands(app) -> None:
     g = discord.SlashCommandGroup("gap", "Capability gaps")
 
     @g.command(name="list", description="List capability gaps")
     async def _l(ctx, status: discord.Option(str, "status", choices=STATUS, required=False) = "active"):  # noqa: F821
         await gap_list(app, ctx.interaction, status)
+
+    @g.command(name="build", description="Start a self-grow code task for a gap or group (founders only)")
+    async def _b(ctx, id: discord.Option(str, "GG-n or GAP-n", max_length=24),  # noqa: F821
+                 confirm: discord.Option(str, "6-hex code from the card", required=False, max_length=16) = None):  # noqa: F821
+        await gap_build(app, ctx.interaction, id, confirm)
 
     app.intake.add_application_command(g)

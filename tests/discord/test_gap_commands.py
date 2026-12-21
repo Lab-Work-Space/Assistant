@@ -1,4 +1,5 @@
 """TASK-089 T89-30..32: /gap commands and the growth.self_grow.enabled switch against a real GapService and the fake Discord world."""
+import types
 from unittest import mock
 
 import discord
@@ -150,3 +151,129 @@ async def test_list_deleted_channel_hidden_and_thread_parent_unknown(w, monkeypa
     monkeypatch.setattr(GC, "_start", lambda *a: _t(Actor("discord", str(APPROVER))))
     await GC.gap_list(w.app, i)
     assert said(i) == GC.G10
+
+
+# ---- T89-31 #44 #55 /gap build
+import hashlib  # noqa: E402
+
+from core.code.service import GrowStart  # noqa: E402
+from core.interfaces import ToolResult  # noqa: E402
+
+
+class Code:
+    def __init__(self, r=None):
+        self.calls, self.r = [], r or ToolResult(ok=True, content="x", data={"code": "CT-HQ-0007"})
+
+    async def start_grow(self, gctx, args, gs):
+        self.calls.append((gctx, args, gs))
+        return self.r
+
+
+def binter(w, uid=FOUNDER):
+    i = inter(w, uid)
+    i.files = []
+
+    async def send(text, ephemeral=False, file=None):
+        i.files.append(file)
+        i.response.said.append((text, ephemeral))
+    i.response.send_message = send
+    return i
+
+
+async def bsetup(w, **kw):
+    await setup(w)
+    c = w.app.ctx.code = Code(**kw)
+    w.app.ctx.personas = types.SimpleNamespace(get=lambda pid: types.SimpleNamespace(id=pid, dept="engineering"))
+    return c
+
+
+def read(i):
+    f = i.files[-1]
+    f.fp.seek(0)
+    return f.fp.read()
+
+
+async def test_build_two_steps_card_has_no_goal(w):
+    c = await bsetup(w)
+    db = w.app.ctx.db
+    g = await mkgroup(db)
+    await mkgap(db, "Convert PDF `to` CSV", group=g)
+    i = binter(w)
+    await GC.gap_build(w.app, i, f"gg-{g}")
+    b = read(i)
+    h = hashlib.sha256(b).hexdigest()[:6]
+    assert i.files[-1].filename == "goal.txt" and f"confirm code {h}" in said(i) and "Convert PDF" not in said(i) and c.calls == []
+    assert b"Convert PDF 'to' CSV" in b and b"`" not in b and "(tool: self_" in said(i)  # backticks replaced; tool group names its tool
+    i = binter(w)
+    await GC.gap_build(w.app, i, f"GG-{g}", h)
+    (gctx, args, gs), = c.calls
+    assert said(i) == GC.G5.format(code="CT-HQ-0007", gid=f"GG-{g}") and args == {"target": "self", "goal": gs.goal} and gs.goal.encode() == b
+    assert (gctx.trigger, gctx.origin, gctx.human_user_id, gctx.channel_id, gctx.thread_id, gctx.human_actor.user_id) == \
+        ("human_message", "discord", FOUNDER, ALLOWED, None, str(FOUNDER)) and gctx.agent.id == "praw"
+
+
+async def test_build_confirm_mismatch_malformed_g7(w):  # RF-24
+    c = await bsetup(w)
+    db = w.app.ctx.db
+    g = await mkgroup(db)
+    await mkgap(db, "Need one", group=g)
+    for bad in ("0000000", "ABCDEF", "", "zzzzzz", "abc"):
+        i = binter(w)
+        await GC.gap_build(w.app, i, f"GG-{g}", bad)
+        assert said(i).startswith(GC.G7) and "confirm code" in said(i) and i.files[-1] is not None
+    assert c.calls == []
+
+
+async def test_build_gap_wrap_access_and_denials(w):
+    c = await bsetup(w)
+    db = w.app.ctx.db
+    n = await mkgap(db, "Loose bug", kind="bug")
+    i = binter(w)
+    await GC.gap_build(w.app, i, f"GAP-{n}")
+    assert await db.fetchval("SELECT count(*) FROM gap_groups WHERE slug=?1", f"gap-{n}") == 1 and "(tool:" not in said(i)
+    a = await mkgap(db, "Needs a key", kind="access")
+    for ref, want in ((f"GAP-{a}", GC.G14), ("GAP-999", GC.G11), ("nonsense", GC.G11)):
+        i = binter(w)
+        await GC.gap_build(w.app, i, ref)
+        assert said(i) == want
+    g = await mkgroup(db, "busy-one", "building")
+    i = binter(w)
+    await GC.gap_build(w.app, i, f"GG-{g}")
+    assert said(i) == GC.G6.format(token="group_busy")
+    i = binter(w, STRANGER)  # not a Founder (and not an approver)
+    await GC.gap_build(w.app, i, f"GG-{g}")
+    assert said(i) == GC.G9 and c.calls == []
+    w.app.ctx.gaps = None
+    i = binter(w)
+    await GC.gap_build(w.app, i, "GG-1")
+    assert said(i) == GC.G15
+
+
+async def test_build_start_refused_token(w):
+    c = await bsetup(w, r=ToolResult(ok=False, error="code_refused:not_founder"))
+    db = w.app.ctx.db
+    g = await mkgroup(db)
+    await mkgap(db, "Need one", group=g)
+    i = binter(w)
+    await GC.gap_build(w.app, i, f"GG-{g}")
+    h = hashlib.sha256(read(i)).hexdigest()[:6]
+    i = binter(w)
+    await GC.gap_build(w.app, i, f"GG-{g}", h)
+    assert said(i) == GC.G6.format(token="code_refused:not_founder") and len(c.calls) == 1
+
+
+async def test_build_attachment_survives_masking_and_lists_every_shown_gap(w):  # #55
+    c = await bsetup(w)
+    db = w.app.ctx.db
+    g = await mkgroup(db)
+    ids = [await mkgap(db, f"Need number {k} sk-ant-api03-{'x' * 40}") for k in range(3)]
+    await db.execute("UPDATE gaps SET group_id=?1", g)
+    i = binter(w)
+    await GC.gap_build(w.app, i, f"GG-{g}")
+    b = read(i)
+    h = hashlib.sha256(b).hexdigest()[:6]
+    i = binter(w)
+    await GC.gap_build(w.app, i, f"GG-{g}", h)
+    (_, args, gs), = c.calls
+    assert args["goal"].encode() == b and hashlib.sha256(b).hexdigest()[:6] == h and set(gs.gap_ids) == set(ids)
+    assert all(f"Need number {k}".encode() in b for k in range(3)) and b"xxxxxxxx" not in b
