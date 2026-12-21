@@ -1,6 +1,10 @@
 """Self-grow loop (TASK-089): constants and pure rules (spec 3.2, 3.3, 3.12), then GapService (gap_report, signals)."""
+import asyncio
+import hashlib
 import re
-from collections import OrderedDict
+import threading
+import time
+from collections import OrderedDict, deque
 
 from core.approvals.depts import code_of
 from core.approvals.service import is_owner
@@ -62,6 +66,20 @@ _INSERT = ("INSERT INTO gaps (kind, source, need, example, persona, dept, channe
            "VALUES (?1,'agent',?2,?3,?4,?5,?6,?7,?8,?9,?10,?11) RETURNING id")
 
 
+DAY_S, KEYS_MAX = 86400, 500
+_TOOL_ERR = re.compile(r"tool_error:([A-Za-z_][A-Za-z0-9_]{0,63})")
+N1 = "Tool {name} failed with {exc} 3 times in 24 hours."
+N2 = "{system} logged {event} at ERROR 3 times in 24 hours."
+_RECENT = f"SELECT 1 FROM gaps WHERE signal_key=?1 AND {_DAY}"
+_GROUP = "INSERT INTO gap_groups (slug, kind, signal_key) VALUES ('sig-' || ?2, 'bug', ?1) ON CONFLICT (signal_key) DO NOTHING"
+_SIGNAL = ("INSERT INTO gaps (group_id, kind, source, need, run_trigger, tainted, signal_key) "
+           "VALUES (?1,'bug',?2,?3,'signal',0,?4)")
+_BUMP = ("UPDATE gap_groups SET updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'), "
+         "status=CASE status WHEN 'live' THEN 'open' ELSE status END WHERE id=?1")
+_AUDIT = ("INSERT INTO audit_log (scope, ref, action, field, old_value, new_value, actor) "
+          "VALUES ('code',?1,'set','status','live','open','cli:system')")
+
+
 def _refused(code):
     return ToolResult(ok=False, error=f"gap_refused:{code}")
 
@@ -70,6 +88,8 @@ class GapService:
     def __init__(self, ctx):
         self.ctx = ctx
         self._runs: OrderedDict = OrderedDict()  # run_id LRU: one gap per run
+        self._builtin, self._loop, self._now, self._tasks = frozenset(), None, time.monotonic, set()
+        self._lock, self._fired, self._hits = threading.Lock(), OrderedDict(), OrderedDict()
         self.report_spec = ToolSpec("gap_report", DESC_R, SCHEMA_R, self._report, 10.0, override_only=True)
 
     def _log(self, event, level="INFO", **f):
@@ -104,3 +124,55 @@ class GapService:
             self._runs.popitem(last=False)
         self._log("gap.recorded", id=gid, kind=a["kind"], source="agent", tainted=0 if eligible else 1)
         return ToolResult(ok=True, content=R1.format(id=gid))
+
+    # ---- system signals (3.2). shortcut: counters live in memory, a restart resets them (only under-counts).
+    def on_tool_fail(self, name, error) -> None:
+        m = _TOOL_ERR.fullmatch(error) if isinstance(error, str) else None
+        if m and m.group(1) in TOOL_FAIL_CLASSES and name in self._builtin and name not in TOOL_EXCLUDE and not name.startswith("self_"):
+            self._count(f"tool:{name}:{m.group(1)}")
+
+    def _count(self, key) -> None:
+        now, fire = self._now(), False
+        with self._lock:
+            f = self._fired.get(key)
+            if f is not None and now - f < DAY_S:
+                return
+            h = self._hits.get(key)
+            if h is None:
+                h = self._hits[key] = deque(maxlen=3)
+                if len(self._hits) > KEYS_MAX:
+                    self._hits.popitem(last=False)
+            h.append(now)
+            if len(h) == 3 and h[-1] - h[0] <= DAY_S:
+                h.clear()
+                self._fired[key] = now
+                if len(self._fired) > KEYS_MAX:
+                    self._fired.popitem(last=False)
+                fire = True
+        if fire:
+            try:
+                self._loop.call_soon_threadsafe(self._spawn, key)
+            except Exception:  # no loop or a closed loop: the event is dropped
+                pass
+
+    def _spawn(self, key) -> None:
+        t = asyncio.get_running_loop().create_task(self.record_signal(key))
+        self._tasks.add(t)
+        t.add_done_callback(self._tasks.discard)
+
+    async def record_signal(self, key) -> None:
+        try:
+            kind, a, b = key.split(":", 2)
+            src, need = ("tool_fail", N1.format(name=a, exc=b)) if kind == "tool" else ("log_error", N2.format(system=a, event=b))
+            async with self.ctx.db.transaction() as tx:
+                if await tx.fetchval(_RECENT, key):
+                    return
+                await tx.execute(_GROUP, key, hashlib.sha256(key.encode()).hexdigest()[:12])
+                gid, status = (lambda r: (r["id"], r["status"]))(await tx.fetchrow("SELECT id, status FROM gap_groups WHERE signal_key=?1", key))
+                await tx.execute(_SIGNAL, gid, src, need[:200], key)
+                await tx.execute(_BUMP, gid)
+                if status == "live":
+                    await tx.execute(_AUDIT, f"GG-{gid}")
+            self._log("gap.signal_recorded")
+        except Exception as e:
+            self._log("gap.signal_failed", "WARNING", error=type(e).__name__)

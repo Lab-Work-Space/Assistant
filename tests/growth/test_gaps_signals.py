@@ -1,0 +1,203 @@
+"""TASK-089 T89-10 tool-failure signals (#11, #12, #16, RF-06)."""
+import asyncio
+import threading
+import types
+
+import pytest
+
+from core.agent_tools.registry import Registry
+from core.growth import gaps as G
+from core.interfaces import ToolCall, ToolContext, ToolSpec
+from tests.growth.test_gaps import Log, svc as base_svc
+
+DAY = 86400
+
+
+def mk(db):
+    s = base_svc(db)
+    s._loop, s._builtin = asyncio.get_running_loop(), frozenset({"calc", "task_edit"})
+    s.t = 0.0
+    s._now = lambda: s.t
+    return s
+
+
+async def settle(s):
+    await asyncio.sleep(0)
+    await asyncio.gather(*list(s._tasks))
+
+
+async def gaps(db):
+    return await db.fetch("SELECT * FROM gaps ORDER BY id")
+
+
+def fail(s, n, name="calc", err="tool_error:ValueError", step=1.0):
+    for _ in range(n):
+        s.on_tool_fail(name, err)
+        s.t += step
+
+
+async def test_three_value_errors_one_gap(db):  # #11
+    s = mk(db)
+    fail(s, 3)
+    await settle(s)
+    (g,) = await gaps(db)
+    assert (g["source"], g["signal_key"], g["need"], g["tainted"], g["run_trigger"], g["kind"]) == \
+        ("tool_fail", "tool:calc:ValueError", "Tool calc failed with ValueError 3 times in 24 hours.", 0, "signal", "bug")
+    assert await db.fetchval("SELECT count(*) FROM gap_groups WHERE signal_key='tool:calc:ValueError' AND slug GLOB 'sig-*'") == 1
+    assert {"event": "gap.signal_recorded"} .items() <= s.ctx.log.recs[-1].items()
+
+
+async def test_two_none_spread_none_six_one(db):  # #11
+    s = mk(db)
+    fail(s, 2)
+    await settle(s)
+    assert await gaps(db) == []
+    s = mk(db)
+    fail(s, 3, step=DAY / 2 + 1)  # 3 hits spanning more than 24 h
+    await settle(s)
+    assert await gaps(db) == []
+    s = mk(db)
+    fail(s, 6)
+    await settle(s)
+    assert len(await gaps(db)) == 1
+
+
+async def test_fires_again_after_24h(db):
+    s = mk(db)
+    fail(s, 3)
+    await settle(s)
+    await db.execute("UPDATE gaps SET created_at='2020-01-01T00:00:00.000Z'")  # the DB clock is real; age the row
+    s.t += DAY + 1
+    fail(s, 3)
+    await settle(s)
+    assert len(await gaps(db)) == 2
+
+
+@pytest.mark.parametrize("name,err", [
+    ("calc", "code_refused:grow_limit_day"), ("calc", "tool_timeout"), ("calc", "invalid_arguments path=$ validator=type"),
+    ("code_task", "tool_error:ValueError"), ("gap_report", "tool_error:ValueError"), ("gap_group", "tool_error:KeyError"),
+    ("self_pdf", "tool_error:ValueError"), ("calc", "tool_error:ConnectError"), ("calc", "tool_error:TimeoutError"),
+    ("calc", "tool_error:CustomError"), ("other", "tool_error:ValueError"),
+    ("calc", "tool_error:ValueError "), ("calc", None), ("calc", "needs_human")])
+async def test_never_counted(db, name, err):  # #12
+    s = mk(db)
+    s._builtin |= {"code_task", "gap_report", "gap_group", "self_pdf"}  # the guard holds even if a snapshot is wrong
+    fail(s, 6, name, err)
+    await settle(s)
+    assert await gaps(db) == []
+
+
+async def test_empty_builtin_counts_nothing(db):
+    s = mk(db)
+    s._builtin = frozenset()
+    fail(s, 3)
+    await settle(s)
+    assert await gaps(db) == []
+
+
+async def test_live_group_reopens_and_audits(db):  # #16
+    s = mk(db)
+    fail(s, 3)
+    await settle(s)
+    await db.execute("UPDATE gap_groups SET code='CT-DEV-0001', status='live', updated_at='2020-01-01T00:00:00.000Z'")
+    await db.execute("UPDATE gaps SET created_at='2020-01-01T00:00:00.000Z'")
+    await s.record_signal("tool:calc:ValueError")
+    g = await db.fetchrow("SELECT * FROM gap_groups")
+    assert g["status"] == "open" and g["updated_at"] > "2021"
+    a = await db.fetchrow("SELECT * FROM audit_log WHERE scope='code' AND field='status'")
+    assert (a["ref"], a["action"], a["old_value"], a["new_value"], a["actor"]) == (f"GG-{g['id']}", "set", "live", "open", "cli:system")
+    assert len(await gaps(db)) == 2
+
+
+@pytest.mark.parametrize("status", ["dismissed", "parked"])
+async def test_dismissed_parked_unchanged(db, status):  # #16
+    s = mk(db)
+    fail(s, 3)
+    await settle(s)
+    await db.execute("UPDATE gap_groups SET status=?1", status)
+    await db.execute("UPDATE gaps SET created_at='2020-01-01T00:00:00.000Z'")
+    await s.record_signal("tool:calc:ValueError")
+    assert await db.fetchval("SELECT status FROM gap_groups") == status
+    assert await db.fetchval("SELECT count(*) FROM audit_log WHERE field='status'") == 0
+
+
+async def test_record_within_a_day_is_noop(db):
+    s = mk(db)
+    await s.record_signal("tool:calc:ValueError")
+    await s.record_signal("tool:calc:ValueError")
+    assert len(await gaps(db)) == 1
+
+
+async def test_counter_evicts_at_500(db):  # RF-06
+    s = mk(db)
+    for i in range(501):
+        s._count(f"tool:n{i}:ValueError")
+    assert len(s._hits) == 500 and "tool:n0:ValueError" not in s._hits
+
+
+async def test_closed_loop_drops_event(db):  # RF-06
+    s = mk(db)
+    s._loop = asyncio.new_event_loop()
+    s._loop.close()
+    fail(s, 3)
+    s._loop = None
+    s.t += DAY + 1
+    fail(s, 3)  # neither raises
+    assert await gaps(db) == []
+
+
+async def test_record_signal_concurrent_one_group(db):  # RF-06
+    s = mk(db)
+    await asyncio.gather(*(s.record_signal("tool:calc:ValueError") for _ in range(5)))
+    assert await db.fetchval("SELECT count(*) FROM gap_groups") == 1 and len(await gaps(db)) == 1
+
+
+async def test_db_failure_logs_signal_failed_only(db):
+    s = mk(db)
+    class Broken:
+        def transaction(self):
+            raise RuntimeError("db down")
+    s.ctx.db = Broken()
+    await s.record_signal("tool:calc:ValueError")
+    assert [(r["event"], r["level"]) for r in s.ctx.log.recs] == [("gap.signal_failed", "WARNING")]
+
+
+async def test_worker_thread_schedules_one_record(db):
+    s = mk(db)
+    th = threading.Thread(target=lambda: [s.on_tool_fail("calc", "tool_error:KeyError") for _ in range(3)])
+    th.start()
+    th.join()
+    await settle(s)
+    assert len(await gaps(db)) == 1
+
+
+# ---- registry hook
+def reg_tool(name, exc):
+    async def h(ctx, a):
+        raise exc
+    return ToolSpec(name, "d", {"type": "object", "additionalProperties": False, "properties": {}}, h)
+
+
+async def test_registry_on_fail_gets_name_logged_and_error():
+    log, calls = Log(), []
+    r = Registry(log)
+    r.on_fail = lambda n, e: calls.append((n, e))
+    sp = reg_tool("boom", ValueError("x"))
+    r.register(sp)
+    tc = ToolContext(types.SimpleNamespace(id="praw", deny=()), "r", 1, 1, None, "human_message", None, None, "cli")
+    await r.invoke(tc, ToolCall("1", "boom", {}), [sp])
+    await r.invoke(tc, ToolCall("2", "Bad Name", {}), [])
+    logged = [x["name"] for x in log.recs if x["event"] == "tool.call"]
+    assert calls == [("boom", "tool_error:ValueError"), ("invalid", "tool_not_allowed")] and logged == [c[0] for c in calls]  # extra test: name_logged == log call name
+
+
+async def test_registry_raising_callback_and_none_ok():
+    r = Registry(Log())
+    assert r.on_fail is None
+    def bad(n, e): raise RuntimeError("x")
+    r.on_fail = bad
+    sp = reg_tool("boom", KeyError("x"))
+    r.register(sp)
+    tc = ToolContext(types.SimpleNamespace(id="praw", deny=()), "r", 1, 1, None, "human_message", None, None, "cli")
+    res = await r.invoke(tc, ToolCall("1", "boom", {}), [sp])
+    assert res.error == "tool_error:KeyError"
