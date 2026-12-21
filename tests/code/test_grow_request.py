@@ -386,3 +386,89 @@ async def test_audit_tokens_in_refuse_tuple():
     need = ("grow_disabled grow_limit_open grow_limit_day grow_signal_day group_busy group_parked group_closed group_unqualified gap_unknown "
             "gap_access goal_protected grow_followup_used grow_attempts not_allowed not_configured").split()
     assert set(need) <= AUDITED
+
+
+# ---------------------------------------------------------------- T89-16 trust writers
+async def trust(s):
+    return [(r["name"], r["origin"]) for r in await s.db.fetch("SELECT * FROM self_tool_trust ORDER BY name")]
+
+
+def tgoal(*names):
+    return "Add a self tool " + " ".join(f"under tools/self/{n}/" for n in names)
+
+
+async def test_founder_task_naming_path_writes_trust(s):  # #53
+    assert (await ask(s, args={"target": "self", "goal": tgoal("pdfx")})).ok
+    assert await trust(s) == [("pdfx", "founder_task")]
+    (a,) = await s.db.fetch("SELECT * FROM audit_log WHERE field='self_tool_trust'")
+    assert (a["action"], a["ref"], a["new_value"], a["actor"]) == ("add", "CT-HQ-0001", "pdfx", "agent:praw")
+
+
+async def test_no_path_no_row(s):  # #53
+    assert (await ask(s)).ok and await trust(s) == []
+
+
+@pytest.mark.parametrize("ctx", [lambda: founder(tainted=True), lambda: founder(actor="222222222222222222"), lambda: founder(trigger="scheduled")])
+async def test_refused_or_tainted_no_row(s, ctx):  # #53
+    await ask(s, ctx(), {"target": "self", "goal": tgoal("pdfx")})
+    assert await trust(s) == []
+
+
+async def test_grow_task_naming_path_no_row(s):  # #53 (model-built goal and follow-up)
+    plan = await mkgroup(s)
+    plan = GrowStart(**{**plan.__dict__, "goal": tgoal("pdfx")})
+    await growing(s, plan)
+    assert (await grow_ask(s)).ok and await trust(s) == []
+    await s.db.execute("UPDATE code_tasks SET status='failed'")
+    await s.svc.start_grow(fctx(s), {"task": "CT-HQ-0001", "goal": tgoal("pdfx") + " again"}, GrowStart("grow_followup", plan.group_id, (), False, ""))
+    assert await trust(s) == []
+
+
+async def test_gap_build_tool_group_writes_tool_name(s):  # #53
+    plan = await mkgroup(s)
+    plan = GrowStart("gap_build", plan.group_id, plan.gap_ids, False, TASK_GOAL, plan.members, plan.updated_at, tool_name="pdfx")
+    t = founder()
+    r = await s.svc.start_grow(GrowCtx(t.agent, "human_message", t.human_actor, "discord", None, 5, None), dict(GOAL), plan)
+    assert r.ok and await trust(s) == [("pdfx", "gap_build")]
+
+
+async def test_existing_untrusted_folder_no_row_with_refuse_audit(s, monkeypatch, tmp_path):  # #53 N2, both paths
+    (tmp_path / "tools" / "self" / "oldx").mkdir(parents=True)
+    s.svc.root = tmp_path
+    assert (await ask(s, args={"target": "self", "goal": tgoal("oldx")})).ok
+    assert await trust(s) == []
+    (a,) = await s.db.fetch("SELECT * FROM audit_log WHERE field='self_tool_trust'")
+    assert (a["action"], a["new_value"], a["actor"]) == ("refuse", "oldx", "agent:praw")
+    plan = await mkgroup(s)
+    plan = GrowStart("gap_build", plan.group_id, plan.gap_ids, False, TASK_GOAL, plan.members, plan.updated_at, tool_name="oldx")
+    t = founder()
+    assert (await s.svc.start_grow(GrowCtx(t.agent, "human_message", t.human_actor, "discord", None, 5, None), dict(GOAL), plan)).ok
+    assert await trust(s) == [] and len(await s.db.fetch("SELECT * FROM audit_log WHERE field='self_tool_trust'")) == 2
+
+
+async def test_followup_naming_existing_untrusted_folder(s, tmp_path):  # #53 A3
+    assert (await ask(s)).ok
+    await s.db.execute("UPDATE code_tasks SET status='open'")
+    (tmp_path / "tools" / "self" / "oldx").mkdir(parents=True)
+    s.svc.root = tmp_path
+    assert (await ask(s, args={"task": "CT-HQ-0001", "goal": tgoal("oldx")})).ok
+    assert await trust(s) == []
+    (a,) = await s.db.fetch("SELECT * FROM audit_log WHERE field='self_tool_trust'")
+    assert (a["action"], a["new_value"]) == ("refuse", "oldx")
+    await s.db.execute("UPDATE code_tasks SET status='open'")  # a fresh name on a follow-up is written
+    assert (await ask(s, args={"task": "CT-HQ-0001", "goal": tgoal("newx")})).ok and await trust(s) == [("newx", "founder_task")]
+
+
+async def test_already_trusted_no_row_no_refuse(s, tmp_path):  # #53
+    await s.db.execute("INSERT INTO self_tool_trust (name, code, origin) VALUES ('pdfx','CT-HQ-0009','gap_build')")
+    (tmp_path / "tools" / "self" / "pdfx").mkdir(parents=True)  # even with the folder present
+    s.svc.root = tmp_path
+    assert (await ask(s, args={"target": "self", "goal": tgoal("pdfx")})).ok
+    assert await trust(s) == [("pdfx", "gap_build")] and await s.db.fetch("SELECT * FROM audit_log WHERE field='self_tool_trust'") == []
+
+
+async def test_trust_names_edge_forms(s):  # RF-10
+    names = [f"t{c}" for c in "abcdefghijk"]  # 11 distinct valid names
+    goal = "```\n" + "\n".join(f"tools/self/{n}/" for n in reversed(names)) + "\n```\n" + "tools/self/Upper/ tools/self/x/ tools/self/" + "a" * 17 + "/ Add tool"
+    assert (await ask(s, args={"target": "self", "goal": goal})).ok
+    assert [n for n, _ in await trust(s)] == names[:10]  # first 10 sorted; code fences do not matter; bad forms ignored

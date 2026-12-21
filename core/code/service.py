@@ -50,6 +50,7 @@ S17 = ("{code}: the self-change push was refused: a secret-like value was found 
 S16 = ("Note: the goal and the code of this task become public on GitHub (Lab-Work-Space/Assistant). Do not put private data in the request. "
        "/ หมายเหตุ: goal และโค้ดของงานนี้จะเป็นสาธารณะบน GitHub ห้ามใส่ข้อมูลส่วนตัวในคำสั่ง")
 SELF_OPEN_MAX, SELF_DAY_MAX = 3, 10
+TRUST_PATH_RE = re.compile(r"tools/self/([a-z][a-z0-9]{1,15})/")  # spec 3.13 writer (i)
 AUDITED = frozenset(("not_allowed scope_denied not_founder tainted_run self_limit_open self_limit_day not_configured grow_disabled grow_limit_open "
                      "grow_limit_day grow_signal_day group_busy group_parked group_closed group_unqualified gap_unknown gap_access goal_protected "
                      "grow_followup_used grow_attempts").split())  # spec 3.4.7
@@ -251,6 +252,7 @@ class CodeService:
             return await refuse("not_configured")
         if not validate_args(args):
             return await refuse("invalid_args")
+        trust_names = []
         if selfy:
             if grow is not None:  # host path only (start_grow)
                 if grow.origin == "gap_build":
@@ -279,6 +281,7 @@ class CodeService:
                     return await refuse("not_founder")
                 if ctx.tainted:  # G1T088-01: no row, no publish
                     return await refuse("tainted_run")
+                trust_names = sorted(set(TRUST_PATH_RE.findall(a.get("goal") or "")))[:10]
             owner = G.UPSTREAM[0]
         else:
             if ctx.trigger == "self_grow":
@@ -324,6 +327,7 @@ class CodeService:
                         cur = await tx.fetchval("SELECT status FROM code_tasks WHERE code=?1", a["task"])
                         raise _Refused("task_busy" if cur in LIVE else "task_closed")
                     code = a["task"]
+                    await self._trust(tx, code, trust_names, "founder_task", f"agent:{p.id}")  # A3: a Founder follow-up writes too
                 else:
                     if selfy:  # spec 3.7, inside the transaction
                         if await tx.fetchval("SELECT count(*) FROM code_tasks WHERE target='self' AND (status IN ('cloning','running','shipping','open')"
@@ -348,6 +352,10 @@ class CodeService:
                     row = await tx.fetchrow("SELECT * FROM code_tasks WHERE code=?1", code)
                     if grow is not None:
                         await self._grow_rows(tx, grow, code, day, ctx, p.id)
+                    if grow is None:
+                        await self._trust(tx, code, trust_names, "founder_task", f"agent:{p.id}")
+                    elif grow.origin == "gap_build" and grow.tool_name:
+                        await self._trust(tx, code, [grow.tool_name], "gap_build", f"agent:{p.id}")
                 await tx.execute("INSERT INTO audit_log (scope, ref, action, field, old_value, new_value, actor) "
                                  "VALUES ('code', ?1, 'request', ?4, NULL, ?2, ?3)", code, f"{row['owner']}/{row['repo']}", f"agent:{p.id}",
                                  "self" if selfy else "repo")
@@ -377,6 +385,17 @@ class CodeService:
             ids = tuple(r["id"] for r in await tx.fetch("SELECT id FROM gaps WHERE group_id = ?1 ORDER BY id", grow.group_id))
             if ua != grow.updated_at or ids != tuple(grow.members):
                 raise _Refused("group_busy")
+
+    async def _trust(self, tx, code, names, origin, actor):
+        """Spec 3.13 / 3.4.5 (N2): the only writer of self_tool_trust. An existing untrusted folder is never lifted."""
+        for name in names:
+            if await tx.fetchval("SELECT 1 FROM self_tool_trust WHERE name=?1", name):
+                continue
+            if os.path.isdir(os.path.join(self.root, "tools", "self", name)):
+                await self._tx_audit(tx, code, "refuse", "self_tool_trust", name, actor)
+            elif await tx.fetchval("INSERT INTO self_tool_trust (name, code, origin) VALUES (?1, ?2, ?3) ON CONFLICT (name) DO NOTHING RETURNING name",
+                                   name, code, origin):
+                await self._tx_audit(tx, code, "add", "self_tool_trust", name, actor)
 
     @staticmethod
     async def _tx_audit(tx, ref, action, field, new, actor):
