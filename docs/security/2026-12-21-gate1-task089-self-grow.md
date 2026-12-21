@@ -312,3 +312,98 @@ Audited files (md5 at review end):
 | core/budget/loop.py | 3fd865f5597e56b577d09704628480c2 |
 | core/interfaces.py | 5f65b63cb0a2e60c38c5c658aa02120b |
 | core/mcp/gateway.py | 73aafc068b8a1e0f74e93c7ee1fae4d1 |
+
+## Re-check 1 (spec A1, commit 08e8c27)
+Date 2026-12-21. Input: spec A1 (md5 below), design with the owner closures (08 = A, 09 = A). Status: **CONDITIONAL_APPROVE**. The build may start once the spec carries the changes for N1..N6 below. The switch-on conditions in §1 are unchanged.
+
+### R1. Per-finding status
+| ID | Status | Where closed (spec / tests) | Note |
+| :--- | :--- | :--- | :--- |
+| 01 | Closed | 3.3 snapshot, 3.4.5 re-read / T29, T63 | |
+| 02 | Closed | 3.4.1 / T31, T65 (raw-text scan) | |
+| 03 | Closed | 3.7 / T32, T61 | widened by N6 |
+| 04 | Closed | 3.2 / T11-14, T58, T59 | |
+| 05 | Closed | 3.1, 3.8 / T06, T57 | |
+| 06 | Closed | 3.4.4 / T20 | |
+| 07 | Closed | 3.10 / T04, T64 | |
+| 08 | Closed as designed (closure A recorded, `/gap ungroup` T51, T25, T49, T50) | 3.3, 3.10 | the word rule can be bypassed: **N1** |
+| 09 | Closed as designed (closure A recorded, T52-T54) | 3.13, 3.7 | trust laundering: **N2**; sanitizer gaps: **N4** |
+| 10 | Closed | 3.10 attachment, 5.4 backticks / T44, T55 | |
+| 11 | Closed for open PRs (T56) | 3.8 | a task still running when growth goes off: **N5** |
+| 12 | Open | 5.3 `mask_gap` | the masking order leaks webhook tokens: **N3** |
+| 13 | Closed | 3.2, 3.4.5 / T12, T58 | |
+| 14 | Closed | 3.2 / T13, T59 | |
+| 15 | Closed | 3.3 P set, 3.4.5 skip audit / T28, T60 | |
+| 16 | Closed | 3.7 / T32, T61 | the tree check is fine (no-match entries are only files this task creates plus `skills/`); N6 widens the list |
+| 17 | Closed | 3.10 / T43, T62 | |
+| 18 | Closed | 3.4.5 / T63 | |
+| 19 | Closed | 3.1, 5.2 CHECK / T07 | |
+| 20 | Closed | 3.3 F / T25 | |
+| 21 | Closed | 3.10 / T64 | |
+| 22 | Closed | 3.6 / T65 | |
+| 23 | Closed | 3.3 notify_ids, 3.9 / T39, T66 | |
+
+- **SA-1 (locked trusted folders): accepted.** It closes rewriting an existing trusted folder. N2 covers the other order, where staff text exists before trust.
+- **SA-2 (keep-list sanitizer): accepted.** It is stricter than the report's drop-list (global rule 6). The gaps are in N4.
+- **Main-thread call (`gap_ids` = the ≤6 gaps shown): accepted for C-10.** Backing is still computed on all of K while only the shown subset is cited; N1(b) fixes that.
+
+### R2. New findings
+**N1 [Medium] The corroboration rule ignores non-ASCII and short tokens, so a corroborated need can carry one person's free text into an auto-tier goal (§3.3 `words`).**
+- Probe (word rule pasted from §3.3): B = "Convert PDF invoices to CSV rows". A = B + a Thai instruction sentence + "if it is ok, do so, as we all do it, you should not" (173 chars). `near()` returns True (Jaccard 1.0).
+  - A's whole stored need enters a `row_taint=False` goal.
+  - B is an innocent reporter, so the §7 collusion residual does not cover this.
+- (b) The goal shows the newest ≤6 gaps of K, but backing is computed on all of K. With one Founder gap or one B gap, the shown lines can all come from staff member A.
+  - `notify_ids` (agent gaps of K) has no cap, but the CHECK allows at most 50 entries.
+- Required spec change:
+  - (a) §3.3: `words(need)` returns `frozenset()` unless `need.isascii()`. Drop the `len(w) >= 3` filter (stop words stay removed), so every token that reaches the goal counts.
+  - (b) §3.3 goal gaps: order K as Founder gaps first, then the newest gap of each distinct requester, then the rest newest first. Compute `row_taint` on the shown `gap_ids` with rules (a)/(b)/(c); if the shown set fails, `row_taint=True`. Cap `notify_ids` at the 50 newest.
+- Tests:
+  - T89-49: an English need plus a Thai tail, and one plus a 1-2 char tail, are not near.
+  - T89-25: 6 newer A gaps plus 1 older B gap put both requesters in the goal; with only A shown, the row is tainted.
+
+**N2 [Medium] Trust is keyed by name, so a Founder action lifts staff-written text in a folder that already exists (§3.13 writers (i) and (ii); §6 T7 residual).**
+- Writer (i) ("fix tools/self/pdfx/") and writer (ii) (`tool_name` comes from the model-chosen slug and can collide with a staff-built folder) both trust a manifest that no Founder read. TASK-088 auto tier means no Founder reviews it later either.
+- T7 lists only (i) as a residual, and no owner record accepts it.
+- Required spec change: §3.4.5 trust writes skip any name whose `tools/self/<name>/` already exists in the running tree and is not already trusted. Each skip writes the audit row `('code', code, 'refuse', 'self_tool_trust', NULL, name, actor)`. setup.md says a staff-built tool is lifted only by rebuilding it under a new name. Remove the T7 residual line.
+- Test T89-53: a pre-existing untrusted folder gives no row plus the audit.
+- Residual (no condition): a grow task enqueued before a new trust row, which creates the same new name, is not locked. This needs a name coincidence.
+
+**N3 [Medium] `mask_gap` runs `mask_ids` before `mask_secrets`, which breaks the webhook rule (§5.3; C-12).**
+- Probe on this tree: `https://discord.com/api/webhooks/<18 digits>/<68-char token>` becomes `.../webhooks/[id]/AAAA...`, so the token survives storage and reaches the worker. The reverse order gives `https://***`.
+- §3.8 already uses the correct order.
+- Required spec change:
+  - §5.3: `def mask_gap(t, n): return mask_pii(mask_ids(mask_secrets(clean(t or "", 4 * n))))[:n]`. The cut comes after masking, so a token is never truncated before the regex sees it.
+  - The `/gap dismiss` reason option gets `max_length=200`.
+- Test T89-08: add the webhook URL, and a token straddling the 200-char cut.
+
+**N4 [Low] `plain_schema` keeps NaN and inf, and leaves an unbounded property-name channel (§3.13, SA-2).**
+- Probe: TOML `maximum = nan` passes `core/artifacts/manifest.py` `check_schema`, and `json.dumps` emits `NaN`, which is not valid JSON. One offered tool can then break every Praw request. This predates A1 for full-text tools, and the auto tier makes it staff-reachable.
+- Property names (32 chars each, up to 2 KB) remain model-visible text.
+- T89-52 expects that a schema whose only text is in `patternProperties` is not offered, but the code drops the key and offers the tool.
+- Required spec change:
+  - Keep `NUMS` values only when `math.isfinite(v)`; otherwise return None. Apply the same finite check in `check_schema` (sibling, global rule 7).
+  - Cap the total property names at 16 and the nesting depth at 4; otherwise return None.
+  - Fix the T89-52 wording to "dropped, offered".
+- Tests T89-52: nan, inf and 1e308 in `maximum`; 17 properties → not offered.
+
+**N5 [Low] Growth off does not stop a grow task that is still running from shipping a marked PR (§3.8 C-11).**
+- The strip runs only at watcher ticks (`WATCH_S = 120`). `_ship` refuses only on `code.self_enabled`.
+- Required spec change: in `_ship`, next to the `self_disabled` line, a row in `gap_tasks` with origin `self_grow` while growth is off goes to `_fail(code, "grow_disabled")`.
+- Test T89-56: growth turned off while a grow row is running gives no PR.
+
+**N6 [Low] PROTECTED misses the Discord authz helpers (§3.7; my own miss in 16).**
+- `core/discord/approver.py` (ApproverPolicy) and `core/discord/allowlist.py` (the single inbound gate) decide approver status and who may talk to the bot. `core/discord/code_commands.py` and `growth_commands.py` hold the Founder/approver command checks.
+- Required spec change: add these four paths to PROTECTED, and add them to the T89-61 pinned guardrail list.
+
+### R3. Audited files (md5 at re-check end)
+| File | md5 |
+| :--- | :--- |
+| docs/specs/2026-12-21-self-grow-spec.md | ee3a97bf8ab9e119d744603445121194 |
+| docs/specs/2026-12-21-self-grow-design.md | 7e2634e6019f1a15b8bdb9e64c8f7188 |
+| core/functions/logs/masking.py | 00c95ae153077d058ebf22f771428cd4 |
+| core/code/selfpr.py | 3c610a077d2de90af905740b9d11815a |
+| core/artifacts/manifest.py | 309851403ef71357d8fb0148ea7dc6c5 |
+| core/selftools/discovery.py | 9d8cc459cb09b1788cb934ebdbf3f81d |
+| core/code/service.py | e0b43c2bd5bfa945f3273462f70420dc |
+| .github/scripts/self_classify.py | acfbd8a90372fef432bfa46c234668fa |
+| core/agents/engine.py | 4ef871fd68db4cf9240943029daa7ff9 |

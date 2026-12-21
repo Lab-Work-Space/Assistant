@@ -8,6 +8,7 @@ design: docs/specs/2026-12-21-self-grow-design.md
 
 # Self-grow loop — spec (TASK-089)
 Amendment A1 (2026-12-21): Gate 1 conditions C-08..C-23 and 14 spec fixes
+Amendment A2 (2026-12-21): Gate 1 re-check N1-N6
 
 ## Contents
 - §0 Trace (D-1..D-8 and Gate 1 conditions to sections)
@@ -68,6 +69,7 @@ Changed files:
 - `core/code/service.py`, `core/code/tools.py`, `core/code/checks.py`, `core/code/selfpr.py`
 - `core/jobs/kinds/code_task.py`
 - `core/selftools/discovery.py`, `core/selftools/offer.py`
+- `core/artifacts/manifest.py` (`check_schema` finite numbers, N4)
 - `core/agents/engine.py`, `core/interfaces.py`, `core/agent_tools/registry.py`
 - `core/functions/logs/logsystem.py`
 - `core/settings/service.py`
@@ -233,11 +235,15 @@ STOP_WORDS = frozenset("a an and are can could for from get has have into its ma
                        "should that the their them then this tool tools use using want wants when which will with would you your".split())
 WORD_RE = re.compile(r"[a-z0-9]+")
 CORROBORATE_MIN = 0.6
-def words(need): return frozenset(w for w in WORD_RE.findall(need.casefold()) if len(w) >= 3 and w not in STOP_WORDS)
+def words(need):   # N1(a): non-ASCII text never corroborates; every ASCII token counts
+    if not need.isascii(): return frozenset()
+    return frozenset(w for w in WORD_RE.findall(need.casefold()) if w not in STOP_WORDS)
 def near(a, b): return bool(a and b) and len(a & b) / len(a | b) >= CORROBORATE_MIN
 ```
 - Only stored (masked) `need` is compared, never `example`.
-- A need with no ASCII words (for example Thai only) has an empty set and never corroborates. This is the safe direction, since DESC_R asks for one English line.
+- A need with any non-ASCII character (for example a Thai sentence or a Thai tail) has an empty set and never corroborates.
+- Tokens of every length count; only STOP_WORDS are removed. So every token that reaches an auto-tier goal took part in the match (N1a).
+- This is the safe direction, since DESC_R asks for one English line.
 
 **Counted set** (one function, `GapService.counted(group_id)`, used by gap_list, plan, build_goal, the tx re-read and live):
 ```text
@@ -253,15 +259,25 @@ C   = gaps g in S where some h in S + F has h.requester_id != g.requester_id and
 K   = SIG + F + C
 ```
 
-- **Backing (host):** `row_taint = False` iff any of these hold; otherwise `row_taint = True`:
+- **Backing rules (host).** A gap set backs the auto tier when any of these hold:
   - (a) the group is a signal group (slug `sig-`)
-  - (b) the distinct `requester_id` in C number 2 or more
-  - (c) F is non-empty
-- **Goal gaps** (`GrowStart.gap_ids`, newest first, at most the 6 whose lines fit in the goal, §5.4; main-thread call 2026-12-21: `gap_ids` holds exactly the gaps whose lines appear in the goal, so a Founder or reviewer sees every cited gap, C-10):
-  - `K` when `row_taint` is False; otherwise `E2`.
+  - (b) the distinct `requester_id` of the set's C gaps number 2 or more
+  - (c) the set holds an F gap
+- **Goal gaps** (`GrowStart.gap_ids`). Main-thread call 2026-12-21: `gap_ids` holds exactly the gaps whose lines appear in the goal, at most 6 (§5.4), so a Founder or reviewer sees every cited gap (C-10).
+  1. Candidate set: `K` when K meets (a), (b) or (c); otherwise `E2`.
+  2. Order (N1b):
+     - F gaps, newest first
+     - then the newest gap of each requester not yet listed, with requesters ordered by that gap, newest first
+     - then the rest, newest first
+     - A signal group is simply newest first.
+  3. `gap_ids` = the leading gaps of that order whose lines fit (§5.4).
+  4. `row_taint` is computed on the shown `gap_ids` only:
+     - `row_taint = False` iff the candidate set was K and the shown gaps meet (a), (b) or (c). For (b), count distinct requesters among the shown C gaps; for (c), an F gap must be shown.
+     - Otherwise `row_taint = True`. If the candidate set was K, the goal is rebuilt from `E2` with the same order and trim (steps 2-3).
+  - Each requester's newest gap is listed before anyone's second gap. So one person's many newer gaps cannot push the other corroborating requester out of the shown set.
   - Example text in the goal: when `row_taint` is False, only F gaps carry their example. When `row_taint` is True, every goal gap carries it, because the PR is founder tier.
   - So a Founder group with one uncorroborated staff gap is clean, and the staff gap stays out of the goal (sa call: staff cannot degrade or steer a Founder's group).
-- **Notify ids** (C-23, `GrowStart.notify_ids`):
+- **Notify ids** (C-23, `GrowStart.notify_ids`; at most the 50 newest, N1b, which matches the gap_tasks CHECK):
   - `row_taint` False: the agent gaps of K.
   - `row_taint` True: the agent gaps of E2 when they all share one requester_id (the single-person case, sa call); otherwise none.
 - **Qualified** (gap_list and plan; uses the stored is_founder, no role fetch):
@@ -356,7 +372,10 @@ taint = int(selfy and (ctx.tainted or bool(grow and grow.row_taint)))
   - Trust writes (§3.13):
     - when `grow is None` (human Founder path), each of `trust_names` with origin 'founder_task'
     - when `grow.origin == "gap_build" and grow.tool_name`, that name with origin 'gap_build'
-    - Each write is `INSERT INTO self_tool_trust (name, code, origin) VALUES (?1, ?2, ?3) ON CONFLICT (name) DO NOTHING`, plus audit `('code', code, 'add', 'self_tool_trust', NULL, name, <request actor>)` when a row was inserted.
+    - Each name is handled in this order (N2):
+      - already in `self_tool_trust` → nothing.
+      - `os.path.isdir(os.path.join(self.root, "tools", "self", name))` is true in the running tree → no row, plus audit `('code', code, 'refuse', 'self_tool_trust', NULL, name, <request actor>)`. Staff-written text that no Founder read is never lifted.
+      - otherwise → `INSERT INTO self_tool_trust (name, code, origin) VALUES (?1, ?2, ?3) ON CONFLICT (name) DO NOTHING`, plus audit `('code', code, 'add', 'self_tool_trust', NULL, name, <request actor>)` when a row was inserted.
 - A human Founder follow-up (`{task, goal}`) also writes the `trust_names` of its goal, in its own tx.
 - gap_build rows count only toward the 3-open and 10-per-day self limits (sa call).
 
@@ -480,6 +499,7 @@ PROTECTED = (
     "core/selftools/", "core/sandbox/", "core/agents/", "core/agent_tools/registry.py", "core/functions/logs/",
     "core/config.py", "core/approvals/", "core/interfaces.py", "core/extensions.py",
     "core/gate/", "core/discord/client.py", "core/discord/threads.py", "core/discord/commands.py", "core/budget/",
+    "core/discord/approver.py", "core/discord/allowlist.py", "core/discord/code_commands.py", "core/discord/growth_commands.py",
     "skills/", "pyproject.toml", "constraints/", "deploy/", ".github/",
     "tests/growth/test_selfgrow", "tests/growth/test_gaps", "tests/code/", "tests/selftools/", "tests/sandbox/",
     "tests/test_agent_engine.py", "docs/specs/2026-12-21-self-grow", "docs/specs/2026-12-20-self-change")
@@ -537,6 +557,14 @@ grow_off = (frozenset() if await self.ctx.settings.self_enabled("growth.self_gro
 - Pass it as `_watch_row(sp, row, on, grow_off)`.
 - The strip condition becomes `(not on or row["status"] == "cancelled" or row["code"] in grow_off) and pr.get("state") == "open" and not merged and "employee-self" in body.lower()`.
 - The PR goes to founder tier and is not merged by the bot. It stays founder tier after growth is turned back on, as in TASK-088. gap_build PRs are not touched.
+- **Ship gate (N5).** In `_ship`, right after the line `return await self._fail(code, "self_disabled")`, add:
+  ```python
+  if selfy and await self.ctx.db.fetchval("SELECT 1 FROM gap_tasks WHERE code=?1 AND origin='self_grow'", code) \
+          and not await self.ctx.settings.self_enabled("growth.self_grow.enabled"):
+      return await self._fail(code, "grow_disabled")
+  ```
+  - A grow task still running when growth goes off fails with no PR.
+  - Reconcile records the group failure, since `grow_disabled` is not in RETRY_ON.
 
 **PR text of grow rows (C-12).**
 - At the `_self_text(` call site (inside the async ship path), call `gi = await self._grow_info(row["code"])` first, then `self._self_text(row, res or {}, gi)`.
@@ -621,6 +649,7 @@ No transition goes to parked from plan (C-15).
 - A slug conflict → G12.
 
 **`/gap dismiss id:<GG-n|GAP-n> [reason]`** (Founder only):
+- The `reason` option is declared with `max_length=200` (N3).
 - An ungrouped GAP-n is wrapped first.
 - From open, failed or parked; building or shipped → G12; live or dismissed → G13.
 - Sets dismissed, note = `SP.mask_gap(reason, 200) or NULL`, `updated_at = NOW`, clears `requester_id`, audit cancel, G8.
@@ -664,6 +693,7 @@ DELETE FROM grow_runs WHERE day < date('now', '-90 day');
   - (i) a self request that passed request check 6 on the human path (human_message, is_owner, untainted). Names come from `TRUST_PATH_RE = re.compile(r"tools/self/([a-z][a-z0-9]{1,15})/")` applied to the goal (at most 10), with origin 'founder_task'.
   - (ii) a gap_build of a tool group: `grow.tool_name` (shown on the G4 card and in the goal), with origin 'gap_build'.
 - No other writer, no delete.
+- A name whose `tools/self/<name>/` already exists in the running tree and is not trusted is never written (N2, §3.4.5). A staff-built tool is lifted only by rebuilding it under a new name.
 - sa call: a Founder gets full text by naming `tools/self/<name>/` in the goal or by using `/gap build`. A Founder goal without the path builds a plain-text tool. This matches the owner's "a Founder lifts a tool by building it with /gap build". setup.md says so.
 
 **Reader:** `core/selftools/offer.py` `init(ctx)` (sync), before `discovery.discover`:
@@ -692,14 +722,20 @@ KEEP = {"type","properties","required","items","additionalProperties","minimum",
         "minLength","maxLength","minItems","maxItems","uniqueItems"}
 TYPES = {"object","array","string","integer","number","boolean","null"}
 NUMS = {"minimum","maximum","minLength","maxLength","minItems","maxItems"}
+MAX_PROPS, MAX_DEPTH = 16, 4          # N4: property names stay a bounded text channel
 def plain_schema(s):
-    if not isinstance(s, dict): return None
+    n = [0]                           # total property names at every level
+    out = _plain(s, 1, n)
+    return out if out is not None and n[0] <= MAX_PROPS else None
+def _plain(s, depth, n):
+    if not isinstance(s, dict) or depth > MAX_DEPTH: return None
     out = {}
     for k, v in s.items():
         if k not in KEEP: continue                       # drops description, title, examples, default, enum and all other text
         if k == "properties":
-            if not isinstance(v, dict) or not all(isinstance(n, str) and PROP_RE.fullmatch(n) for n in v): return None
-            sub = {n: plain_schema(x) for n, x in v.items()}
+            if not isinstance(v, dict) or not all(isinstance(p, str) and PROP_RE.fullmatch(p) for p in v): return None
+            n[0] += len(v)
+            sub = {p: _plain(x, depth + 1, n) for p, x in v.items()}
             if any(x is None for x in sub.values()): return None
             out[k] = sub
         elif k == "required":
@@ -710,13 +746,18 @@ def plain_schema(s):
             if not isinstance(ts, list) or not ts or not all(t in TYPES for t in ts): return None
             out[k] = v
         elif k in ("items", "additionalProperties") and isinstance(v, dict):
-            x = plain_schema(v)
+            x = _plain(v, depth + 1, n)
             if x is None: return None
             out[k] = x
         elif k in ("additionalProperties", "uniqueItems") and isinstance(v, bool): out[k] = v
-        elif k in NUMS and isinstance(v, (int, float)) and not isinstance(v, bool): out[k] = v
+        elif k in NUMS:                                  # N4: NaN or inf would emit invalid JSON in every Praw request
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v): return None
+            out[k] = v
     return out
 ```
+- Depth counts the top-level schema as 1, so a top-level property's schema is at depth 2.
+- A schema deeper than 4, or with more than 16 property names in total, is not offered (reason `untrusted_schema`).
+- Sibling fix (N4, global rule 7): in `core/artifacts/manifest.py` `check_schema`, the size check becomes `len(json.dumps(s, allow_nan=False))`. NaN or inf then raises ValueError, which the existing handler turns into `schema_invalid` for every manifest, trusted or not.
 sa call: a keep-list (global rule 6) is stricter than the report's drop-list. It also removes `pattern`, `format`, `const` and `$ref` text, so only names, types and bounds remain, as the report's cost note describes. A property named `description` or `title` is kept as a name.
 
 **Locked dirs** (sa call, closes laundering): grow rows (self_grow and follow-ups) get `protected_path` for `tools/self/<n>/` for every trusted n (`locked` payload, §3.4.8, §3.7). A staff-driven task therefore cannot rewrite a trusted tool's manifest and inherit its trust. Founder human tasks and gap_build rows are not locked.
@@ -961,7 +1002,7 @@ All three tools are in `UNTAINTED`.
 ```python
 DISCORD_ID = re.compile(r"<@!?&?\d{17,20}>|<#\d{17,20}>|(?<!\d)\d{17,20}(?!\d)")
 def mask_ids(t): return DISCORD_ID.sub("[id]", t)
-def mask_gap(t, n): return mask_pii(mask_secrets(mask_ids(clean(t or "", n))))[:n]
+def mask_gap(t, n): return mask_pii(mask_ids(mask_secrets(clean(t or "", 4 * n))))[:n]   # N3: secrets first (webhook ids), cut after masking
 ```
 `mask_secrets` comes from `core.functions.logs.masking`.
 
@@ -1067,6 +1108,7 @@ G1, G2, G3 and G5-G17 are unchanged. Changed and new:
 | code_refused:not_configured | request (TASK-088) / grow path | ctx.gaps missing, or darwin |
 | code_refused:not_allowed | request | a repo task from a self_grow run |
 | code_refused:grow_disabled | request | growth.self_grow.enabled off (grow, follow-up) |
+| grow_disabled (code_tasks.error) | `_ship` | a self_grow row reached shipping while growth is off; no PR (N5) |
 | code_refused:grow_limit_open | request tx | 2 grow tasks hold slots |
 | code_refused:grow_limit_day | request tx | 3 self_grow tasks today (local day) |
 | code_refused:grow_signal_day | request tx | a signal group was already started today (C-13) |
@@ -1141,9 +1183,13 @@ None of these is in COUNTED_EVENTS, so none becomes a signal.
   - Growth off strips the marker on open grow PRs (C-11).
 - **T6. Flood and cost:** one gap_report per run, 10 per person per day, 200 overall, one model run per day, and the budget guard.
 - **T7. Self-tool text in Founder runs** (owner closure G1T089-09 A):
-  - Tools not on the Founder-written trust list get the description `[self-written tool] self_<name>` and a schema with names, types and bounds only. A bad property name means the tool is not offered.
+  - Tools not on the Founder-written trust list get the description `[self-written tool] self_<name>` and a schema with names, types and finite bounds only.
+  - A tool is not offered when its schema has a bad property name, more than 16 property names, depth over 4, or a non-finite number (N4).
   - Grow rows cannot rewrite a trusted tool's folder.
-  - Residuals: a Founder goal that names `tools/self/<x>/` of a staff-built tool lifts it. Live voice talk, and the HQ digest from a run that read staff text, are Gate 1 §7 residuals.
+  - Trust is never written for a folder that already exists untrusted (N2), so a Founder action cannot lift staff-written text.
+  - Residuals:
+    - A grow task enqueued before a new trust row, which creates the same new name, is not locked. This needs a name coincidence (Gate 1 re-check N2).
+    - Live voice talk, and the HQ digest from a run that read staff text, are Gate 1 §7 residuals.
 - **Sensitive fields:** need, example and note are masked at store. requester_id and is_founder are never logged.
 
 **Conditions** (G1T089-01..07 as amended by Gate 1 §3; C-08..C-23 from Gate 1 §5):
@@ -1156,15 +1202,15 @@ None of these is in COUNTED_EVENTS, so none becomes a signal.
 | G1T089-05 | requester ids and in-text ids never leave the DB | 3.1, 3.8 | 06, 57 |
 | G1T089-06 | a tainted self_grow run is refused with no row | 3.4.4 | 20 |
 | G1T089-07 | only a Founder turns growth on; write path pinned | 3.10 | 04, 64 |
-| C-08 | host corroboration (closure A) + /gap ungroup | 3.3, 3.10 | 25, 49, 50, 51 |
-| C-09 | plain text by default (closure A), Founder trust list, locked folders | 3.13, 3.7 | 52, 53, 54 |
+| C-08 | host corroboration (closure A) + /gap ungroup; ASCII-only word rule, every token counts; backing on the shown gap_ids; notify cap 50 (N1) | 3.3, 3.10 | 25, 49, 50, 51 |
+| C-09 | plain text by default (closure A), Founder trust list, locked folders; no trust for an existing untrusted folder (N2); finite numbers, ≤ 16 property names, depth ≤ 4, check_schema finite (N4) | 3.13, 3.4.5, 3.7 | 52, 53, 54 |
 | C-10 | card = dispatched bytes (attachment), backticks replaced, hash over the bytes | 3.10, 5.4 | 44, 55 |
-| C-11 | growth off strips the marker on open self_grow PRs | 3.8 | 56 |
-| C-12 | id, secret and PII masks at store and goal build; no gap text in the PR | 3.1, 3.8, 5.3 | 08, 57 |
+| C-11 | growth off strips the marker on open self_grow PRs; `_ship` fails a running grow row with grow_disabled (N5) | 3.8 | 56 |
+| C-12 | id, secret and PII masks at store and goal build (secrets first, cut after masking, N3); dismiss reason max_length 200; no gap text in the PR | 3.1, 3.8, 3.10, 5.3 | 08, 45, 57 |
 | C-13 | exception allowlist, built-in tools only, 1 signal group/day | 3.2, 3.4.5 | 12, 58 |
 | C-14 | ERROR inventory test, 24 h per-key cooldown | 3.2 | 13, 59 |
 | C-15 | skip the offending gap, never park | 3.3, 3.4 | 28, 60 |
-| C-16 | PROTECTED additions, tree test, `codeowners` removed | 3.7 | 32, 61 |
+| C-16 | PROTECTED additions (including the Discord authz helpers, N6), tree test, `codeowners` removed | 3.7 | 32, 61 |
 | C-17 | approver list by the gap's channel dept; no DM or Founder gaps | 3.10 | 43, 62 |
 | C-18 | tx re-read of members and updated_at → group_busy | 3.4.5 | 29, 63 |
 | C-19 | human_message only (code and CHECK) | 3.1, 5.2 | 07 |
@@ -1193,7 +1239,10 @@ Unit tests (T89-nn; the numbers are stable):
   - a tainted human_message run
   - human_message with `human_user_id` None
   - A direct INSERT of an untainted voice_note agent row is refused by the CHECK (C-19).
-- **08** Masking at store: email, phone, 13-digit id, home path, control chars, `<@123456789012345678>`, `<@!…>`, `<@&…>`, `<#…>`, a bare 19-digit id, `sk-ant-api03-…`, `ghp_…`. Empty need → gap_invalid.
+- **08** Masking at store: email, phone, 13-digit id, home path, control chars, `<@123456789012345678>`, `<@!…>`, `<@&…>`, `<#…>`, a bare 19-digit id, `sk-ant-api03-…`, `ghp_…`.
+  - `https://discord.com/api/webhooks/<18 digits>/<68-char token>` → no token chars remain (N3).
+  - A token that straddles the 200-char cut is masked, not truncated into a partial token (N3).
+  - Empty need → gap_invalid.
 - **09** R1 exact; R2 for a second call in the same run with no row; the 11th gap per person per day → gap_rate.
 - **10** Offering: all personas; deny removes it; not offered with tools_override.
 - **11** Tool failures (built-in name): 3 × `tool_error:ValueError` in 24 h → 1 sig gap; 2 → none; spread beyond 24 h → none; 6 → still 1. record_signal's INSERT stores signal_key.
@@ -1217,6 +1266,9 @@ Unit tests (T89-nn; the numbers are stable):
   - signal group → clean
   - two reports from one non-Founder → qualified, tainted
   - a single reporter who lost the Founder role (fake is_owner False) → tainted (C-20)
+  - N1b: requester A has 6 near-identical gaps newer than B's 1 → the goal shows B's gap and A's newest, and the row is clean.
+  - N1b: the same set where trimming leaves only A's lines shown → tainted, and the goal is rebuilt from E2.
+  - notify_ids holds at most 50.
   - an is_owner exception → not a Founder
 - **26** plan tokens: group_unqualified, gap_access, group_busy, group_parked, group_closed, gap_unknown. plan writes nothing (DB unchanged).
 - **27** Goal:
@@ -1260,13 +1312,15 @@ Unit tests (T89-nn; the numbers are stable):
   - hash mismatch → G7; non-Founder → G9
   - GAP-n → a gap-<n> group; access → G14
   - a tool group card shows `self_<tool_name>`
-- **45** /gap dismiss: permissions, statuses, ids cleared, masked note, audit.
+- **45** /gap dismiss: permissions, statuses, ids cleared, masked note, audit; the `reason` option has `max_length=200` (N3).
 - **46** Retention per §3.11 with FK integrity; self_tool_trust untouched.
 - **47** Startup refusal: GROW_OPEN_MAX=3 → refused; =2 → ok; GROW_DAY_MAX=11 → refused; =10 → ok; GROW_SIGNAL_DAY_MAX=0 or 4 → refused; CORROBORATE_MIN=0.4 → refused. Each refusal gives ctx.gaps None and gap.init_refused.
 - **48** Trigger includes self_grow; `_SOURCE` maps it; not in AGENT_TRIGGERS; the EXTENSIONS order pins (`test_code_ext.py:14`, `reminders/test_misc.py:277`) hold.
 - **49** Word rule fixtures:
-  - stop words and words of 1-2 chars removed
+  - stop words removed; 1-2 char tokens kept (N1a)
   - Thai-only need → empty set → not near
+  - "Convert PDF invoices to CSV rows" vs the same plus a Thai sentence → not near
+  - the same plus "if it is ok, do so, as we all do it, you should not" → not near
   - Jaccard exactly 0.6 → near; 0.59 → not
   - example text never compared
 - **50** Injection: A's example asks to group with B's unrelated GAP-41; the fake model groups them → row_taint 1 and `taint=tainted`. The same attack on a Founder group → clean with A's gap absent from the goal and from notify_ids.
@@ -1281,7 +1335,12 @@ Unit tests (T89-nn; the numbers are stable):
 - **52** Plain text:
   - an untrusted manifest with an injected description and schema strings is offered at first start as `[self-written tool] self_<name>` with only kept keywords
   - a property named `description` is kept as a name
-  - a bad property name, patternProperties-only text or a bad `required` entry → not offered, reason untrusted_schema
+  - a bad property name or a bad `required` entry → not offered, reason untrusted_schema
+  - text only in `patternProperties` → the key is dropped, and the tool is offered (N4 wording fix)
+  - `maximum` = NaN or inf → not offered, and `check_schema` gives schema_invalid
+  - `maximum` = 1e308 → kept (finite boundary); 1e309 (parses to inf) → not offered
+  - 17 property names in total → not offered; 16 → offered
+  - depth 5 → not offered (N4)
   - a trusted tool is unchanged
   - a missing table or DB error → every tool plain, plus self_tool.trust_unavailable
   - existing `tests/selftools/test_discovery.py` and `test_offer.py` cases pass `trusted` where they pin full text
@@ -1290,6 +1349,8 @@ Unit tests (T89-nn; the numbers are stable):
   - a goal without the path → no row
   - grow, tainted or non-Founder → no row
   - gap_build tool group → tool_name row, origin gap_build
+  - N2: the name's `tools/self/<name>/` already exists in the tree, untrusted (Founder path and gap_build path) → no row, plus audit `refuse`/`self_tool_trust`
+  - an already trusted name → no new row and no refuse audit
   - scan: the raw string `self_tool_trust` appears only in core/code/service.py, core/selftools/offer.py, core/migration/versions/0017_self_grow.sql and tests; `INSERT INTO self_tool_trust` appears only in core/code/service.py
 - **54** Locked: a grow row touching `tools/self/<trusted>/manifest.json` → protected_path; a Founder human row → allowed; the payload `locked` holds the sorted names.
 - **55** Card bytes:
@@ -1298,7 +1359,11 @@ Unit tests (T89-nn; the numbers are stable):
   - a need with ``` renders with no backticks
   - `sha256(attachment)[:6] == confirm`
   - `_say` masking does not touch the attachment
-- **56** Growth-off strip: growth off with one open grow PR (verdict auto) → body PATCH without the marker, no merge; a gap_build PR untouched; growth on → untouched.
+- **56** Growth-off strip:
+  - growth off with one open grow PR (verdict auto) → body PATCH without the marker, no merge
+  - a gap_build PR untouched; growth on → untouched
+  - N5: growth turned off while a grow row is running → `_ship` fails it with grow_disabled, and no PR is opened
+  - a gap_build row still ships
 - **57** PR text of a grow row:
   - title = `Self-grow GG-n: kind` even when the worker summary has a title
   - body has gap ids and no need or example text (a planted marker in both is absent)
@@ -1314,7 +1379,7 @@ Unit tests (T89-nn; the numbers are stable):
   - after 24 h a new trio fires again
 - **60** C-15: a group of 3 with one offending gap starts with the 2 others in the goal, backing counted from those 2, and the skip audit in the tx. Group not parked.
 - **61** PROTECTED tree:
-  - every `git ls-files` path under a pinned guardrail list → protected_path with grow=True
+  - every `git ls-files` path under a pinned guardrail list → protected_path with grow=True. The list includes `core/discord/approver.py`, `core/discord/allowlist.py`, `core/discord/code_commands.py` and `core/discord/growth_commands.py` (N6).
   - every PROTECTED entry matches ≥ 1 tracked file, except the named exemption `{"skills/"}` (only an ignored .DS_Store is there today)
   - a rename row checks the old and new paths
 - **62** Approver scope:
@@ -1370,7 +1435,7 @@ No open questions remain.
   - this spec
   - the setup.md switch row
   - /gap help text, including ungroup
-  - a setup.md note that a Founder names `tools/self/<name>/` to get full tool text
+  - a setup.md note that a Founder names `tools/self/<name>/` to get full tool text, and that a staff-built tool is lifted only by rebuilding it under a new name (N2)
 - **security:** Gate 2 on §6 conditions; probe P89-1.
 
 ## 10 Book
