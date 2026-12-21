@@ -16,6 +16,7 @@ import urllib.error
 import urllib.request
 
 from core.code.git import BRANCH_RE, FORK_OWNER, UPSTREAM
+from core.functions.logs.masking import mask_secrets
 
 log = logging.getLogger("core.code.selfpr")
 
@@ -111,6 +112,19 @@ def mask_pii(text):
     for rx, sub in _PII:
         t = rx.sub((lambda m: m.group(0) if _ISO.fullmatch(m.group(0)) else sub) if sub == "<phone>" else sub, t)
     return t
+
+
+DISCORD_ID = re.compile(r"<(?:@[!&]?|#)\d+>|(?<!\d)\d{17,20}(?!\d)")
+
+
+def mask_ids(t):
+    """Discord mentions, channel links and bare snowflakes (17-20 digits) -> [id] (G1T089-05)."""
+    return DISCORD_ID.sub("[id]", str(t))
+
+
+def mask_gap(t, n):
+    """Gap text for storage and goals: secrets first (a token cut mid-way would escape), then ids and PII, cut last (N3)."""
+    return mask_pii(mask_ids(mask_secrets(clean(t or "", 4 * n))))[:n]
 
 
 def path_span(p):

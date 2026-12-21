@@ -11,6 +11,7 @@ import os
 import re
 import sys
 from pathlib import Path
+from typing import Any
 
 from core.approvals.depts import code_of
 from core.approvals.service import is_owner
@@ -71,6 +72,32 @@ S20 = "(manifest unreadable) / (อ่าน manifest ไม่ได้)"
 
 class _Refused(Exception):
     pass
+
+
+@dataclasses.dataclass(frozen=True)
+class GrowStart:
+    origin: str                   # "self_grow" | "gap_build" | "grow_followup"
+    group_id: int
+    gap_ids: tuple                # goal gaps (ints); () for follow-ups
+    row_taint: bool
+    goal: str                     # host-built; "" for follow-ups
+    members: tuple = ()           # sorted ids of all group gaps at plan (C-18)
+    updated_at: str = ""          # group updated_at at plan (C-18)
+    notify_ids: tuple = ()        # C-23
+    skipped: tuple = ()           # C-15 offending gap ids
+    tool_name: str | None = None  # gap_build tool groups only (C-09)
+
+
+@dataclasses.dataclass(frozen=True)
+class GrowCtx:
+    agent: Any
+    trigger: str
+    human_actor: Any
+    origin: str
+    human_user_id: int | None
+    channel_id: int
+    thread_id: int | None
+    tainted: bool = False
 
 
 def branch_name(code: str, goal: str) -> str:
