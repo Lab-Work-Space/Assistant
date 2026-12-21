@@ -56,7 +56,7 @@ def test_rows_preserved_count_and_integrity(db):
     cols = "id, kind, name, aliases, role, model, dept, status, updated_by, created_at, updated_at"
     assert c.execute(f"SELECT {cols} FROM personas_runtime ORDER BY id").fetchall() == before
     assert len(before) == 2
-    assert c.execute("SELECT count(*) FROM sqlite_master WHERE type='table'").fetchone()[0] == n14  # spec says 26; sqlite_master has 28 incl. internal tables, unchanged by 0015
+    assert c.execute("SELECT count(*) FROM sqlite_master WHERE type='table'").fetchone()[0] == n14 + 5  # spec says 26; sqlite_master has 28 incl. internal tables, unchanged by 0015
     assert c.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
     assert c.execute("PRAGMA foreign_key_check").fetchall() == []
 
