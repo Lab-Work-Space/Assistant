@@ -676,12 +676,33 @@ async def test_fast_merge_notice_retried_when_hq_send_fails_g2t088_07(w, monkeyp
     async def post(row, text, cid=None):
         return False if not ok else await real(row, text, cid)
     monkeypatch.setattr(w.svc, "_post", post)
-    await tick(w)
-    assert await audits(w, "decide", "tier") == []  # no dedupe row for a notice that was never sent
+    r = await tick(w)
+    assert r["status"] == "open" and await audits(w, "decide", "tier") == []  # row stays open, no dedupe row for an unsent notice
     ok.append(1)
-    await w.db.execute("UPDATE code_tasks SET status='open', merge_sha=NULL, merged_at=NULL, deploy=NULL, tier=NULL WHERE code=?1", CODE)
-    await tick(w)
-    assert len(texts(w, HQ)) == 1 and len(await audits(w, "decide", "tier")) == 1
+    r = await tick(w)  # no manual reset: the next tick retries
+    assert r["status"] == "closed" and len(texts(w, HQ)) == 1 and len(await audits(w, "decide", "tier")) == 1
+
+
+async def test_fast_merge_notice_gives_up_after_bounded_retries_g2t088_07(w, monkeypatch):
+    from core.code import service
+    await mkrow(w)
+    merged(w, zone("foo"))
+    monkeypatch.setattr(service, "HQ_RETRY_MAX", 3)
+    real = w.svc._post
+
+    async def post(row, text, cid=None):
+        return False if cid is not None else await real(row, text, cid)  # HQ never works
+    monkeypatch.setattr(w.svc, "_post", post)
+    for _ in range(2):
+        assert (await tick(w))["status"] == "open"
+    r = await tick(w)  # 3rd failed tick: ERROR logged, dedupe row written, row closed
+    assert r["status"] == "closed" and len(await audits(w, "decide", "tier")) == 1
+
+
+async def test_post_to_missing_hq_channel_is_a_failure_g2t088_07(w):
+    row = await mkrow(w)
+    w.ctx.bot = type("B", (), {"get_channel": staticmethod(lambda cid: None)})()
+    assert await w.svc._post(row, "x", 123) is False and await w.svc._post(row, "x") is True
 
 
 async def test_post_returns_false_on_send_error_g2t088_07(w):

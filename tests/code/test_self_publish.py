@@ -151,6 +151,11 @@ async def test_s16_reply(s):
     assert "become public" not in (r.content or "")
 
 
+def test_phone_shaped_like_a_date_is_masked_g2t088_05():
+    for t in ("0812-34-56 78", "0812-99-99 99", "2026-13-20 10", "2026-12-32 10", "1234-56-78 90"):
+        assert "<phone>" in SP.mask_pii(t), t
+
+
 def test_iso_datetime_not_phone_g2t088_05():
     assert SP.mask_pii("release 2026-12-20 10:30 and 2026-12-20 10:30:05") == "release 2026-12-20 10:30 and 2026-12-20 10:30:05"
     assert "<phone>" in SP.mask_pii("call 0812345678") and "<phone>" in SP.mask_pii("+66 81 234 5678")

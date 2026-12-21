@@ -32,6 +32,7 @@ _NOW = "strftime('%Y-%m-%dT%H:%M:%fZ','now')"
 DEFAULT_GOAL = "Address the latest pull request review comments."
 TRUSTED, REVIEW_CAP = SP.TRUSTED, SP.REVIEW_CAP
 WATCH_S = 120
+HQ_RETRY_MAX = 30  # failed HQ sends per notice (30 x WATCH_S = 1 h)
 CHECK_S = 600  # deploy and reopen checks (spec 3.5)
 DEPLOY_WAIT_S = 7200
 _TOKEN_NAMES = {"fork": "SELF_FORK_TOKEN", "pr": "SELF_PR_TOKEN"}
@@ -99,6 +100,7 @@ class CodeService:
         self.clock = None  # tests set a fake `() -> aware datetime`
         self.root = PROJECT_ROOT  # .git/HEAD and deploy/autodeploy.py for the watcher
         self._held, self._auth_n, self._watcher = None, 0, None
+        self._hq_fail: dict[str, int] = {}  # notice key -> failed HQ sends (G2T088-07)
         self._ad, self._sp, self._sp_key, self._check_at, self._run_sha = None, None, None, None, None
         self.status_path, self.status_owner = SP.STATUS_PATH, 0  # tests point these at a tmp file
         self._run: dict[str, asyncio.Task] = {}  # code -> the `_start` task (cancel kills its git children)
@@ -573,12 +575,12 @@ class CodeService:
         try:
             ctx = self.ctx
             persona, sinks = ctx.personas.get(row["last_requested_by"]), getattr(ctx, "sinks", None)
-            cid = cid or row["origin_thread_id"] or row["origin_channel_id"]
+            hq, cid = cid is not None, cid or row["origin_thread_id"] or row["origin_channel_id"]
             if persona is None or sinks is None:
                 return True  # nowhere to send: not a transient failure, so no retry
             chan = ctx.bot.get_channel(cid) if getattr(ctx, "bot", None) else cid
             if chan is None:
-                return True
+                return not hq  # G2T088-07: a cold HQ cache is retried; a gone thread is not
             sink = sinks.for_channel(chan, persona)
             await sink.start()
             await sink.write(text[:1900])
@@ -605,6 +607,18 @@ class CodeService:
     async def _hq(self, row, text) -> bool:
         cid = getattr(self.ctx.config, "approval_channel_id", None)
         return await self._post(row, text, cid) if cid else True
+
+    async def _hq_bounded(self, row, text, key) -> bool:
+        """G2T088-07: True when the HQ send worked, or after HQ_RETRY_MAX failed ticks (ERROR logged) so a deleted HQ channel cannot hold a row open."""
+        if await self._hq(row, text):
+            self._hq_fail.pop(key, None)
+            return True
+        n = self._hq_fail[key] = self._hq_fail.get(key, 0) + 1  # shortcut: in memory, a restart resets the budget
+        if n >= HQ_RETRY_MAX:
+            self._log("code.hq_notice_dropped", "ERROR", code=row["code"], key=key[:40], tries=n)
+            self._hq_fail.pop(key, None)
+            return True
+        return False
 
     async def _hq_embed(self, row, embed):
         try:
@@ -745,8 +759,9 @@ class CodeService:
         app = SP.approved_by(await sp.reviews(row["pr_number"]), slug, bid, row["pushed_sha"])
         if not await self._seen(code, "decide", "tier", "fastmerge:" + msha):
             head = (S1 if app else S19).format(code=code, n=row["pr_number"])
-            if await self._hq(row, head + "\n" + "\n".join(await self._tool_lines(sp, names, msha))):
-                await self._audit(code, "decide", "tier", None, "fastmerge:" + msha)
+            if not await self._hq_bounded(row, head + "\n" + "\n".join(await self._tool_lines(sp, names, msha)), "fm:" + msha):
+                raise SP.SelfPrError("self_pr_unavailable")  # the row stays open: the next tick retries (the PR is merged either way)
+            await self._audit(code, "decide", "tier", None, "fastmerge:" + msha)
         return "auto" if app else None
 
     async def _merged(self, sp, row, pr):
@@ -868,8 +883,9 @@ class CodeService:
                         await self._post(r, S2.format(code=code, n=n, reasons=reasons))
                         await self._hq_embed(r, self._s3(r, reasons, files))
         if tier is None and self._age(row) > 1800 and not await self._seen(code, "escalate", "classifier", sha):
-            await self._post(row, S10.format(code=code, n=n))
-            if await self._hq(row, S10.format(code=code, n=n)):
+            if "s10:" + sha not in self._hq_fail:  # the thread message goes out once, not on every tick HQ keeps failing
+                await self._post(row, S10.format(code=code, n=n))
+            if await self._hq_bounded(row, S10.format(code=code, n=n), "s10:" + sha):
                 await self._audit(code, "escalate", "classifier", None, sha)
         elif tier == "auto" and self._age(row) > 7200 and not await self._seen(code, "escalate", "stuck", sha):
             if await self._post(row, S11.format(code=code, n=n)):

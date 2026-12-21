@@ -62,7 +62,8 @@ def test_register_kind_refuses_self_and_mcp_names_g2t088_06():
     from core.jobs.runner import PgJobRunner
     from tests.test_jobs import cfg
     r = PgJobRunner(None, cfg())
-    for n in ("SELF_PR_TOKEN", "SELF_FORK_TOKEN", "SELF_APP_BOT_ID", "MCP_GITHUB_TOKEN"):
+    for n in ("SELF_PR_TOKEN", "SELF_FORK_TOKEN", "SELF_APP_BOT_ID", "MCP_GITHUB_TOKEN",
+              "DISCORD_BOT_TOKEN_ALICE", "GOOGLE_API_TOKEN", "GOOGLE_STT_API_KEY", "SEARXNG_SECRET"):
         for f in ("env_secrets", "env_pick"):
             with pytest.raises(ValueError, match="kind_invalid"):
                 r.register_kind(JobKind("x", 5, **{f: (n,)}))

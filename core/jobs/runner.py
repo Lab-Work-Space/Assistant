@@ -42,6 +42,9 @@ def _rm_job_dir(path: str) -> None:
         shutil.rmtree(real, ignore_errors=True)
 
 
+JOB_ENV_ALLOWED = frozenset({"ARTIFACT_WORKER_ANTHROPIC_KEY", "ANTHROPIC_API_KEY"})
+
+
 class PgJobRunner:
     def __init__(self, pool, config, sweep_interval_s: float = SWEEP_INTERVAL_S):
         self.pool, self.cfg = pool, config
@@ -59,8 +62,8 @@ class PgJobRunner:
         if not KIND_RE.match(kind.name):
             raise ValueError("kind_invalid")
         names = set(kind.env_secrets) | set(kind.env_pick)
-        # G2T088-06: the self-change tokens and MCP credentials never reach a job (no allowlist yet: existing kinds and tests name other keys)
-        if {"DATABASE_PATH", "DISCORD_BOT_TOKEN"} & names or any(n.upper().startswith(("SELF_", "MCP_")) for n in names):
+        # G2T088-06: allowlist; a job kind may only carry the worker Anthropic keys (add a name here with a security review)
+        if not names <= JOB_ENV_ALLOWED:
             raise ValueError("kind_invalid")
         self._kinds[kind.name] = kind
 

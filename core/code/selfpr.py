@@ -96,7 +96,7 @@ _PII = ((re.compile(r"[\w.+-]+@\u200b?[\w-]+(?:\.[\w-]+)+"), "<email>"), (re.com
         (re.compile(r"(?<![\w.-])\+?(?:\d[ -]?){9,14}\d(?![\w-])"), "<phone>"), (re.compile(r"/(?:Users|home)/[^/\s]+"), "/<home>"))
 
 
-_ISO = re.compile(r"\d{4}-\d{2}-\d{2}(?: \d{1,2})?")  # an ISO date (and its hour) is not a phone (G2T088-05)
+_ISO = re.compile(r"(?:19|20)\d\d-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])(?: (?:[01]?\d|2[0-3]))?")  # an ISO date (and its hour) is not a phone (G2T088-05)
 _BR_DIGITS = re.compile(r"(?:\d-?){9,}")
 
 
