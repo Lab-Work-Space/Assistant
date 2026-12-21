@@ -10,8 +10,8 @@ CODE = "CT-HQ-0001"
 
 
 class FakeCode:
-    def __init__(self, ci="failed", live=False):
-        self.ci, self.live, self.follow, self.closed = ci, live, [], []
+    def __init__(self, ci="failed", live=False, refuse=None):
+        self.ci, self.live, self.follow, self.closed, self.refuse = ci, live, [], [], refuse
 
     async def grow_ci(self, code):
         return self.ci
@@ -25,7 +25,7 @@ class FakeCode:
 
     async def start_grow(self, gctx, args, grow):
         self.follow.append((gctx, args, grow))
-        return types.SimpleNamespace(ok=True, error=None)
+        return types.SimpleNamespace(ok=self.refuse is None, error=self.refuse)
 
     async def merged_tools(self, code):
         return []
@@ -37,6 +37,9 @@ class Settings:
 
     async def self_enabled(self, k):
         return self.on[k]
+
+    async def code_enabled(self):
+        return self.on.get("code.enabled", True)
 
 
 def mksvc(db, code=None, settings=None):
@@ -68,7 +71,7 @@ async def test_red_ci_followup_once_then_close_after_24h_then_parked(db):  # #33
     s = mksvc(db, c)
     await s.reconcile()
     (gctx, args, gs), = c.follow
-    assert args == {"task": CODE, "goal": GG.FOLLOWUP_CI} and (gs.origin, gs.group_id, gs.gap_ids, gs.goal, gs.row_taint) == ("grow_followup", 1, (), "", False)
+    assert args == {"task": CODE, "goal": GG.FOLLOWUP_CI + "\n\nOriginal goal:\ngoal goal goal"} and (gs.origin, gs.group_id, gs.gap_ids, gs.goal, gs.row_taint) == ("grow_followup", 1, (), "", False)
     assert (gctx.trigger, gctx.human_actor, gctx.origin, gctx.channel_id, gctx.thread_id, gctx.human_user_id) == ("self_grow", None, "discord", 5, 6, None)
     assert c.closed == []
     await db.execute("UPDATE gap_tasks SET followups=1")  # what the follow-up tx does; attempts become 2
@@ -87,6 +90,15 @@ async def test_red_ci_followup_once_then_close_after_24h_then_parked(db):  # #33
 async def test_followup_goal_fits_the_request_length():
     for t in (GG.FOLLOWUP_CI, GG.FOLLOWUP_WORKER):
         assert 10 <= len(t) <= 4000
+
+
+async def test_followup_goal_keeps_original_and_cap(db):  # RW-1
+    await mkrow(db)
+    await db.execute("UPDATE code_tasks SET goal=?1", "G" * 4000)
+    c = FakeCode()
+    await mksvc(db, c).reconcile()
+    goal = c.follow[0][1]["goal"]
+    assert goal.startswith(GG.FOLLOWUP_CI) and "Original goal:\nGGG" in goal and len(goal) == 4000
 
 
 @pytest.mark.parametrize("age,closes", [("-1439 minutes", False), ("-1441 minutes", True)])
@@ -109,7 +121,7 @@ async def test_worker_failed_no_pr_follows_up_worker(db):  # #34
     await mkrow(db, status="failed", pr=None, error="worker_failed")
     c = FakeCode()
     await mksvc(db, c).reconcile()
-    assert c.follow[0][1] == {"task": CODE, "goal": GG.FOLLOWUP_WORKER} and (await grp(db))["status"] == "building"
+    assert c.follow[0][1] == {"task": CODE, "goal": GG.FOLLOWUP_WORKER + "\n\nOriginal goal:\ngoal goal goal"} and (await grp(db))["status"] == "building"
 
 
 @pytest.mark.parametrize("err", ["no_changes", "protected_path", "grow_disabled", "pr_failed"])
@@ -132,10 +144,17 @@ async def test_second_worker_failure_no_followup_parks(db):  # #34
 async def test_retry_on_covers_fail_call_sites():
     import re
     from pathlib import Path
-    src = Path(GG.__file__).parent.parent.joinpath("code", "service.py").read_text()
-    sites = set(re.findall(r'_fail\(code, "([a-z_]+)"', src)) | {"worker_failed", "worker_timeout", "job_failed", "job_timeout"}
-    assert GG.RETRY_ON == {"worker_failed", "worker_timeout", "internal_error", "interrupted", "job_failed", "job_timeout"}
-    assert GG.RETRY_ON <= sites and not (GG.RETRY_ON & {"no_changes", "protected_path", "grow_disabled", "self_disabled", "secret_found"})
+    from core.jobs import repo
+    base = Path(GG.__file__).parent.parent
+    svc = base.joinpath("code", "service.py").read_text()
+    job = base.joinpath("jobs", "kinds", "code_task.py").read_text()
+    sites = set(re.findall(r'_fail\(code, "([a-z_]+)"', svc))  # literal tokens
+    assert 'f"job_{status}"' in svc  # job_<terminal status>
+    sites |= {"job_" + s for s in repo.TERMINAL if s != "succeeded"}
+    sites |= set(re.findall(r'"error": "(worker_[a-z_]+)"', job)) | set(re.findall(r'else "(worker_[a-z_]+)"\)', svc))
+    assert GG.RETRY_ON <= sites, GG.RETRY_ON - sites
+    assert not (GG.RETRY_ON & {"no_changes", "protected_path", "grow_disabled", "self_disabled", "secret_found", "job_cancelled"})
+    assert {"worker_failed", "worker_timeout", "job_failed", "job_timed_out"} <= GG.RETRY_ON
 
 
 async def test_gap_build_rows_get_no_followup_no_close(db):  # #35
@@ -149,16 +168,50 @@ async def test_gap_build_rows_get_no_followup_no_close(db):  # #35
     assert c.follow == [] and (await grp(db))["status"] == "failed"
 
 
-@pytest.mark.parametrize("off", ["growth.self_grow.enabled", "code.self_enabled"])
-async def test_switches_off_no_followup_no_close(db, off):  # #36
-    await mkrow(db, age="-1800 minutes")
+@pytest.mark.parametrize("off", ["growth.self_grow.enabled", "code.self_enabled", "code.enabled"])
+async def test_switches_off_no_followup_fail_and_close(db, off):  # #36, RW-2
+    await mkrow(db, age="-1800 minutes")  # red CI past 24 h
     c = FakeCode()
-    await mksvc(db, c, Settings(**{off: False})).reconcile()
-    assert c.follow == [] and c.closed == []
+    s = mksvc(db, c, Settings(**{off: False}))
+    await s.reconcile()
+    assert c.follow == [] and (await grp(db))["status"] == "building"
+    # code.self_enabled / growth off: _on() is false, so the watcher side is not ours to close; code.enabled off still closes
+    assert c.closed == ([CODE] if off == "code.enabled" else [])
     await db.execute("UPDATE code_tasks SET status='failed', pr_number=NULL, error='worker_failed'")
-    await mksvc(db, c, Settings(**{off: False})).reconcile()
-    if off == "growth.self_grow.enabled":
-        assert c.follow == [] and (await grp(db))["status"] == "failed"
+    await s.reconcile()
+    assert c.follow == [] and (await grp(db))["status"] == "failed"
+
+
+async def test_refused_ci_followup_not_retried_then_closes(db):  # RW-2
+    await mkrow(db, age="-60 minutes")
+    c = FakeCode(refuse="code_refused:x")
+    s = mksvc(db, c)
+    await s.reconcile()
+    assert len(c.follow) == 1 and c.closed == [] and (await grp(db))["status"] == "building"
+    await s.reconcile()
+    assert len(c.follow) == 1  # no second attempt
+    await db.execute("UPDATE code_tasks SET activity_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','-1500 minutes')")
+    await s.reconcile()
+    assert len(c.follow) == 1 and c.closed == [CODE]
+
+
+async def test_refused_worker_followup_fails_group(db):  # RW-2
+    await mkrow(db, status="failed", pr=None, error="worker_failed")
+    c = FakeCode(refuse="code_refused:x")
+    s = mksvc(db, c)
+    await s.reconcile()
+    g = await grp(db)
+    assert len(c.follow) == 1 and (g["status"], g["note"]) == ("failed", "worker_failed")
+    await s.reconcile()
+    assert len(c.follow) == 1
+
+
+async def test_bump_resets_attempts_only_from_live(db):  # RW-3
+    for st, att in (("live", 0), ("shipped", 2)):
+        await db.execute("DELETE FROM gap_groups")
+        gid = await db.fetchval("INSERT INTO gap_groups (slug,kind,status,attempts,code) VALUES ('pdf-csv','tool',?1,2,?2) RETURNING id", st, CODE)
+        await db.execute(GG._BUMP, gid)
+        assert tuple((await db.fetchrow("SELECT status, attempts FROM gap_groups")).values()) == ("open" if st == "live" else st, att)
 
 
 # ---- #38 state table
