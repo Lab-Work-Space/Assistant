@@ -339,6 +339,43 @@ class GapService:
         return _gs("self_grow", grp["id"], tuple(g["id"] for g in shown), not clean, goal, tuple(g["id"] for g in cs.rows),
                    grp["updated_at"], notify, tuple(g["id"] for g in cs.P))
 
+    async def build_goal(self, ref):
+        """/gap build (3.5): GrowStart or a token. An ungrouped GAP-n is wrapped in group gap-<n> in one tx."""
+        m = re.fullmatch(r"(GG|GAP)-(\d{1,9})", str(ref).strip().upper())
+        if not m:
+            return "gap_unknown"
+        db, n = self.ctx.db, int(m.group(2))
+        if m.group(1) == "GAP":
+            g = await db.fetchrow("SELECT kind, group_id FROM gaps WHERE id=?1", n)
+            if g is None:
+                return "gap_unknown"
+            if g["group_id"] is None:
+                if g["kind"] == "access":
+                    return "gap_access"
+                async with db.transaction() as tx:
+                    await tx.execute("INSERT INTO gap_groups (slug, kind) VALUES (?1,?2) ON CONFLICT (slug) DO NOTHING", f"gap-{n}", g["kind"])
+                    gid = await tx.fetchval("SELECT id FROM gap_groups WHERE slug=?1", f"gap-{n}")
+                    await tx.execute("UPDATE gaps SET group_id=?1 WHERE id=?2 AND group_id IS NULL", gid, n)
+                    await tx.execute(f"UPDATE gap_groups SET updated_at={_NOW} WHERE id=?1", gid)
+            else:
+                gid = g["group_id"]
+        else:
+            gid = n
+        grp = await db.fetchrow("SELECT * FROM gap_groups WHERE id=?1", gid)
+        if grp is None:
+            return "gap_unknown"
+        if grp["status"] in ("building", "shipped"):
+            return "group_busy"
+        if grp["status"] in ("live", "dismissed"):
+            return "group_closed"
+        if grp["kind"] == "access":
+            return "gap_access"
+        rows = await db.fetch("SELECT * FROM gaps WHERE group_id=?1 ORDER BY id", gid)
+        tn = tool_name(grp["slug"], gid) if grp["kind"] == "tool" else None
+        goal, shown = render(gid, grp["kind"], "gap_build", sorted(rows, key=lambda g: -g["id"]), len(rows), lambda g: True, tn)
+        return _gs("gap_build", gid, tuple(g["id"] for g in shown), any(g["tainted"] for g in rows), goal, tuple(g["id"] for g in rows),
+                   grp["updated_at"], tuple(sorted(g["id"] for g in shown if g["source"] == "agent")), (), tn)
+
     # ---- system signals (3.2). shortcut: counters live in memory, a restart resets them (only under-counts).
     def on_tool_fail(self, name, error) -> None:
         m = _TOOL_ERR.fullmatch(error) if isinstance(error, str) else None

@@ -571,3 +571,33 @@ async def test_gaps_line_plus_n(s):  # RF-12
     ids = tuple(range(1, 26))
     _, body = s.svc._self_text(row, {}, (7, "tool", ids))
     assert "GAP-20 +5" in body and "GAP-21" not in body
+
+
+# ---------------------------------------------------------------- T89-22 #30: /gap build start with the real GapService
+async def _build(s, status="open", tainted=0, ctx=None, **kw):
+    from core.growth.gaps import GapService
+    gid = await s.db.fetchval("INSERT INTO gap_groups (slug, kind, status) VALUES ('pdf-to-csv','tool',?1) RETURNING id", status)
+    await s.db.execute("INSERT INTO gaps (group_id, kind, source, need, persona, channel_id, requester_id, run_trigger, tainted) "
+                       "VALUES (?1,'tool','agent','Convert PDF to CSV','praw',5,?2,'human_message',?3)", gid, 777, tainted)
+    gs = await GapService(s.ctx).build_goal("GG-%d" % gid)
+    t = ctx or founder()
+    r = await s.svc.start_grow(GrowCtx(t.agent, "human_message", t.human_actor, "discord", 1, 5, None), {"target": "self", "goal": gs.goal}, gs)
+    await s.settle()
+    return r, gs
+
+
+async def test_gap_build_founder_starts_with_growth_off_and_caps(s):  # #30
+    r, gs = await _build(s)
+    assert r.ok and (await s.db.fetchval("SELECT status FROM gap_groups")) == "building"
+    assert (await s.db.fetchval("SELECT notify_ids FROM gap_tasks")) == "[1]" and (await s.row("CT-HQ-0001"))["tainted"] == 0
+    assert (await s.row("CT-HQ-0001"))["goal"] == gs.goal
+
+
+async def test_gap_build_non_founder_refused(s):  # #30
+    r, _ = await _build(s, ctx=founder(actor="999999999999999999"))
+    assert r.error == "code_refused:not_founder" and await counts(s) == [0, 0]
+
+
+async def test_gap_build_tainted_gap_gives_tainted_row_parked_allowed(s):  # #30
+    r, _ = await _build(s, status="parked", tainted=1)
+    assert r.ok and (await s.row("CT-HQ-0001"))["tainted"] == 1

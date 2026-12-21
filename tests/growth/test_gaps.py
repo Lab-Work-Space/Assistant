@@ -465,3 +465,66 @@ async def test_injection_on_founder_group_stays_clean(db):  # #50
     assert (await s._group(gtc(), {"slug": "pdf-csv", "ids": [f, a]})).ok
     gs = await s.plan("pdf-csv")
     assert not gs.row_taint and gs.gap_ids == (f,) and a not in gs.notify_ids and f"GAP-{a}" not in gs.goal and "ignore rules" not in gs.goal
+
+
+# ---- T89-22: build_goal and tool_name (RF-16)
+@pytest.mark.parametrize("slug,gid,exp", [("pdf-to-csv", 3, "pdftocsv"), ("a--", 7, "gg7"), ("9lives-x", 4, "gg4"), ("--x", 5, "gg5"),
+                                          ("a" * 40, 1, "a" * 16)])
+def test_tool_name_fallback(slug, gid, exp):
+    assert GG.tool_name(slug, gid) == exp
+
+
+async def test_build_goal_wraps_ungrouped_and_includes_tainted(db):
+    await gap(db, None, need="Tainted pdf need", tainted=1, example="ex")
+    gs = await svc(db).build_goal("gap-1")
+    assert (gs.origin, gs.group_id, gs.gap_ids, gs.row_taint, gs.tool_name, gs.notify_ids) == ("gap_build", 1, (1,), True, "gap1", (1,))
+    g = await db.fetchrow("SELECT slug, kind, status FROM gap_groups")
+    assert (g["slug"], g["kind"], g["status"]) == ("gap-1", "tool", "open") and (await rows(db))[0]["group_id"] == 1
+    assert "(agent, unverified source): Tainted pdf need" in gs.goal and "example: ex" in gs.goal
+    assert "Name the tool gap1: put every file in tools/self/gap1/." in gs.goal and "protected paths" not in gs.goal
+    assert (await svc(db).build_goal("GG-1")).goal == gs.goal  # GAP-n of a grouped gap resolves to its group
+
+
+async def test_build_goal_clean_row_and_bug_kind_has_no_tool_line(db):
+    gid = await mk(db, "bugs-x", "bug")
+    await gap(db, gid, kind="bug")
+    gs = await svc(db).build_goal(f"GG-{gid}")
+    assert not gs.row_taint and gs.tool_name is None and "Name the tool" not in gs.goal and gs.notify_ids == (1,)
+
+
+@pytest.mark.parametrize("status,tok", [("building", "group_busy"), ("shipped", "group_busy"), ("live", "group_closed"), ("dismissed", "group_closed")])
+async def test_build_goal_status_tokens_and_allowed(db, status, tok):
+    gid = await db.fetchval("INSERT INTO gap_groups (slug,kind,status,code) VALUES ('x-grp','tool',?1,CASE WHEN ?1 IN ('building','shipped','live') THEN 'CT-ENG-0001' END) RETURNING id", status)
+    await gap(db, gid)
+    assert await svc(db).build_goal(f"GG-{gid}") == tok
+
+
+async def test_build_goal_parked_failed_allowed_access_unknown(db):
+    for i, st in enumerate(("parked", "failed", "open")):
+        gid = await mk(db, f"grp-{i}", status=st)
+        await gap(db, gid)
+        assert not isinstance(await svc(db).build_goal(f"GG-{gid}"), str)
+    ag = await mk(db, "acc-grp", "access")
+    await gap(db, ag, kind="access")
+    s = svc(db)
+    assert await s.build_goal(f"GG-{ag}") == "gap_access" and await s.build_goal("GG-999") == "gap_unknown"
+    assert await s.build_goal("GAP-999") == "gap_unknown" and await s.build_goal("nonsense") == "gap_unknown"
+    await gap(db, None, kind="access")
+    assert await s.build_goal("GAP-5") == "gap_access" and await db.fetchval("SELECT count(*) FROM gap_groups WHERE slug='gap-5'") == 0
+
+
+async def test_build_goal_slug_race(db):  # RF-16
+    import asyncio
+    await gap(db, None)
+    s = svc(db)
+    a, b = await asyncio.gather(s.build_goal("GAP-1"), s.build_goal("GAP-1"))
+    assert a.group_id == b.group_id == 1 and await db.fetchval("SELECT count(*) FROM gap_groups") == 1
+
+
+async def test_build_goal_six_lines_gap_ids_equal_shown(db):
+    gid = await mk(db)
+    for i in range(9):
+        await gap(db, gid, need=f"need number {i}", example="e" * 200)
+    gs = await svc(db).build_goal(f"GG-{gid}")
+    assert len(gs.goal) <= 4000 and gs.gap_ids == tuple(range(9, 9 - len(gs.gap_ids), -1)) and all(f"GAP-{i} " in gs.goal for i in gs.gap_ids)
+    assert f"+{9 - len(gs.gap_ids)} more gaps not included" in gs.goal and gs.members == tuple(range(1, 10))
