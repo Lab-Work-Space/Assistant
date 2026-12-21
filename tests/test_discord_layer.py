@@ -250,6 +250,8 @@ async def test_ready_online_line_leave_guilds_and_allowlist(tmp_path, monkeypatc
 @pytest.mark.parametrize("mut,code", [
     (lambda w: setattr(w.bot, "application_id", 99), "app_id_mismatch:praw"),
     (lambda w: setattr(w.g, "roles", []), "approver_role_invalid"),
+    (lambda w: (object.__setattr__(w.cfg, "approver_role_id", None), setattr(w.g, "roles", [
+        types.SimpleNamespace(id=i, managed=False, name=w.cfg.approver_role_name) for i in (5, 6)])), "approver_role_invalid"),  # RT-B-04
     (lambda w: setattr(w.app.cfg, "channel_allowlist", (*w.app.cfg.channel_allowlist, 777777777777777777)), "allowlist_unresolved"),
     (lambda w: (setattr(w.app.cfg, "channel_allowlist", (ALLOWED,)), setattr(w.app.gate, "ids", {ALLOWED})), "channel_not_allowlisted"),
 ])
