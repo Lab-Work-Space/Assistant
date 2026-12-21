@@ -119,13 +119,14 @@ async def test_list_approver_scope(w):
     await mkgap(db, "Deleted channel need", ch=999, group=g)
     await mkgap(db, "Other dept need", ch=OTHER, group=g)
     await mkgap(db, "Signal need", source="tool_fail", group=g)
-    await mkgap(db, "Thread need", ch=ALLOWED + 1, thread=w.ch["thread"].id)
+    await mkgap(db, "Thread need", ch=w.ch["thread"].id, thread=w.ch["thread"].id)  # the DEV thread of the allowed HR channel
     DEPT[w.ch["kid"].id] = "FIN"
     w.pol.is_founder = lambda a: _t(False)
     i = inter(w, APPROVER, ch=w.ch["allowed"])
     await GC.gap_list(w.app, i)
     t = said(i)
     assert "Visible hr need" in t and "reports=1" in t
+    assert "Thread need" in t  # a DEV thread of an allowed dept channel is shown (#62)
     for hidden in ("Founder", "Dm need", "Deleted", "Other dept", "Signal"):
         assert hidden not in t, hidden
     i = inter(w, APPROVER, ch=w.ch["thread"])  # a thread uses its parent's department

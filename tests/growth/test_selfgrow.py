@@ -101,6 +101,14 @@ async def test_concurrent_ticks_one_run(db):
     assert r.calls == [DAY]
 
 
+async def test_held_lock_tick_returns_without_claiming(db):
+    r, ctx = mk(db, at=0)
+    r._n = 4  # the next tick would reconcile
+    async with r._lock:
+        await asyncio.wait_for(r.tick(), 1)  # without the lock check this would deadlock
+    assert r.calls == [] and ctx.gaps.rec == [] and r._n == 4 and await row(db) == []
+
+
 async def test_run_once_exception_failed_run_failed(db):
     r, ctx = mk(db)
 
