@@ -142,3 +142,7 @@ A fresh reviewer read this design as the builder. Its five questions and how the
 - Q4 (main-thread call): `/gap build` dispatches the host-built goal directly, and a tainted gap stays founder tier (D-1).
 - Q5 (main-thread call): ERROR signals need 3 events in 24 h and exclude outage events (D-3).
 - Related to Q1 (main-thread call): only gaps recorded in runs with trigger `human_message` or `voice_note`, plus D-3 system signals, are eligible. Gaps from reminders, tasks, brainstorm turns, approval runs or any tainted run are stored with `tainted = 1` (a tainted run can schedule a reminder that later fires untainted).
+
+## Owner decisions after Gate 1 (2026-12-21)
+- G1T089-08: closure **A** (host corroboration). "2+ people" counts a person only when the host finds that person's `need` near-identical to another counted person's `need` (deterministic word-set rule fixed in the spec); example text from non-Founders is dropped from goals backed this way. Add a Founder `/gap ungroup`.
+- G1T089-09: closure **A** (fixed text by default). Self tools not built from a Founder request are offered with a fixed description and a stripped schema; a Founder lifts a tool by building it with `/gap build`.
