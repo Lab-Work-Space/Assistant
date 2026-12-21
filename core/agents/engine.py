@@ -17,12 +17,12 @@ from core.provider.registry import parse_model
 from core.tools_builtin.net import urls_in
 
 _SOURCE = {"task_assigned": "task", "brainstorm_turn": "brainstorm", "brainstorm_summary": "brainstorm",
-           "approval_decided": "approval", "voice_note": "voice", "approval_review": "approval"}
+           "approval_decided": "approval", "voice_note": "voice", "approval_review": "approval", "self_grow": "self_grow"}
 _CUT = {"run_timeout", "provider_timeout", "provider_unavailable", "rate_limited", "auth", "model_not_found",
         "safety", "bad_request"}
 # G061-06 (D9): every tool result taints the run EXCEPT these. Default is tainted, so a new tool taints until listed here.
 # `cmd` output taints too (G2T061-04); cmd itself refuses in a tainted run (`tainted_run`).
-UNTAINTED = frozenset({"respond", "task_update", "calc", "task_edit", "task_cancel", "tool_use", "file_send"})  # G1T080-04: file_send result is server text from validated args. G1T078 (G-Q1): tool_use returns fixed server text; a loaded tool taints by its own result. G2T061-04: memory reads and cmd output can carry steering text, so they taint
+UNTAINTED = frozenset({"respond", "task_update", "calc", "task_edit", "task_cancel", "tool_use", "file_send", "gap_report", "gap_list", "gap_group"})  # G1T080-04: file_send result is server text from validated args. G1T078 (G-Q1): tool_use returns fixed server text; a loaded tool taints by its own result. G2T061-04: memory reads and cmd output can carry steering text, so they taint
 UNTAINTED_PREFIX = ("approval_", "brainstorm_")
 # G1T083-02: results of these file_library actions hold only ids, numbers, fixed text, the fixed-list ext and this call's own args
 LIB_UNTAINTED = frozenset({"save", "send", "delete", "recent", "template_fill"})
@@ -31,6 +31,8 @@ LIB_UNTAINTED = frozenset({"save", "send", "delete", "recent", "template_fill"})
 def untainted(name: str, args: dict | None = None) -> bool:
     if name == "reminder":  # G066-01a: create and cancel results are code-built; list returns stored user text, so it taints
         return isinstance(args, dict) and args.get("action") in ("create", "cancel", "edit")
+    if name == "code_task":  # TASK-089 3.4.9: the grow call (target + gap_group only) has no free text; any other shape taints
+        return isinstance(args, dict) and set(args) == {"target", "gap_group"}
     if name == "file_library":  # TASK-083: search/list/info/categories/templates/template_fields show stored free text, so they taint
         return isinstance(args, dict) and args.get("action") in LIB_UNTAINTED
     return name in UNTAINTED or name.startswith(UNTAINTED_PREFIX)
@@ -160,6 +162,8 @@ class Engine:
                 allowed += await self.ctx.reminders.initial(persona, req.text)
             if getattr(self.ctx, "selftools", None):  # TASK-088: self_* tools; their results taint (not in UNTAINTED)
                 allowed += await self.ctx.selftools.initial(persona, req.text)
+            if getattr(self.ctx, "gaps", None):  # TASK-089: gap_report (override_only; every persona; deny filter below)
+                allowed += await self.ctx.gaps.initial(persona, req.text)
         if deny:  # G1T087-01b: in place (tctx.offered aliases `allowed`); covers module initial() and message-matched tools
             allowed[:] = [t for t in allowed if t.name not in deny]
             rctx = [t for t in rctx if t.name not in deny]
