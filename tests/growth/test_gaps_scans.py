@@ -25,3 +25,36 @@ def test_protected_tree():
     dead = [e for e in c.PROTECTED if e not in EXEMPT | PENDING and not any(f.startswith(e) for f in files)]
     assert not dead, dead
     assert c.protected("x/conftest.py") and c.protected("mcp/a/requirements.lock") and c.protected("tools/self/n/a", ("n",))
+
+
+# ---- T89-11 #59: every ERROR log event is classified (C-14a)
+import re
+
+from core.growth import gaps as G
+
+EVENT_LIT = re.compile(r'"([a-z][a-z0-9_]*\.[a-z0-9_.]+)"')
+
+
+def classified(e):
+    return e in G.COUNTED_EVENTS or e in G.EXCLUDED_EVENTS or e.startswith(G.EXCLUDED_PREFIXES) or e.endswith(G.EXCLUDED_SUFFIXES)
+
+
+def unclassified(sources):
+    bad = []
+    for name, text in sources:
+        lines = text.splitlines()
+        for i, line in enumerate(lines):
+            if '"ERROR"' not in line:
+                continue
+            found = EVENT_LIT.findall(line + "\n" + (lines[i + 1] if i + 1 < len(lines) else ""))
+            bad += [f"{name}:{i + 1}:{e}" for e in found if not classified(e)] or ([] if found else [f"{name}:{i + 1}:no event literal"])
+    return bad
+
+
+def test_error_inventory():
+    files = [*ROOT.glob("core/**/*.py"), *ROOT.glob("*.py")]
+    srcs = [(str(f.relative_to(ROOT)), f.read_text()) for f in files if "core/functions/logs/" not in f.as_posix()]
+    assert not unclassified(srcs)
+    assert unclassified([("x.py", 'self.log.write_log("x", "x.new_failed", "ERROR")')]) == ["x.py:1:x.new_failed"]
+    assert unclassified([("x.py", 'write_log("x", "ERROR")')]) == ["x.py:1:no event literal"]
+    assert unclassified([("x.py", 'write_log("x", "gap.new", "ERROR")')]) == []

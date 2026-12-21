@@ -45,7 +45,8 @@ reminder.tick_failed reminder.row_failed tools.load_failed tools.initial_failed 
 EXCLUDED_SYSTEMS = frozenset({"discord", "voice", "provider", "mcp", "logforward", "code", "selftools", "gaps", "loop"})
 EXCLUDED_EVENTS = frozenset({"lib.log", "tool.error", "agent.run_failed", "mcp.server_down", "library.drive", "artifact.worker_pin_mismatch",
                              "artifact.changed", "artifact.disabled", "persona.refused", "persona.template_invalid",
-                             "tools.access_invalid", "mcp.config_invalid"})
+                             "tools.access_invalid", "mcp.config_invalid",
+                             "spend.alert_cents"})  # last one: a setting key the scan meets on the line after spend.tick_failed, not an event
 EXCLUDED_PREFIXES = ("code.", "selfpr.", "self_tool.", "growth.self_grow.", "gap.", "provider.", "mcp.", "tts.", "stt.", "voice.",
                      "loop.", "log.", "startup.", "client.", "listener.")
 EXCLUDED_SUFFIXES = ("present_failed", "attach_failed", "notify_failed", "notice_failed", "notice_dropped", "spawn_failed")
@@ -67,6 +68,7 @@ _INSERT = ("INSERT INTO gaps (kind, source, need, example, persona, dept, channe
 
 
 DAY_S, KEYS_MAX = 86400, 500
+_SYS_RE, _EVENT_RE = re.compile(r"[a-z][a-z0-9_.-]{0,39}"), re.compile(r"[a-z][a-z0-9_.]{0,63}")
 _TOOL_ERR = re.compile(r"tool_error:([A-Za-z_][A-Za-z0-9_]{0,63})")
 N1 = "Tool {name} failed with {exc} 3 times in 24 hours."
 N2 = "{system} logged {event} at ERROR 3 times in 24 hours."
@@ -89,6 +91,7 @@ class GapService:
         self.ctx = ctx
         self._runs: OrderedDict = OrderedDict()  # run_id LRU: one gap per run
         self._builtin, self._loop, self._now, self._tasks = frozenset(), None, time.monotonic, set()
+        self._guard = threading.local()
         self._lock, self._fired, self._hits = threading.Lock(), OrderedDict(), OrderedDict()
         self.report_spec = ToolSpec("gap_report", DESC_R, SCHEMA_R, self._report, 10.0, override_only=True)
 
@@ -130,6 +133,19 @@ class GapService:
         m = _TOOL_ERR.fullmatch(error) if isinstance(error, str) else None
         if m and m.group(1) in TOOL_FAIL_CLASSES and name in self._builtin and name not in TOOL_EXCLUDE and not name.startswith("self_"):
             self._count(f"tool:{name}:{m.group(1)}")
+
+    def on_log(self, system, event) -> None:
+        """Any thread. The guard stops a log line written while handling this one (record_signal failures) from counting."""
+        g = self._guard
+        if getattr(g, "busy", False):
+            return
+        g.busy = True
+        try:
+            if (isinstance(system, str) and isinstance(event, str) and _SYS_RE.fullmatch(system) and _EVENT_RE.fullmatch(event)
+                    and event in COUNTED_EVENTS and system not in EXCLUDED_SYSTEMS):
+                self._count(f"log:{system}:{event}")
+        finally:
+            g.busy = False
 
     def _count(self, key) -> None:
         now, fire = self._now(), False

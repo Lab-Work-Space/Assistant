@@ -201,3 +201,107 @@ async def test_registry_raising_callback_and_none_ok():
     tc = ToolContext(types.SimpleNamespace(id="praw", deny=()), "r", 1, 1, None, "human_message", None, None, "cli")
     res = await r.invoke(tc, ToolCall("1", "boom", {}), [sp])
     assert res.error == "tool_error:KeyError"
+
+
+# ---- T89-11 log signals (#13, #14, #15, RF-07)
+def logs(s, n, system="tasks", event="task.run_failed"):
+    for _ in range(n):
+        s.on_log(system, event)
+        s.t += 1
+
+
+async def test_three_counted_errors_one_gap(db):  # #13
+    s = mk(db)
+    logs(s, 3)
+    await settle(s)
+    (g,) = await gaps(db)
+    assert (g["source"], g["signal_key"], g["need"]) == ("log_error", "log:tasks:task.run_failed",
+                                                          "tasks logged task.run_failed at ERROR 3 times in 24 hours.")
+
+
+@pytest.mark.parametrize("system,event", [("tasks", "task.unlisted_failed"), ("discord", "task.run_failed"), ("code", "task.run_failed"),
+                                          ("tasks", "code.start_failed"), ("code", "code.start_failed"), ("selftools", "self_tool.spawn_failed"),
+                                          ("tools", "tool.error"), ("growth", "growth.self_grow.run_failed"), ("gaps", "gap.signal_failed"),
+                                          ("gaps", "gap.recorded"), ("mcp", "mcp.server_down")])
+async def test_not_counted(db, system, event):  # #13, #14
+    s = mk(db)
+    logs(s, 5, system, event)
+    await settle(s)
+    assert await gaps(db) == []
+
+
+async def test_on_log_bad_names_ignored(db):  # RF-07
+    s = mk(db)
+    for sy, ev in [("Tasks", "task.run_failed"), ("tasks", "Task.run_failed"), ("t" * 41, "task.run_failed"), ("tasks", "t" + "a" * 64),
+                   (None, "task.run_failed"), ("tasks", b"task.run_failed"), ("tasks", 5)]:
+        logs_ = [s.on_log(sy, ev) for _ in range(4)]
+    await settle(s)
+    assert await gaps(db) == []
+
+
+async def test_db_failure_does_not_reenter(db, tmp_path):  # #14
+    s = mk(db)
+
+    class Broken:
+        def transaction(self):
+            raise RuntimeError("down")
+    s.ctx.db = Broken()
+    real = s.ctx.log
+    real.signal = None
+    from core.functions.logs.logsystem import Log
+    lg = Log(str(tmp_path / "l.log"), stdout=False)
+    lg.signal = s.on_log
+    s.ctx.log = lg
+    logs(s, 3)
+    await settle(s)
+    assert not s._hits.get("log:gaps:gap.signal_failed") and len(s._fired) == 1
+
+
+async def test_log_worker_thread_one_record(db):  # #15
+    s = mk(db)
+    th = threading.Thread(target=lambda: logs(s, 3))
+    th.start()
+    th.join()
+    await settle(s)
+    assert len(await gaps(db)) == 1
+
+
+def test_raising_signal_still_writes_line(tmp_path):  # #15
+    from core.functions.logs.logsystem import Log
+    p = tmp_path / "l.log"
+    lg = Log(str(p), stdout=False)
+    seen = []
+
+    def sig(s, e):
+        seen.append((s, e))
+        raise RuntimeError("x")
+    lg.signal = sig
+    lg.write_log("tasks", "task.run_failed", "ERROR")
+    lg.write_log("tasks", "task.run_failed", "WARNING")
+    lg.write_log("tasks", "task.crit", "CRITICAL")  # RF-07: CRITICAL counts as ERROR level
+    lg.close()
+    assert seen == [("tasks", "task.run_failed"), ("tasks", "task.crit")] and p.read_text().count("\n") == 3
+
+
+async def test_critical_level_counts(db, tmp_path):  # RF-07
+    from core.functions.logs.logsystem import Log
+    s = mk(db)
+    lg = Log(str(tmp_path / "l.log"), stdout=False)
+    lg.signal = s.on_log
+    for _ in range(3):
+        lg.write_log("tasks", "task.run_failed", "CRITICAL")
+    await settle(s)
+    assert len(await gaps(db)) == 1
+
+
+async def test_flood_one_record(db):
+    s = mk(db)
+    calls = []
+    s._spawn = calls.append
+    logs(s, 3000)
+    await asyncio.sleep(0)
+    assert calls == ["log:tasks:task.run_failed"]
+    s.t += DAY + 1
+    logs(s, 3)
+    await asyncio.sleep(0)
+    assert len(calls) == 2
