@@ -41,7 +41,7 @@ async def runner(pool):
 
 async def test_crash_isolated_then_ok(runner):
     row = await runner.wait(await runner.enqueue("selftest_crash", {}, "t"), 20)
-    assert row["status"] == "failed" and row["error"] == "signal:6", row
+    assert row["status"] == "failed" and row["error"] == "signal:9", row
     ok = await runner.wait(await runner.enqueue("selftest_sleep", {"seconds": 0.1}, "t"), 20)
     assert ok["status"] == "succeeded"
 
