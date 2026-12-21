@@ -195,8 +195,12 @@ def test_fixture_discovers(monkeypatch):
 
 
 @pytest.mark.linux_sandbox
-@pytest.mark.skipif(not sys.platform.startswith("linux") or R.get_backend() is None, reason="needs the Linux sandbox")
-async def test_real_sandbox_echo_no_network():
-    h = R.make_handler_factory(R.get_backend, Log())("echo", str(FIX), {"timeout_s": 10, "input_schema": {}})
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="needs the Linux sandbox")
+async def test_real_sandbox_echo_no_network(tmp_path, monkeypatch):
+    from tests.test_self_tools import _backend, _copy  # test-owned paths: Config is not loaded at collection, and /home is unreadable in bwrap
+    be = _backend(tmp_path)
+    if be is None:
+        pytest.skip("no Linux bwrap sandbox")
+    h = R.make_handler_factory(lambda: be, Log())("echo", str(_copy(FIX, tmp_path, monkeypatch)), {"timeout_s": 10, "input_schema": {}})
     assert (await h(None, {"t": "hi"})).content == "hi"
     assert (await h(None, {"t": "boom"})).error == "boom"
