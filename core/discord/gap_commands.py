@@ -2,6 +2,7 @@
 Output carries gap ids, kinds, statuses and masked needs only; never person ids."""
 import hashlib
 import io
+import re
 
 import discord
 
@@ -18,7 +19,13 @@ G5 = "Started {code} for {gid}. The pull request will be posted here. / เร�
 G6 = "Could not start: {token}. / เริ่มไม่ได้: {token}"
 G7 = "The gaps changed since the card was shown. Check the new goal. / ข้อมูลเปลี่ยนไปหลังแสดงการ์ด โปรดตรวจเป้าหมายใหม่"
 G11 = "No such gap or group. / ไม่พบรายการนี้"
+G8 = "{gid} dismissed. / ปิด {gid} แล้ว"
+G12 = "{gid} is being built or shipped; cancel the code task first. / {gid} กำลังสร้างหรือส่งมอบอยู่ ยกเลิกงานโค้ดก่อน"
+G13 = "{gid} is already {status}. / {gid} อยู่ในสถานะ {status} แล้ว"
 G14 = "Access gaps need a permission or secret, not code. / ช่องว่างด้านสิทธิ์ต้องให้สิทธิ์หรือรหัส ไม่ใช่เขียนโค้ด"
+G18 = ("GAP-{n} cannot be moved out: it is ungrouped, a signal gap, or the only gap in its group. / "
+       "ย้าย GAP-{n} ออกไม่ได้ เพราะยังไม่อยู่ในกลุ่ม เป็นรายการจากสัญญาณระบบ หรือเป็นรายการเดียวในกลุ่ม")
+G19 = "GAP-{n} moved out of {gid} into {new}. / ย้าย GAP-{n} ออกจาก {gid} ไปที่ {new} แล้ว"
 G15 = "Gap tracking is not available. / ระบบบันทึกช่องว่างยังไม่พร้อม"
 G16 = "No gaps. / ไม่มีรายการ"
 STATUS = ["active", "open", "building", "shipped", "live", "failed", "parked", "dismissed", "all"]
@@ -137,6 +144,50 @@ async def gap_build(app, interaction, ref: str, confirm: str | None = None) -> N
     await _say(interaction, G5.format(code=r.data["code"], gid=gid) if r.ok else G6.format(token=r.error))
 
 
+_REF = re.compile(r"(GG|GAP)-(\d{1,9})")
+
+
+async def _group(db, ref: str):
+    """-> (GG-<id>, status) of the group a GG-/GAP- ref points at; (ref, None) when there is none."""
+    m = _REF.fullmatch((ref or "").strip().upper())
+    r = m and await db.fetchrow("SELECT id, status FROM gap_groups WHERE id=?1" if m[1] == "GG" else
+                                "SELECT p.id, p.status FROM gaps g JOIN gap_groups p ON p.id = g.group_id WHERE g.id=?1", int(m[2]))
+    return (f"GG-{r['id']}", r["status"]) if r else (str(ref).strip().upper()[:24], None)
+
+
+def _refusal(tok: str, gid, status) -> str:
+    return (G12 if tok in ("group_busy", "slug_conflict") else G13 if tok == "group_closed" else G11).format(gid=gid, status=status)
+
+
+async def gap_ungroup(app, interaction, ref: str) -> None:
+    got = await _founder(app, interaction, "gap_ungroup")
+    if got is None:
+        return
+    actor, svc = got
+    m = re.fullmatch(r"GAP-(\d{1,9})", (ref or "").strip().upper())
+    if m is None:
+        return await _say(interaction, G11)
+    n, db = int(m[1]), app.ctx.db
+    old, _ = await _group(db, f"GAP-{n}")
+    tok = await svc.ungroup(n, actor.user_id)
+    if tok != "ok":
+        _deny_log(app, "gap_ungroup", actor, tok)
+        return await _say(interaction, G18.format(n=n) if tok == "cannot_move" else _refusal(tok, old, (await _group(db, f"GAP-{n}"))[1]))
+    await _say(interaction, G19.format(n=n, gid=old, new=(await _group(db, f"GAP-{n}"))[0]))
+
+
+async def gap_dismiss(app, interaction, ref: str, reason: str | None = None) -> None:
+    got = await _founder(app, interaction, "gap_dismiss")
+    if got is None:
+        return
+    actor, svc = got
+    tok = await svc.dismiss(ref or "", (reason or "")[:200], actor.user_id)
+    gid, status = await _group(app.ctx.db, ref or "")
+    if tok != "ok":
+        _deny_log(app, "gap_dismiss", actor, tok)
+    await _say(interaction, G8.format(gid=gid) if tok == "ok" else _refusal(tok, gid, status))
+
+
 def register_gap_commands(app) -> None:
     g = discord.SlashCommandGroup("gap", "Capability gaps")
 
@@ -148,5 +199,14 @@ def register_gap_commands(app) -> None:
     async def _b(ctx, id: discord.Option(str, "GG-n or GAP-n", max_length=24),  # noqa: F821
                  confirm: discord.Option(str, "6-hex code from the card", required=False, max_length=16) = None):  # noqa: F821
         await gap_build(app, ctx.interaction, id, confirm)
+
+    @g.command(name="ungroup", description="Move one gap out of its group (founders only)")
+    async def _u(ctx, id: discord.Option(str, "GAP-n", max_length=24)):  # noqa: F821
+        await gap_ungroup(app, ctx.interaction, id)
+
+    @g.command(name="dismiss", description="Dismiss a gap or group (founders only)")
+    async def _d(ctx, id: discord.Option(str, "GG-n or GAP-n", max_length=24),  # noqa: F821
+                 reason: discord.Option(str, "reason", required=False, max_length=200) = None):  # noqa: F821
+        await gap_dismiss(app, ctx.interaction, id, reason)
 
     app.intake.add_application_command(g)

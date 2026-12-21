@@ -277,3 +277,114 @@ async def test_build_attachment_survives_masking_and_lists_every_shown_gap(w):  
     (_, args, gs), = c.calls
     assert args["goal"].encode() == b and hashlib.sha256(b).hexdigest()[:6] == h and set(gs.gap_ids) == set(ids)
     assert all(f"Need number {k}".encode() in b for k in range(3)) and b"xxxxxxxx" not in b
+
+
+# ---- T89-32 #51 /gap ungroup, #45 /gap dismiss
+async def two(db, status="open", slug="pdf-csv"):
+    g = await mkgroup(db, slug, status)
+    return g, await mkgap(db, "First need", group=g), await mkgap(db, "Second need", group=g)
+
+
+async def test_ungroup_moves_gap_to_new_group_and_audits(w):
+    await setup(w)
+    db = w.app.ctx.db
+    g, a, b = await two(db, "open")
+    await db.execute("UPDATE gap_groups SET status='failed' WHERE id=?1", g)
+    i = inter(w, FOUNDER)
+    await GC.gap_ungroup(w.app, i, f" gap-{b} ")
+    new = await db.fetchval("SELECT group_id FROM gaps WHERE id=?1", b)
+    assert new != g and said(i) == GC.G19.format(n=b, gid=f"GG-{g}", new=f"GG-{new}")
+    assert await db.fetchval("SELECT status FROM gap_groups WHERE id=?1", g) == "open" and await db.fetchval("SELECT slug FROM gap_groups WHERE id=?1", new) == f"gap-{b}"
+    assert await db.fetchrow("SELECT action, ref, old_value, new_value, actor FROM audit_log WHERE action='move'") == \
+        {"action": "move", "ref": f"GG-{g}", "old_value": f"GAP-{b}", "new_value": f"GG-{new}", "actor": f"discord:{FOUNDER}"}
+    i = inter(w, FOUNDER)
+    await GC.gap_ungroup(w.app, i, f"GAP-{b}")  # now the only gap in its group
+    assert said(i) == GC.G18.format(n=b)
+
+
+async def test_ungroup_refusals_and_parked_stays(w):
+    await setup(w)
+    db = w.app.ctx.db
+    g, a, b = await two(db, "parked")
+    i = inter(w, FOUNDER)
+    await GC.gap_ungroup(w.app, i, f"GAP-{a}")
+    assert await db.fetchval("SELECT status FROM gap_groups WHERE id=?1", g) == "parked" and said(i).startswith("GAP-") and "moved out" in said(i)
+    loose = await mkgap(db, "Loose")
+    sig = await mkgap(db, "Sig", source="tool_fail")
+    g2, c, d = await two(db, "building", "second-one")
+    g3, e, f = await two(db, "live", "third-one")
+    for ref, want in ((f"GAP-{loose}", GC.G18.format(n=loose)), (f"GAP-{sig}", GC.G18.format(n=sig)), (f"GAP-{c}", GC.G12.format(gid=f"GG-{g2}")),
+                      (f"GAP-{e}", GC.G13.format(gid=f"GG-{g3}", status="live")), ("GAP-999", GC.G11), ("GAP-0", GC.G11), ("GG-3", GC.G11),
+                      ("GAP-" + "9" * 25, GC.G11), ("", GC.G11)):
+        i = inter(w, FOUNDER)
+        await GC.gap_ungroup(w.app, i, ref)
+        assert said(i) == want, ref
+    i = inter(w, STRANGER)
+    await GC.gap_ungroup(w.app, i, f"GAP-{d}")
+    assert said(i) == GC.G9 and await db.fetchval("SELECT group_id FROM gaps WHERE id=?1", d) == g2
+
+
+async def test_ungroup_slug_conflict_g12(w):
+    await setup(w)
+    db = w.app.ctx.db
+    g, a, b = await two(db)
+    await mkgroup(db, f"gap-{b}")
+    i = inter(w, FOUNDER)
+    await GC.gap_ungroup(w.app, i, f"GAP-{b}")
+    assert said(i) == GC.G12.format(gid=f"GG-{g}") and await db.fetchval("SELECT group_id FROM gaps WHERE id=?1", b) == g
+
+
+async def test_dismiss_states_masking_audit_and_ids_cleared(w):
+    await setup(w)
+    db = w.app.ctx.db
+    g, a, b = await two(db)
+    i = inter(w, FOUNDER)
+    await GC.gap_dismiss(w.app, i, f"gg-{g}", "dup of ghp_" + "a" * 36)
+    assert said(i) == GC.G8.format(gid=f"GG-{g}")
+    r = await db.fetchrow("SELECT status, note FROM gap_groups WHERE id=?1", g)
+    assert r["status"] == "dismissed" and "ghp_" not in r["note"] and await db.fetchval("SELECT count(*) FROM gaps WHERE requester_id IS NOT NULL") == 0
+    assert await db.fetchval("SELECT actor FROM audit_log WHERE action='cancel'") == f"discord:{FOUNDER}"
+    i = inter(w, FOUNDER)
+    await GC.gap_dismiss(w.app, i, f"GG-{g}")
+    assert said(i) == GC.G13.format(gid=f"GG-{g}", status="dismissed")
+    gb = await mkgroup(db, "busy-one", "shipped")
+    gp = await mkgroup(db, "parked-one", "parked")
+    for ref, want in ((f"GG-{gb}", GC.G12.format(gid=f"GG-{gb}")), (f"GG-{gp}", GC.G8.format(gid=f"GG-{gp}")), ("GG-999", GC.G11),
+                      ("GG-0", GC.G11), ("gap-5", GC.G11), ("GG-", GC.G11), ("9" * 25, GC.G11)):
+        i = inter(w, FOUNDER)
+        await GC.gap_dismiss(w.app, i, ref, "x" * 500)
+        assert said(i) == want, ref
+    i = inter(w, STRANGER)
+    await GC.gap_dismiss(w.app, i, f"GG-{gp}")
+    assert said(i) == GC.G9
+
+
+async def test_dismiss_wraps_loose_gap_and_reason_option_max_length(w):
+    await setup(w)
+    db = w.app.ctx.db
+    n = await mkgap(db, "Loose")
+    i = inter(w, FOUNDER)
+    await GC.gap_dismiss(w.app, i, f"GAP-{n}")
+    gid = await db.fetchval("SELECT group_id FROM gaps WHERE id=?1", n)
+    assert said(i) == GC.G8.format(gid=f"GG-{gid}") and await db.fetchval("SELECT status FROM gap_groups WHERE id=?1", gid) == "dismissed"
+    got = []
+    w.app.intake.add_application_command = got.append
+    GC.register_gap_commands(w.app)
+    (grp,) = got
+    opts = {c.name: {o.name: o for o in c.options} for c in grp.subcommands}
+    assert set(opts) == {"list", "build", "ungroup", "dismiss"} and opts["dismiss"]["reason"].max_length == 200
+
+
+async def test_dismiss_race_group_busy(w):  # RF-25
+    await setup(w)
+    db = w.app.ctx.db
+    g, a, b = await two(db)
+    real = w.app.ctx.gaps.dismiss
+
+    async def racing(ref, reason, actor_id):
+        await db.execute("UPDATE gap_groups SET status='building', code='CT-HQ-0001' WHERE id=?1", g)  # between the read and the write
+        return await real(ref, reason, actor_id)
+    w.app.ctx.gaps.dismiss = racing
+    i = inter(w, FOUNDER)
+    await GC.gap_dismiss(w.app, i, f"GG-{g}")
+    assert said(i) == GC.G12.format(gid=f"GG-{g}") and await db.fetchval("SELECT status FROM gap_groups WHERE id=?1", g) == "building"
