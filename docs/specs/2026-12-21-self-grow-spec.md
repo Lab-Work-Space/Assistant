@@ -10,6 +10,7 @@ design: docs/specs/2026-12-21-self-grow-design.md
 Amendment A1 (2026-12-21): Gate 1 conditions C-08..C-23 and 14 spec fixes
 Amendment A2 (2026-12-21): Gate 1 re-check N1-N6
 Amendment A3 (2026-12-21): Gate 1 re-check 2 (N1a no stop words, N2 follow-up order, N4 required subset)
+Amendment A5 (2026-12-21): build review RW-1..RW-3 follow-up goal, follow-up gate and refusal, attempts reset (recorded in §8)
 Amendment A4 (2026-12-21): build review RV-1 trust laundering and RV-3 pytest config (recorded in §8, overrides §3.4.5, §3.7, §3.13 where they differ)
 
 ## Contents
@@ -1470,6 +1471,12 @@ Existing assertions to recheck (rule 4/7):
   - Trust writes (Founder new task, Founder follow-up, gap_build) are skipped with the existing `refuse/self_tool_trust` audit row (the request itself continues) when (a) the row has a `gap_tasks` row with origin `self_grow`, or (b) any other gap_group is `building` or `shipped`. Reason: a folder in flight in a staff-driven PR must not be trusted by a Founder naming it. Effect: a Founder cannot add trust while a grow build is in flight; a `shipped` group that never reaches `live` keeps trust writes blocked until it moves on.
   - Ship gate: for rows with a self_grow `gap_tasks` row, `_ship` re-reads `self_tool_trust` and fails the row with `protected_path` when an unpushed commit touches `tools/self/<trusted>/`. The `locked` list in the job payload is only an early check.
   - `PROTECTED_NAMES` (basename, any depth): `conftest.py`, `pytest.ini`, `.pytest.ini`, `tox.ini`, `setup.cfg`, so a grow PR cannot change which tests CI runs.
+- **Amendment A5 (main thread, 2026-12-21, after build review RW-1..RW-3; Gate 2 to confirm; overrides §3.8 and §3.9 where they differ):**
+  - Follow-up goal = follow-up text + "\n\nOriginal goal:\n" + the row's original goal, cut to 4000 chars (the worker only sees `goal`).
+  - `followup_ok` also requires `code.self_enabled` and `code.enabled`.
+  - A refused follow-up consumes the single follow-up (`gap_tasks.followups = 1`); the worker path then fails the group, the CI path falls to the 24 h close rule. A transient refusal (e.g. `task_busy`) also consumes it.
+  - `RETRY_ON` uses `job_timed_out` (the runner's terminal status is `timed_out`), not `job_timeout`.
+  - A signal group reopened from `live` resets `attempts` to 0 (a regression gets a fresh budget).
 
 No open questions remain.
 
