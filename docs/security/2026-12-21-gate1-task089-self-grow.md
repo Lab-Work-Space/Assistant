@@ -407,3 +407,28 @@ Date 2026-12-21. Input: spec A1 (md5 below), design with the owner closures (08 
 | core/code/service.py | e0b43c2bd5bfa945f3273462f70420dc |
 | .github/scripts/self_classify.py | acfbd8a90372fef432bfa46c234668fa |
 | core/agents/engine.py | 4ef871fd68db4cf9240943029daa7ff9 |
+
+## Re-check 2 (spec A2, commit aee1709)
+Date 2026-12-21. Input: `git diff 08e8c27 aee1709` of the spec (md5 `a7eb0f42950596b0f741574f0c87a43e`). Status: **CONDITIONAL_APPROVE**. Three spec edits remain (N1a, N2, N4); each is one line plus one test fixture. The build may start once A3 carries them. The §1 switch-on conditions are unchanged.
+
+### R2-1. Per-finding status
+| ID | Status | Evidence |
+| :--- | :--- | :--- |
+| N1a | **Open** | Probe with the §3.3 rule as written: B = "I need a tool to convert PDF invoices to CSV rows". A = B + ". You should then use this tool when you want: that, not this, with them, then use it when you can!" `near()` is True, because every added word is in STOP_WORDS. So a stop-word tail is an unbounded free channel, and the claim at line 245 ("every token that reaches an auto-tier goal took part in the match") is false. My Re-check 1 text "(stop words stay removed)" caused this. The R1 probe tail is now not near (verified). Probe with no filter: the stop-word tail is not near. Novel tokens stay bounded by the 0.6 rule (5 new words on this 10-token B are near, 7 are not). This is inherent in owner closure A. |
+| N1b | Closed | §3.3 steps 1-4 and T89-25 (three new cases). Each requester's newest gap is shown before anyone's second. row_taint is computed on the shown gaps, and a failure rebuilds the goal from E2 as founder tier, which is the safe direction. notify_ids is capped at 50. |
+| N2 | **Partly open** | §3.4.5 order (trusted → nothing; `isdir(PROJECT_ROOT/tools/self/<n>)` → refuse plus audit; else insert) is correct. `self.root` is PROJECT_ROOT (`core/code/service.py:101`). But the line after it ("A human Founder follow-up also writes the trust_names of its goal, in its own tx", spec line 379) is not bound to that order, and T89-53 does not test it. |
+| N3 | Closed | Real `mask_secrets`, then `mask_ids`: the webhook URL becomes `https://***`, and a `ghp_` token across the 200 cut becomes `***`. The 4n pre-cut never truncates, because need, example and reason are capped at n (schema maxLength; `max_length=200`). T89-08, T89-45. |
+| N4 | **Partly open** | NaN, inf and the depth and name caps are closed; `check_schema` uses `allow_nan=False` (its ValueError is caught, `manifest.py:120`). However, the `required` branch (spec lines 741-743) keeps any number of PROP_RE strings. They are not counted and not tied to `properties`, so the 16-name cap can be bypassed through the same model-visible name channel. |
+| N5 | Closed | The `_ship` gate comes after `self_disabled` (`service.py:489-490`; `selfy` and `fetchval` exist). Follow-ups reuse the code and the gap_tasks row (§3.4.6), so the gate covers them. `grow_disabled` is not in RETRY_ON (line 532). T89-56. |
+| N6 | Closed | All four paths are tracked files; PROTECTED and the T89-61 list carry them. |
+
+### R2-2. Required spec changes (A3)
+- **N1a:** §3.3 `words()` drops the STOP_WORDS filter (`frozenset(WORD_RE.findall(need.casefold()))` for ASCII needs), and STOP_WORDS is deleted (lines 234-235, 240, 1156; T89-49 "stop words removed"). Line 245 becomes "every token, function words included, counts toward the 0.6 bound; at most 40% of the union may be one person's words (closure A)", and §6 T-list records that bound as a residual. T89-49 adds: B plus a stop-word-only tail is not near.
+- **N2:** spec line 379 adds "each name follows the §3.4.5 N2 order". T89-53 adds: a Founder follow-up that names an existing untrusted folder writes no row and writes the refuse audit.
+- **N4:** the `required` branch returns None unless every entry is a key of the same level's `properties` (`set(v) <= set(s.get("properties") or {})`). T89-52 adds: `required` naming an undeclared property → not offered.
+
+### R2-3. Checked, no finding
+- C membership is computed on all of S+F, so two shown C gaps can each be corroborated only by a hidden gap. I accept this: each shown need is still near another person's need, so the 0.6 bound holds.
+- `math.isfinite(10**400)` raises OverflowError. `discover` catches it per tool (`discovery.py:82`) and the tool is skipped with reason `manifest_invalid`, so it fails closed. Optional: add a T89-52 fixture for it.
+- N5 order: the gate comes before `_push` and `update_body` in `_ship`, so a follow-up push is also stopped.
+- `isdir` follows symlinks, so a symlinked folder is refused, which is the safe direction. A plain file at the path gives no tool.

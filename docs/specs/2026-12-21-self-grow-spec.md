@@ -9,6 +9,7 @@ design: docs/specs/2026-12-21-self-grow-design.md
 # Self-grow loop — spec (TASK-089)
 Amendment A1 (2026-12-21): Gate 1 conditions C-08..C-23 and 14 spec fixes
 Amendment A2 (2026-12-21): Gate 1 re-check N1-N6
+Amendment A3 (2026-12-21): Gate 1 re-check 2 (N1a no stop words, N2 follow-up order, N4 required subset)
 
 ## Contents
 - §0 Trace (D-1..D-8 and Gate 1 conditions to sections)
@@ -231,18 +232,16 @@ Signals are recorded even when `growth.self_grow.enabled` is off (D-8).
 
 **Word rule (C-08, fixed):**
 ```python
-STOP_WORDS = frozenset("a an and are can could for from get has have into its make need needs not our please "
-                       "should that the their them then this tool tools use using want wants when which will with would you your".split())
 WORD_RE = re.compile(r"[a-z0-9]+")
 CORROBORATE_MIN = 0.6
 def words(need):   # N1(a): non-ASCII text never corroborates; every ASCII token counts
     if not need.isascii(): return frozenset()
-    return frozenset(w for w in WORD_RE.findall(need.casefold()) if w not in STOP_WORDS)
+    return frozenset(w for w in WORD_RE.findall(need.casefold()) if w)   # A3 (N1a): no stop-word filter, every token counts
 def near(a, b): return bool(a and b) and len(a & b) / len(a | b) >= CORROBORATE_MIN
 ```
 - Only stored (masked) `need` is compared, never `example`.
 - A need with any non-ASCII character (for example a Thai sentence or a Thai tail) has an empty set and never corroborates.
-- Tokens of every length count; only STOP_WORDS are removed. So every token that reaches an auto-tier goal took part in the match (N1a).
+- Tokens of every length count and no stop words are removed (A3, N1a). Every token is part of the word set, so added text lowers the Jaccard score; the bound is that up to 40% of the union may differ between two counted needs (residual, §6).
 - This is the safe direction, since DESC_R asks for one English line.
 
 **Counted set** (one function, `GapService.counted(group_id)`, used by gap_list, plan, build_goal, the tx re-read and live):
@@ -376,7 +375,7 @@ taint = int(selfy and (ctx.tainted or bool(grow and grow.row_taint)))
       - already in `self_tool_trust` → nothing.
       - `os.path.isdir(os.path.join(self.root, "tools", "self", name))` is true in the running tree → no row, plus audit `('code', code, 'refuse', 'self_tool_trust', NULL, name, <request actor>)`. Staff-written text that no Founder read is never lifted.
       - otherwise → `INSERT INTO self_tool_trust (name, code, origin) VALUES (?1, ?2, ?3) ON CONFLICT (name) DO NOTHING`, plus audit `('code', code, 'add', 'self_tool_trust', NULL, name, <request actor>)` when a row was inserted.
-- A human Founder follow-up (`{task, goal}`) also writes the `trust_names` of its goal, in its own tx.
+- A human Founder follow-up (`{task, goal}`) also writes the `trust_names` of its goal, in its own tx; each name follows the §3.4.5 N2 order (A3).
 - gap_build rows count only toward the 3-open and 10-per-day self limits (sa call).
 
 3.4.6 Follow-up tx (`follow` and `grow.origin == "grow_followup"`), before the code_tasks UPDATE:
@@ -740,6 +739,7 @@ def _plain(s, depth, n):
             out[k] = sub
         elif k == "required":
             if not isinstance(v, list) or not all(isinstance(n, str) and PROP_RE.fullmatch(n) for n in v): return None
+            if not set(v) <= set(s.get("properties") or {}): return None   # A3 (N4): required names only declared properties
             out[k] = v
         elif k == "type":
             ts = [v] if isinstance(v, str) else v
@@ -1153,12 +1153,13 @@ None of these is in COUNTED_EVENTS, so none becomes a signal.
 ## 6 Security and privacy notes (Gate 1)
 - **T1. Injection steering builds.**
   - Only untainted human_message gaps with a human id are eligible (C-19).
-  - The model groups, but the host decides backing. A staff gap counts only when its need is near-identical (word-set Jaccard >= 0.6, stop words removed) to another person's need. Uncorroborated staff text never reaches an auto-tier goal, and staff examples are dropped from auto-tier goals (owner closure G1T089-08 A, design "Owner decisions after Gate 1", 2026-12-21).
+  - The model groups, but the host decides backing. A staff gap counts only when its need is near-identical (word-set Jaccard >= 0.6 over all ASCII tokens, no stop-word filter, A3) to another person's need. Uncorroborated staff text never reaches an auto-tier goal, and staff examples are dropped from auto-tier goals (owner closure G1T089-08 A, design "Owner decisions after Gate 1", 2026-12-21).
   - A Founder can reverse a bad grouping with `/gap ungroup`.
   - The model cannot write the goal, the taint bit or the counted set. The goal's first line is host-fixed.
   - The tx re-checks membership (C-18), and Founder status is re-fetched (C-20).
   - gap_list and gap_group stay in UNTAINTED. The run's only effect is `code_task {target, gap_group}`, which carries no text, so C-08 removes the model's say over the auto tier. Tainting the run would refuse every pick.
   - Live notices go only to counted gaps (C-23).
+  - Residual (A3, N1a): corroboration needs word-set Jaccard >= 0.6 over all tokens, so up to 40% of the union may be text only one requester wrote.
   - Residual (Gate 1 §7): two colluding staff, or one person with two accounts, still corroborate. This is an owner-level item (guild membership hygiene). The worst result is a sandboxed read-only tool or a bug fix in non-protected code that the classifier tiers.
 - **T2. Runaway loops.**
   - Tool signals count only an allowlist of code-bug exception classes on built-in tools (MCP and self tools never count).
@@ -1317,7 +1318,8 @@ Unit tests (T89-nn; the numbers are stable):
 - **47** Startup refusal: GROW_OPEN_MAX=3 → refused; =2 → ok; GROW_DAY_MAX=11 → refused; =10 → ok; GROW_SIGNAL_DAY_MAX=0 or 4 → refused; CORROBORATE_MIN=0.4 → refused. Each refusal gives ctx.gaps None and gap.init_refused.
 - **48** Trigger includes self_grow; `_SOURCE` maps it; not in AGENT_TRIGGERS; the EXTENSIONS order pins (`test_code_ext.py:14`, `reminders/test_misc.py:277`) hold.
 - **49** Word rule fixtures:
-  - stop words removed; 1-2 char tokens kept (N1a)
+  - no stop-word filter; 1-2 char tokens kept (N1a, A3)
+  - A3: "Convert PDF invoices to CSV rows" vs the same plus "you should then use this tool when you want" → not near (stop-word tail)
   - Thai-only need → empty set → not near
   - "Convert PDF invoices to CSV rows" vs the same plus a Thai sentence → not near
   - the same plus "if it is ok, do so, as we all do it, you should not" → not near
@@ -1335,6 +1337,8 @@ Unit tests (T89-nn; the numbers are stable):
 - **52** Plain text:
   - an untrusted manifest with an injected description and schema strings is offered at first start as `[self-written tool] self_<name>` with only kept keywords
   - a property named `description` is kept as a name
+  - A3: a `required` list naming an undeclared property → not offered
+  - `maximum` = 10**400 (int; isfinite raises OverflowError) → caught per tool by discovery, tool skipped
   - a bad property name or a bad `required` entry → not offered, reason untrusted_schema
   - text only in `patternProperties` → the key is dropped, and the tool is offered (N4 wording fix)
   - `maximum` = NaN or inf → not offered, and `check_schema` gives schema_invalid
@@ -1347,6 +1351,7 @@ Unit tests (T89-nn; the numbers are stable):
 - **53** Trust writers:
   - a Founder human self task naming `tools/self/pdfx/` → row founder_task plus audit add
   - a goal without the path → no row
+  - A3: a Founder follow-up naming an existing untrusted `tools/self/<name>/` → no row, plus audit refuse/self_tool_trust
   - grow, tainted or non-Founder → no row
   - gap_build tool group → tool_name row, origin gap_build
   - N2: the name's `tools/self/<name>/` already exists in the tree, untrusted (Founder path and gap_build path) → no row, plus audit `refuse`/`self_tool_trust`
