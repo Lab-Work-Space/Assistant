@@ -12,6 +12,7 @@ import re
 import sys
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from core.approvals.depts import code_of
 from core.approvals.service import is_owner
@@ -21,6 +22,7 @@ from core.config import PROJECT_ROOT
 from core.code import checks as K, git as G, prompts, selfpr as SP, workspace as W
 from core.code.tools import specs, validate_args
 from core.functions.logs.masking import add_exact
+from core.growth.gaps import GROW_DAY_MAX, GROW_OPEN_MAX, GROW_SIGNAL_DAY_MAX
 from core.interfaces import ToolResult
 from core.jobs import repo as jobs_repo
 from core.jobs.kinds.artifact_build import PIN_FILE, verify_pin
@@ -300,6 +302,7 @@ class CodeService:
                 return await refuse("not_allowed")
         goal = a.get("goal") or DEFAULT_GOAL
         dept = code_of(p.dept)
+        day = self._now().astimezone(ZoneInfo(getattr(c, "app_timezone", "Asia/Bangkok"))).date().isoformat()  # local day (spec 3.4.5)
         try:
             async with self.ctx.db.transaction() as tx:
                 if follow:
@@ -320,6 +323,8 @@ class CodeService:
                         if await tx.fetchval("SELECT count(*) FROM code_tasks WHERE target='self' AND created_at >= "
                                              "strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day')") >= SELF_DAY_MAX:
                             raise _Refused("self_limit_day")
+                    if grow is not None:
+                        await self._grow_caps(tx, grow, day)
                     n = await tx.fetchval("INSERT INTO code_counters (kind, dept, last) VALUES ('code', ?1, 1) "
                                           "ON CONFLICT (kind, dept) DO UPDATE SET last = last + 1 RETURNING last", dept)
                     code = f"CT-{dept}-{n:04d}"
@@ -341,6 +346,26 @@ class CodeService:
         self._log("code.requested", code=code, agent=p.id)
         return ToolResult(ok=True, content=f"Code task started: {code} on {row['repo']}, branch {row['branch']}. "
                           "I will post the pull request here." + ("\n" + S16 if selfy else ""), data={"code": code})
+
+    @staticmethod
+    async def _grow_caps(tx, grow, day):
+        """Spec 3.4.5, inside the request tx: open/day/signal caps (self_grow only) and the C-18 re-read of the group."""
+        if grow.origin == "self_grow":
+            if await tx.fetchval("SELECT count(*) FROM gap_tasks g JOIN code_tasks c ON c.code = g.code WHERE g.origin = 'self_grow' AND "
+                                 "(c.status IN ('cloning','running','shipping','open') OR (c.status IN ('failed','swept') AND c.pr_number IS NOT NULL))"
+                                 ) >= GROW_OPEN_MAX:
+                raise _Refused("grow_limit_open")
+            if await tx.fetchval("SELECT count(*) FROM gap_tasks WHERE origin = 'self_grow' AND day = ?1", day) >= GROW_DAY_MAX:
+                raise _Refused("grow_limit_day")
+            if await tx.fetchval("SELECT slug GLOB 'sig-*' FROM gap_groups WHERE id = ?1", grow.group_id) and await tx.fetchval(
+                    "SELECT count(*) FROM gap_tasks t JOIN gap_groups p ON p.id = t.group_id WHERE t.origin = 'self_grow' AND t.day = ?1 "
+                    "AND p.signal_key IS NOT NULL", day) >= GROW_SIGNAL_DAY_MAX:
+                raise _Refused("grow_signal_day")
+        if grow.origin in ("self_grow", "gap_build"):  # C-18
+            ua = await tx.fetchval("SELECT updated_at FROM gap_groups WHERE id = ?1", grow.group_id)
+            ids = tuple(r["id"] for r in await tx.fetch("SELECT id FROM gaps WHERE group_id = ?1 ORDER BY id", grow.group_id))
+            if ua != grow.updated_at or ids != tuple(grow.members):
+                raise _Refused("group_busy")
 
     # ---- bot: clone / recreate, then enqueue (3.3 step 4, 3.4)
     async def _row(self, code):

@@ -165,3 +165,102 @@ async def test_row_taint_makes_task_tainted(s):
     await growing(s, plan)
     assert (await grow_ask(s)).ok
     assert (await s.row("CT-HQ-0001"))["tainted"] == 1
+
+
+# ---------------------------------------------------------------- T89-14 caps and tx re-read
+import datetime as dt  # noqa: E402
+
+
+async def fake_task(s, n_, status="open", origin="self_grow", day="2026-12-21", pr=None, gid=None):
+    code = f"CT-HQ-9{n_:03d}"
+    await s.db.execute(
+        "INSERT INTO code_tasks (code, dept, requested_by, last_requested_by, owner, repo, base, branch, goal, origin, origin_channel_id, target, "
+        "fork_owner, status, pr_number) VALUES (?1,'HQ','praw','praw','o','r','master','ai/ct-hq-'||substr(?1,7),'goal goal goal','discord',5,'self','f',?2,?3)", code, status, pr)
+    if gid is None:
+        gid = await s.db.fetchval("INSERT INTO gap_groups (slug, kind) VALUES (?1, 'tool') RETURNING id", f"fk-{n_}")
+        await s.db.execute("INSERT INTO gaps (group_id, kind, source, need, persona, channel_id, run_trigger, tainted) "
+                           "VALUES (?1,'tool','agent','x','praw',5,'human_message',0)", gid)
+    await s.db.execute("INSERT INTO gap_tasks (code, group_id, origin, day, gap_ids) VALUES (?1,?2,?3,?4,'[1]')", code, gid, origin, day)
+    return code
+
+
+def at(s, iso):
+    s.svc.clock = lambda: dt.datetime.fromisoformat(iso)
+
+
+async def test_day_cap_3_counts_self_grow_only_local_midnight(s):  # #23
+    at(s, "2026-12-21T17:30:00+00:00")  # 00:30 on the 22nd in Asia/Bangkok
+    await growing(s, await mkgroup(s))
+    for i in range(3):
+        await fake_task(s, i, status="closed", day="2026-12-22")
+    await fake_task(s, 5, status="closed", origin="gap_build", day="2026-12-22")  # gap_build rows are not counted
+    r = await grow_ask(s)
+    assert r.error == "code_refused:grow_limit_day" and (await s.audit("refuse"))[-1]["new_value"] == "grow_limit_day"
+    await s.db.execute("UPDATE gap_tasks SET day='2026-12-21'")  # UTC date of the same instant: not today locally
+    assert (await grow_ask(s)).ok
+    assert (await s.db.fetchrow("SELECT day FROM gap_tasks ORDER BY created_at DESC, rowid DESC LIMIT 1"))["day"] is not None
+
+
+async def test_open_slot_cap_and_founder_slot_3(s):  # #24
+    at(s, "2026-12-21T05:00:00+00:00")
+    await growing(s, await mkgroup(s))
+    a, b = await fake_task(s, 1, "open", day="2026-12-20"), await fake_task(s, 2, "running", day="2026-12-20")
+    r = await grow_ask(s)
+    assert r.error == "code_refused:grow_limit_open" and await counts(s) == [2, 2]
+    assert (await ask(s)).ok  # a Founder human task still starts in slot 3
+    r = await ask(s)
+    assert r.error == "code_refused:self_limit_open"
+    await s.db.execute("UPDATE code_tasks SET status='closed' WHERE code=?1", a)  # a closed row frees a slot
+    await s.db.execute("UPDATE code_tasks SET status='closed' WHERE code='CT-HQ-0001'")
+    assert (await grow_ask(s)).ok
+
+
+async def test_open_slot_rules_failed_and_swept(s):  # RF-08
+    at(s, "2026-12-21T05:00:00+00:00")
+    await growing(s, await mkgroup(s))
+    await fake_task(s, 1, "failed", pr=7, day="2026-12-20")      # holds a slot
+    await fake_task(s, 2, "failed", pr=None, day="2026-12-20")   # frees it
+    assert (await grow_ask(s)).ok
+    await s.db.execute("UPDATE code_tasks SET status='closed' WHERE code='CT-HQ-0001'")
+    await s.db.execute("UPDATE code_tasks SET status='swept', pr_number=8 WHERE code='CT-HQ-9002'")  # swept with a PR holds
+    assert (await grow_ask(s)).error == "code_refused:grow_limit_open"
+
+
+async def test_signal_group_once_per_day(s):
+    at(s, "2026-12-21T05:00:00+00:00")
+    await fake_task(s, 1, "closed", day="2026-12-21", gid=await s.db.fetchval(
+        "INSERT INTO gap_groups (slug, kind, signal_key) VALUES ('sig-aaaa','bug','sigkey1') RETURNING id"))
+    plan = await mkgroup(s, slug="sig-bbbb", kind="bug", signal_key="sigkey2", n_gaps=0)
+    await growing(s, plan)
+    assert (await grow_ask(s)).error == "code_refused:grow_signal_day"
+
+
+async def _busy(s, mutate):
+    at(s, "2026-12-21T05:00:00+00:00")
+    plan = await mkgroup(s)
+    await growing(s, plan)
+    ctr = await s.db.fetchval("SELECT last FROM code_counters WHERE kind='code'")
+    await mutate(plan)
+    r = await grow_ask(s)
+    assert r.error == "code_refused:group_busy" and await counts(s) == [0, 0]
+    assert await s.db.fetchval("SELECT last FROM code_counters WHERE kind='code'") == ctr  # counter untouched / rolled back
+    assert (await s.audit("refuse"))[-1]["new_value"] == "group_busy"
+
+
+async def test_group_changed_between_plan_and_tx_busy(s):  # #63
+    async def new_gap(p):  # signal insert / gap_group adds a member
+        await s.db.execute("INSERT INTO gaps (group_id, kind, source, need, persona, channel_id, run_trigger, tainted) "
+                           "VALUES (?1,'tool','agent','x','praw',5,'human_message',0)", p.group_id)
+    await _busy(s, new_gap)
+
+
+async def test_ungroup_between_plan_and_tx_busy(s):  # #63
+    async def ungroup(p):
+        await s.db.execute("UPDATE gaps SET group_id=NULL WHERE id=?1", p.gap_ids[0])
+    await _busy(s, ungroup)
+
+
+async def test_updated_at_changed_busy(s):  # #63
+    async def touch(p):
+        await s.db.execute("UPDATE gap_groups SET updated_at='2030-01-01T00:00:00.000Z' WHERE id=?1", p.group_id)
+    await _busy(s, touch)
