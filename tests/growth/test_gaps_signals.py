@@ -305,3 +305,18 @@ async def test_flood_one_record(db):
     logs(s, 3)
     await asyncio.sleep(0)
     assert len(calls) == 2
+
+
+async def test_on_log_reentry_guard_drops_nested_call(db):  # #14: a log line written while handling one must not count
+    s = mk(db)
+    seen = []
+
+    def count(key):
+        seen.append(key)
+        if len(seen) == 1:
+            s.on_log("tasks", "task.run_failed")  # the nested line: dropped by the guard
+    s._count = count
+    s.on_log("tasks", "task.run_failed")
+    assert seen == ["log:tasks:task.run_failed"]
+    s.on_log("tasks", "task.run_failed")  # the guard is released afterwards
+    assert len(seen) == 2

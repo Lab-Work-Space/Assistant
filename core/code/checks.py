@@ -27,7 +27,9 @@ PROTECTED = (
     "skills/", "pyproject.toml", "constraints/", "deploy/", ".github/",
     "tests/growth/test_selfgrow", "tests/growth/test_gaps", "tests/code/", "tests/selftools/", "tests/sandbox/",
     "tests/test_agent_engine.py", "docs/specs/2026-12-21-self-grow", "docs/specs/2026-12-20-self-change")
-PROTECTED_NAMES = ("conftest.py",)  # basename, any depth
+# basename, any depth: conftest.py plus every config file pytest reads (pytest.ini, .pytest.ini, tox.ini, setup.cfg beat or sit beside
+# pyproject.toml, and the nearest one to the test args wins), so a grow PR cannot add addopts such as --ignore=tests/code
+PROTECTED_NAMES = ("conftest.py", "pytest.ini", ".pytest.ini", "tox.ini", "setup.cfg")
 
 
 def protected(p, locked=()):

@@ -4,6 +4,7 @@ import pytest
 from tests.code.test_code_service import e, remote, sh, writer  # noqa: F401  (fixtures)
 from tests.code.test_grow_request import grow_ask, growing, mkgroup, GG  # noqa: F401
 from tests.code.test_self_request import ask, s  # noqa: F401  (fixtures)
+from tests.code.test_self_ship import GH as ShipGH
 from tests.code.test_self_watcher import CODE, GH, mkrow, tick, w  # noqa: F401  (fixtures)
 
 MARKED = "intro\n<!-- employee-self v1 code=CT-HQ-0001 run=1 taint=clean head=" + "a" * 40 + " -->\nend"
@@ -79,7 +80,7 @@ async def test_followup_push_stopped_when_growth_off(s):  # N5
     assert (await s.row(CODE))["error"] == "grow_disabled"
 
 
-async def test_gap_build_row_still_ships_with_growth_off(s):
+async def test_gap_build_row_still_ships_with_growth_off(s, remote):
     from core.code.service import GrowCtx, GrowStart
     from tests.code.test_self_request import founder, GOAL
     plan = await mkgroup(s)
@@ -88,5 +89,7 @@ async def test_gap_build_row_still_ships_with_growth_off(s):
     gs = GrowStart("gap_build", plan.group_id, plan.gap_ids, False, GOAL["goal"], plan.members, plan.updated_at)
     assert (await s.svc.start_grow(GrowCtx(t.agent, "human_message", t.human_actor, "discord", None, 5, None), dict(GOAL), gs)).ok
     await s.settle()
-    await s.job(writer("notes/a.txt"))
-    assert (await s.row(CODE))["error"] != "grow_disabled"
+    s.svc.sp_opener = ShipGH(remote)
+    await s.job(writer("notes/a.txt", "hi\n", "Add a note"))
+    row = await s.row(CODE)
+    assert (row["status"], row["error"], row["pr_number"]) == ("open", None, 7)

@@ -28,10 +28,10 @@ async def test_request_has_no_grow_param_and_specs_pass_two_args(s):  # #31
 async def test_grow_ctx_works_where_toolctx_did(s):
     t = founder()
     g = GrowCtx(t.agent, t.trigger, t.human_actor, t.origin, t.human_user_id, t.channel_id, t.thread_id, False)
-    gs = GrowStart("gap_build", 1, (1,), False, GOAL["goal"])
-    r = await s.svc.start_grow(g, dict(GOAL), gs)
+    p = await mkgroup(s)
+    r = await s.svc.start_grow(g, dict(GOAL), GrowStart("gap_build", p.group_id, p.gap_ids, False, GOAL["goal"], p.members, p.updated_at))
     await s.settle()
-    assert r.ok or r.error.startswith("code_refused:")  # grow tx rules arrive in T89-13..15
+    assert r.ok, r.error
 
 
 # ---------------------------------------------------------------- shared helpers (T89-13..19)

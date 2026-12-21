@@ -80,3 +80,8 @@ def test_payload_grow_must_be_true():  # RF-11
     for g in ("true", 1, "1", [True], None, 0):
         assert T._validate({**_BASE, "grow": g, "locked": ["pdfx"]}).grow is False
     assert T._validate({**_BASE, "grow": True}).grow is True
+
+
+@pytest.mark.parametrize("p", ["pytest.ini", ".pytest.ini", "tox.ini", "setup.cfg", "tests/pytest.ini", "Pytest.INI"])
+def test_pytest_config_files_protected(p):  # RV-3
+    assert c.path_rule(p, True, True) == "protected_path"
