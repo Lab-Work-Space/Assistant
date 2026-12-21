@@ -643,6 +643,9 @@ class CodeService:
             selfy, text = row["target"] == "self", ()
             if selfy and not await self.ctx.settings.self_enabled("code.self_enabled"):
                 return await self._fail(code, "self_disabled")
+            if selfy and await self.ctx.db.fetchval("SELECT 1 FROM gap_tasks WHERE code=?1 AND origin='self_grow'", code) \
+                    and not await self.ctx.settings.self_enabled("growth.self_grow.enabled"):
+                return await self._fail(code, "grow_disabled")  # N5: no push, no PR
             try:
                 if selfy:
                     text = self._self_text(row, res or {}, await self._grow_info(code))
@@ -819,9 +822,11 @@ class CodeService:
         if due:
             self._check_at = now
         on, sp = await self.ctx.settings.self_enabled("code.self_enabled"), self._selfpr()
+        grow_off = (frozenset() if await self.ctx.settings.self_enabled("growth.self_grow.enabled") else
+                    frozenset(r["code"] for r in await self.ctx.db.fetch("SELECT code FROM gap_tasks WHERE origin='self_grow'")))  # C-11
         for row in rows:
             try:
-                await self._watch_row(sp, row, on)
+                await self._watch_row(sp, row, on, grow_off)
                 self._auth_n = 0
             except asyncio.CancelledError:
                 raise
@@ -848,10 +853,10 @@ class CodeService:
         if self._auth_n == 2:  # two in a row: S15 once until a success or another error resets the count
             await self._hq(row, S15.format(code=row["code"], token=token))
 
-    async def _watch_row(self, sp, row, on):
+    async def _watch_row(self, sp, row, on, grow_off=frozenset()):
         n, pr = row["pr_number"], await sp.read(row["pr_number"])
         body, merged = pr.get("body") if isinstance(pr.get("body"), str) else "", pr.get("merged") is True
-        if (not on or row["status"] == "cancelled") and pr.get("state") == "open" and not merged and "employee-self" in body.lower():  # G1T088-05c, G2T088-09 (a cancelled row whose PR close failed): once, the marker is gone after
+        if (not on or row["status"] == "cancelled" or row["code"] in grow_off) and pr.get("state") == "open" and not merged and "employee-self" in body.lower():  # G1T088-05c, G2T088-09 (a cancelled row whose PR close failed): once, the marker is gone after
             await sp.update_body(n, "\n".join(ln for ln in body.split("\n") if "employee-self" not in ln.lower()))
             self._log("code.self_marker_stripped", "WARNING", code=row["code"])
         if row["status"] in ("closed", "cancelled"):  # deploy check or reopen check (read above already refused a foreign author)
