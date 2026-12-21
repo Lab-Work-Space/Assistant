@@ -472,3 +472,51 @@ async def test_trust_names_edge_forms(s):  # RF-10
     goal = "```\n" + "\n".join(f"tools/self/{n}/" for n in reversed(names)) + "\n```\n" + "tools/self/Upper/ tools/self/x/ tools/self/" + "a" * 17 + "/ Add tool"
     assert (await ask(s, args={"target": "self", "goal": goal})).ok
     assert [n for n, _ in await trust(s)] == names[:10]  # first 10 sorted; code fences do not matter; bad forms ignored
+
+
+# ---------------------------------------------------------------- T89-17 enqueue payload, locked folders
+from tests.code.test_code_service import writer  # noqa: E402
+
+
+async def test_payload_grow_and_locked_only_for_self_grow_rows(s):  # #32
+    await s.db.execute("INSERT INTO self_tool_trust (name, code, origin) VALUES ('zzz','CT-HQ-0009','gap_build'), ('aaa','CT-HQ-0008','founder_task')")
+    assert (await ask(s)).ok  # human Founder row
+    assert s.jobs.q[-1][1]["grow"] is False and "locked" not in s.jobs.q[-1][1]
+    plan = await mkgroup(s)
+    t = founder()
+    bp = GrowStart("gap_build", plan.group_id, plan.gap_ids, False, TASK_GOAL, plan.members, plan.updated_at)
+    assert (await s.svc.start_grow(GrowCtx(t.agent, "human_message", t.human_actor, "discord", None, 5, None), dict(GOAL), bp)).ok
+    await s.settle()
+    assert s.jobs.q[-1][1]["grow"] is False and "locked" not in s.jobs.q[-1][1]
+    await s.db.execute("UPDATE code_tasks SET status='closed'")
+    await growing(s, await mkgroup(s, slug="other-grp"))
+    assert (await grow_ask(s)).ok
+    assert s.jobs.q[-1][1]["grow"] is True and s.jobs.q[-1][1]["locked"] == ["aaa", "zzz"]
+    await s.db.execute("UPDATE code_tasks SET status='failed' WHERE code=?1", "CT-HQ-0003")  # follow-up payload carries them too
+    await s.db.execute("INSERT INTO self_tool_trust (name, code, origin) VALUES ('mmm','CT-HQ-0007','gap_build')")
+    assert (await follow(s, "CT-HQ-0003", GrowStart("grow_followup", plan.group_id + 1, (), False, ""))).ok
+    assert s.jobs.q[-1][1]["grow"] is True and s.jobs.q[-1][1]["locked"] == ["aaa", "mmm", "zzz"]
+
+
+async def test_grow_row_touching_trusted_manifest_protected(s):  # #54
+    await s.db.execute("INSERT INTO self_tool_trust (name, code, origin) VALUES ('pdfx','CT-HQ-0009','gap_build')")
+    await growing(s, await mkgroup(s))
+    assert (await grow_ask(s)).ok
+    res = await s.job(writer("tools/self/pdfx/manifest.json", "{}"))
+    assert res["status"] != "committed" and res.get("error") == "protected_path"
+    assert (await s.row("CT-HQ-0001"))["status"] == "failed"
+
+
+async def test_founder_human_row_may_touch_trusted_folder(s):  # #54
+    await s.db.execute("INSERT INTO self_tool_trust (name, code, origin) VALUES ('pdfx','CT-HQ-0009','gap_build')")
+    assert (await ask(s)).ok
+    res = await s.job(writer("tools/self/pdfx/manifest.json", "{}"))
+    assert res["status"] == "committed"
+
+
+async def test_grow_info(s):
+    assert await s.svc._grow_info("CT-HQ-0001") is None
+    plan = await mkgroup(s, kind="bug")
+    await growing(s, plan)
+    assert (await grow_ask(s)).ok
+    assert await s.svc._grow_info("CT-HQ-0001") == (plan.group_id, "bug", tuple(plan.gap_ids))

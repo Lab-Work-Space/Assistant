@@ -62,3 +62,21 @@ def test_job_payload_grow_and_locked():
     for g in ("true", 1, None):
         assert T._validate({**base, "grow": g, "locked": ["pdfx"]}).grow is False
     assert T._validate({**base, "grow": True, "locked": "pdfx"}).locked == ()
+
+
+_BASE = dict(code="CT-HQ-0001", persona_name="p", requested_by="u", commit_email="a@b.c", timeout_s=900, max_turns=5, ws_max_mb=50,
+             root="/x", goal="g", repo="r", base="main", branch="ai/ct-hq-0001-x")
+
+
+def test_payload_locked_malformed_ignored():  # RF-11
+    from core.jobs.kinds import code_task as T
+    for bad in ("pdfx", None, 5, {"pdfx": 1}, [5, None, ["pdfx"]], ["PDFX", "a" * 17, "a", "p-x"]):
+        assert T._validate({**_BASE, "grow": True, "locked": bad}).locked == ()
+    assert T._validate({**_BASE, "grow": True, "locked": ["pdfx", "Bad", 5, "abc"]}).locked == ("pdfx", "abc")
+
+
+def test_payload_grow_must_be_true():  # RF-11
+    from core.jobs.kinds import code_task as T
+    for g in ("true", 1, "1", [True], None, 0):
+        assert T._validate({**_BASE, "grow": g, "locked": ["pdfx"]}).grow is False
+    assert T._validate({**_BASE, "grow": True}).grow is True

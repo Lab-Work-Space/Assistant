@@ -537,9 +537,17 @@ class CodeService:
             "sandbox_paths": dataclasses.asdict(self.backend.paths) if hasattr(self.backend, "paths") else {},
             "goal": row["goal"], "repo": row["repo"], "owner": row["owner"], "base": row["base"], "branch": row["branch"],
             "followup": row["runs"] > 1, "review": review, "self_target": row["target"] == "self"}
+        payload["grow"] = bool(await self.ctx.db.fetchval("SELECT 1 FROM gap_tasks WHERE code=?1 AND origin='self_grow'", code))  # also follow-ups
+        if payload["grow"]:  # locked: trusted tool folders a staff-driven row may not rewrite (spec 3.13)
+            payload["locked"] = [r["name"] for r in await self.ctx.db.fetch("SELECT name FROM self_tool_trust ORDER BY name")]
         jid = await self.ctx.jobs.enqueue("code_task", payload, f"agent:{row['last_requested_by']}", payload["timeout_s"])
         await self.ctx.db.execute("UPDATE code_tasks SET status='running', job_id=?2, updated_at=" + _NOW + " WHERE code=?1 AND status='cloning'",
                                   code, jid)
+
+    async def _grow_info(self, code):
+        """(group_id, kind, gap_ids) of a grow row, or None (spec 3.4.10; PR text, C-12)."""
+        r = await self.ctx.db.fetchrow("SELECT t.group_id, p.kind, t.gap_ids FROM gap_tasks t JOIN gap_groups p ON p.id = t.group_id WHERE t.code=?1", code)
+        return r and (r["group_id"], r["kind"], tuple(json.loads(r["gap_ids"])))
 
     # ---- job finished (3.3 step 6)
     async def on_job_done(self, job) -> None:
