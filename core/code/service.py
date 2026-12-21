@@ -21,7 +21,7 @@ from core.artifacts.service import SYSTEM, _j, usage_from
 from core.config import PROJECT_ROOT
 from core.code import checks as K, git as G, prompts, selfpr as SP, workspace as W
 from core.code.tools import specs, validate_args
-from core.functions.logs.masking import add_exact
+from core.functions.logs.masking import add_exact, mask_secrets
 from core.growth.gaps import GROUP_ATTEMPTS_MAX, GROW_DAY_MAX, GROW_OPEN_MAX, GROW_SIGNAL_DAY_MAX
 from core.interfaces import ToolResult
 from core.jobs import repo as jobs_repo
@@ -604,14 +604,21 @@ class CodeService:
         msgs = (await G._local(row["code"], base[:6] + ["--format=%B"] + base[7:], cap=1 << 20)).decode(errors="replace")
         return self._hit(added, msgs, row["branch"], *extra) or any(SP.mask_pii(x) != x for x in (msgs, row["branch"])) or SP.phone_in_branch(row["branch"])
 
-    def _self_text(self, row, res):
-        """(title, body) for the public PR: scanned raw, PII masked, neutralised, marker last (spec 3.3 step 3-4)."""
+    def _self_text(self, row, res, grow=None):
+        """(title, body) for the public PR: scanned raw, PII masked, neutralised, marker last (spec 3.3 step 3-4).
+        grow = _grow_info(): fixed title, gap ids instead of the goal, ids masked (C-12)."""
         s, persona = res.get("summary") or {}, self.ctx.personas.get(row["last_requested_by"])
-        title = s.get("title") or K.clean_title(row["goal"].split("\n")[0]) or "Code task"
-        body = prompts.pr_body(row["code"], persona.name if persona else "AI", row["branch"], SP.BASE, row["goal"], s, res.get("test_tail", ""),
+        title, goal = s.get("title") or K.clean_title(row["goal"].split("\n")[0]) or "Code task", row["goal"]
+        if grow is not None:
+            gid, kind, ids = grow
+            title = f"Self-grow GG-{gid}: {kind}"
+            goal = title + "\nGaps: " + ", ".join(f"GAP-{i}" for i in ids[:20]) + (f" +{len(ids) - 20}" if len(ids) > 20 else "")
+        body = prompts.pr_body(row["code"], persona.name if persona else "AI", row["branch"], SP.BASE, goal, s, res.get("test_tail", ""),
                                res.get("flags") or [], footer=prompts.SELF_FOOTER)
         if self._hit(title, body):
             raise G.GitError("secret_found")
+        if grow is not None:
+            body = SP.mask_ids(mask_secrets(body))
         return (SP.mask_pii(title), SP.body_with_marker(SP.mask_pii(body), row["code"], row["runs"], row["tainted"], row["head_sha"]))
 
     async def _push(self, row):
@@ -638,7 +645,7 @@ class CodeService:
                 return await self._fail(code, "self_disabled")
             try:
                 if selfy:
-                    text = self._self_text(row, res or {})
+                    text = self._self_text(row, res or {}, await self._grow_info(code))
                 if await self._scan(row, text):
                     raise G.GitError("secret_found")
             except G.GitError as e:

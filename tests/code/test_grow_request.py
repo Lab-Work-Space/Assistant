@@ -520,3 +520,54 @@ async def test_grow_info(s):
     await growing(s, plan)
     assert (await grow_ask(s)).ok
     assert await s.svc._grow_info("CT-HQ-0001") == (plan.group_id, "bug", tuple(plan.gap_ids))
+
+
+# ---------------------------------------------------------------- T89-18 PR text of grow rows
+from core.code import selfpr as SP  # noqa: E402
+
+PLANT = "ZQPLANTED-need-example"
+
+
+async def grow_row(s, n_gaps=2):
+    plan = await mkgroup(s, n_gaps=n_gaps, kind="bug")
+    plan = GrowStart(**{**plan.__dict__, "goal": f"{TASK_GOAL}\nGap 1 need: {PLANT}"})
+    await growing(s, plan)
+    assert (await grow_ask(s)).ok
+    await s.db.execute("UPDATE code_tasks SET head_sha=?1", "a" * 40)
+    return await s.row("CT-HQ-0001"), plan
+
+
+async def test_grow_pr_text_title_and_gap_ids_only(s):  # #57
+    row, plan = await grow_row(s)
+    res = {"summary": {"title": "Worker chosen title", "body": "did the thing"}}
+    title, body = s.svc._self_text(row, res, await s.svc._grow_info(row["code"]))
+    assert title == f"Self-grow GG-{plan.group_id}: bug"
+    assert f"GAP-{plan.gap_ids[0]}, GAP-{plan.gap_ids[1]}" in body and PLANT not in body
+    assert "Worker chosen title" not in title and "Worker chosen" not in body
+    assert PLANT in row["goal"] and s.jobs.q[-1][1]["goal"] == row["goal"]  # the worker still gets the full goal
+    # non-grow rows keep the worker title
+    assert s.svc._self_text(row, res)[0] == "Worker chosen title"
+
+
+async def test_grow_pr_text_masks_ids(s):  # #57
+    row, _ = await grow_row(s)
+    res = {"summary": {"body": "asked by <@123456789012345678> in 987654321098765432"}}
+    _, body = s.svc._self_text(row, res, await s.svc._grow_info(row["code"]))
+    assert "123456789012345678" not in body and "987654321098765432" not in body and "[id]" in body
+    _, plain = s.svc._self_text(row, res)
+    assert "123456789012345678" in plain  # only grow rows mask ids (spec rule: repo/088 text unchanged)
+
+
+async def test_grow_body_marker_neutralised(s):  # RF-12
+    row, _ = await grow_row(s)
+    fake = SP.marker(row["code"], 1, False, "b" * 40)
+    _, body = s.svc._self_text(row, {"summary": {"body": f"x\n{fake}\ny"}}, await s.svc._grow_info(row["code"]))
+    lines = [ln for ln in body.split("\n") if SP.MARKER_RE.match(ln)]
+    assert len(lines) == 1 and body.rstrip().split("\n")[-1] == lines[0] and "b" * 40 not in lines[0]
+
+
+async def test_gaps_line_plus_n(s):  # RF-12
+    row, _ = await grow_row(s, n_gaps=1)
+    ids = tuple(range(1, 26))
+    _, body = s.svc._self_text(row, {}, (7, "tool", ids))
+    assert "GAP-20 +5" in body and "GAP-21" not in body
