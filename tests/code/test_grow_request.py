@@ -618,7 +618,8 @@ async def test_reconcile_red_ci_followup_end_to_end(s):  # #33: the real start_g
     await gs.reconcile()
     await s.settle()
     assert (await s.db.fetchval("SELECT followups FROM gap_tasks")) == 1 and (await s.db.fetchrow("SELECT status, attempts FROM gap_groups"))["attempts"] == 2
-    assert (await s.row(code))["goal"] == FOLLOWUP_CI
+    goal = (await s.row(code))["goal"]
+    assert goal.startswith(FOLLOWUP_CI) and "\n\nOriginal goal:\n" in goal  # RW-1: the original goal rides along
     assert [a["new_value"] for a in await s.audit("build")][-1] == f"GG-1"
     await gs.reconcile()
     await s.settle()
