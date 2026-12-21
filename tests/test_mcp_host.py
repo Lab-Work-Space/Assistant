@@ -455,3 +455,33 @@ def test_sdk_root_logger_records_dropped(caplog):  # G2T040-09
     rec = lambda path: logging.LogRecord("root", logging.WARNING, path, 1, "m", None, None)
     assert not all(f(rec(sess.__file__)) for f in root.filters if getattr(f, "_mcp_pin", False))
     assert all(f(rec(__file__)) for f in root.filters if getattr(f, "_mcp_pin", False))
+
+
+async def test_oversized_stdio_line_ends_the_child_and_logs(tmp_path):  # RT-B-10
+    d = tmp_path / "mcp_root" / "big"
+    d.mkdir(parents=True)
+    child = tmp_path / "big.py"
+    child.write_text("import sys\nw = sys.stdout.buffer\nwhile True:\n    w.write(b'x' * 1048576); w.flush()\n")  # 32+ MiB, no newline
+    (d / "server.toml").write_text(f'name = "big"\nenabled = true\ncommand = "{sys.executable}"\nargs = {json.dumps([str(child)])}\ncall_timeout_s = 5\n')
+    log = Log()
+    seen = []
+    orig = H._CappedText.receive
+
+    async def spy(self):
+        c = await orig(self)
+        seen.append(self._run)
+        return c
+    H._CappedText.receive = spy
+    h = host(tmp_path, log=log, init_timeout_s=10)
+    try:
+        await h.start()
+        for _ in range(100):
+            if log.ev("mcp.line_too_long"):
+                break
+            await asyncio.sleep(0.1)
+    finally:
+        H._CappedText.receive = orig
+        await h.stop()
+    ev = log.ev("mcp.line_too_long")
+    assert ev and ev[0][1] == "WARNING" and ev[0][2] == {"service": "big", "cap": H.LINE_MAX}
+    assert max(seen) <= H.LINE_MAX + 65536 * 4 and h.state("big") != "running"

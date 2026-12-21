@@ -47,6 +47,34 @@ async def _spawn_hook(*a, **k):
 
 _stdio._create_platform_compatible_process = _spawn_hook
 
+# RT-B-10: the SDK reader does (buffer + chunk).split("\n") with no cap, so one newline-free line grows the bot without bound.
+# Swap its chunk source for one that raises past LINE_MAX; the task group then ends the session and the child is killed.
+LINE_MAX = 4 * 1024 * 1024
+_LINE_SINK: contextvars.ContextVar = contextvars.ContextVar("mcp_line_sink", default=None)
+
+
+class LineTooLong(RuntimeError):
+    pass
+
+
+class _CappedText(_stdio.TextReceiveStream):
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        self._run, self._sink = 0, _LINE_SINK.get()
+
+    async def receive(self) -> str:
+        chunk = await super().receive()
+        head, nl, tail = chunk.rpartition("\n")
+        self._run = len(tail) if nl else self._run + len(chunk)
+        if self._run > LINE_MAX:
+            if self._sink:
+                self._sink()  # no payload in the log
+            raise LineTooLong("mcp_line_too_long")
+        return chunk
+
+
+_stdio.TextReceiveStream = _CappedText
+
 OUTPUT_CAP = 32_000
 ERROR_CAP = 2_000
 SCHEMA_CAP = 16 * 1024
@@ -631,6 +659,7 @@ class McpHost:
             raise NotConfigured(str(e)[:40]) from None
 
     async def _run(self, s: _Svc, params: StdioServerParameters) -> None:
+        _LINE_SINK.set(lambda: self.log.write_log("mcp", "mcp.line_too_long", "WARNING", service=s.cfg.name, cap=LINE_MAX))
         with open(os.devnull, "w") as errlog:
             async with stdio_client(params, errlog=errlog) as (r, w):
                 # no sampling_callback / list_roots_callback / logging_callback: SDK defaults refuse or discard
