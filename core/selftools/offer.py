@@ -1,7 +1,9 @@
 """Self-tool offer and handler re-check (TASK-088 T88-23, spec 3.6). Deny / +self_x reverse is the TASK-087 path."""
 import dataclasses
 import logging
+import sqlite3
 import sys
+from urllib.parse import quote
 
 from core.interfaces import ToolResult
 from core.config import PROJECT_ROOT
@@ -47,6 +49,22 @@ class SelfTools:
         return run
 
 
+def _trusted(path, wlog=None):
+    """Names a Founder read (table self_tool_trust). Any error: nobody is trusted, every tool gets plain text."""
+    try:
+        con = sqlite3.connect(f"file:{quote(str(path))}?mode=ro", uri=True, timeout=5)
+        try:
+            return frozenset(r[0] for r in con.execute("SELECT name FROM self_tool_trust"))
+        finally:
+            con.close()
+    except Exception as e:
+        try:
+            wlog.write_log("selftools", "self_tool.trust_unavailable", level="WARNING", error=type(e).__name__)
+        except Exception:
+            pass
+        return frozenset()
+
+
 def init(ctx) -> None:
     try:
         from core.sandbox import get_backend
@@ -60,7 +78,8 @@ def init(ctx) -> None:
             from core.sandbox import cgroup
             cgroup.setup()  # once; on failure every self call is refused with sandbox_unavailable (one ERROR log), nothing else changes
         taken = {s for s in ctx.tools._tools}
-        specs = discovery.discover(PROJECT_ROOT, ctx.log, make_handler_factory(gb, ctx.log), taken)
+        specs = discovery.discover(PROJECT_ROOT, ctx.log, make_handler_factory(gb, ctx.log), taken,
+                                    trusted=_trusted(ctx.config.database_path, ctx.log))
         st = SelfTools(ctx.settings, gb, specs)
         for s in st.specs:
             ctx.tools.register(s)

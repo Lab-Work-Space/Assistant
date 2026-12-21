@@ -52,9 +52,9 @@ def mk(root, name="echo", **over):
     return d
 
 
-def run(root, taken=()):
+def run(root, taken=(), trusted=frozenset()):
     log = Log()
-    specs = D.discover(Path(root), log, lambda n, d, m: "H" + n, taken)
+    specs = D.discover(Path(root), log, lambda n, d, m: "H" + n, taken, trusted)
     return specs, log
 
 
@@ -65,7 +65,7 @@ def one_skip(tmp_path, reason):
 
 def test_registers_good_tool(tmp_path):
     mk(tmp_path)
-    (s,), log = run(tmp_path)
+    (s,), log = run(tmp_path, trusted={"echo"})  # untrusted text is plain: tests/selftools/test_plain_schema.py
     assert (s.name, s.override_only, s.handler, s.timeout_s) == ("self_echo", True, "Hecho", 15)
     assert s.description == "[self-written tool] Echo text." and log.reasons() == []
     assert s.parameters == GOOD["input_schema"]
