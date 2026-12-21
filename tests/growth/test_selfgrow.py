@@ -142,3 +142,109 @@ async def test_bad_timezone_logged_not_fatal(db, monkeypatch):
     assert not r._task.done()
     r._task.cancel()
     assert any(e["event"] == "growth.self_grow.tick_failed" for e in ctx.log.recs)
+
+
+# ---- T89-28: run_once (#22, #41, #42, RF-21)
+import sys
+
+from core.growth import selfgrow as S
+from core.growth.gaps import GapService
+from tests.growth.test_gaps import gap
+
+
+class Engine:
+    def __init__(self, ok=True, run_id=None):
+        self.ok, self.run_id, self.reqs = ok, run_id, []
+
+    async def run(self, req):
+        self.reqs.append(req)
+        return types.SimpleNamespace(ok=self.ok, run_id=self.run_id)
+
+
+class Posts(Gaps):
+    async def _post(self, cid, pid, text):
+        self.posted = (cid, pid, text)
+
+
+def mkrun(db, monkeypatch, engine=None, bot=True, loopguard=None, gaps=None):
+    monkeypatch.setattr(sys, "platform", "linux")
+    praw = types.SimpleNamespace(id="praw")
+    sinks = types.SimpleNamespace(for_channel=lambda ch, p: ("sink", ch, p))
+    ctx = types.SimpleNamespace(
+        db=db, log=Log(), gaps=gaps or Posts(), engine=engine or Engine(), sinks=sinks, loopguard=loopguard,
+        personas=types.SimpleNamespace(get=lambda i: praw), bot=types.SimpleNamespace(get_channel=lambda c: "HQ" if bot else None),
+        config=types.SimpleNamespace(approval_channel_id=2, discord_guild_id=1))
+    r = GrowRunner(ctx)
+
+    async def elig():
+        return True
+
+    r._eligible = elig
+    return r, ctx
+
+
+async def test_run_once_exact_request(db, monkeypatch):
+    r, ctx = mkrun(db, monkeypatch, Engine(run_id="a" * 32))
+    assert await r.run_once(DAY) == ("done", "ok", "a" * 32)
+    q = ctx.engine.reqs[0]
+    assert (q.agent_id, q.trigger, q.guild_id, q.channel_id, q.thread_id, q.human_user_id, q.human_actor, q.origin, q.text) == (
+        "praw", "self_grow", 1, 2, None, None, None, "discord", "Start today's grow run.")
+    assert q.tools_override == ("gap_list", "gap_group", "code_task") and q.system_extra == S.PROMPT.read_text()
+    assert q.sink == ("sink", "HQ", ctx.personas.get("praw"))
+
+
+@pytest.mark.parametrize("rid", ["A" * 32, 12345, "a" * 31, None])
+async def test_run_id_dropped(db, monkeypatch, rid):
+    r, _ = mkrun(db, monkeypatch, Engine(run_id=rid))
+    assert await r.run_once(DAY) == ("done", "ok", None)
+
+
+async def test_run_once_no_run_id_attr_and_engine_error(db, monkeypatch):
+    r, ctx = mkrun(db, monkeypatch)
+
+    async def run(req):
+        return types.SimpleNamespace(ok=False)
+
+    ctx.engine.run = run
+    assert await r.run_once(DAY) == ("failed", "engine_error", None)
+
+
+async def test_run_once_guards(db, monkeypatch):
+    r, ctx = mkrun(db, monkeypatch, loopguard=types.SimpleNamespace(global_rule="x"))
+    assert await r.run_once(DAY) == ("skipped", "paused", None)
+    r, ctx = mkrun(db, monkeypatch, bot=False)
+    assert await r.run_once(DAY) == ("failed", "hq_unavailable", None)
+    r, ctx = mkrun(db, monkeypatch)
+    ctx.engine = None
+    assert await r.run_once(DAY) == ("failed", "not_configured", None)
+    r, ctx = mkrun(db, monkeypatch)
+    monkeypatch.setattr(sys, "platform", "darwin")
+    assert await r.run_once(DAY) == ("skipped", "not_configured", None) and ctx.engine.reqs == []
+
+
+async def test_prompt_missing(db, monkeypatch, tmp_path):
+    r, ctx = mkrun(db, monkeypatch)
+    monkeypatch.setattr(S, "PROMPT", tmp_path / "none.md")
+    assert await r.run_once(DAY) == ("failed", "prompt_missing", None)
+    assert any(e["event"] == "growth.self_grow.prompt_missing" and e["level"] == "ERROR" for e in ctx.log.recs)
+    assert ctx.engine.reqs == []
+
+
+async def test_run_once_nothing_no_engine(db, monkeypatch):
+    r, ctx = mkrun(db, monkeypatch, gaps=GapService(types.SimpleNamespace(db=db, log=Log(), config=None, approver_policy=None)))
+    del r._eligible  # real eligibility on an empty DB
+    assert await r.run_once(DAY) == ("skipped", "nothing", None) and ctx.engine.reqs == []
+    await gap(db, None)  # one ungrouped agent gap
+    assert await r._eligible() is True
+    await db.execute("UPDATE gaps SET kind='access'")
+    assert await r._eligible() is False
+
+
+async def test_g3_footer_lists_codes(db, monkeypatch):
+    gid = await db.fetchval("INSERT INTO gap_groups (slug,kind,status) VALUES ('pdf-csv','tool','open') RETURNING id")
+    for c in ("CT-HQ-0002", "CT-HQ-0001"):
+        await db.execute("INSERT INTO gap_tasks (code, group_id, origin, day, gap_ids) VALUES (?1,?2,'self_grow',?3,'[1]')", c, gid, DAY)
+    r, ctx = mkrun(db, monkeypatch)
+    await r.run_once(DAY)
+    cid, pid, text = ctx.gaps.posted
+    assert (cid, pid) == (2, "praw") and f"started 2 task(s): CT-HQ-0001, CT-HQ-0002. Open access gaps: 0." in text and "รอบพัฒนาตัวเอง" in text
