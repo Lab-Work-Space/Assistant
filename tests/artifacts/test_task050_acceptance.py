@@ -207,10 +207,10 @@ async def test_failed_build_still_records(e):
     assert a[0] == "praw" and a[3].input_tokens == 100 and a[3].output_tokens == 50 and a[4] == "artifact_build"
 
 
-async def test_no_daily_cap_on_builds(e):
-    for i in range(6):
+async def test_builds_carry_no_cost_cap_payload(e):  # RT-B-03: count cap only (3/day), still no cents cap
+    for i in range(3):
         assert (await e.svc.request(tctx(PS["praw"]), {"type": "skill", "name": f"s{i}", "purpose": "purpose of the artifact"})).ok
-    assert len(e.jobs.q) == 6
+    assert len(e.jobs.q) == 3
     assert not any("build_cap_cents" in q[1] for q in e.jobs.q)
 
 
