@@ -53,6 +53,13 @@ def real_tools() -> list[Path]:
     return sorted(p for p in ZONE.iterdir() if p.is_dir()) if ZONE.is_dir() else []
 
 
+@pytest.fixture(autouse=True)
+def no_leaf(monkeypatch):
+    """No delegated cgroup on dev/test hosts (the real one: tests/sandbox/test_cgroup.py)."""
+    from core.sandbox import cgroup
+    monkeypatch.setattr(cgroup, "new_leaf", lambda: "")
+
+
 def _backend(tmp_path):
     if not sys.platform.startswith("linux"):
         return None

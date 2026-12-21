@@ -30,8 +30,11 @@ LogsDirectoryMode=0700
 RuntimeDirectory=employee
 RuntimeDirectoryMode=0700
 ReadWritePaths=/var/lib/employee /var/log/employee /run/employee
-# bot baseline 512 MB + JOB_MAX_CONCURRENCY 2 x JOB_MEMORY_LIMIT_MB 1024 (core.config _check_memory)
-MemoryMax=2600M
+# bot baseline 512 MB + JOB_MAX_CONCURRENCY 2 x JOB_MEMORY_LIMIT_MB 1024 + 2 self-tool calls x 256 MB cgroup leaf = 3072 MB (core.config _check_memory)
+MemoryMax=3100M
+# G2T088-02: the bot makes one memory/pids-limited cgroup leaf per self-tool call below its own cgroup (core/sandbox/cgroup.py). systemd.resource-control(5)
+# Delegate=; the unit cgroup is chowned to User=. The bot moves itself into <unit>/main first (no internal processes).
+Delegate=memory pids
 CPUQuota=60%
 TasksMax=256
 LimitNOFILE=4096
@@ -45,7 +48,8 @@ ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes
 ProtectKernelModules=yes
-ProtectControlGroups=yes
+# systemd.exec(5) (v257): private = own cgroup namespace with a writable /sys/fs/cgroup rooted at this unit's cgroup (yes would make it read-only); other units' cgroups stay invisible.
+ProtectControlGroups=private
 ProtectClock=yes
 # TASK-084 P0 (Debian 13, bwrap 0.12): ProtectHostname=yes and RestrictSUIDSGID=yes each make bwrap fail ("Can't open source /usr: Function not implemented"); both removed. NoNewPrivileges blocks setuid gain in this unit's tree; the empty bounding set (no CAP_SYS_ADMIN) and ~@privileged block sethostname. G2T084-01: writable paths stay under 0700 dirs so no other uid can run a setgid file made here.
 ProtectProc=invisible

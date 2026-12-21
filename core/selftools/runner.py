@@ -7,7 +7,8 @@ import sys
 from core.artifacts.toolhost import PYRUN, ToolHost, base_python, spawn_once
 from core.interfaces import ToolResult
 from core.mcp.host import HostError
-from core.sandbox import SandboxSpec, get_backend, runtime_reads  # noqa: F401  (get_backend: wiring + tests)
+from core.sandbox.cgroup import SELF_CALLS
+from core.sandbox import SandboxSpec, SandboxUnavailable, get_backend, runtime_reads  # noqa: F401  (get_backend: wiring + tests)
 
 HOME, TMP = "/run/self/home", "/run/self/tmp"   # bwrap tmpfs mounts (SandboxSpec.tmpfs_mb), never host dirs
 ENV = {"PATH": "/usr/bin:/bin", "HOME": HOME, "TMPDIR": TMP, "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1"}
@@ -15,8 +16,8 @@ ENV = {"PATH": "/usr/bin:/bin", "HOME": HOME, "TMPDIR": TMP, "LANG": "C.UTF-8", 
 
 def make_handler_factory(get_backend_fn, log):
     """-> make_handler(name, tool_dir, manifest) for discovery.discover. get_backend_fn() is read per call (None -> sandbox_unavailable).
-    One Semaphore(2) is shared by every handler the factory makes."""
-    sem = asyncio.Semaphore(2)
+    One Semaphore(SELF_CALLS) is shared by every handler the factory makes."""
+    sem = asyncio.Semaphore(SELF_CALLS)
 
     def make_handler(name: str, tool_dir: str, manifest: dict):
         timeout = int(manifest["timeout_s"])
@@ -37,6 +38,8 @@ def make_handler_factory(get_backend_fn, log):
             except HostError as e:
                 if e.__cause__ is not None:
                     log.write_log("selftools", "self_tool.spawn_failed", level="ERROR", name=name, error=type(e.__cause__).__name__)
+                if isinstance(e.__cause__, SandboxUnavailable):  # no delegated cgroup: refused, never run unbounded (G2T088-02)
+                    return ToolResult(ok=False, error="sandbox_unavailable")
                 return ToolResult(ok=False, error="tool_timeout" if e.code == "tool_timeout" else "self_tool_error")
             except Exception:
                 return ToolResult(ok=False, error="self_tool_error")

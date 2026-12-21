@@ -134,5 +134,9 @@ def test_memory_max_check(tmp_path, monkeypatch):
     monkeypatch.setattr(C, "CGROUP_ROOT", str(tmp_path))
     mm.write_text("1073741824\n")
     assert code(tmp_path) == "bounds:MEMORY_MAX"
+    mm.write_text(f"{2600 * 2**20}\n")  # bot 512 + 2 jobs x 1024 fit, the 2 self-tool leaves of 256 do not (G2T088-02)
+    assert code(tmp_path) == "bounds:MEMORY_MAX"
+    mm.write_text(f"{3072 * 2**20}\n")
+    load(tmp_path)
     mm.write_text("max\n")
     load(tmp_path)

@@ -14,7 +14,7 @@ import subprocess
 import sys
 import tempfile
 
-from core.sandbox import SandboxSpec, SandboxUnavailable, Wrapped
+from core.sandbox import SandboxSpec, SandboxUnavailable, Wrapped, cgroup
 from core.sandbox.macos import _PLAIN_ENV, BAD_CHARS, LAUNCH, MacosBackend, _under, check_spec
 from core.sandbox.proxy import CONNECT_TIMEOUT, ApiForward, EgressProxy
 
@@ -27,8 +27,9 @@ ETC_RO = ("/etc/ssl", "/etc/ca-certificates", "/etc/alternatives", "/etc/localti
 SBX = "/run/sbx"
 NPROC = 128          # per-sandbox task cap (G1T075-02); the unit has TasksMax=256, probes R9/R10 confirm the headroom
 MASK_BYTES = 1024    # dir masks are tmpfs of one page, remounted read-only (G1T075-05)
-# Self-tool (tmpfs_mb) sandbox, G2T088-02: worst case of one call = SELF_NPROC x AS_MB + 2 tmpfs x tmpfs_mb = 6 x 128 + 2 x 64 = 896 MiB; two calls
-# (runner Semaphore(2)) = 1792 MiB of the 2600M bot cgroup. RLIMIT_NPROC counts every task of the sandbox uid in its own userns (threads too).
+# Self-tool (tmpfs_mb) sandbox, G2T088-02: RLIMIT_AS misses memfd/shm/tmpfs pages, so every call also runs in its own cgroup leaf
+# (core.sandbox.cgroup: memory.max SELF_CALL_MB, swap 0, pids.max); two calls (runner Semaphore) = 512 MiB counted in core.config._check_memory.
+# RLIMIT_NPROC counts every task of the sandbox uid in its own userns (threads too).
 AS_MB = 128          # RLIMIT_AS (per process), set by fwd.py
 SELF_NPROC = 6       # replaces NPROC for tmpfs_mb sandboxes
 TMPFS_MAX_MB = 256
@@ -277,6 +278,7 @@ class LinuxBackend(MacosBackend):
             if not 0 < spec.tmpfs_mb <= TMPFS_MAX_MB or any(not p.startswith("/") or ".." in p.split("/") or BAD_CHARS.search(p) for p in scratch):
                 raise ValueError("sandbox_spec_invalid")
         proxy = api = relays = None
+        leaf = ""
         ports: list[int] = list(dict.fromkeys(spec.local_ports))  # duplicates would be EADDRINUSE in fwd
         env = {k: v for k, v in env.items() if not k.upper().endswith("_PROXY")}
         try:
@@ -300,12 +302,15 @@ class LinuxBackend(MacosBackend):
                 soft = resource.getrlimit(resource.RLIMIT_NOFILE)[0]  # ~4 bot fds per relayed connection (unix + tcp, proxy accept + upstream)
                 relays = _Relays(ports, max(4, min(64, soft // 64)))
                 sock_dir = await relays.start()
-            argv = ["-I", "-S", LAUNCH, str(int(spec.cpu_s)), str(int(spec.fsize_mb)), str(int(spec.nofile)), "--",
+            leaf = cgroup.new_leaf() if spec.tmpfs_mb else ""  # fail closed: SandboxUnavailable when the delegated cgroup is not set up
+            argv = ["-I", "-S", LAUNCH, str(int(spec.cpu_s)), str(int(spec.fsize_mb)), str(int(spec.nofile)), *([f"cg={leaf}"] if leaf else []), "--",
                     *build_argv(reads, wr, masks, sock_dir, ports, shm, cmd, args, tmpfs=scratch, tmpfs_mb=spec.tmpfs_mb)]
         except BaseException:
             for x in (relays, proxy, api):
                 if x:
                     await x.close()
+            if leaf:
+                await cgroup.remove(leaf)
             raise
         w = Wrapped(cmd=sys.executable, args=argv, env=env, close=None, meter=api.meter if api else None)  # type: ignore[arg-type]
         closed = False
@@ -326,6 +331,8 @@ class LinuxBackend(MacosBackend):
             for x in (relays, proxy, api):
                 if x:
                     await x.close()
+            if leaf:
+                await cgroup.remove(leaf)  # cgroup.kill reaches any setsid/escaped task, then rmdir
 
         w.close = close
         return w

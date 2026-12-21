@@ -1,4 +1,4 @@
-"""Stdlib-only launcher: argv = cpu_s fsize_mb nofile -- cmd... Sets limits and a new process group, then execve (spec 3.10, G050-01a)."""
+"""Stdlib-only launcher: argv = cpu_s fsize_mb nofile [cg=<leaf dir>] -- cmd... Joins the cgroup leaf first (fails closed), sets limits and a new process group, then execve (spec 3.10, G050-01a)."""
 import os
 import resource
 import signal
@@ -21,9 +21,14 @@ def prepare(cmd: list[str]) -> list[str]:
 
 def main(argv: list[str]) -> None:
     cpu_s, fsize_mb, nofile = int(argv[0]), int(argv[1]), int(argv[2])
-    if argv[3] != "--" or len(argv) < 5:
+    cg = argv[3][3:] if argv[3].startswith("cg=") else ""  # self-tool leaf (G2T088-02): join before anything else so no code runs unbounded
+    rest = argv[4 if cg else 3:]
+    if len(rest) < 2 or rest[0] != "--" or (cg and (not cg.startswith("/") or ".." in cg.split("/"))):
         sys.exit(2)
-    cmd = prepare(argv[4:])
+    if cg:
+        with open(cg + "/cgroup.procs", "w") as f:  # any failure raises: non-zero exit, the command never runs
+            f.write(str(os.getpid()))
+    cmd = prepare(rest[1:])
     if os.getpgrp() != os.getpid():  # the MCP SDK spawns with setsid, so we already lead our group (setpgid would EPERM)
         os.setpgid(0, 0)  # own group so close() can killpg; never setsid
     if cpu_s > 0:

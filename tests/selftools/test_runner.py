@@ -21,6 +21,13 @@ def paths(tmp_path):
                         knowledge_dir=d["knowledge"], log_dir=d["logs"])
 
 
+@pytest.fixture(autouse=True)
+def no_leaf(monkeypatch):
+    """Dev/test hosts have no delegated cgroup; tests that need one patch it themselves (tests/sandbox/test_cgroup.py)."""
+    from core.sandbox import cgroup
+    monkeypatch.setattr(cgroup, "new_leaf", lambda: "")
+
+
 def _spec(**kw):
     return SandboxSpec(label="self.t", read=(), write=(), **kw)
 
@@ -206,8 +213,53 @@ async def test_real_sandbox_echo_no_network(tmp_path, monkeypatch):
     assert (await h(None, {"t": "boom"})).error == "boom"
 
 
-def test_self_sandbox_memory_bound_g2t088_02():  # one call: nproc x AS + both tmpfs; two calls must stay well under MemoryMax=2600M
-    from core.sandbox import linux
-    per_call = linux.SELF_NPROC * linux.AS_MB + 2 * 64
-    assert per_call == 896 and 2 * per_call < 2600 - 600
+def test_self_sandbox_memory_bound_g2t088_02():  # RLIMIT_AS stays as a second bound; the cgroup leaf is the hard one (tests/sandbox/test_cgroup.py)
+    from core.sandbox import cgroup, linux
+    assert cgroup.SELF_CALL_MB >= 2 * 64 + 64 and linux.SELF_NPROC * linux.AS_MB == 768
     assert "nproc=%d" % linux.NPROC in build_argv([], [], [], "", [], 1, "/x", [])  # other tools unchanged
+
+
+async def test_wrap_puts_the_child_in_its_leaf_and_removes_it(paths, monkeypatch):
+    from core.sandbox import cgroup
+    gone = []
+
+    async def rm(p):
+        gone.append(p)
+    monkeypatch.setattr(LinuxBackend, "available", lambda self: True)
+    monkeypatch.setattr(cgroup, "new_leaf", lambda: "/sys/fs/cgroup/x/self-1-1")
+    monkeypatch.setattr(cgroup, "remove", rm)
+    w = await LinuxBackend(paths).wrap(_spec(tmpfs_mb=64), "/usr/bin/true", [], {"HOME": HOME, "TMPDIR": TMP})
+    assert w.args[w.args.index("--") - 1] == "cg=/sys/fs/cgroup/x/self-1-1" and "cg=" not in "".join(w.args[w.args.index("--") + 1:])
+    await w.close()
+    await w.close()
+    assert gone == ["/sys/fs/cgroup/x/self-1-1"]
+    w = await LinuxBackend(paths).wrap(_spec(), "/usr/bin/true", [], {})  # other tools: no leaf
+    assert not any(a.startswith("cg=") for a in w.args)
+    await w.close()
+
+
+async def test_self_wrap_refused_without_cgroup(paths, monkeypatch):
+    from core.sandbox import SandboxUnavailable, cgroup
+    monkeypatch.undo()  # drop the autouse stub: the real new_leaf with no setup()
+    monkeypatch.setattr(LinuxBackend, "available", lambda self: True)
+    monkeypatch.setattr(cgroup, "_base", "")
+    with pytest.raises(SandboxUnavailable, match="cgroup_unavailable"):
+        await LinuxBackend(paths).wrap(_spec(tmpfs_mb=64), "/usr/bin/true", [], {"HOME": HOME, "TMPDIR": TMP})
+
+
+async def test_runner_cgroup_refusal_token_and_one_error_log(monkeypatch):
+    from core.sandbox import SandboxUnavailable
+
+    class B:
+        async def wrap(self, *a):
+            raise SandboxUnavailable("cgroup_unavailable")
+    logged = []
+
+    class L:
+        def write_log(self, *a, **k):
+            logged.append(k)
+    monkeypatch.setattr(R, "runtime_reads", lambda p: ())
+    monkeypatch.setattr(R.sys, "platform", "linux")
+    h = R.make_handler_factory(lambda: B(), L())("echo", "/t/self/echo", MAN)
+    r = await h(None, {})
+    assert r.error == "sandbox_unavailable" and len(logged) == 1 and logged[0]["level"] == "ERROR"

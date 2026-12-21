@@ -56,6 +56,9 @@ def init(ctx) -> None:
             return
         def gb():
             return get_backend(ctx.config)
+        if sys.platform.startswith("linux"):
+            from core.sandbox import cgroup
+            cgroup.setup()  # once; on failure every self call is refused with sandbox_unavailable (one ERROR log), nothing else changes
         taken = {s for s in ctx.tools._tools}
         specs = discovery.discover(PROJECT_ROOT, ctx.log, make_handler_factory(gb, ctx.log), taken)
         st = SelfTools(ctx.settings, gb, specs)
