@@ -66,7 +66,7 @@ async def test_body_masked_and_scanned(s):
     row = await shipped(s)
     res = {"summary": {"title": "T", "body": "mail a@b.co id 1234567890123 at /Users/bob/p"}, "test_tail": "", "flags": []}
     title, body = s.svc._self_text(row, res)
-    assert "a@b.co" not in body and "1234567890123" not in body and "bob" not in body
+    assert "b.co" not in body and "<email>" in body and "1234567890123" not in body and "bob" not in body  # G2T088-01: body text went through clean()
     res["summary"]["body"] = "key " + B
     with pytest.raises(G.GitError) as x:
         s.svc._self_text(row, res)

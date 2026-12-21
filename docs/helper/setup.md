@@ -608,7 +608,7 @@ Owner-accepted or carried, from spec §6 and the Gate 1 report §7.5.
 
 ### 12.7 Self-change prerequisites and probes (TASK-088)
 
-The bot can change its own code (`target:"self"`): a fork `Labworkspace309/Assistant`, a PR into `Lab-Work-Space/Assistant`, a classifier workflow and a merge under Founder and CODEOWNERS control. Both switches ship `off` (`code.self_enabled`). Spec: `docs/specs/2026-12-20-self-change-spec.md` (§3.9, §5.3, §5.6, §5.6b). Plan: `docs/plans/2026-12-20-task088-self-change-plan.md` (§5, §6). Gate 1: `docs/security/2026-12-20-gate1-task088-self-change.md`. Self tools and the self worker run on Linux only; on macOS the result is `not_configured`. Do not set `code.self_enabled` to `on` until every step below is done and probes P-SC1..P-SC12 pass. Names only; never write a token value anywhere.
+The bot can change its own code (`target:"self"`): a fork `Labworkspace309/Assistant`, a PR into `Lab-Work-Space/Assistant`, a classifier workflow and a merge under Founder and CODEOWNERS control. Both switches ship `off` (`code.self_enabled` for self tasks, `tools.self.enabled` for self tools). Spec: `docs/specs/2026-12-20-self-change-spec.md` (§3.9, §5.3, §5.6, §5.6b). Plan: `docs/plans/2026-12-20-task088-self-change-plan.md` (§5, §6). Gate 1: `docs/security/2026-12-20-gate1-task088-self-change.md`. Self tools and the self worker run on Linux only; on macOS a self task gives `not_configured` and a self tool gives `sandbox_unavailable`. Do not set either switch to `on` until every step below is done and probes P-SC1..P-SC12 pass. Names only; never write a token value anywhere.
 
 #### O-1 Fork, tokens, account hygiene
 
@@ -647,7 +647,7 @@ The bot can change its own code (`target:"self"`): a fork `Labworkspace309/Assis
 
 Auto-deploy holds `deploy/`, `.github/`, `core/migration/versions/` and `mcp/**` (plan §5). Self-change touches these: `core/migration/versions/0016_self_change.sql`, `.github/scripts/self_classify.py`, `.github/workflows/self-classify.yml`, `.github/CODEOWNERS`, `deploy/autodeploy.py`, `deploy/install.sh`. After the human merge, deploy by hand as in §8.2 (the restart runs the migration; rollback is the pre-deploy DB backup). Ship all held paths first, then the code PR, so new code never meets the old schema.
 
-Deploy status file (T88-34, read by the watcher): `/var/lib/employee-deploy-status/deploy-status.json`, written by the deployer. The directory is root-owned 0755 and the file is 0644; the bot only reads it. Fields are fixed tokens: `sha`, `outcome` (`deployed`, `rolled_back`, `paused`, `failed`), `reason`, `ts`. A missing file gives reason `unknown`. `install.sh` must create the directory: check it exists after the manual deploy.
+Deploy status file (T88-34, read by the watcher): `/var/lib/employee-deploy-status/deploy-status.json`, written by the deployer. The directory is root-owned 0755 and the file is 0644; the bot only reads it. Fields are fixed tokens: `sha`, `outcome` (`deployed`, `rolled_back`, `paused`, `failed`), `reason`, `ts`. A missing file gives reason `unknown`. `install.sh` does not create the directory; the deployer (root) creates it on its first status write, so it appears after the first deploy event.
 
 #### Emergency stops
 
@@ -657,7 +657,7 @@ Three stops, each leaves a clean auto PR unmerged (P-SC10). The Actions-approval
 2. Disable the `self-classify` workflow.
 3. Suspend the App installation.
 
-Also: `/setting set code.self_enabled off` strips the marker from every open self PR (the next classifier run gives founder plus undo). Revoke tokens A and C on GitHub to cut host access (HQ message S15). Undo of a control (event policy, bypass actor, role, CODEOWNERS) is in spec §3.8; set `code.self_enabled` off before reducing any of them.
+Also: `/setting set code.self_enabled off` strips the marker from every open self PR (the next classifier run gives founder plus undo). `/setting set tools.self.enabled off` removes every `self_*` tool from the offer and refuses calls already offered. Revoke tokens A and C on GitHub to cut host access (HQ message S15). Undo of a control (event policy, bypass actor, role, CODEOWNERS) is in spec §3.8; set `code.self_enabled` off before reducing any of them.
 
 #### Probes (run before Gate 2)
 

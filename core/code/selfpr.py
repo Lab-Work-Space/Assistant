@@ -91,7 +91,8 @@ def clean(text, n):
     return " ".join(t.split())[:n]
 
 
-_PII = ((re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+"), "<email>"), (re.compile(r"(?<!\d)\d{13}(?!\d)"), "<id>"),
+# \u200b: prompts.clean breaks "@" with a zero-width space before the PR body is masked (G2T088-01)
+_PII = ((re.compile(r"[\w.+-]+@\u200b?[\w-]+(?:\.[\w-]+)+"), "<email>"), (re.compile(r"(?<!\d)\d{13}(?!\d)"), "<id>"),
         (re.compile(r"(?<![\w.-])\+?(?:\d[ -]?){9,14}\d(?![\w-])"), "<phone>"), (re.compile(r"/(?:Users|home)/[^/\s]+"), "/<home>"))
 
 
