@@ -343,8 +343,8 @@ class GapService:
         return _gs("self_grow", grp["id"], tuple(g["id"] for g in shown), not clean, goal, tuple(g["id"] for g in cs.rows),
                    grp["updated_at"], notify, tuple(g["id"] for g in cs.P))
 
-    async def build_goal(self, ref):
-        """/gap build (3.5): GrowStart or a token. An ungrouped GAP-n is wrapped in group gap-<n> in one tx."""
+    async def _resolve(self, ref, wrap_access):
+        """GG-n, or GAP-n (wrapped into gap-<n> in one tx when ungrouped) -> group id or a token."""
         m = re.fullmatch(r"(GG|GAP)-(\d{1,9})", str(ref).strip().upper())
         if not m:
             return "gap_unknown"
@@ -354,7 +354,7 @@ class GapService:
             if g is None:
                 return "gap_unknown"
             if g["group_id"] is None:
-                if g["kind"] == "access":
+                if g["kind"] == "access" and not wrap_access:
                     return "gap_access"
                 async with db.transaction() as tx:
                     await tx.execute("INSERT INTO gap_groups (slug, kind) VALUES (?1,?2) ON CONFLICT (slug) DO NOTHING", f"gap-{n}", g["kind"])
@@ -365,6 +365,14 @@ class GapService:
                 gid = g["group_id"]
         else:
             gid = n
+        return gid
+
+    async def build_goal(self, ref):
+        """/gap build (3.5): GrowStart or a token. An ungrouped GAP-n is wrapped in group gap-<n> in one tx."""
+        gid = await self._resolve(ref, False)
+        if isinstance(gid, str):
+            return gid
+        db = self.ctx.db
         grp = await db.fetchrow("SELECT * FROM gap_groups WHERE id=?1", gid)
         if grp is None:
             return "gap_unknown"
@@ -417,6 +425,57 @@ class GapService:
             await sink.finish()
         except Exception as e:
             self._log("gap.notice_failed", "WARNING", error=type(e).__name__)
+
+    # ---- admin helpers and retention (3.10, 3.11)
+    async def ungroup(self, n, actor_id) -> str:
+        db = self.ctx.db
+        async with db.transaction() as tx:
+            g = await tx.fetchrow("SELECT g.kind, g.source, g.group_id, p.status, p.slug, (SELECT count(*) FROM gaps WHERE group_id=g.group_id) AS n "
+                                  "FROM gaps g LEFT JOIN gap_groups p ON p.id = g.group_id WHERE g.id=?1", n)
+            if g is None:
+                return "gap_unknown"
+            if g["group_id"] is None or g["source"] != "agent" or g["n"] < 2:
+                return "cannot_move"
+            if g["status"] in ("building", "shipped"):
+                return "group_busy"
+            if g["status"] in ("live", "dismissed"):
+                return "group_closed"
+            if await tx.fetchval("SELECT 1 FROM gap_groups WHERE slug=?1", f"gap-{n}"):
+                return "slug_conflict"
+            new = await tx.fetchval("INSERT INTO gap_groups (slug, kind) VALUES (?1,?2) RETURNING id", f"gap-{n}", g["kind"])
+            await tx.execute("UPDATE gaps SET group_id=?1 WHERE id=?2", new, n)
+            await tx.execute(f"UPDATE gap_groups SET status=CASE status WHEN 'failed' THEN 'open' ELSE status END, updated_at={_NOW} WHERE id=?1", g["group_id"])
+            await tx.execute(_GAUDIT, f"GG-{g['group_id']}", "move", "gap", f"GAP-{n}", f"GG-{new}", f"discord:{actor_id}")
+        self._log("gap.ungrouped", frm=g["group_id"], to=new)
+        return "ok"
+
+    async def dismiss(self, ref, reason, actor_id) -> str:
+        gid = await self._resolve(ref, True)
+        if isinstance(gid, str):
+            return gid
+        note = SP.mask_gap(reason, 200) or None
+        async with self.ctx.db.transaction() as tx:
+            st = await tx.fetchval("SELECT status FROM gap_groups WHERE id=?1", gid)
+            if st is None:
+                return "gap_unknown"
+            if st in ("building", "shipped"):
+                return "group_busy"
+            if st in ("live", "dismissed"):
+                return "group_closed"
+            await tx.execute(f"UPDATE gap_groups SET status='dismissed', note=?2, updated_at={_NOW} WHERE id=?1", gid, note)
+            await tx.execute("UPDATE gaps SET requester_id=NULL WHERE group_id=?1", gid)
+            await tx.execute(_GAUDIT, f"GG-{gid}", "cancel", "gap", None, note, f"discord:{actor_id}")
+        return "ok"
+
+    async def sweep(self) -> None:
+        cut = f"strftime('%Y-%m-%dT%H:%M:%fZ','now','-{RETENTION_DAYS} days')"
+        x = f"(SELECT id FROM gap_groups WHERE status IN ('dismissed','live','parked') AND updated_at < {cut})"
+        async with self.ctx.db.transaction() as tx:
+            await tx.execute(f"DELETE FROM gap_tasks WHERE group_id IN {x}")
+            await tx.execute(f"DELETE FROM gaps WHERE group_id IN {x}")
+            await tx.execute(f"DELETE FROM gap_groups WHERE id IN {x}")
+            await tx.execute(f"DELETE FROM gaps WHERE group_id IS NULL AND created_at < {cut}")
+            await tx.execute(f"DELETE FROM grow_runs WHERE day < date('now','-{RETENTION_DAYS} day')")
 
     # ---- system signals (3.2). shortcut: counters live in memory, a restart resets them (only under-counts).
     def on_tool_fail(self, name, error) -> None:

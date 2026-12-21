@@ -633,3 +633,99 @@ async def test_live_gap_build_notifies_every_agent_gap_shown(db):  # #66
     b = await gap(db, gid, req=B_ID)
     gs = await svc(db).build_goal(f"GG-{gid}")
     assert gs.notify_ids == (a, b)
+
+
+# ---- T89-25: ungroup, dismiss, retention (#46, RF-18)
+async def test_ungroup_moves_gap_and_reopens_failed(db):
+    gid = await mk(db, status="failed")
+    await gap(db, gid)
+    await gap(db, gid, req=B_ID)
+    s = svc(db)
+    assert await s.ungroup(2, FOUNDER) == "ok"
+    gs = {r["slug"]: r for r in await db.fetch("SELECT * FROM gap_groups")}
+    assert gs["pdf-csv"]["status"] == "open" and gs["gap-2"]["status"] == "open" and gs["gap-2"]["kind"] == "tool"
+    assert [r["group_id"] for r in await rows(db)] == [gid, gs["gap-2"]["id"]]
+    a = await db.fetchrow("SELECT ref, action, field, old_value, new_value, actor FROM audit_log WHERE action='move'")
+    assert tuple(a.values()) == ("GG-1", "move", "gap", "GAP-2", "GG-2", f"discord:{FOUNDER}")
+    assert s.ctx.log.recs[-1]["event"] == "gap.ungrouped"
+
+
+async def test_ungroup_two_member_group_and_parked_stays_parked(db):  # RF-18
+    gid = await mk(db, status="parked")
+    await gap(db, gid)
+    await gap(db, gid)
+    s = svc(db)
+    assert await s.ungroup(1, FOUNDER) == "ok" and await s.ungroup(2, FOUNDER) == "cannot_move"  # the remaining one is now the only gap
+    assert (await db.fetchrow("SELECT status FROM gap_groups WHERE id=?1", gid))["status"] == "parked"
+
+
+async def test_ungroup_refusals(db):
+    s = svc(db)
+    await gap(db, None)
+    sg = await mk(db, "sig-aaaaaa", "bug", signal_key="log:x:y")
+    await gap(db, sg, need="s1", source="log_error")
+    await gap(db, sg, need="s2", source="log_error")
+    g2 = await mk(db, "one-only")
+    await gap(db, g2)
+    assert [await s.ungroup(i, FOUNDER) for i in (1, 2, 4, 99)] == ["cannot_move", "cannot_move", "cannot_move", "gap_unknown"]
+    for st, tok in (("building", "group_busy"), ("shipped", "group_busy"), ("live", "group_closed"), ("dismissed", "group_closed")):
+        g = await db.fetchval("INSERT INTO gap_groups (slug,kind,status,code) VALUES (?1,'tool',?2,CASE WHEN ?2 IN ('building','shipped','live') THEN 'CT-ENG-0001' END) RETURNING id", f"st-{st}", st)
+        a, b = await gap(db, g), await gap(db, g)
+        assert await s.ungroup(a, FOUNDER) == tok
+    assert await db.fetchval("SELECT count(*) FROM audit_log") == 0
+
+
+async def test_ungroup_slug_conflict(db):  # RF-18
+    gid = await mk(db)
+    await gap(db, gid)
+    await gap(db, gid)
+    await mk(db, "gap-2")
+    assert await svc(db).ungroup(2, FOUNDER) == "slug_conflict" and (await rows(db))[1]["group_id"] == gid
+
+
+async def test_dismiss_clears_requester_masks_reason_wraps_gap(db):  # RF-18
+    gid = await mk(db, status="parked")
+    await gap(db, gid)
+    n = await gap(db, None, req=B_ID)
+    s = svc(db)
+    assert await s.dismiss(f"GG-{gid}", "dup of <@123456789012345678> a@b.co", FOUNDER) == "ok"
+    g = await db.fetchrow("SELECT status, note FROM gap_groups WHERE id=?1", gid)
+    assert g["status"] == "dismissed" and "123456789012345678" not in g["note"] and "a@b.co" not in g["note"] and "[id]" in g["note"]
+    assert (await rows(db))[0]["requester_id"] is None
+    assert await s.dismiss(f"GG-{gid}", "", FOUNDER) == "group_closed"
+    assert await s.dismiss(f"GAP-{n}", "", FOUNDER) == "ok"
+    w = await db.fetchrow("SELECT slug, status, note FROM gap_groups WHERE slug=?1", f"gap-{n}")
+    assert (w["status"], w["note"]) == ("dismissed", None) and (await rows(db))[1]["requester_id"] is None
+    a = await db.fetch("SELECT actor, action FROM audit_log WHERE action='cancel'")
+    assert len(a) == 2 and a[0]["actor"] == f"discord:{FOUNDER}"
+    assert await s.dismiss("GG-99", "", FOUNDER) == "gap_unknown"
+
+
+async def test_dismiss_busy_and_closed(db):
+    g = await db.fetchval("INSERT INTO gap_groups (slug,kind,status,code) VALUES ('b-grp','tool','building','CT-ENG-0001') RETURNING id")
+    assert await svc(db).dismiss(f"GG-{g}", "", FOUNDER) == "group_busy"
+
+
+async def test_sweep_retention_fk_integrity_trust_kept(db):  # #46
+    old = "2020-01-01T00:00:00.000Z"
+    fresh = await mk(db, "fresh-grp", status="dismissed")
+    await gap(db, fresh)
+    for i, st in enumerate(("dismissed", "live", "parked", "open", "failed")):
+        g = await db.fetchval("INSERT INTO gap_groups (slug,kind,status,code) VALUES (?1,'tool',?2,CASE WHEN ?2='live' THEN 'CT-ENG-0001' END) RETURNING id", f"old-{st}", st)
+        n = await gap(db, g)
+        await db.execute("UPDATE gap_groups SET updated_at=?1 WHERE id=?2", old, g)
+        if st == "live":
+            await db.execute("INSERT INTO gap_tasks (code, group_id, origin, day, gap_ids) VALUES ('CT-ENG-0001',?1,'self_grow','2020-01-01','[1]')", g)
+    lone = await gap(db, None)
+    await db.execute("UPDATE gaps SET created_at=?1 WHERE id=?2", old, lone)
+    await gap(db, None)
+    await db.execute("INSERT INTO grow_runs (day, status, finished_at) VALUES ('2020-01-01','done','2020-01-01T00:00:00.000Z'), (date('now'),'done',strftime('%Y-%m-%dT%H:%M:%fZ','now'))")
+    await db.execute("INSERT INTO self_tool_trust (name, code, origin) VALUES ('pdfcsv','CT-ENG-0001','gap_build')")
+    await db.execute("INSERT INTO audit_log (scope, ref, action, field, old_value, new_value, actor) VALUES ('code','GG-3','set','status','a','b','cli:system')")
+    await svc(db).sweep()
+    assert sorted(r["slug"] for r in await db.fetch("SELECT slug FROM gap_groups")) == ["fresh-grp", "old-failed", "old-open"]
+    assert await db.fetchval("SELECT count(*) FROM gaps") == 4 and await db.fetchval("SELECT count(*) FROM gap_tasks") == 0
+    assert await db.fetchval("SELECT count(*) FROM grow_runs") == 1 and await db.fetchval("SELECT count(*) FROM self_tool_trust") == 1
+    assert await db.fetchval("SELECT count(*) FROM audit_log WHERE ref='GG-3'") == 1 
+    assert await db.fetchval("SELECT count(*) FROM gaps WHERE group_id NOT IN (SELECT id FROM gap_groups)") == 0  # no orphans (the app handle blocks PRAGMA)
+    assert await db.fetchval("SELECT count(*) FROM gap_tasks WHERE group_id NOT IN (SELECT id FROM gap_groups)") == 0
