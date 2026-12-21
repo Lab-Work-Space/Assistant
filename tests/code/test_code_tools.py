@@ -36,6 +36,14 @@ G = "implement the thing please"
     ({"target": "SELF", "goal": G}, False),
     ({"target": ["self"], "goal": G}, False),
     ({"target": "self", "goal": "short"}, False),
+    ({"target": "self", "gap_group": "pdf-to-csv"}, True),
+    ({"target": "self", "gap_group": "pdf-to-csv", "goal": G}, False),
+    ({"gap_group": "pdf-to-csv"}, False),
+    ({"target": "self", "gap_group": "Pdf"}, False),
+    ({"target": "self", "gap_group": "1abc"}, False),
+    ({"target": "self", "gap_group": "ab"}, False),
+    ({"target": "self", "gap_group": "a" * 41}, False),
+    ({"target": "self", "gap_group": "pdf-to-csv", "task": "CT-DEV-0001"}, False),
 ])
 def test_validate(a, ok):
     assert t.validate_args(a) is ok

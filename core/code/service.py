@@ -47,6 +47,7 @@ S17 = ("{code}: the self-change push was refused: a secret-like value was found 
        "/ งานแก้โค้ดตัวเองถูกปฏิเสธ พบค่าที่เหมือนความลับในการเปลี่ยนแปลง ถ้าเป็นความลับจริงให้เปลี่ยนค่าทันที")
 S16 = ("Note: the goal and the code of this task become public on GitHub (Lab-Work-Space/Assistant). Do not put private data in the request. "
        "/ หมายเหตุ: goal และโค้ดของงานนี้จะเป็นสาธารณะบน GitHub ห้ามใส่ข้อมูลส่วนตัวในคำสั่ง")
+SELF_OPEN_MAX, SELF_DAY_MAX = 3, 10
 LIVE = ("cloning", "running", "shipping")
 WATCHED = ("open", "failed", "swept")
 S1 = "{code}: PR #{n} is low-risk (auto tier). It merges by itself after CI passes. / PR #{n} ความเสี่ยงต่ำ (auto) จะ merge เองเมื่อ CI ผ่าน"
@@ -196,6 +197,13 @@ class CodeService:
 
     # ---- tool (3.2, 3.3)
     async def request(self, ctx, args) -> ToolResult:
+        return await self._request(ctx, args)
+
+    async def start_grow(self, gctx: GrowCtx, args: dict, grow: GrowStart) -> ToolResult:
+        """Host-only entry (never a ToolSpec handler, G1T089-02): a GrowCtx is read like a ToolCtx."""
+        return await self._request(gctx, args, grow)
+
+    async def _request(self, ctx, args, grow: GrowStart | None = None) -> ToolResult:
         p, st, c = ctx.agent, self.ctx.settings, self.ctx.config
         a = args if isinstance(args, dict) else {}
 
@@ -278,10 +286,10 @@ class CodeService:
                 else:
                     if selfy:  # spec 3.7, inside the transaction
                         if await tx.fetchval("SELECT count(*) FROM code_tasks WHERE target='self' AND (status IN ('cloning','running','shipping','open')"
-                                             " OR (status IN ('failed','swept') AND pr_number IS NOT NULL))") >= 3:
+                                             " OR (status IN ('failed','swept') AND pr_number IS NOT NULL))") >= SELF_OPEN_MAX:
                             raise _Refused("self_limit_open")
                         if await tx.fetchval("SELECT count(*) FROM code_tasks WHERE target='self' AND created_at >= "
-                                             "strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day')") >= 10:
+                                             "strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day')") >= SELF_DAY_MAX:
                             raise _Refused("self_limit_day")
                     n = await tx.fetchval("INSERT INTO code_counters (kind, dept, last) VALUES ('code', ?1, 1) "
                                           "ON CONFLICT (kind, dept) DO UPDATE SET last = last + 1 RETURNING last", dept)
