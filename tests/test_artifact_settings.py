@@ -35,7 +35,7 @@ async def test_seeds_and_kill_switch(db):
 
 def test_job_concurrency_default():
     from core.config import _SPEC
-    assert _SPEC["JOB_MAX_CONCURRENCY"][1] == 2
+    assert _SPEC["JOB_MAX_CONCURRENCY"][1] == 1  # one job at a time: 512 + 1024 + 2x256 fits MemoryMax=2600M
 
 
 def test_env_pick_exactly_one_key(monkeypatch):
