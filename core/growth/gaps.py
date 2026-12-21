@@ -1,6 +1,7 @@
 """Self-grow loop (TASK-089): constants and pure rules (spec 3.2, 3.3, 3.12), then GapService (gap_report, signals)."""
 import asyncio
 import hashlib
+import json
 import re
 import threading
 import time
@@ -171,6 +172,9 @@ SCHEMA_L = {"type": "object", "additionalProperties": False, "properties": {}}
 SCHEMA_G = {"type": "object", "additionalProperties": False, "required": ["slug", "ids"], "properties": {
     "slug": {"type": "string", "pattern": "^[a-z][a-z0-9-]{2,39}$"},
     "ids": {"type": "array", "minItems": 1, "maxItems": 20, "uniqueItems": True, "items": {"type": "integer", "minimum": 1}}}}
+G1 = ("The capability you asked for is now available: {tools} ({code}). / "
+      "ความสามารถที่คุณขอใช้งานได้แล้ว: {tools} ({code})")
+G2 = "The problem reported here is fixed and live ({code}). / ปัญหาที่แจ้งไว้ที่นี่แก้ไขและใช้งานได้แล้ว ({code})"
 LIST_CAP = 12000
 _NOW = "strftime('%Y-%m-%dT%H:%M:%fZ','now')"
 _GAUDIT = ("INSERT INTO audit_log (scope, ref, action, field, old_value, new_value, actor) VALUES ('code',?1,?2,?3,?4,?5,?6)")
@@ -375,6 +379,44 @@ class GapService:
         goal, shown = render(gid, grp["kind"], "gap_build", sorted(rows, key=lambda g: -g["id"]), len(rows), lambda g: True, tn)
         return _gs("gap_build", gid, tuple(g["id"] for g in shown), any(g["tainted"] for g in rows), goal, tuple(g["id"] for g in rows),
                    grp["updated_at"], tuple(sorted(g["id"] for g in shown if g["source"] == "agent")), (), tn)
+
+    # ---- live notice (3.9)
+    async def live(self, g) -> bool:
+        """shipped -> live (CAS), then one post per distinct thread of the notify ids; at most once each (notified is set first)."""
+        db, code = self.ctx.db, g["code"]
+        async with db.transaction() as tx:
+            if not await tx.fetchval(f"UPDATE gap_groups SET status='live', updated_at={_NOW} WHERE id=?1 AND status='shipped' RETURNING id", g["id"]):
+                return False
+            await tx.execute(_GAUDIT, f"GG-{g['id']}", "set", "status", "shipped", "live", "cli:system")
+        tools = (await self.ctx.code.merged_tools(code) if g["kind"] == "tool" else []) or []
+        ids = json.loads(await db.fetchval("SELECT notify_ids FROM gap_tasks WHERE code=?1", code) or "[]")
+        text = (G1.format(tools=", ".join(tools) or "a new tool", code=code) if g["kind"] == "tool" else G2.format(code=code))
+        todo = []
+        async with db.transaction() as tx:
+            for r in await tx.fetch(f"SELECT * FROM gaps WHERE id IN ({','.join('?' * len(ids))}) AND notified=0 ORDER BY id", *ids) if ids else []:
+                cid = r["thread_id"] or r["channel_id"]
+                if not any(c == cid for c, _ in todo):
+                    todo.append((cid, r["persona"]))
+            for cid, _ in todo:
+                await tx.execute(f"UPDATE gaps SET notified=1 WHERE id IN ({','.join('?' * len(ids))}) AND coalesce(thread_id, channel_id)=?{len(ids) + 1} AND notified=0", *ids, cid)
+        for cid, pid in todo:
+            await self._post(cid, pid, text)
+        await db.execute("UPDATE gaps SET requester_id=NULL WHERE group_id=?1", g["id"])
+        return True
+
+    async def _post(self, cid, pid, text) -> None:
+        try:
+            ctx = self.ctx
+            persona = ctx.personas.get(pid) or ctx.personas.get("praw")
+            chan = ctx.bot.get_channel(cid) if getattr(ctx, "bot", None) else None
+            if persona is None or chan is None:
+                return
+            sink = ctx.sinks.for_channel(chan, persona)
+            await sink.start()
+            await sink.write(text)
+            await sink.finish()
+        except Exception as e:
+            self._log("gap.notice_failed", "WARNING", error=type(e).__name__)
 
     # ---- system signals (3.2). shortcut: counters live in memory, a restart resets them (only under-counts).
     def on_tool_fail(self, name, error) -> None:

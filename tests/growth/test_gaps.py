@@ -50,6 +50,7 @@ def test_near_two_empty_false():
 
 
 # ---- T89-08: GapService.gap_report (#06-#09, RF-05)
+import json
 import types
 
 import sqlite3
@@ -528,3 +529,107 @@ async def test_build_goal_six_lines_gap_ids_equal_shown(db):
     gs = await svc(db).build_goal(f"GG-{gid}")
     assert len(gs.goal) <= 4000 and gs.gap_ids == tuple(range(9, 9 - len(gs.gap_ids), -1)) and all(f"GAP-{i} " in gs.goal for i in gs.gap_ids)
     assert f"+{9 - len(gs.gap_ids)} more gaps not included" in gs.goal and gs.members == tuple(range(1, 10))
+
+
+# ---- T89-23: live notice (#39, #66, RF-17)
+class FakeSink:
+    def __init__(self, out, cid, boom):
+        self.out, self.cid, self.boom = out, cid, boom
+
+    async def start(self):
+        if self.boom == self.cid:
+            raise RuntimeError("send")
+
+    async def write(self, t):
+        self.out.append((self.cid, t))
+
+    async def finish(self):
+        return []
+
+
+def live_svc(db, tools=("self_pdfcsv",), boom=None, missing=()):
+    s = svc(db)
+    out = []
+
+    async def merged(code):
+        return list(tools)
+    s.ctx.code = types.SimpleNamespace(merged_tools=merged)
+    s.ctx.bot = types.SimpleNamespace(get_channel=lambda c: None if c in missing else c)
+    s.ctx.sinks = types.SimpleNamespace(for_channel=lambda ch, p: FakeSink(out, ch, boom))
+    s.ctx.personas = types.SimpleNamespace(get=lambda i: i)
+    return s, out
+
+
+async def shipped(db, kind="tool", notify=(), slug="pdf-csv"):
+    gid = await db.fetchval("INSERT INTO gap_groups (slug,kind,status,code) VALUES (?1,?2,'shipped','CT-ENG-0001') RETURNING id", slug, kind)
+    await db.execute("INSERT INTO gap_tasks (code, group_id, origin, day, gap_ids, notify_ids) VALUES ('CT-ENG-0001',?1,'self_grow','2026-12-21','[1]',?2)",
+                     gid, json.dumps(list(notify)))
+    return {"id": gid, "code": "CT-ENG-0001", "kind": kind}
+
+
+async def tgap(db, gid, thread=None, chan=10, req=A_ID):
+    n = await gap(db, gid, req=req)
+    await db.execute("UPDATE gaps SET thread_id=?1, channel_id=?2 WHERE id=?3", thread, chan, n)
+    return n
+
+
+async def test_live_one_post_per_thread_then_nothing(db):  # #39
+    g = await shipped(db)
+    ids = [await tgap(db, g["id"], 50), await tgap(db, g["id"], 50), await tgap(db, g["id"], None, 60), await tgap(db, g["id"], None, 70)]
+    await db.execute("UPDATE gap_tasks SET notify_ids=?1", json.dumps(ids[:3]))  # the 4th is not a notify id
+    s, out = live_svc(db)
+    assert await s.live(g)
+    assert sorted(c for c, _ in out) == [50, 60] and all("self_pdfcsv (CT-ENG-0001)" in t for _, t in out)
+    assert [r["notified"] for r in await rows(db)] == [1, 1, 1, 0] and all(r["requester_id"] is None for r in await rows(db))
+    assert (await db.fetchrow("SELECT status FROM gap_groups"))["status"] == "live"
+    assert await s.live(g) is False and len(out) == 2  # second pass: nothing
+    assert (await db.fetchrow("SELECT old_value, new_value, actor FROM audit_log WHERE field='status'"))["actor"] == "cli:system"
+
+
+async def test_live_bug_posts_g2_missing_channel_skipped(db):
+    g = await shipped(db, "bug")
+    ids = [await tgap(db, g["id"], 50), await tgap(db, g["id"], 51)]
+    await db.execute("UPDATE gap_tasks SET notify_ids=?1", json.dumps(ids))
+    s, out = live_svc(db, missing=(51,))
+    await s.live(g)
+    assert out == [(50, GG.G2.format(code="CT-ENG-0001"))] and [r["notified"] for r in await rows(db)] == [1, 1]
+
+
+async def test_live_one_thread_fails_others_post(db):  # RF-17
+    g = await shipped(db)
+    ids = [await tgap(db, g["id"], 50), await tgap(db, g["id"], 60)]
+    await db.execute("UPDATE gap_tasks SET notify_ids=?1", json.dumps(ids))
+    s, out = live_svc(db, boom=50)
+    await s.live(g)
+    assert out == [(60, out[0][1])] and [r["notified"] for r in await rows(db)] == [1, 1]
+    assert s.ctx.log.recs[-1]["event"] == "gap.notice_failed"
+
+
+async def test_live_deleted_gap_in_notify_ids_and_empty_tools(db):  # RF-17
+    g = await shipped(db)
+    ids = [await tgap(db, g["id"], 50)]
+    await db.execute("UPDATE gap_tasks SET notify_ids=?1", json.dumps(ids + [9999]))
+    s, out = live_svc(db, tools=())
+    assert await s.live(g) and [c for c, _ in out] == [50] and "a new tool (CT-ENG-0001)" in out[0][1]
+
+
+async def test_live_single_tainted_reporter_notified_via_plan_ids(db):  # #66
+    s0 = svc(db)
+    g2 = await mk(db, "two-same")
+    a, b = await gap(db, g2, need="Alpha beta gamma delta"), await gap(db, g2, need="Totally other words here")
+    gs = await s0.plan("two-same")
+    assert gs.row_taint and gs.notify_ids == (a, b)  # one person: both are notified although the row is tainted
+    await db.execute("UPDATE gap_groups SET status='shipped', code='CT-ENG-0001' WHERE id=?1", g2)
+    await db.execute("INSERT INTO gap_tasks (code, group_id, origin, day, gap_ids, notify_ids) VALUES ('CT-ENG-0001',?1,'self_grow','2026-12-21','[1]',?2)", g2, json.dumps(list(gs.notify_ids)))
+    s, out = live_svc(db)
+    await s.live({"id": g2, "code": "CT-ENG-0001", "kind": "tool"})
+    assert [c for c, _ in out] == [10]
+
+
+async def test_live_gap_build_notifies_every_agent_gap_shown(db):  # #66
+    gid = await mk(db)
+    a = await gap(db, gid, req=A_ID, tainted=1)
+    await db.execute("UPDATE gaps SET thread_id=51 WHERE id=?1", a)
+    b = await gap(db, gid, req=B_ID)
+    gs = await svc(db).build_goal(f"GG-{gid}")
+    assert gs.notify_ids == (a, b)
