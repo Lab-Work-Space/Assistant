@@ -22,7 +22,7 @@ from core.config import PROJECT_ROOT
 from core.code import checks as K, git as G, prompts, selfpr as SP, workspace as W
 from core.code.tools import specs, validate_args
 from core.functions.logs.masking import add_exact
-from core.growth.gaps import GROW_DAY_MAX, GROW_OPEN_MAX, GROW_SIGNAL_DAY_MAX
+from core.growth.gaps import GROUP_ATTEMPTS_MAX, GROW_DAY_MAX, GROW_OPEN_MAX, GROW_SIGNAL_DAY_MAX
 from core.interfaces import ToolResult
 from core.jobs import repo as jobs_repo
 from core.jobs.kinds.artifact_build import PIN_FILE, verify_pin
@@ -306,6 +306,15 @@ class CodeService:
         try:
             async with self.ctx.db.transaction() as tx:
                 if follow:
+                    if grow is not None and grow.origin == "grow_followup":  # spec 3.4.6: the one follow-up and the attempts guard
+                        gid = await tx.fetchval("UPDATE gap_tasks SET followups = 1 WHERE code=?1 AND origin='self_grow' AND followups = 0 RETURNING group_id",
+                                                a["task"])
+                        if gid is None:
+                            raise _Refused("grow_followup_used")
+                        if await tx.fetchval("UPDATE gap_groups SET attempts = attempts + 1, updated_at=" + _NOW +
+                                             " WHERE id=?1 AND status='building' AND attempts < ?2 RETURNING id", gid, GROUP_ATTEMPTS_MAX) is None:
+                            raise _Refused("grow_attempts")
+                        await self._tx_audit(tx, a["task"], "build", "grow_followup", f"GG-{gid}", f"agent:{p.id}")
                     row = await tx.fetchrow(
                         "UPDATE code_tasks SET status='cloning', runs=runs+1, goal=?2, last_requested_by=?3, error=NULL, job_id=NULL, "
                         "origin=?4, human_user_id=?5, origin_channel_id=?6, origin_thread_id=?7, tainted=max(tainted, ?8), activity_at=" + _NOW + ", updated_at="
@@ -337,6 +346,8 @@ class CodeService:
                         ctx.human_user_id, ctx.channel_id, ctx.thread_id, "self" if selfy else "repo", G.FORK_OWNER if selfy else None,
                         taint)
                     row = await tx.fetchrow("SELECT * FROM code_tasks WHERE code=?1", code)
+                    if grow is not None:
+                        await self._grow_rows(tx, grow, code, day, ctx, p.id)
                 await tx.execute("INSERT INTO audit_log (scope, ref, action, field, old_value, new_value, actor) "
                                  "VALUES ('code', ?1, 'request', ?4, NULL, ?2, ?3)", code, f"{row['owner']}/{row['repo']}", f"agent:{p.id}",
                                  "self" if selfy else "repo")
@@ -366,6 +377,27 @@ class CodeService:
             ids = tuple(r["id"] for r in await tx.fetch("SELECT id FROM gaps WHERE group_id = ?1 ORDER BY id", grow.group_id))
             if ua != grow.updated_at or ids != tuple(grow.members):
                 raise _Refused("group_busy")
+
+    @staticmethod
+    async def _tx_audit(tx, ref, action, field, new, actor):
+        await tx.execute("INSERT INTO audit_log (scope, ref, action, field, old_value, new_value, actor) VALUES ('code', ?1, ?2, ?3, NULL, ?4, ?5)",
+                         ref, action, field, new, actor)
+
+    async def _grow_rows(self, tx, grow, code, day, ctx, pid):
+        """Spec 3.4.5 after the code_tasks INSERT: group -> building, gap_tasks row, build and skip audits (all in the request tx)."""
+        allowed = "'open','failed'" + (",'parked'" if grow.origin == "gap_build" else "")  # constants, never user text
+        if await tx.fetchval("UPDATE gap_groups SET status='building', attempts = attempts + 1, code=?2, note=NULL, updated_at=" + _NOW +
+                             " WHERE id=?1 AND status IN (" + allowed + ") RETURNING id", grow.group_id, code) is None:
+            raise _Refused("group_busy")
+        await tx.execute("INSERT INTO gap_tasks (code, group_id, origin, day, gap_ids, notify_ids) VALUES (?1,?2,?3,?4,?5,?6)", code, grow.group_id,
+                         grow.origin, day, json.dumps(list(grow.gap_ids)), json.dumps(list(grow.notify_ids)))
+        ids = ",".join(map(str, grow.gap_ids[:20])) + (f"+{len(grow.gap_ids) - 20}" if len(grow.gap_ids) > 20 else "")
+        if grow.origin == "self_grow":
+            await self._tx_audit(tx, code, "build", "self_grow", f"GG-{grow.group_id}:gaps={ids}", f"agent:{pid}")
+        else:
+            await self._tx_audit(tx, code, "build", "gap_build", f"GG-{grow.group_id}", f"discord:{ctx.human_actor.user_id}")
+        for i in grow.skipped:  # C-15
+            await self._tx_audit(tx, f"GAP-{i}", "set", "goal_protected", "skipped", f"agent:{pid}")
 
     # ---- bot: clone / recreate, then enqueue (3.3 step 4, 3.4)
     async def _row(self, code):

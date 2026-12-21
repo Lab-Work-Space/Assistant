@@ -264,3 +264,125 @@ async def test_updated_at_changed_busy(s):  # #63
     async def touch(p):
         await s.db.execute("UPDATE gap_groups SET updated_at='2030-01-01T00:00:00.000Z' WHERE id=?1", p.group_id)
     await _busy(s, touch)
+
+
+# ---------------------------------------------------------------- T89-15 tx writes and follow-up tx
+async def ctr(s):
+    return await s.db.fetchval("SELECT last FROM code_counters WHERE kind='code' AND dept='HQ'")
+
+
+def fctx(s, trig="self_grow"):
+    return GrowCtx(runctx().agent, trig, None, "discord", None, 5, None)
+
+
+async def follow(s, code, plan=None):
+    r = await s.svc.start_grow(fctx(s), {"task": code, "goal": "Fix the CI failure reported on the pull request"},
+                               plan or GrowStart("grow_followup", 1, (), False, ""))
+    await s.settle()
+    return r
+
+
+async def test_start_writes_all_rows_in_one_tx(s):  # #29
+    at(s, "2026-12-21T05:00:00+00:00")
+    plan = await mkgroup(s, n_gaps=3)
+    third = plan.gap_ids[2]
+    plan = GrowStart(**{**plan.__dict__, "skipped": (third,), "gap_ids": plan.gap_ids[:2], "notify_ids": plan.gap_ids[:1]})
+    await growing(s, plan)
+    r = await grow_ask(s)
+    assert r.ok and r.data["code"] == "CT-HQ-0001"
+    g = await s.db.fetchrow("SELECT * FROM gap_groups WHERE id=?1", plan.group_id)
+    assert (g["status"], g["attempts"], g["code"], g["note"]) == ("building", 1, "CT-HQ-0001", None)
+    t = await s.db.fetchrow("SELECT * FROM gap_tasks")
+    assert (t["code"], t["group_id"], t["origin"], t["day"], t["followups"]) == ("CT-HQ-0001", plan.group_id, "self_grow", "2026-12-21", 0)
+    assert t["gap_ids"] == f"[{plan.gap_ids[0]}, {plan.gap_ids[1]}]" and t["notify_ids"] == f"[{plan.gap_ids[0]}]"
+    (b,) = await s.audit("build")
+    assert (b["ref"], b["field"], b["new_value"], b["actor"]) == ("CT-HQ-0001", "self_grow", f"GG-{plan.group_id}:gaps={plan.gap_ids[0]},{plan.gap_ids[1]}", "agent:praw")
+    sk = await s.db.fetch("SELECT * FROM audit_log WHERE field='goal_protected'")
+    assert [(x["ref"], x["action"], x["new_value"], x["actor"]) for x in sk] == [(f"GAP-{third}", "set", "skipped", "agent:praw")]
+    assert (await s.row("CT-HQ-0001"))["goal"] == TASK_GOAL and s.jobs.q[-1][1]["goal"] == TASK_GOAL
+
+
+async def test_lost_race_group_busy_rolls_back_counter(s):  # #29
+    at(s, "2026-12-21T05:00:00+00:00")
+    plan = await mkgroup(s)
+    await growing(s, plan)
+    await s.db.execute("UPDATE gap_groups SET status='shipped', code='CT-HQ-0777' WHERE id=?1", plan.group_id)  # re-read passes; the UPDATE guard loses
+    r = await grow_ask(s)
+    assert r.error == "code_refused:group_busy" and await counts(s) == [0, 0] and await ctr(s) is None
+    assert await s.audit("build") == []
+
+
+async def test_gap_build_writes_discord_actor_and_allows_parked(s):
+    plan = await mkgroup(s, status="parked")
+    plan = GrowStart("gap_build", plan.group_id, plan.gap_ids, False, TASK_GOAL, plan.members, plan.updated_at, plan.notify_ids)
+    t = founder()
+    r = await s.svc.start_grow(GrowCtx(t.agent, "human_message", t.human_actor, "discord", None, 5, None), dict(GOAL), plan)
+    await s.settle()
+    assert r.ok
+    (b,) = await s.audit("build")
+    assert (b["field"], b["new_value"], b["actor"]) == ("gap_build", f"GG-{plan.group_id}", f"discord:{OWNER}")
+    assert (await s.db.fetchval("SELECT origin FROM gap_tasks")) == "gap_build"
+    assert (await s.db.fetchval("SELECT status FROM gap_groups")) == "building"
+
+
+async def test_self_grow_does_not_start_parked(s):
+    plan = await mkgroup(s, status="parked")
+    await growing(s, plan)
+    assert (await grow_ask(s)).error == "code_refused:group_busy" and await counts(s) == [0, 0]
+
+
+async def _started(s):
+    at(s, "2026-12-21T05:00:00+00:00")
+    plan = await mkgroup(s)
+    await growing(s, plan)
+    assert (await grow_ask(s)).ok
+    await s.db.execute("UPDATE code_tasks SET status='failed', error='job_failed'")
+    return plan
+
+
+async def test_followup_tx_tokens(s):
+    plan = await _started(s)
+    fp = GrowStart("grow_followup", plan.group_id, (), False, "")
+    r = await follow(s, "CT-HQ-0001", fp)
+    assert r.ok
+    assert await s.db.fetchval("SELECT followups FROM gap_tasks") == 1
+    assert await s.db.fetchval("SELECT attempts FROM gap_groups") == 2 and (await s.row("CT-HQ-0001"))["runs"] == 2
+    (b,) = [x for x in await s.audit("build") if x["field"] == "grow_followup"]
+    assert (b["new_value"], b["actor"]) == (f"GG-{plan.group_id}", "agent:praw")
+    await s.db.execute("UPDATE code_tasks SET status='failed'")
+    assert (await follow(s, "CT-HQ-0001", fp)).error == "code_refused:grow_followup_used"
+
+
+async def test_followup_attempts_refusal_rolls_back(s):  # RF-09
+    plan = await _started(s)
+    await s.db.execute("UPDATE gap_groups SET attempts=2")
+    r = await follow(s, "CT-HQ-0001", GrowStart("grow_followup", plan.group_id, (), False, ""))
+    assert r.error == "code_refused:grow_attempts"
+    assert await s.db.fetchval("SELECT followups FROM gap_tasks") == 0 and (await s.row("CT-HQ-0001"))["runs"] == 1
+    await s.db.execute("UPDATE gap_groups SET attempts=1, status='shipped'")
+    assert (await follow(s, "CT-HQ-0001", GrowStart("grow_followup", plan.group_id, (), False, ""))).error == "code_refused:grow_attempts"
+    assert await s.db.fetchval("SELECT followups FROM gap_tasks") == 0
+
+
+@pytest.mark.parametrize("status,tok", [("running", "task_busy"), ("closed", "task_closed")])
+async def test_followup_task_busy_closed_roll_back_both(s, status, tok):
+    plan = await _started(s)
+    await s.db.execute("UPDATE code_tasks SET status=?1", status)
+    r = await follow(s, "CT-HQ-0001", GrowStart("grow_followup", plan.group_id, (), False, ""))
+    assert r.error == f"code_refused:{tok}"
+    assert await s.db.fetchval("SELECT followups FROM gap_tasks") == 0 and await s.db.fetchval("SELECT attempts FROM gap_groups") == 1
+
+
+async def test_skip_audit_unknown_id(s):  # RF-09: the skip audit is a plain row; ids need not exist
+    plan = await mkgroup(s)
+    plan = GrowStart(**{**plan.__dict__, "skipped": (99999,)})
+    await growing(s, plan)
+    assert (await grow_ask(s)).ok
+    assert (await s.db.fetchval("SELECT ref FROM audit_log WHERE field='goal_protected'")) == "GAP-99999"
+
+
+async def test_audit_tokens_in_refuse_tuple():
+    from core.code.service import AUDITED
+    need = ("grow_disabled grow_limit_open grow_limit_day grow_signal_day group_busy group_parked group_closed group_unqualified gap_unknown "
+            "gap_access goal_protected grow_followup_used grow_attempts not_allowed not_configured").split()
+    assert set(need) <= AUDITED
