@@ -21,10 +21,11 @@ plan: docs/plans/2026-12-20-task088-self-change-plan.md (T88-60)
 - [8. Residuals](#8-residuals)
 - [9. Scope, missing context and audited files](#9-scope-missing-context-and-audited-files)
 - [10. Re-check 1 (commit 6c6e42d)](#10-re-check-1-commit-6c6e42d)
+- [11. Re-check 2 (commits eb63d0e, 4578e0e)](#11-re-check-2-commits-eb63d0e-4578e0e)
 
 ## 1. Verdict
 **CONDITIONAL_APPROVE for the code.** Release (merge plus manual deploy of held paths) may proceed with both switches `off`.
-- **Superseded in part by §10 (Re-check 1):** G2T088-02 is still open there, and 05, 06 and 07 are only partly closed.
+- **Superseded by §11 (Re-check 2), which is the current verdict.** Earlier, superseded in part by §10 (Re-check 1): G2T088-02 is still open there, and 05, 06 and 07 are only partly closed.
 - One Medium was fixed in this audit: G2T088-01, email masking in the public PR body.
 - One Medium is open: G2T088-02, aggregate memory of one self-tool call. Until it is fixed and P-SC5 passes, `tools.self.enabled` stays `off`.
 - `code.self_enabled` stays `off` until every probe in §6 passes and the owner signs setup §12.7. The probes include P-SC3b and P-SC3c (the CODEOWNERS control), P-SC8 with the event policy, and P-SC10 (the three stops).
@@ -180,3 +181,72 @@ Scope: `git show 6c6e42d` (core/code/selfpr.py, core/code/service.py, core/jobs/
 - darwin, `.venv/bin/python -m pytest -q tests/code/test_self_publish.py tests/code/test_self_watcher.py tests/selftools/test_runner.py tests/test_artifact_settings.py tests/test_secret_scrub.py`: `133 passed, 2 skipped in 27.83s`.
 - Probes run on darwin: `mask_pii("0812-34-56 78")` returned the input unchanged. `phone_in_branch(branch_name("CT-HQ-0001", "2026-12-20 10:30 release"))` returned True.
 - The Linux results (861 passed, 35 skipped; linux_sandbox 3 passed; Docker fork stress) come from the brief and were not re-run here. They are a local substitute for P-SC5, not the VPS run.
+
+## 11. Re-check 2 (commits eb63d0e, 4578e0e)
+Scope: `git show eb63d0e` (05, 06, 07) and `git show 4578e0e` (02: `core/sandbox/cgroup.py`, `launch.py` `cg=`, `linux.py` wrap and close, `selftools/runner.py`, `selftools/offer.py`, `core/config.py` `_check_memory`, `deploy/employee.service`). Citations are by content anchor.
+
+### 11.1 Verdict
+**CONDITIONAL_APPROVE for the code.** Release with both switches `off` may proceed, but only with the deploy order and budget conditions in 11.3.
+- 05, 06 and 07 are closed.
+- 02 is **closed in code, pending the VPS probe**. Every real-cgroup run so far was as root in Docker on arm64 (root skips the delegation permission checks; the non-root real-cgroup test was skipped). The production path has never run: uid `employee`, a systemd-delegated subtree, `ProtectControlGroups=private`, the full hardening block, amd64.
+- **`tools.self.enabled`** may go on only after P0-CG and P-SC5-CG (11.4) pass on the VPS under the deployed unit.
+- **`code.self_enabled`** gate is unchanged: all of §6 must pass and the owner must sign setup §12.7. The fixes 05 and 07 that it waited on are now in.
+
+### 11.2 Per finding
+| ID | Status | Evidence | Remaining |
+| :--- | :--- | :--- | :--- |
+| G2T088-02 (a) unmapped memory | **CLOSED in code, pending probe** | `cgroup.new_leaf` writes `memory.max` 256 MiB, `memory.swap.max` 0, `memory.oom.group` 1 and `pids.max` 16. `launch.py` `main` joins the leaf ("join before anything else") before `prepare` and exec, and fails closed (the `cg=` path must be absolute and free of `..`). Untrusted code therefore never runs outside the leaf; only trusted launcher start-up memory is charged to `main`. `linux.py` `wrap` makes the leaf only when `tmpfs_mb` is set (only `selftools/runner.py` sets it) and removes it on wrap error. `close` uses `cgroup.remove`: `cgroup.kill` reaches any task that called setsid, then rmdir. `runner.py` maps `SandboxUnavailable` to `sandbox_unavailable`. Brief evidence (root, Docker): a 1 GiB memfd is killed, fork plus allocate and tmpfs fill stay bounded, and no `self-*` leaf is left | P0-CG and P-SC5-CG |
+| G2T088-02 (b) budget | **Open: owner decision, gates the deploy** | `_check_memory` adds `SELF_CALLS * SELF_CALL_MB` (512 MiB) unconditionally: 512 + 2 x 1024 + 512 = 3072 MiB, held by `MemoryMax=3100M` (28 MiB slack). Re-check 1 advised a smaller budget, not a larger cap. The host now has unit ceilings of 3100M (employee) + 512M (`searxng.service`) + 256M (`employee-backup.service`) = 3868M of 3920 MB RAM, and the host is shared (setup.md, spec §11.20). `install.sh` pins `MemorySwapMax=0` when swap exists, so those ceilings are RAM. The ceilings are not reservations (the bot peak is about 497 MB), but on a full overlap the global OOM killer acts on the host | Owner picks one: (1) keep `MemoryMax=2600M` and set `JOB_MAX_CONCURRENCY=1` in the env (512 + 1024 + 512 = 2048) or `JOB_MEMORY_LIMIT_MB=768` (2560); or (2) accept 3100M after checking `free -m` and the other services' peaks on the VPS. Either way, read the effective `systemctl show -p MemoryMax,MemorySwapMax employee.service`, the drop-ins and the `JOB_*` env before deploying |
+| G2T088-02 OOM preference | CLOSED for the self path | A self tool that overflows is killed inside its leaf (`oom.group`) before the unit limit. The leftover risk sits with jobs (unchanged since TASK-050) | none |
+| G2T088-05 | CLOSED | `selfpr._ISO` now needs a 19xx or 20xx year, month 01-12, day 01-31 and hour 0-23. Probe (darwin): `mask_pii("0812-34-56 78")` gives `<phone>`; `"2026-13-40 99"` gives `<phone>`; `"2026-12-20 10:30 release"` is unchanged. Residual: a phone written as a valid date and hour passes. Thai numbers start with 0 or +66, so this is accepted | none |
+| G2T088-06 | CLOSED | `runner.py` `JOB_ENV_ALLOWED` is a frozenset allowlist, `not names <= JOB_ENV_ALLOWED` gives `kind_invalid`. Grep of `env_pick\|env_secrets`: `artifact_build` and `code_task` name only the two allowed keys; the selftest kinds name none | none |
+| G2T088-07 | CLOSED | `_fast_merge` raises `SelfPrError` before `_merged`'s `UPDATE` when `_hq_bounded` fails, so the row stays open. After `HQ_RETRY_MAX` (30) failed ticks it logs ERROR, writes the dedupe row and closes the row. `_post` returns False for a missing HQ channel. S10 posts the thread message once per sha. The test no longer resets the row by SQL. Info: during an HQ outage, closing the row and tracking the deploy wait up to 1 h; the counter lives in memory (marked `shortcut:`) | none |
+
+### 11.3 Brief questions (by analysis, not executed)
+- **`ProtectControlGroups=private`** (systemd.exec(5): "a cgroup namespace with a private writable mount of /sys/fs/cgroup/"). It narrows what can be read: the unit no longer sees other units' cgroups, which `yes` showed read-only. It widens what can be written: every process of the unit that is not inside bwrap can now write the cgroup files the bot owns (`main/*`, `self-*/*`). It cannot raise the unit ceiling. The unit's own `memory.max` and `pids.max` stay root-owned (Delegate chowns only `cgroup.procs`, `cgroup.threads` and `cgroup.subtree_control`, plus `memory.oom.group` and `memory.reclaim` on newer systemd). The namespace root also contains any migration. That leaves same-uid DoS (lower a limit, kill a leaf), which equals what same-uid signals already allow. Residual, accepted.
+- **Jobs and non-self tools.** Job workers (`worker_entry`) are trusted bot code. Their LLM or tool payloads (`code_task`, `artifact_build`), MCP servers and artifact tools all run under bwrap. bwrap never mounts `/sys`: `_LIN_TREE` and `_LIN_ANCESTOR` refuse `/sys`, and there is no `/sys` bind and no `--unshare-cgroup` in `ALLOWED_OPTS`. The sandbox also runs with `--cap-drop ALL` and `--disable-userns`, so it cannot mount cgroup2. A sandboxed job or tool therefore cannot reach any cgroup file. The leaf limit rests on that absence, because the leaf files are owned by `employee`. P-SC5-CG step 3 checks it.
+- **`setup()` moving every pid.** It runs once at start (`offer.init`, after `Config.load`, so `_check_memory` still reads the unit's `memory.max`). If a child is forked in the window, it stays in `<svc>`, `+memory` gets EBUSY, and setup returns False, so self calls are refused (fail closed). Info: run outside the unit, as root or in a delegated user scope (a dev desktop terminal), `setup()` moves every process of that cgroup into `main`. This is not a security issue.
+- **Leaf versus join race.** None: the leaf exists before the launcher starts, and the launcher joins before exec.
+- **Crash or restart.** Default `KillMode=control-group` kills the whole delegated subtree. `setup()` removes empty `self-*` leaves, and a leaf that is still busy keeps its own limits. Not executed: whether systemd trims `<svc>` on restart. If `<svc>` kept `+memory` in `subtree_control`, systemd could not place the new main pid there and the unit would fail to start. Optional hardening: `DelegateSubgroup=main` (systemd 254 or later) places the main pid in `<svc>/main` itself, and `setup()` already handles a `main` basename. Any new directive needs the full-block probe (global rule 19).
+- **Deploy order.** `core/config.py` autodeploys only together with the held `deploy/employee.service`, because the held hit makes the whole delta `manual_required`. A manual deploy that pulls the code but keeps the old 2600M unit (or a 1G shared-host cap) refuses to start with `bounds:MEMORY_MAX`. That is not fail-safe for the bot. The manual deploy must install the unit, run daemon-reload, and restart. On failure it must roll back the code and the unit together.
+
+### 11.4 Conditions and probes
+1. **Before the unit deploy:** settle 02 (b) (11.2). Then run **P0-CG** on the VPS or an amd64 Debian 13 systemd VM with the exact full new `[Service]` block (global rule 19), as `employee`, with `reset-failed` between starts. Pass means:
+   - the unit starts, there is no `cgroup.setup_failed` in the log, and `/proc/<bot>/cgroup` is `0::/main`;
+   - a non-self bwrap tool and a `code_task` job still run;
+   - the startup `_check_memory` read the unit cap. Test it by setting `JOB_MEMORY_LIMIT_MB` too high once: start must fail with `bounds:MEMORY_MAX`;
+   - from the bot uid, writing the unit's own `memory.max` fails;
+   - both `systemctl restart` twice and a `kill -9` during a self call leave setup working, with no `self-*` left.
+2. **Before `tools.self.enabled`:** run **P-SC5-CG** under the deployed unit, as `employee`, with both job slots busy:
+   - (1) echo returns;
+   - (2) memfd fill of 1 GiB, fork plus allocate, and tmpfs fill are each killed or bounded in the leaf, the bot stays up, and `memory.events` of the unit shows no `oom_kill`;
+   - (3) inside a self tool, `/sys/fs/cgroup` is absent and `/proc/self/mountinfo` has no `cgroup2`;
+   - (4) no `self-*` leaf is left.
+   - The rest of P-SC5 still applies.
+3. A failed probe returns the case to security.
+
+### 11.5 Docs fixed in this re-check
+- `docs/specs/2026-12-20-self-change-spec.md`: §3.6 step 4, the Memory line, the §8 sandbox bullet and G1T088-07 now name the cgroup leaf.
+- `docs/helper/setup.md`: the memory cap line now says 3100M and that a shared host needs at least `1536M`. The P-SC5 row points to 11.4.
+
+### 11.6 Tests run
+- darwin: `.venv/bin/python -m pytest -q tests/sandbox/test_cgroup.py tests/selftools tests/test_self_tools.py tests/code/test_self_publish.py tests/code/test_self_watcher.py tests/test_artifact_settings.py tests/test_config.py` gave `218 passed, 4 skipped in 25.91s`.
+- The `mask_pii` probes are in 11.2.
+- The Linux and Docker results come from the brief and were not re-run here.
+
+md5 at the end of Re-check 2:
+- 2bf9394f3ce94e06459e4b9c3c107b4e core/sandbox/cgroup.py
+- b8946ecb165a4d7031db04d534b4e383 core/sandbox/launch.py
+- 03b6b9c1ed4445af077587117fe3bd77 core/sandbox/linux.py
+- 2e62cf38f46bc580ed4cc0b07bedec28 core/selftools/runner.py
+- 09f0dbae56f3537814fd2168d3e44c3f core/selftools/offer.py
+- e3faa118a2ce5968493f678e30b02ffb core/config.py
+- e2d293199df6d6a56b74b42881c649d0 deploy/employee.service
+- 3c610a077d2de90af905740b9d11815a core/code/selfpr.py
+- e0b43c2bd5bfa945f3273462f70420dc core/code/service.py
+- 3bbfaf13184791026c773be50adfd852 core/jobs/runner.py
+- a9492a8e00e54b809319d1df010bc9dc tests/sandbox/test_cgroup.py
+- f08dac72da658742ed3caf9a768d11a0 tests/selftools/test_runner.py
+- 2c4fb8aebe3364b0cc879eb042b06001 tests/code/test_self_watcher.py
+- b7ae3494f286e0f0af4fd75523355829 docs/specs/2026-12-20-self-change-spec.md
+- 370644da7d45c5d3ab948ae0699b7223 docs/helper/setup.md
