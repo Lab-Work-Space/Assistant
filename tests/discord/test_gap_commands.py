@@ -1,4 +1,5 @@
 """TASK-089 T89-30..32: /gap commands and the growth.self_grow.enabled switch against a real GapService and the fake Discord world."""
+import pytest
 import types
 from unittest import mock
 
@@ -44,21 +45,22 @@ async def mkgroup(db, slug="pdf-csv", status="open", kind="tool"):
 
 
 # ---- #04 settings switch (G1T089-07)
-async def test_setting_on_founder_only(w):
+@pytest.mark.parametrize("key", ["growth.self_grow.enabled", "code.self_enabled", "tools.self.enabled"])
+async def test_setting_on_founder_only(w, key):
     await setup(w)
     st = w.app.ctx.settings
     i = ok(w)  # approver in the settings channel
     w.pol.is_founder = lambda a: _t(False)
-    await K.setting_set(w.app, i, "growth.self_grow.enabled", "on")
-    assert said(i) == K.GROW_ON_DENIED and await st.get("growth.self_grow.enabled") == "off"
+    await K.setting_set(w.app, i, key, "on")
+    assert said(i) == K.GROW_ON_DENIED.replace("growth.self_grow.enabled", key) and await st.get(key) == "off"
     assert [f["reason"] for m, f in w.log.rows if m == "settings.denied"] == ["not_owner"]
     i = ok(w)
-    await K.setting_set(w.app, i, "growth.self_grow.enabled", "off")  # off stays open to approvers
-    assert said(i) == "growth.self_grow.enabled: off -> off"
+    await K.setting_set(w.app, i, key, "off")  # off stays open to approvers
+    assert said(i) == f"{key}: off -> off"
     w.pol.is_founder = lambda a: _t(a.user_id == str(FOUNDER))
     i = ok(w)
-    await K.setting_set(w.app, i, "growth.self_grow.enabled", " ON ")
-    assert said(i) == "growth.self_grow.enabled: off -> on" and await st.get("growth.self_grow.enabled") == "on"
+    await K.setting_set(w.app, i, key, " ON ")
+    assert said(i) == f"{key}: off -> on" and await st.get(key) == "on"
 
 
 # ---- #43 /gap list

@@ -33,6 +33,7 @@ _SETTING_ERR = {"wrong_channel": "Use the settings channel. / ใช้ห้อ
                 "not_approver": "Only the approver role can change settings. / เฉพาะผู้อนุมัติเท่านั้น",
                 "unknown_key": "Unknown setting key. / ไม่พบคีย์การตั้งค่า",
                 "invalid_value": "Invalid value. / ค่าไม่ถูกต้อง"}
+OWNER_ON = ("growth.self_grow.enabled", "code.self_enabled", "tools.self.enabled")  # RT-B-01: only a Founder turns these on
 GROW_ON_DENIED = "Only founders can turn on growth.self_grow.enabled. / เฉพาะ Founder เท่านั้นที่เปิด growth.self_grow.enabled ได้"  # G17
 RESTART_OK = "Restarting now; back in about a minute. / กำลังรีสตาร์ท จะกลับมาในราว 1 นาที"
 RESTART_DENIED = "Only founders can restart the bot. / เฉพาะ Founder เท่านั้นที่รีสตาร์ทบอทได้"
@@ -192,10 +193,10 @@ async def setting_view(app, interaction, key: str | None = None) -> None:
 async def setting_set(app, interaction, key: str, value: str) -> None:
     actor = await _setting_gate(app, interaction, "setting_set", key)
     if actor:
-        if key == "growth.self_grow.enabled" and (value or "").strip().lower() == "on" \
+        if key in OWNER_ON and (value or "").strip().lower() == "on" \
                 and not await is_owner(app.cfg, app.ctx.approver_policy, actor):  # G1T089-07: only a Founder turns growth on
             app.log.write_log("settings", "settings.denied", "WARNING", id=key, by=actor.ref, reason="not_owner")
-            return await _say(interaction, GROW_ON_DENIED)
+            return await _say(interaction, GROW_ON_DENIED.replace("growth.self_grow.enabled", key))
         try:
             old, new = await app.ctx.settings.set(key, (value or "")[:VALUE_MAX], actor.ref)
         except SettingsError as e:
