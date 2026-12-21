@@ -623,3 +623,57 @@ async def test_reconcile_red_ci_followup_end_to_end(s):  # #33: the real start_g
     await gs.reconcile()
     await s.settle()
     assert (await s.db.fetchval("SELECT followups FROM gap_tasks")) == 1 and len(await s.audit("build")) == 1  # a second red: no second follow-up
+
+
+# ---------------------------------------------------------------- RV-1 (spec A4): trust is never lifted while staff text may be in flight
+async def _inflight(s, status):
+    await s.db.execute("INSERT INTO code_tasks (code, dept, requested_by, last_requested_by, owner, repo, base, branch, goal, origin, target, fork_owner, origin_channel_id) "
+                       "VALUES ('CT-HQ-0900','HQ','praw','praw','o','r','master','ai/ct-hq-0900-x','goal for other group','discord','self','f',5)")
+    gid = await s.db.fetchval("INSERT INTO gap_groups (slug, kind, status, code) VALUES ('other-group', 'tool', ?1, 'CT-HQ-0900') RETURNING id", status)
+    return gid
+
+
+async def _refused(s):
+    return [(a["action"], a["new_value"]) for a in await s.db.fetch("SELECT * FROM audit_log WHERE field='self_tool_trust'")]
+
+
+async def test_founder_followup_on_grow_row_never_lifts_trust(s):  # RV-1 (a)
+    plan = await mkgroup(s)
+    await growing(s, plan)
+    assert (await grow_ask(s)).ok
+    await s.db.execute("UPDATE code_tasks SET status='open', pr_number=7 WHERE code='CT-HQ-0001'")
+    assert (await ask(s, args={"task": "CT-HQ-0001", "goal": "Polish the new tool in tools/self/pdfx/ please"})).ok
+    assert await trust(s) == [] and await _refused(s) == [("refuse", "pdfx")]
+
+
+@pytest.mark.parametrize("status", ["building", "shipped"])
+async def test_trust_refused_while_a_group_is_in_flight(s, status):  # RV-1 (b)
+    await _inflight(s, status)
+    assert (await ask(s, args={"target": "self", "goal": tgoal("pdfx")})).ok
+    assert await trust(s) == [] and await _refused(s) == [("refuse", "pdfx")]
+
+
+async def test_trust_written_when_no_group_in_flight(s):  # RV-1 (b) control
+    await _inflight(s, "live")
+    assert (await ask(s, args={"target": "self", "goal": tgoal("pdfx")})).ok
+    assert await trust(s) == [("pdfx", "founder_task")]
+
+
+async def test_gap_build_trust_refused_while_other_group_in_flight(s):  # RV-1 (b), gap_build path
+    await _inflight(s, "shipped")
+    p = await mkgroup(s)
+    p = GrowStart("gap_build", p.group_id, p.gap_ids, False, TASK_GOAL, p.members, p.updated_at, tool_name="pdfx")
+    t = founder()
+    assert (await s.svc.start_grow(GrowCtx(t.agent, "human_message", t.human_actor, "discord", None, 5, None), dict(GOAL), p)).ok
+    assert await trust(s) == []
+
+
+async def test_stale_locked_snapshot_refused_at_ship(s):  # RV-1 (c)
+    plan = await mkgroup(s)
+    await growing(s, plan)
+    assert (await grow_ask(s)).ok
+    assert s.jobs.q[-1][1]["locked"] == []
+    await s.db.execute("INSERT INTO self_tool_trust (name, code, origin) VALUES ('pdfx', 'CT-HQ-0001', 'founder_task')")  # trusted after enqueue
+    await s.job(writer("tools/self/pdfx/manifest.toml", "x"))
+    row = await s.row("CT-HQ-0001")
+    assert (row["status"], row["error"], row["pushed_sha"], row["pr_number"]) == ("failed", "protected_path", None, None)

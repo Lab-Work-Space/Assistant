@@ -388,10 +388,14 @@ class CodeService:
 
     async def _trust(self, tx, code, names, origin, actor):
         """Spec 3.13 / 3.4.5 (N2): the only writer of self_tool_trust. An existing untrusted folder is never lifted."""
+        # RV-1 (A4): a folder may be in flight in a staff PR (open, or merged and not yet live), so it is never lifted then
+        inflight = bool(names) and bool(await tx.fetchval(
+            "SELECT 1 FROM gap_tasks WHERE code=?1 AND origin='self_grow' UNION ALL SELECT 1 FROM gap_groups "
+            "WHERE status IN ('building','shipped') AND (code IS NULL OR code != ?1) LIMIT 1", code))
         for name in names:
             if await tx.fetchval("SELECT 1 FROM self_tool_trust WHERE name=?1", name):
                 continue
-            if os.path.isdir(os.path.join(self.root, "tools", "self", name)):
+            if inflight or os.path.isdir(os.path.join(self.root, "tools", "self", name)):
                 await self._tx_audit(tx, code, "refuse", "self_tool_trust", name, actor)
             elif await tx.fetchval("INSERT INTO self_tool_trust (name, code, origin) VALUES (?1, ?2, ?3) ON CONFLICT (name) DO NOTHING RETURNING name",
                                    name, code, origin):
@@ -635,6 +639,18 @@ class CodeService:
         except (SP.SelfPrError, G.GitError):
             raise G.GitError("fork_behind") from None
 
+    async def _hits_trusted(self, row):
+        """True when a grow row's unpushed commits touch tools/self/<trusted name>/ (trust re-read now, not at enqueue)."""
+        code = row["code"]
+        if not await self.ctx.db.fetchval("SELECT 1 FROM gap_tasks WHERE code=?1 AND origin='self_grow'", code):
+            return False
+        names = [r["name"] for r in await self.ctx.db.fetch("SELECT name FROM self_tool_trust")]
+        if not names:
+            return False
+        out = await G._local(code, ["log", "--name-only", "--no-renames", "-z", "--format=", row["head_sha"], "--not", "--remotes"], cap=8 << 20)
+        paths = out.decode(errors="replace").split("\0")
+        return any(K.path_rule(p, True, True, names) for p in paths if p)
+
     async def _ship(self, code, res):
         try:
             row = await self._row(code)
@@ -646,6 +662,8 @@ class CodeService:
             if selfy and await self.ctx.db.fetchval("SELECT 1 FROM gap_tasks WHERE code=?1 AND origin='self_grow'", code) \
                     and not await self.ctx.settings.self_enabled("growth.self_grow.enabled"):
                 return await self._fail(code, "grow_disabled")  # N5: no push, no PR
+            if selfy and await self._hits_trusted(row):  # RV-1: `locked` was snapshotted at enqueue; a tool trusted since may not be rewritten
+                return await self._fail(code, "protected_path")
             try:
                 if selfy:
                     text = self._self_text(row, res or {}, await self._grow_info(code))
