@@ -250,3 +250,9 @@ md5 at the end of Re-check 2:
 - 2c4fb8aebe3364b0cc879eb042b06001 tests/code/test_self_watcher.py
 - b7ae3494f286e0f0af4fd75523355829 docs/specs/2026-12-20-self-change-spec.md
 - 370644da7d45c5d3ab948ae0699b7223 docs/helper/setup.md
+
+### 11.9 Owner decision on G2T088-02 (b) (2026-12-21)
+
+The owner chose "one job at a time". `JOB_MAX_CONCURRENCY` now defaults to 1 (`core/config.py`), `deploy/employee.service` keeps `MemoryMax=2600M`, and `_check_memory` needs 512 + 1 x 1024 + 2 x 256 = 2048 MiB. A host env that sets `JOB_MAX_CONCURRENCY=2` fails start with `bounds:MEMORY_MAX` (tested in `tests/test_config.py::test_memory_max_check`). G2T088-02 (b) is **closed**. The deploy-order condition in §11 still applies to the `Delegate=` and `ProtectControlGroups=private` lines: deploy and roll back the unit and the code together.
+
+Gate 2 verdict stays **CONDITIONAL_APPROVE**: code approved; release with both switches off; `tools.self.enabled` after P0-CG and P-SC5-CG pass on the VPS; `code.self_enabled` after all §6 probes pass and the owner signs setup.md §12.7.
