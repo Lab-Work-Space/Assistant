@@ -149,3 +149,24 @@ async def test_s16_reply(s):
     assert r.ok and "become public on GitHub" in r.content and "Code task started" in r.content
     r = await ask(s, args={"goal": "x", "repo": "demo"})  # not a self task: no S16
     assert "become public" not in (r.content or "")
+
+
+def test_iso_datetime_not_phone_g2t088_05():
+    assert SP.mask_pii("release 2026-12-20 10:30 and 2026-12-20 10:30:05") == "release 2026-12-20 10:30 and 2026-12-20 10:30:05"
+    assert "<phone>" in SP.mask_pii("call 0812345678") and "<phone>" in SP.mask_pii("+66 81 234 5678")
+
+
+@pytest.mark.parametrize("br,hit", [("ai/ct-hq-0001-call-0812345678-now", True), ("ai/ct-hq-0001-call-081-234-5678", True),
+                                    ("ai/ct-hq-0001-foo-bar", False), ("ai/ct-hq-0001-fix-2026-12", False)])
+def test_phone_in_branch_g2t088_08(br, hit):
+    assert SP.phone_in_branch(br) is hit
+
+
+async def test_timestamp_commit_not_refused_g2t088_05(s, remote):
+    row = await shipped(s, w("release 2026-12-20 10:30"))
+    assert row["error"] != "secret_found" and row["pushed_sha"]
+
+
+async def test_phone_goal_branch_refused_g2t088_08(s, remote):
+    row = await shipped(s, w("Fine title"), "call 0812345678 now")
+    assert (row["status"], row["error"], row["pushed_sha"]) == ("failed", "secret_found", None)

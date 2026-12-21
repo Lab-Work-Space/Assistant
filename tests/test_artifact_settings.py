@@ -55,3 +55,14 @@ def test_env_pick_exactly_one_key(monkeypatch):
     assert not [k for k in r._env(k) if "KEY" in k]  # G060-01: never in the child env
     with pytest.raises(ValueError, match="kind_invalid"):
         r.register_kind(JobKind("y", 5, env_pick=("DISCORD_BOT_TOKEN",)))
+
+
+def test_register_kind_refuses_self_and_mcp_names_g2t088_06():
+    from core.interfaces import JobKind
+    from core.jobs.runner import PgJobRunner
+    from tests.test_jobs import cfg
+    r = PgJobRunner(None, cfg())
+    for n in ("SELF_PR_TOKEN", "SELF_FORK_TOKEN", "SELF_APP_BOT_ID", "MCP_GITHUB_TOKEN"):
+        for f in ("env_secrets", "env_pick"):
+            with pytest.raises(ValueError, match="kind_invalid"):
+                r.register_kind(JobKind("x", 5, **{f: (n,)}))

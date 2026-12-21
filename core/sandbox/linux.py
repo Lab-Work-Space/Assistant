@@ -27,7 +27,10 @@ ETC_RO = ("/etc/ssl", "/etc/ca-certificates", "/etc/alternatives", "/etc/localti
 SBX = "/run/sbx"
 NPROC = 128          # per-sandbox task cap (G1T075-02); the unit has TasksMax=256, probes R9/R10 confirm the headroom
 MASK_BYTES = 1024    # dir masks are tmpfs of one page, remounted read-only (G1T075-05)
-AS_MB = 512          # RLIMIT_AS of a tmpfs_mb (self-tool) sandbox, set by fwd.py (TASK-088 G1T088-07)
+# Self-tool (tmpfs_mb) sandbox, G2T088-02: worst case of one call = SELF_NPROC x AS_MB + 2 tmpfs x tmpfs_mb = 6 x 128 + 2 x 64 = 896 MiB; two calls
+# (runner Semaphore(2)) = 1792 MiB of the 2600M bot cgroup. RLIMIT_NPROC counts every task of the sandbox uid in its own userns (threads too).
+AS_MB = 128          # RLIMIT_AS (per process), set by fwd.py
+SELF_NPROC = 6       # replaces NPROC for tmpfs_mb sandboxes
 TMPFS_MAX_MB = 256
 SHM_MB = {"": 1, "chromium": 64, "deno": 1}
 # G1T075-08: build_argv may only emit these options
@@ -65,7 +68,7 @@ def build_argv(read, write, masks, sock_dir: str, ports, shm_mb: int, cmd: str, 
     a += ["--ro-bind", FWD, FWD]  # fwd.py is the entry of every wrap (G1T075-02: it sets RLIMIT_NPROC)
     for kind, m in masks:
         a += ["--size", str(MASK_BYTES), "--tmpfs", m, "--remount-ro", m] if kind == "dir" else ["--ro-bind", "/dev/null", m]
-    a += ["--remount-ro", "/", "--", base_python or _base_python(), "-I", "-S", FWD, f"nproc={NPROC}", *([f"as_mb={AS_MB}"] if tmpfs_mb else [])]
+    a += ["--remount-ro", "/", "--", base_python or _base_python(), "-I", "-S", FWD, f"nproc={SELF_NPROC if tmpfs_mb else NPROC}", *([f"as_mb={AS_MB}"] if tmpfs_mb else [])]
     a += [f"{int(p)}={SBX}/{int(p)}.sock" for p in ports]
     return a + ["--", cmd, *args]
 

@@ -96,11 +96,20 @@ _PII = ((re.compile(r"[\w.+-]+@\u200b?[\w-]+(?:\.[\w-]+)+"), "<email>"), (re.com
         (re.compile(r"(?<![\w.-])\+?(?:\d[ -]?){9,14}\d(?![\w-])"), "<phone>"), (re.compile(r"/(?:Users|home)/[^/\s]+"), "/<home>"))
 
 
+_ISO = re.compile(r"\d{4}-\d{2}-\d{2}(?: \d{1,2})?")  # an ISO date (and its hour) is not a phone (G2T088-05)
+_BR_DIGITS = re.compile(r"(?:\d-?){9,}")
+
+
+def phone_in_branch(b):
+    """G2T088-08: the goal slug joins words with "-", which the phone lookbehind skips; any 9+ digit run after the code prefix counts."""
+    return bool(_BR_DIGITS.search(str(b).split("-", 3)[-1]))
+
+
 def mask_pii(text):
     """Public repo: email, 13-digit national ID, phone (9+ digits) and home paths (G1T088-08). shortcut: any 10+ digit run is masked as a phone."""
     t = str(text)
     for rx, sub in _PII:
-        t = rx.sub(sub, t)
+        t = rx.sub((lambda m: m.group(0) if _ISO.fullmatch(m.group(0)) else sub) if sub == "<phone>" else sub, t)
     return t
 
 

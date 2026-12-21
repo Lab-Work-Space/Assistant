@@ -353,6 +353,12 @@ class CodeService:
 
     async def _review(self, row) -> str | None:
         """G060-07: only OWNER/MEMBER/COLLABORATOR comments, fail closed; newest first, <= 20 KiB."""
+        if row["target"] == "self":  # token C through SelfPR (G2T088-03): no gateway, trusted filter and REVIEW_CAP inside
+            try:
+                return "\n---\n".join(i["body"] for i in await self._selfpr().comments(row["pr_number"])) or None
+            except SP.SelfPrError as e:
+                self._log("code.review_failed", "WARNING", code=row["code"], status=e.code)
+                return None
         persona = self.ctx.personas.get(row["last_requested_by"])
         items = []
         for method in ("get_review_comments", "get_comments"):
@@ -446,7 +452,7 @@ class CodeService:
         if row["target"] != "self":
             return self._hit(added)
         msgs = (await G._local(row["code"], base[:6] + ["--format=%B"] + base[7:], cap=1 << 20)).decode(errors="replace")
-        return self._hit(added, msgs, row["branch"], *extra) or any(SP.mask_pii(x) != x for x in (msgs, row["branch"]))
+        return self._hit(added, msgs, row["branch"], *extra) or any(SP.mask_pii(x) != x for x in (msgs, row["branch"])) or SP.phone_in_branch(row["branch"])
 
     def _self_text(self, row, res):
         """(title, body) for the public PR: scanned raw, PII masked, neutralised, marker last (spec 3.3 step 3-4)."""
@@ -562,23 +568,25 @@ class CodeService:
         return await call("create_pull_request", {"title": "[AI] " + prompts.clean(title, 72), "head": branch, "base": row["base"],
                                                   "body": body, "draft": False}) or (None, None)
 
-    async def _post(self, row, text: str, cid=None) -> None:
-        """Thread message (or channel `cid`, e.g. HQ) as the last requester (worker-written text is marked by prompts.thread_text)."""
+    async def _post(self, row, text: str, cid=None) -> bool:
+        """Thread message (or channel `cid`, e.g. HQ) as the last requester (worker-written text is marked by prompts.thread_text). True when sent."""
         try:
             ctx = self.ctx
             persona, sinks = ctx.personas.get(row["last_requested_by"]), getattr(ctx, "sinks", None)
             cid = cid or row["origin_thread_id"] or row["origin_channel_id"]
             if persona is None or sinks is None:
-                return
+                return True  # nowhere to send: not a transient failure, so no retry
             chan = ctx.bot.get_channel(cid) if getattr(ctx, "bot", None) else cid
             if chan is None:
-                return
+                return True
             sink = sinks.for_channel(chan, persona)
             await sink.start()
             await sink.write(text[:1900])
             await sink.finish()
+            return True
         except Exception as e:
             self._log("code.post_failed", "WARNING", code=row["code"], error=type(e).__name__)
+            return False
 
     # ---- watcher (spec 3.5, 3.5a, 3.5c): self rows only; the AI never merges
     def _now(self):
@@ -594,10 +602,9 @@ class CodeService:
         c = self.ctx.config
         return getattr(c, "self_app_slug", None), getattr(c, "self_app_bot_id", None)
 
-    async def _hq(self, row, text):
+    async def _hq(self, row, text) -> bool:
         cid = getattr(self.ctx.config, "approval_channel_id", None)
-        if cid:
-            await self._post(row, text, cid)
+        return await self._post(row, text, cid) if cid else True
 
     async def _hq_embed(self, row, embed):
         try:
@@ -661,8 +668,8 @@ class CodeService:
             name, day = _TOKEN_NAMES[which], now.strftime("%Y-%m-%d")
             self._log("code.self_token_expiring", "WARNING", token=name, days=sp.days_left(which))
             if not await self._seen("self", "escalate", "token", f"{name}:{day}"):
-                await self._hq(row, S14.format(name=name, d=max(sp.days_left(which), 0)))
-                await self._audit("self", "escalate", "token", None, f"{name}:{day}")
+                if await self._hq(row, S14.format(name=name, d=max(sp.days_left(which), 0))):  # G2T088-07: retried next tick when the send failed
+                    await self._audit("self", "escalate", "token", None, f"{name}:{day}")
 
     async def _watch_err(self, row, token):
         self._log("code.self_watch_failed", "WARNING", code=row["code"], status=token)
@@ -674,12 +681,12 @@ class CodeService:
 
     async def _watch_row(self, sp, row, on):
         n, pr = row["pr_number"], await sp.read(row["pr_number"])
-        if row["status"] in ("closed", "cancelled"):  # deploy check or reopen check (read above already refused a foreign author)
-            return await (self._deploy(sp, row) if row["deploy"] == "waiting" else self._reopen(row, pr, n))
         body, merged = pr.get("body") if isinstance(pr.get("body"), str) else "", pr.get("merged") is True
-        if not on and pr.get("state") == "open" and not merged and "employee-self" in body.lower():  # G1T088-05c: once, the marker is gone after
+        if (not on or row["status"] == "cancelled") and pr.get("state") == "open" and not merged and "employee-self" in body.lower():  # G1T088-05c, G2T088-09 (a cancelled row whose PR close failed): once, the marker is gone after
             await sp.update_body(n, "\n".join(ln for ln in body.split("\n") if "employee-self" not in ln.lower()))
             self._log("code.self_marker_stripped", "WARNING", code=row["code"])
+        if row["status"] in ("closed", "cancelled"):  # deploy check or reopen check (read above already refused a foreign author)
+            return await (self._deploy(sp, row) if row["deploy"] == "waiting" else self._reopen(row, pr, n))
         if merged:
             await self._merged(sp, row, pr)
         elif pr.get("state") == "closed":
@@ -738,8 +745,8 @@ class CodeService:
         app = SP.approved_by(await sp.reviews(row["pr_number"]), slug, bid, row["pushed_sha"])
         if not await self._seen(code, "decide", "tier", "fastmerge:" + msha):
             head = (S1 if app else S19).format(code=code, n=row["pr_number"])
-            await self._hq(row, head + "\n" + "\n".join(await self._tool_lines(sp, names, msha)))
-            await self._audit(code, "decide", "tier", None, "fastmerge:" + msha)
+            if await self._hq(row, head + "\n" + "\n".join(await self._tool_lines(sp, names, msha))):
+                await self._audit(code, "decide", "tier", None, "fastmerge:" + msha)
         return "auto" if app else None
 
     async def _merged(self, sp, row, pr):
@@ -777,8 +784,8 @@ class CodeService:
 
     async def _reopen(self, row, pr, n):
         if pr.get("merged") is True and not await self._seen(row["code"], "escalate", "merge", row["pushed_sha"]):
-            await self._hq(row, S18.format(code=row["code"], n=n))
-            await self._audit(row["code"], "escalate", "merge", None, row["pushed_sha"])
+            if await self._hq(row, S18.format(code=row["code"], n=n)):
+                await self._audit(row["code"], "escalate", "merge", None, row["pushed_sha"])
 
     async def _deploy(self, sp, row):
         """Spec 3.5 deploy check: compare, then CI, then the 2 h limit. A failing API call counts as 'not yet'."""
@@ -862,11 +869,11 @@ class CodeService:
                         await self._hq_embed(r, self._s3(r, reasons, files))
         if tier is None and self._age(row) > 1800 and not await self._seen(code, "escalate", "classifier", sha):
             await self._post(row, S10.format(code=code, n=n))
-            await self._hq(row, S10.format(code=code, n=n))
-            await self._audit(code, "escalate", "classifier", None, sha)
+            if await self._hq(row, S10.format(code=code, n=n)):
+                await self._audit(code, "escalate", "classifier", None, sha)
         elif tier == "auto" and self._age(row) > 7200 and not await self._seen(code, "escalate", "stuck", sha):
-            await self._post(row, S11.format(code=code, n=n))
-            await self._audit(code, "escalate", "stuck", None, sha)
+            if await self._post(row, S11.format(code=code, n=n)):
+                await self._audit(code, "escalate", "stuck", None, sha)
 
     # ---- commands API (3.5, 3.11)
     async def list_rows(self, limit=20) -> list[dict]:

@@ -655,3 +655,43 @@ async def test_token_far_expiry_silent(w):
     w.gh.hdr = {SP.EXPIRY_HEADER: (dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=60)).strftime("%Y-%m-%d %H:%M:%S UTC")}
     await tick(w)
     assert texts(w) == []
+
+
+# ---- Gate 2 fixes (TASK-088)
+async def test_review_text_via_token_c_without_gateway_g2t088_03(w):
+    row = await mkrow(w)
+    w.svc.ctx.mcp = None
+    w.gh.issue = [{"body": "please fix X", "author_association": "OWNER", "created_at": "2026-12-20T10:00:00Z"},
+                  {"body": "spam", "author_association": "NONE", "created_at": "2026-12-20T11:00:00Z"}, fcomment()]
+    assert await w.svc._review(row) == "please fix X"
+    assert {c[2] for c in w.gh.calls} == {"Bearer " + C}
+
+
+async def test_fast_merge_notice_retried_when_hq_send_fails_g2t088_07(w, monkeypatch):
+    await mkrow(w)
+    merged(w, zone("foo"))
+    ok = []
+    real = w.svc._post
+
+    async def post(row, text, cid=None):
+        return False if not ok else await real(row, text, cid)
+    monkeypatch.setattr(w.svc, "_post", post)
+    await tick(w)
+    assert await audits(w, "decide", "tier") == []  # no dedupe row for a notice that was never sent
+    ok.append(1)
+    await w.db.execute("UPDATE code_tasks SET status='open', merge_sha=NULL, merged_at=NULL, deploy=NULL, tier=NULL WHERE code=?1", CODE)
+    await tick(w)
+    assert len(texts(w, HQ)) == 1 and len(await audits(w, "decide", "tier")) == 1
+
+
+async def test_post_returns_false_on_send_error_g2t088_07(w):
+    row = await mkrow(w)
+    w.sinks.for_channel = lambda *a: (_ for _ in ()).throw(RuntimeError("down"))
+    assert await w.svc._post(row, "x") is False
+
+
+async def test_cancelled_row_marker_stripped_when_close_failed_g2t088_09(w):
+    await mkrow(w, status="cancelled")
+    assert "employee-self" in w.gh.body
+    await tick(w)  # switch on, PR still open: a cancelled row must not stay mergeable as auto
+    assert "employee-self" not in w.gh.body

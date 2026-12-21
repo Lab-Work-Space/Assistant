@@ -48,19 +48,19 @@ def test_tmpfs_and_rlimit_in_spec():
         assert bw[i - 2:i] == ["--size", mib] or bw[i - 3:i - 1] == ["--size", mib]
         assert bw[i - 1] == "--tmpfs"
     assert "--bind" not in bw and all(o in ALLOWED_OPTS for o in bw if o.startswith("--"))
-    assert "as_mb=512" in tail and fwd.parse(tail[tail.index("nproc=128"):])[2] == ["/x"]  # fwd accepts it, sets RLIMIT_AS
+    assert "as_mb=128" in tail and "nproc=6" in tail and fwd.parse(tail[tail.index("nproc=6"):])[2] == ["/x"]  # fwd accepts it, sets RLIMIT_AS
 
 
 async def test_wrap_uses_home_and_tmpdir_from_env(tmp_path, monkeypatch, paths):
     monkeypatch.setattr(LinuxBackend, "available", lambda self: True)
     w = await LinuxBackend(paths).wrap(_spec(tmpfs_mb=64), "/usr/bin/true", [], {"HOME": HOME, "TMPDIR": TMP})
     try:
-        assert "--tmpfs" in w.args and HOME in w.args and TMP in w.args and "as_mb=512" in w.args and "--bind" not in w.args
+        assert "--tmpfs" in w.args and HOME in w.args and TMP in w.args and "as_mb=128" in w.args and "nproc=6" in w.args and "--bind" not in w.args
     finally:
         await w.close()
     w = await LinuxBackend(paths).wrap(_spec(), "/usr/bin/true", [], {"HOME": HOME, "TMPDIR": TMP})
     try:
-        assert HOME not in w.args and "as_mb=512" not in w.args
+        assert HOME not in w.args and "as_mb=128" not in w.args
     finally:
         await w.close()
 
@@ -204,3 +204,10 @@ async def test_real_sandbox_echo_no_network(tmp_path, monkeypatch):
     h = R.make_handler_factory(lambda: be, Log())("echo", str(_copy(FIX, tmp_path, monkeypatch)), {"timeout_s": 10, "input_schema": {}})
     assert (await h(None, {"t": "hi"})).content == "hi"
     assert (await h(None, {"t": "boom"})).error == "boom"
+
+
+def test_self_sandbox_memory_bound_g2t088_02():  # one call: nproc x AS + both tmpfs; two calls must stay well under MemoryMax=2600M
+    from core.sandbox import linux
+    per_call = linux.SELF_NPROC * linux.AS_MB + 2 * 64
+    assert per_call == 896 and 2 * per_call < 2600 - 600
+    assert "nproc=%d" % linux.NPROC in build_argv([], [], [], "", [], 1, "/x", [])  # other tools unchanged

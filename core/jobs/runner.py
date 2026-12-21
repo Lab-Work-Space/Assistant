@@ -58,7 +58,9 @@ class PgJobRunner:
     def register_kind(self, kind: JobKind) -> None:
         if not KIND_RE.match(kind.name):
             raise ValueError("kind_invalid")
-        if {"DATABASE_PATH", "DISCORD_BOT_TOKEN"} & (set(kind.env_secrets) | set(kind.env_pick)):
+        names = set(kind.env_secrets) | set(kind.env_pick)
+        # G2T088-06: the self-change tokens and MCP credentials never reach a job (no allowlist yet: existing kinds and tests name other keys)
+        if {"DATABASE_PATH", "DISCORD_BOT_TOKEN"} & names or any(n.upper().startswith(("SELF_", "MCP_")) for n in names):
             raise ValueError("kind_invalid")
         self._kinds[kind.name] = kind
 
