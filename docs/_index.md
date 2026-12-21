@@ -1187,6 +1187,22 @@ Folder index: [security/_index.md](security/_index.md)
     - [11.5 Docs fixed in this re-check](security/2026-12-21-gate2-task088-self-change.md#115-docs-fixed-in-this-re-check)
     - [11.6 Tests run](security/2026-12-21-gate2-task088-self-change.md#116-tests-run)
     - [11.9 Owner decision on G2T088-02 (b) (2026-12-21)](security/2026-12-21-gate2-task088-self-change.md#119-owner-decision-on-g2t088-02-b-2026-12-21)
+- [Red Team B — whole system except the self-change chain (pre-deploy)](security/2026-12-21-redteam-b-system.md) — DEPLOY WITH CONDITIONS, RT-B-01..09 (1 High known OQ-10, 3 Medium, 4 Low, 1 Info) | security, redteam, pre-deploy
+  - [1. Verdict](security/2026-12-21-redteam-b-system.md#1-verdict)
+  - [2. Method](security/2026-12-21-redteam-b-system.md#2-method)
+  - [3. Findings](security/2026-12-21-redteam-b-system.md#3-findings)
+    - [RT-B-01 Medium — approver turns on the self-change switches](security/2026-12-21-redteam-b-system.md#rt-b-01-medium--approver-turns-on-the-self-change-switches)
+    - [RT-B-02 High — tainted Praw MCP writes, no scope, no card (OQ-10 re-confirmed)](security/2026-12-21-redteam-b-system.md#rt-b-02-high--tainted-praw-mcp-writes-no-scope-no-card-oq-10-re-confirmed)
+    - [RT-B-03 Medium — artifact build flood](security/2026-12-21-redteam-b-system.md#rt-b-03-medium--artifact-build-flood)
+    - [RT-B-04 Medium (only if `APPROVER_ROLE_ID` is unset) — approver role by name](security/2026-12-21-redteam-b-system.md#rt-b-04-medium-only-if-approver_role_id-is-unset--approver-role-by-name)
+    - [RT-B-05 Low — irreversible card hides taint](security/2026-12-21-redteam-b-system.md#rt-b-05-low--irreversible-card-hides-taint)
+    - [RT-B-06 Low — human spend has no ceiling](security/2026-12-21-redteam-b-system.md#rt-b-06-low--human-spend-has-no-ceiling)
+    - [RT-B-07 Low — reminder flood](security/2026-12-21-redteam-b-system.md#rt-b-07-low--reminder-flood)
+    - [RT-B-08 Info — masking coverage](security/2026-12-21-redteam-b-system.md#rt-b-08-info--masking-coverage)
+    - [RT-B-09 Low — unit hardening gaps (`deploy/employee.service`)](security/2026-12-21-redteam-b-system.md#rt-b-09-low--unit-hardening-gaps-deployemployeeservice)
+  - [4. Attempted, held](security/2026-12-21-redteam-b-system.md#4-attempted-held)
+  - [5. Needs VPS probe](security/2026-12-21-redteam-b-system.md#5-needs-vps-probe)
+  - [6. Missing context and audited files](security/2026-12-21-redteam-b-system.md#6-missing-context-and-audited-files)
 
 ## specs
 
