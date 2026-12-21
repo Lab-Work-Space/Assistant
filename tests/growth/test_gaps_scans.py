@@ -58,3 +58,17 @@ def test_error_inventory():
     assert unclassified([("x.py", 'self.log.write_log("x", "x.new_failed", "ERROR")')]) == ["x.py:1:x.new_failed"]
     assert unclassified([("x.py", 'write_log("x", "ERROR")')]) == ["x.py:1:no event literal"]
     assert unclassified([("x.py", 'write_log("x", "gap.new", "ERROR")')]) == []
+
+
+# ---- T89-30 #64: the settings write path is closed (C-21)
+def set_sites(text):
+    n = len(re.findall(r"settings\)?\.set\(", text))
+    for alias in set(re.findall(r"\b(\w+) = [^\n]*settings\b", text)) - {"settings"}:
+        n += len(re.findall(rf"\b{alias}\.set\(", text))
+    return n
+
+
+def test_settings_write_scan():
+    hits = {f: n for f in tracked() if f.startswith("core/") and f.endswith(".py") and (n := set_sites((ROOT / f).read_text()))}
+    assert hits == {"core/discord/commands.py": 1, "core/growth/personas.py": 3}, hits
+    assert set_sites("st = self.ctx.settings\nawait st.set('a')\nawait self.settings.set('b')") == 2  # a new site fails
