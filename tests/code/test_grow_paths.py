@@ -1,0 +1,64 @@
+"""TASK-089 T89-04: PROTECTED paths for grow rows (spec 3.7; test #61 part, RF-02)."""
+import pytest
+
+from core.code import checks as c
+
+SELF_ONLY = ("core/discord/approver.py", "core/discord/allowlist.py", "core/discord/code_commands.py", "core/discord/growth_commands.py")
+
+
+def rule(p, **kw):
+    return c.path_rule(p, **kw)
+
+
+@pytest.mark.parametrize("p", [*c.PROTECTED, *SELF_ONLY, "CORE/Code/x.py", "Prompts/_system/a.md", "a/b/conftest.py",
+                               "mcp/x/requirements.lock", "tools/self/pdfx/tool.py"])
+def test_grow_path_rule(p):
+    q = p if p.endswith("/") or "." in p.rsplit("/", 1)[-1] else p + "x"
+    assert rule(q, grow=True, locked=("pdfx",)) == "protected_path"
+    assert rule(q, grow=False, locked=("pdfx",)) in (None, "ci_change_refused")
+
+
+def test_grow_allows_new_tool_and_plain_paths():
+    for p in ("tools/self/new/tool.py", "tools/self/pdfy/manifest.toml", "core/other/x.py", "README.md"):
+        assert rule(p, grow=True, locked=("pdfx",)) is None
+
+
+def test_codeowners_entry_removed_and_ci_unchanged():
+    assert "codeowners" not in c.PROTECTED and rule(".github/CODEOWNERS", grow=True) == "ci_change_refused"
+
+
+@pytest.mark.parametrize("p", ["./core/code/x.py", "core//code/x.py", "core/../core/code/x.py", "a/../x.py", "/core/code/x.py",
+                               '"core/code/\\303\\251.py"', "core/code/", "tools/self/pdfx//tool.py", "./tools/self/pdfx/tool.py"])
+def test_path_rule_odd_forms_never_allowed(p):
+    assert rule(p, grow=True, locked=("pdfx",)) is not None
+
+
+def test_prefilter_and_check_index_pass_grow():
+    st = lambda p: None  # noqa: E731
+    with pytest.raises(c.Refused) as e:
+        c.prefilter(["core/code/x.py"], st, st, grow=True)
+    assert e.value.args[0] == "protected_path"
+    c.prefilter(["core/code/x.py"], st, st)
+    ent = [("100644", "000000", "0" * 40, "D", "tools/self/pdfx/tool.py")]
+    with pytest.raises(c.Refused) as e:
+        c.check_index(ent, lambda s: b"", {}, grow=True, locked=("pdfx",))
+    assert e.value.args[0] == "protected_path"
+    assert c.check_index(ent, lambda s: b"", {}) == []
+
+
+def test_rename_old_path_checked():  # check_index runs with --no-renames: a rename is D(old) + A(new); both go through path_rule
+    ent = [("100644", "000000", "0" * 40, "D", "core/code/x.py"), ("000000", "100644", "s", "A", "tools/self/new/a.py")]
+    with pytest.raises(c.Refused) as e:
+        c.check_index(ent, lambda s: b"", {"s": 1}, grow=True)
+    assert e.value.args[0] == "protected_path"
+
+
+def test_job_payload_grow_and_locked():
+    from core.jobs.kinds import code_task as T
+    base = dict(code="CT-HQ-0001", persona_name="p", requested_by="u", commit_email="a@b.c", timeout_s=900, max_turns=5, ws_max_mb=50,
+                root="/x", goal="g", repo="r", base="main", branch="ai/ct-hq-0001-x")
+    v = T._validate({**base, "grow": True, "locked": ["pdfx", "Bad", 5, "a" * 17]})
+    assert v.grow is True and v.locked == ("pdfx",)
+    for g in ("true", 1, None):
+        assert T._validate({**base, "grow": g, "locked": ["pdfx"]}).grow is False
+    assert T._validate({**base, "grow": True, "locked": "pdfx"}).locked == ()

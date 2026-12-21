@@ -16,6 +16,24 @@ _DEPS = ("package.json", "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "re
 _DEPCFG = (".npmrc", ".yarnrc*", "pip.conf", ".pypirc", "*.pth", "sitecustomize.py", ".pre-commit-config.yaml",
            "renovate.json")
 CONVENTIONS = ("AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", ".github/copilot-instructions.md")
+# TASK-089 3.7: files a self-grow row (staff-driven, no human review) may never touch
+PROTECTED = (
+    "core/growth/selfgrow", "core/growth/gaps", "core/discord/gap_commands", "prompts/",
+    "core/migration/", "core/settings/", "core/code/", "core/jobs/kinds/code_task.py",
+    "core/selftools/", "core/sandbox/", "core/agents/", "core/agent_tools/registry.py", "core/functions/logs/",
+    "core/config.py", "core/approvals/", "core/interfaces.py", "core/extensions.py",
+    "core/gate/", "core/discord/client.py", "core/discord/threads.py", "core/discord/commands.py", "core/budget/",
+    "core/discord/approver.py", "core/discord/allowlist.py", "core/discord/code_commands.py", "core/discord/growth_commands.py",
+    "skills/", "pyproject.toml", "constraints/", "deploy/", ".github/",
+    "tests/growth/test_selfgrow", "tests/growth/test_gaps", "tests/code/", "tests/selftools/", "tests/sandbox/",
+    "tests/test_agent_engine.py", "docs/specs/2026-12-21-self-grow", "docs/specs/2026-12-20-self-change")
+PROTECTED_NAMES = ("conftest.py",)  # basename, any depth
+
+
+def protected(p, locked=()):
+    return (p.startswith(PROTECTED) or p.rsplit("/", 1)[-1] in PROTECTED_NAMES
+            or (p.startswith("mcp/") and p.endswith("/requirements.lock"))
+            or any(p.startswith(f"tools/self/{n}/") for n in locked))
 
 
 class Refused(Exception):
@@ -26,7 +44,7 @@ def _rel(p: str) -> str:
     return p.replace("\\", "/")
 
 
-def path_rule(path: str, self_row: bool = False) -> str | None:
+def path_rule(path: str, self_row: bool = False, grow: bool = False, locked=()) -> str | None:
     """Rules that need only the path; applied to every status letter incl. D."""
     p = _rel(path).casefold()
     parts = p.split("/")
@@ -38,6 +56,10 @@ def path_rule(path: str, self_row: bool = False) -> str | None:
         return "ai_dir_committed"
     if (self_row and parts[0] == ".github") or any(c in p for c in _CI) or parts[-1] in ("action.yml", "action.yaml"):
         return "ci_change_refused"
+    if grow:  # odd forms (quotes, "..", "./", "//", leading "/") are refused as well: only the normalised path may be judged
+        n = posixpath.normpath(p).lstrip("/")
+        if '"' in p or ".." in parts or protected(p, locked) or protected(n, locked) or protected(p.lstrip("/"), locked):
+            return "protected_path"
     return None
 
 
@@ -62,14 +84,14 @@ def parse_status(raw: bytes) -> list[str]:
     return out
 
 
-def prefilter(paths, lstat, readlink, self_row: bool = False) -> None:
+def prefilter(paths, lstat, readlink, self_row: bool = False, grow: bool = False, locked=()) -> None:
     """Worktree pass. lstat(path) -> os.stat_result|None (deleted); readlink(path) -> str. Raises Refused."""
     if not paths:
         raise Refused("no_changes")
     if len(paths) > MAX_FILES:
         raise Refused("too_many_files")
     for p in paths:
-        t = path_rule(p, self_row)
+        t = path_rule(p, self_row, grow, locked)
         if t:
             raise Refused(t)
         st = lstat(p)
@@ -124,12 +146,12 @@ def _any(name, pats):
     return any(fnmatch.fnmatchcase(name, p) for p in pats)
 
 
-def check_index(entries, read_blob, sizes, self_row: bool = False) -> list[str]:
+def check_index(entries, read_blob, sizes, self_row: bool = False, grow: bool = False, locked=()) -> list[str]:
     """G060-05: all path rules on the immutable index entries. read_blob(sha)->bytes, sizes {sha: size}.
     Raises Refused; returns sorted flags."""
     flags, total = set(), 0
     for om, nm, sha, letter, path in entries:
-        t = path_rule(path, self_row)
+        t = path_rule(path, self_row, grow, locked)
         if t:
             raise Refused(t)
         base = _rel(path).rsplit("/", 1)[-1]
