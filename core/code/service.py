@@ -48,6 +48,9 @@ S17 = ("{code}: the self-change push was refused: a secret-like value was found 
 S16 = ("Note: the goal and the code of this task become public on GitHub (Lab-Work-Space/Assistant). Do not put private data in the request. "
        "/ หมายเหตุ: goal และโค้ดของงานนี้จะเป็นสาธารณะบน GitHub ห้ามใส่ข้อมูลส่วนตัวในคำสั่ง")
 SELF_OPEN_MAX, SELF_DAY_MAX = 3, 10
+AUDITED = frozenset(("not_allowed scope_denied not_founder tainted_run self_limit_open self_limit_day not_configured grow_disabled grow_limit_open "
+                     "grow_limit_day grow_signal_day group_busy group_parked group_closed group_unqualified gap_unknown gap_access goal_protected "
+                     "grow_followup_used grow_attempts").split())  # spec 3.4.7
 LIVE = ("cloning", "running", "shipping")
 WATCHED = ("open", "failed", "swept")
 S1 = "{code}: PR #{n} is low-risk (auto tier). It merges by itself after CI passes. / PR #{n} ความเสี่ยงต่ำ (auto) จะ merge เองเมื่อ CI ผ่าน"
@@ -208,7 +211,7 @@ class CodeService:
         a = args if isinstance(args, dict) else {}
 
         async def refuse(tok):
-            if tok in ("not_allowed", "scope_denied", "not_founder", "tainted_run", "self_limit_open", "self_limit_day"):
+            if tok in AUDITED:
                 await self._audit(a.get("task") or "-", "refuse", "request", None, tok, f"agent:{p.id}")
             self._log("code.refused", agent=p.id, status=tok)
             return ToolResult(ok=False, error=f"code_refused:{tok}")
@@ -247,13 +250,39 @@ class CodeService:
         if not validate_args(args):
             return await refuse("invalid_args")
         if selfy:
-            if ctx.trigger != "human_message" or not await is_owner(c, self.ctx.approver_policy, ctx.human_actor):
-                return await refuse("not_founder")
-            if ctx.tainted:  # G1T088-01: no row, no publish
-                return await refuse("tainted_run")
+            if grow is not None:  # host path only (start_grow)
+                if grow.origin == "gap_build":
+                    if ctx.trigger != "human_message" or not await is_owner(c, self.ctx.approver_policy, ctx.human_actor):
+                        return await refuse("not_founder")
+                elif ctx.trigger != "self_grow" or ctx.human_actor is not None:
+                    return await refuse("not_founder")
+                if grow.origin != "gap_build" and not await st.self_enabled("growth.self_grow.enabled"):
+                    return await refuse("grow_disabled")
+            elif "gap_group" in a:  # grow-run model path
+                if ctx.trigger != "self_grow" or ctx.human_actor is not None:
+                    return await refuse("not_founder")
+                if ctx.tainted:
+                    return await refuse("tainted_run")
+                if not await st.self_enabled("growth.self_grow.enabled"):
+                    return await refuse("grow_disabled")
+                gaps = getattr(self.ctx, "gaps", None)
+                if gaps is None:
+                    return await refuse("not_configured")
+                plan = await gaps.plan(a["gap_group"])  # GrowStart | refusal token
+                if isinstance(plan, str):
+                    return await refuse(plan)
+                grow, a = plan, {"target": "self", "goal": plan.goal}
+            else:  # TASK-088 human path
+                if ctx.trigger != "human_message" or not await is_owner(c, self.ctx.approver_policy, ctx.human_actor):
+                    return await refuse("not_founder")
+                if ctx.tainted:  # G1T088-01: no row, no publish
+                    return await refuse("tainted_run")
             owner = G.UPSTREAM[0]
         else:
+            if ctx.trigger == "self_grow":
+                return await refuse("not_allowed")  # a grow run never starts repo tasks
             owner = access.github_default_owner
+        taint = int(selfy and (ctx.tainted or bool(grow and grow.row_taint)))
         if not follow:
             repo = a["repo"] if not selfy else G.UPSTREAM[1]
             if not selfy and (owner.casefold(), repo.casefold()) == tuple(x.casefold() for x in G.UPSTREAM):
@@ -278,7 +307,7 @@ class CodeService:
                         "UPDATE code_tasks SET status='cloning', runs=runs+1, goal=?2, last_requested_by=?3, error=NULL, job_id=NULL, "
                         "origin=?4, human_user_id=?5, origin_channel_id=?6, origin_thread_id=?7, tainted=max(tainted, ?8), activity_at=" + _NOW + ", updated_at="
                         + _NOW + " WHERE code=?1 AND status IN ('open','failed','swept') RETURNING *",
-                        a["task"], goal, p.id, ctx.origin, ctx.human_user_id, ctx.channel_id, ctx.thread_id, int(selfy and ctx.tainted))
+                        a["task"], goal, p.id, ctx.origin, ctx.human_user_id, ctx.channel_id, ctx.thread_id, taint)
                     if row is None:
                         cur = await tx.fetchval("SELECT status FROM code_tasks WHERE code=?1", a["task"])
                         raise _Refused("task_busy" if cur in LIVE else "task_closed")
@@ -301,7 +330,7 @@ class CodeService:
                         " VALUES (?1,?2,?3,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)",
                         code, dept, p.id, owner, repo, "master" if selfy else a.get("base") or "HEAD", branch_name(code, goal), goal, ctx.origin,
                         ctx.human_user_id, ctx.channel_id, ctx.thread_id, "self" if selfy else "repo", G.FORK_OWNER if selfy else None,
-                        int(selfy and ctx.tainted))
+                        taint)
                     row = await tx.fetchrow("SELECT * FROM code_tasks WHERE code=?1", code)
                 await tx.execute("INSERT INTO audit_log (scope, ref, action, field, old_value, new_value, actor) "
                                  "VALUES ('code', ?1, 'request', ?4, NULL, ?2, ?3)", code, f"{row['owner']}/{row['repo']}", f"agent:{p.id}",
