@@ -10,6 +10,7 @@ design: docs/specs/2026-12-21-self-grow-design.md
 Amendment A1 (2026-12-21): Gate 1 conditions C-08..C-23 and 14 spec fixes
 Amendment A2 (2026-12-21): Gate 1 re-check N1-N6
 Amendment A3 (2026-12-21): Gate 1 re-check 2 (N1a no stop words, N2 follow-up order, N4 required subset)
+Amendment A4 (2026-12-21): build review RV-1 trust laundering and RV-3 pytest config (recorded in §8, overrides §3.4.5, §3.7, §3.13 where they differ)
 
 ## Contents
 - §0 Trace (D-1..D-8 and Gate 1 conditions to sections)
@@ -1465,6 +1466,10 @@ Existing assertions to recheck (rule 4/7):
   - SA-3 a Founder plus uncorroborated staff group is clean and leaves the staff gap out.
   - SA-4 single-person tainted groups still get the live notice.
   - SA-5 `skills/` is exempt from the "matches a tracked file" test.
+- **Amendment A4 (main thread, 2026-12-21, after build review RV-1 and RV-3; Gate 2 to confirm):**
+  - Trust writes (Founder new task, Founder follow-up, gap_build) are skipped with the existing `refuse/self_tool_trust` audit row (the request itself continues) when (a) the row has a `gap_tasks` row with origin `self_grow`, or (b) any other gap_group is `building` or `shipped`. Reason: a folder in flight in a staff-driven PR must not be trusted by a Founder naming it. Effect: a Founder cannot add trust while a grow build is in flight; a `shipped` group that never reaches `live` keeps trust writes blocked until it moves on.
+  - Ship gate: for rows with a self_grow `gap_tasks` row, `_ship` re-reads `self_tool_trust` and fails the row with `protected_path` when an unpushed commit touches `tools/self/<trusted>/`. The `locked` list in the job payload is only an early check.
+  - `PROTECTED_NAMES` (basename, any depth): `conftest.py`, `pytest.ini`, `.pytest.ini`, `tox.ini`, `setup.cfg`, so a grow PR cannot change which tests CI runs.
 
 No open questions remain.
 
