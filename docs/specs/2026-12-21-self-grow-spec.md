@@ -97,7 +97,7 @@ Trust boundary: no model writes the goal text, the taint bit, the group status, 
 ## 3 Logic
 
 ### 3.1 gap_report (D-2)
-Pre-conditions: unchanged.
+Pre-conditions: the tool is offered by `GapService.initial(persona, text)`, which returns `[gap_report spec]` for every persona. One engine line adds it, like reminders: `if getattr(self.ctx, "gaps", None): allowed += await self.ctx.gaps.initial(persona, req.text)`, after the selftools line and before the deny filter.
 - `GapService.initial(persona, text)` returns `[gap_report spec]` for every persona.
 - One engine line adds it: `if getattr(self.ctx, "gaps", None): allowed += await self.ctx.gaps.initial(persona, req.text)`, after the selftools line and before the deny filter.
 - The spec is `override_only=True` and is not offered when `tools_override` is set.
@@ -545,8 +545,29 @@ Helpers:
 - **fail(g, token):** `UPDATE gap_groups SET status = CASE WHEN attempts >= 2 THEN 'parked' ELSE 'failed' END, note = ?3, updated_at = NOW WHERE id = ?1 AND status = 'building' AND code = ?2`, plus an audit set/status row (cli:system).
 - One lock is shared, and a group stays building until its row is terminal.
 
-CodeService helpers:
-- `grow_ci`, `close_grow_pr`, `merged_tools`, `is_live`, `SelfPR.pr_ci_runs` and `pr_ci_verdict` are unchanged from the original §3.8 (the same text and probe P89-1).
+CodeService helpers (text restored verbatim from the pre-A1 spec, A3 fix; probe P89-1 covers them):
+- **`grow_ci(code) -> "ok"|"pending"|"failed"|"unknown"`:**
+  - Needs a self row with `pr_number`, `pushed_sha` and `branch`.
+  - Runs `SP.pr_ci_verdict(await sp.pr_ci_runs(sha), sha, branch)`.
+  - `SelfPrError`, missing tokens or darwin → "unknown".
+- **`close_grow_pr(code) -> bool`:**
+  - If `_seen(code, 'cancel', 'grow_red', pushed_sha)` already holds, do nothing (dedupe).
+  - Otherwise call `sp.close(pr_number)`.
+  - On "closed", write audit `('code', code, 'cancel', 'grow_red', NULL, pushed_sha, 'agent:praw')`.
+- **`merged_tools(code) -> list[str]`:** `self._tools(files)` on the merged PR, giving `self_<name>` entries. Errors → [].
+- **`is_live(code) -> bool`:** `run_sha = self._run_sha or SP.head_sha(self.root)`; returns `run_sha and await sp.compare(merge_sha, run_sha) in ("ahead","identical")`. Errors → False.
+
+New in selfpr.py:
+- **`SelfPR.pr_ci_runs(sha)`** uses token C: `GET %s/actions/workflows/ci.yml/runs?head_sha=%s&event=pull_request&per_page=20`, with the upstream `_REPO`.
+- **`pr_ci_verdict(body, sha, branch)`** keeps a run only when all hold:
+  - `head_sha == sha`
+  - `path == ".github/workflows/ci.yml"`
+  - `event == "pull_request"`
+  - `head_branch == branch`
+  - `repository.full_name == "Lab-Work-Space/Assistant"`
+  - `head_repository.full_name == "Labworkspace309/Assistant"`
+
+  The verdict is the same ok/pending/failed as `autodeploy.ci_verdict`. `conclusion == "action_required"` counts as pending.
 
 **Growth-off strip (C-11).** In the watcher tick (`core/code/service.py`, the line `on, sp = await self.ctx.settings.self_enabled("code.self_enabled"), self._selfpr()`), add:
 ```python
@@ -1094,7 +1115,25 @@ When you cannot do what was asked because a tool or capability is missing, a too
 ```
 
 ### 5.8 Strings (user-facing, "English. / Thai")
-G1, G2, G3 and G5-G17 are unchanged. Changed and new:
+Unchanged from the pre-A1 spec (restored verbatim, A3 fix):
+- G1: `The capability you asked for is now available: {tools} ({code}). / ความสามารถที่คุณขอใช้งานได้แล้ว: {tools} ({code})`
+- G2: `The problem reported here is fixed and live ({code}). / ปัญหาที่แจ้งไว้ที่นี่แก้ไขและใช้งานได้แล้ว ({code})`
+- G3: `Grow run {day}: started {n} task(s): {codes}. Open access gaps: {m}. / รอบพัฒนาตัวเอง {day}: เริ่ม {n} งาน: {codes} ช่องว่างด้านสิทธิ์ที่ค้าง: {m}`
+- G5: `Started {code} for {gid}. The pull request will be posted here. / เริ่ม {code} สำหรับ {gid} แล้ว จะโพสต์ pull request ที่นี่`
+- G6: `Could not start: {token}. / เริ่มไม่ได้: {token}`
+- G7: `The gaps changed since the card was shown. Check the new goal. / ข้อมูลเปลี่ยนไปหลังแสดงการ์ด โปรดตรวจเป้าหมายใหม่`
+- G8: `{gid} dismissed. / ปิด {gid} แล้ว`
+- G9: `Only founders can do this. / เฉพาะ Founder เท่านั้นที่ทำได้`
+- G10: `Run /gap list in your department channel, or ask a founder. / ใช้ /gap list ในช่องของแผนกคุณ หรือให้ Founder ดู`
+- G11: `No such gap or group. / ไม่พบรายการนี้`
+- G12: `{gid} is being built or shipped; cancel the code task first. / {gid} กำลังสร้างหรือส่งมอบอยู่ ยกเลิกงานโค้ดก่อน`
+- G13: `{gid} is already {status}. / {gid} อยู่ในสถานะ {status} แล้ว`
+- G14: `Access gaps need a permission or secret, not code. / ช่องว่างด้านสิทธิ์ต้องให้สิทธิ์หรือรหัส ไม่ใช่เขียนโค้ด`
+- G15: `Gap tracking is not available. / ระบบบันทึกช่องว่างยังไม่พร้อม`
+- G16: `No gaps. / ไม่มีรายการ`
+- G17: `Only founders can turn on growth.self_grow.enabled. / เฉพาะ Founder เท่านั้นที่เปิด growth.self_grow.enabled ได้`
+
+Changed and new:
 - G4: `Goal for {gid} is attached as goal.txt{tool} (confirm code {h}). Read all of it, then run /gap build id:{gid} confirm:{h} to start. / เป้าหมายของ {gid} แนบเป็นไฟล์ goal.txt{tool} (รหัสยืนยัน {h}) อ่านให้ครบ แล้วสั่ง /gap build id:{gid} confirm:{h} เพื่อเริ่ม`. `{tool}` = ` (tool: self_{tool_name})` for tool groups, else "".
 - G18: `GAP-{n} cannot be moved out: it is ungrouped, a signal gap, or the only gap in its group. / ย้าย GAP-{n} ออกไม่ได้ เพราะยังไม่อยู่ในกลุ่ม เป็นรายการจากสัญญาณระบบ หรือเป็นรายการเดียวในกลุ่ม`
 - G19: `GAP-{n} moved out of {gid} into {new}. / ย้าย GAP-{n} ออกจาก {gid} ไปที่ {new} แล้ว`
