@@ -388,6 +388,72 @@ class GapService:
         return _gs("gap_build", gid, tuple(g["id"] for g in shown), any(g["tainted"] for g in rows), goal, tuple(g["id"] for g in rows),
                    grp["updated_at"], tuple(sorted(g["id"] for g in shown if g["source"] == "agent")), (), tn)
 
+    # ---- reconcile (3.8). Runs under the GrowRunner lock; every group is isolated.
+    async def _on(self):
+        st = self.ctx.settings
+        return bool(await st.self_enabled("growth.self_grow.enabled") and await st.self_enabled("code.self_enabled"))
+
+    async def followup_ok(self, g, t) -> bool:
+        return bool(t and t["origin"] == "self_grow" and t["followups"] == 0 and g["attempts"] < GROUP_ATTEMPTS_MAX
+                    and await self.ctx.settings.self_enabled("growth.self_grow.enabled"))
+
+    async def fail(self, g, token) -> None:
+        async with self.ctx.db.transaction() as tx:
+            new = await tx.fetchval(
+                f"UPDATE gap_groups SET status=CASE WHEN attempts >= {GROUP_ATTEMPTS_MAX} THEN 'parked' ELSE 'failed' END, note=?3, updated_at={_NOW} "
+                "WHERE id=?1 AND status='building' AND code=?2 RETURNING status", g["id"], g["code"], str(token)[:200])
+            if new:
+                await tx.execute(_GAUDIT, f"GG-{g['id']}", "set", "status", "building", new, "cli:system")
+
+    async def _followup(self, g, r, text) -> None:
+        from core.code.service import GrowCtx  # late: service imports this module
+        praw = self.ctx.personas.get("praw")
+        if praw is None:
+            return
+        res = await self.ctx.code.start_grow(GrowCtx(praw, "self_grow", None, r["origin"], None, r["origin_channel_id"], r["origin_thread_id"], False),
+                                             {"task": r["code"], "goal": text}, _gs("grow_followup", g["id"], (), False, ""))
+        if not res.ok:
+            self._log("gap.followup_refused", "INFO", id=g["id"], error=str(res.error)[:60])
+
+    async def reconcile(self, daily=False) -> None:
+        for g in await self.ctx.db.fetch("SELECT * FROM gap_groups WHERE status IN ('building','shipped') AND code IS NOT NULL ORDER BY id"):
+            try:
+                await self._reconcile_one(g, daily)
+            except Exception as e:
+                self._log("gap.reconcile_failed", "WARNING", id=g["id"], error=type(e).__name__)
+
+    async def _reconcile_one(self, g, daily) -> None:
+        db, code = self.ctx.db, self.ctx.code
+        r = await db.fetchrow("SELECT * FROM code_tasks WHERE code=?1", g["code"])
+        t = await db.fetchrow("SELECT * FROM gap_tasks WHERE code=?1", g["code"])
+        if g["status"] == "building":
+            if r is None or r["status"] == "cancelled" or (r["status"] == "closed" and not r["merge_sha"]):
+                return await self.fail(g, (r and r["error"]) or "cancelled")
+            if r["status"] == "closed":  # merged
+                async with db.transaction() as tx:
+                    if not await tx.fetchval(f"UPDATE gap_groups SET status='shipped', updated_at={_NOW} WHERE id=?1 AND status='building' RETURNING id", g["id"]):
+                        return
+                    await tx.execute(_GAUDIT, f"GG-{g['id']}", "set", "status", "building", "shipped", "cli:system")
+                g = {**g, "status": "shipped"}
+            elif r["status"] == "failed" and r["pr_number"] is None:
+                if r["error"] in RETRY_ON and await self.followup_ok(g, t):
+                    await self._followup(g, r, FOLLOWUP_WORKER)
+                else:
+                    await self.fail(g, r["error"])
+                return
+            elif (r["status"] in ("open", "failed", "swept") and r["pr_number"] and t and t["origin"] == "self_grow" and await self._on()):
+                if await code.grow_ci(r["code"]) == "failed":
+                    if await self.followup_ok(g, t):
+                        await self._followup(g, r, FOLLOWUP_CI)
+                    elif await db.fetchval("SELECT (julianday('now') - julianday(?1)) * 86400 > 86400", r["activity_at"]):
+                        await code.close_grow_pr(r["code"])
+                return
+            else:
+                return
+        if r is not None and r["status"] == "closed" and r["merge_sha"] and (
+                r["deploy"] == "deployed" or (daily and r["deploy"] in ("manual_required", "not_live", "ci_failed") and await code.is_live(r["code"]))):
+            await self.live(g)
+
     # ---- live notice (3.9)
     async def live(self, g) -> bool:
         """shipped -> live (CAS), then one post per distinct thread of the notify ids; at most once each (notified is set first)."""

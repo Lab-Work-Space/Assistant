@@ -601,3 +601,25 @@ async def test_gap_build_non_founder_refused(s):  # #30
 async def test_gap_build_tainted_gap_gives_tainted_row_parked_allowed(s):  # #30
     r, _ = await _build(s, status="parked", tainted=1)
     assert r.ok and (await s.row("CT-HQ-0001"))["tainted"] == 1
+
+
+async def test_reconcile_red_ci_followup_end_to_end(s):  # #33: the real start_grow tx behind reconcile
+    from core.growth.gaps import FOLLOWUP_CI, GapService
+    code = await fake_task(s, 1, status="failed", pr=5)
+    await s.db.execute("UPDATE gap_groups SET status='building', code=?1, attempts=1", code)
+    s.ctx.personas = type("P", (), {"get": staticmethod(lambda i: runctx().agent)})()
+    await growing(s, None)
+
+    async def red(c):
+        return "failed"
+    s.svc.grow_ci = red
+    s.ctx.code = s.svc
+    gs = GapService(s.ctx)
+    await gs.reconcile()
+    await s.settle()
+    assert (await s.db.fetchval("SELECT followups FROM gap_tasks")) == 1 and (await s.db.fetchrow("SELECT status, attempts FROM gap_groups"))["attempts"] == 2
+    assert (await s.row(code))["goal"] == FOLLOWUP_CI
+    assert [a["new_value"] for a in await s.audit("build")][-1] == f"GG-1"
+    await gs.reconcile()
+    await s.settle()
+    assert (await s.db.fetchval("SELECT followups FROM gap_tasks")) == 1 and len(await s.audit("build")) == 1  # a second red: no second follow-up
