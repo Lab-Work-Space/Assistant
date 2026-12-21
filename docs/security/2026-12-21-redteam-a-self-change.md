@@ -5,143 +5,162 @@ status: conditional
 verdict: deploy with conditions
 scope: core/growth/{gaps,selfgrow,gaps_ext}.py, core/code/*, core/selftools/*, core/discord/{gap_commands,commands}.py, core/agents/{engine,untrusted}.py, core/agent_tools/registry.py, core/jobs/kinds/code_task.py, .github/scripts/self_classify.py
 spec: docs/specs/2026-12-21-self-grow-spec.md (A1-A5), docs/specs/2026-12-20-self-change-spec.md
-tree: 696bc96 (no core change up to b6d990d)
+tree: 2dde898
 ---
 
 # Red team A — self-change chain
 
 ## Contents
 1. Summary and verdict
-2. Findings RT-A-01..07
+2. Findings RT-A-01..08
 3. Attempted, held
 4. Needs VPS / GitHub probe
 5. PoC files and audited file digests
 
 ## 1 Summary and verdict
-Six footholds were tried (staff, tainted content, approver, merged self tool, outside GitHub actor, fully controlled grow-run model). No foothold reached an **auto-tier PR from a single person with their own words only, a protected-path change, a secret leak, a cap bypass or a sandbox escape**. Every self-change auto merge still needs a clean marker, and the host decides that.
+Six footholds were tried: staff, tainted content, approver, merged self tool, outside GitHub actor, and a fully controlled grow-run model. None of them reached any of these:
+- a protected-path change by a grow row
+- a secret leak into a PR, log, goal or Discord
+- a cap bypass
+- a foreign CI run deciding our row
+- a self-tool escape (code-reasoned; Linux probe pending)
 
-Two medium findings weaken the stated guarantees:
-- RT-A-02: any approver can undo the Founder's emergency stop.
-- RT-A-03: one staff member can ride on an innocent colleague's need to get several lines of their own text into a clean (auto-tier) goal.
+The weak spots are:
+- **RT-A-03:** one staff member can ride on an innocent colleague's need and put several lines of their own text into a clean (auto-tier) goal.
+- **RT-A-08:** any approver can approve Praw lessons, and those lessons reach Founder self-change runs.
+- **RT-A-02** (approver re-enables the self switches) was found in parallel as RT-B-01 and is fixed in `8706a50`; the PoC now fails as intended.
 
-**Verdict: deploy with conditions.** Before `growth.self_grow.enabled` goes on, fix RT-A-02, or have the owner accept it in writing. Fix or accept RT-A-03 the same way. RT-A-01 and RT-A-04..07 can follow after deploy.
+**Verdict: deploy with conditions.**
+- Before `growth.self_grow.enabled` goes on, fix RT-A-03 or have the owner accept it in writing.
+- Before `code.self_enabled` goes on, have the owner decide RT-A-08.
+- The others can follow after deploy.
 
 ## 2 Findings
-Severity uses CVSS-style labels. "Owner" is the agent who fixes it.
 
 ### RT-A-01 (Medium) Authority and sandbox files are outside PROTECTED
-- Foothold: 1 or 6. Staff gaps, or a steered grow model, produce a worker goal. The worker edits files.
-- Steps: a grow row may change any of these paths, and `path_rule(p, True, True, locked)` returns None for each:
-  - `mcp/access.toml`, `mcp/*/server.toml`, `mcp/*/policy.toml`: MCP scopes, hosts and secrets
-  - `tools/access.toml` and `tools/<builtin>/`
+- Foothold: 1 or 6.
+- `path_rule(p, True, True, locked)` returns None for 16 paths, and each path is asserted to exist:
+  - `mcp/access.toml`, `mcp/github/{server,policy}.toml`: MCP scopes, hosts and secrets
+  - `tools/access.toml`, `tools/calc/tool.py`
   - `core/artifacts/toolhost.py`: `spawn_once` and `_shape`, which the self-tool runner uses
-  - `core/artifacts/manifest.py` (`check_schema`) and `core/artifacts/checks.py` (`_forms`, used by the secret scan)
-  - `core/mcp/`, `core/db/sqlite.py` (the authorizer) and `core/__main__.py`
-  - `core/growth/{lessons,g1,overlays}.py`: lesson text that reaches every Praw run
-  - `core/tools_builtin/net.py` (the SSRF guard) and `core/discord/reply_gate.py`
-- PoC: `test_rta_paths.py::test_rta01_authority_files_not_protected` (17 paths, all allowed).
-- Result: the change reaches a PR. That PR is founder tier, because the classifier's ZONE_RE allows only `tools/self/<name>/`. Owner review is the only control left, and the brief lists `core/` as protected.
-- Smallest fix: add `"mcp/", "tools/access.toml", "core/artifacts/", "core/mcp/", "core/db/", "core/__main__.py", "core/growth/"` to `PROTECTED`, then extend the C-16 tree test. Keep `core/tools_builtin/` open, because signal bug fixes need it; protect only `net.py` and `access.py` there. Owner: backend.
+  - `core/artifacts/manifest.py` (`check_schema`, used by discovery)
+  - `core/artifacts/checks.py` (`_forms`, used by every secret scan)
+  - `core/mcp/{host,gateway}.py`, `core/db/sqlite.py` (the authorizer) and `core/__main__.py`
+  - `core/growth/{lessons,g1,overlays}.py`
+  - `core/tools_builtin/net.py` (the SSRF guard)
+- PoC: `test_rta_paths.py::test_rta01_authority_files_not_protected` and `::test_rta01_paths_exist`.
+- Result: the PR is founder tier, because the classifier zone is `tools/self/<name>/` only. Owner review is the last control, and Gate 1 §3.7 did not list these paths.
+- Fix: add `"mcp/", "tools/access.toml", "core/artifacts/", "core/mcp/", "core/db/", "core/__main__.py", "core/growth/"` plus `core/tools_builtin/{net,access}.py` to `PROTECTED`, and extend the C-16 tree test. Owner: backend.
 
-### RT-A-02 (Medium) A non-Founder approver turns `code.self_enabled` / `tools.self.enabled` back on
-- Foothold: 3 (approver).
-- Steps:
-  1. A Founder sets `code.self_enabled off` (the documented stop, self-change spec rollback table).
-  2. Any approver runs `/setting set code.self_enabled on` in the settings channel. It succeeds. The same works for `tools.self.enabled`.
-  3. With growth on, grow runs, follow-ups and auto merges resume.
-  4. The Founder-only guard exists only for the sibling key: `setting_set`, anchor `key == "growth.self_grow.enabled" and ... == "on"`.
-- PoC: `test_rta_ci_switch.py::test_rta02_approver_reenables_code_self_enabled`.
-- Smallest fix (one line, not applied): make the guard `key in ("growth.self_grow.enabled", "code.self_enabled", "tools.self.enabled")`, and add one test per key. Owner: backend. If an approver should be allowed to turn these on, the owner records that decision instead.
+### RT-A-02 (Medium, FIXED in 8706a50 as RT-B-01) An approver re-enables `code.self_enabled` / `tools.self.enabled`
+- PoC: `test_rta_ci_switch.py::test_rta02_approver_reenables_code_self_enabled`. It passed on 696bc96 and fails on 2dde898, which is the fix.
+- Residual (Low): `setting_set` checks the raw value but writes `value[:VALUE_MAX]`. A 257-character `"on" + spaces + "x"` turns growth on for a non-Founder at handler level (`::test_held_by_discord_max_length_truncation_bypass`).
+  - It is blocked in practice because the Discord option has `max_length=VALUE_MAX`.
+  - Fix: run the `OWNER_ON` check on the truncated value.
 
-### RT-A-03 (Medium) One staff member plus an innocent requester gives a clean goal carrying up to 5 of the attacker's lines
+### RT-A-03 (Medium) One staff member plus an innocent requester gives a clean goal carrying 5 attacker lines
 - Foothold: 1 and 6.
-- Steps:
-  1. B, an innocent staff member, reports "Convert PDF invoices to CSV rows".
-  2. A, the attacker, reports 5 needs. Each is B's 6 words plus 4 of A's own words, so Jaccard = 0.6 against B.
+- Spec §6 T1 already accepts that up to 40% of the union of one need may be one person's words, and that two colluding accounts work. What is new here is the multiplier, with no collusion:
+  1. B (innocent) reports a 6-word need.
+  2. A reports 5 needs. Each is B's 6 words plus 4 of A's own words, so Jaccard = 0.6 against B.
   3. The model groups all 6.
-  4. `plan()` result: row_taint False (backing b, two requesters). The goal shows A's 5 lines, which carry about 20 attacker tokens.
-- The T1 residual names only colluding staff or two accounts. This attack needs a single person.
+  4. `plan()` returns row_taint False. The goal shows all 5 of A's lines, about 20 attacker words.
 - PoC: `test_rta_gaps.py::test_rta03_piggyback_innocent_requester_clean_goal`.
-- Impact: an auto-merged self tool whose behaviour staff steered. The tool stays read-only, has no network and no secrets, uses a plain description, and its output taints.
-- Smallest fix: in the clean branch of `plan()`, render one gap per requester. `_order` already lists each requester's newest gap first, so cut after `firsts`. Optionally keep only C gaps that are near a gap of an earlier requester. Owner: backend + sa.
+- Impact: an auto-merged self tool whose behaviour staff steered. The tool stays read-only, has no network and no secrets, and its output taints.
+- Fix: in the clean branch of `plan()`, render one gap per requester. `_order` already lists each requester's newest gap first, so cut after the per-requester firsts. Owner: backend + sa.
 
 ### RT-A-04 (Low) Untrusted-marker escape is bypassed by a combining mark or a homoglyph
 - Foothold: 1, 2 and 6.
-- Steps: a gap need holding `<\u034f/untrusted>` or `<untru\u034fsted` reaches `gap_list` unescaped.
-  - `SP.clean` strips only Cc/Cf, and U+034F is Mn.
-  - `_TAG` skips only whitespace and zero-width characters, and needs the literal word.
-  - The Cyrillic `</untruѕted>` also passes.
-- Every `wrap_untrusted` caller has the same gap (global rule 7). Taint and the host-side decisions stay the real controls.
+- `<\u034f/untrusted>`, `<untru\u034fsted` and the Cyrillic `</untruѕted>` reach `gap_list` and every `wrap_untrusted` caller unescaped.
+  - `clean` strips only Cc/Cf, and U+034F is Mn.
+  - `_TAG` needs the literal word.
+- Taint and host decisions stay the real controls.
 - PoC: `test_rta_gaps.py::test_rta04_marker_forge_in_gap_list`.
-- Smallest fix: in `_escape`, replace every `<` (and `＜` `﹤`) with `&lt;`. Fallback: match on an NFKD form with Mn, Me and Cf removed. Owner: ai-prompt + backend.
+- Fix: in `_escape`, replace every `<`, `＜` and `﹤` with `&lt;`. Owner: ai-prompt + backend.
 
-### RT-A-05 (Low) `/gap build` can rewrite an already trusted tool from staff text, clean and unlocked
+### RT-A-05 (Low) `/gap build` rewrites an already trusted tool from staff text, clean and unlocked
 - Foothold: 1 and 6.
 - Steps:
-  1. The model groups a staff gap under slug `pdf-csv`, which maps to `tool_name` `pdfcsv`. That name is already in `self_tool_trust`.
-  2. A Founder runs `/gap build`. The goal says "put every file in tools/self/pdfcsv/" and carries the staff example.
-  3. gap_build rows are not locked, so `grow=False`.
-  4. The trust row already exists, so nothing is refused.
-  5. All gaps are untainted, so the row is clean and the PR is auto tier.
-- The Founder read the goal, but the card does not say that it **replaces an existing trusted tool**.
-- PoC: `test_rta_gaps.py::test_rta05_gap_build_slug_collides_with_trusted_tool` and `test_rta_paths.py::test_rta05_gap_build_row_can_rewrite_trusted_tool`.
-- Smallest fix: when `tool_name` is already trusted or `tools/self/<name>/` exists, `build_goal` uses `f"gg{gid}"`. Otherwise the G4 card adds "(replaces existing tool)". Owner: backend.
+  1. The model groups a staff gap under slug `pdf-csv`. Its tool name is `pdfcsv`, which is already trusted.
+  2. The goal says "put every file in tools/self/pdfcsv/" and carries the staff example.
+  3. gap_build rows are not locked.
+  4. The row is clean, so the PR is auto tier.
+- The G4 card does not say that the build replaces an existing trusted tool.
+- PoC: `test_rta_gaps.py::test_rta05_*` and `test_rta_paths.py::test_rta05_*`.
+- Fix: when the name is already trusted or the folder exists, `build_goal` uses `gg<id>`. Otherwise the card adds "(replaces existing tool)". Owner: backend.
 
-### RT-A-06 (Low) Rows with no human id fill the overall 200/day cap and block every human report
-- Foothold: 1, through runs that have no human id: tasks and brainstorm turns. The per-person cap is skipped for these.
-- Steps: 200 tainted reports with `human_user_id=None` are accepted. After that, a report by the Founder or any staff gets `gap_rate` for 24 h.
-- This answers the main-thread question "can a non-human path spam gaps?": yes, up to the overall cap.
-- PoC: `test_rta_gaps.py::test_rta06_no_human_rows_exhaust_overall_cap`.
-- Smallest fix: the overall count adds `AND requester_id IS NOT NULL`, plus a separate cap of 50 for rows with a NULL requester. Owner: backend.
+### RT-A-06 (Low) Runs with no human id fill the overall 200/day cap and block every human report
+- Foothold: 1, through tasks.
+- Steps: `task_assigned` runs (`core/tasks/service.py` `_run`) have `human_user_id=None` and no `tools_override`, so `gap_report` is offered and no per-person cap applies.
+  - 200 such reports block the Founder and all staff for 24 h.
+  - Brainstorm, approval-review and voice runs use `tools_override`, so they are not offered `gap_report`.
+- PoC: `test_rta_gaps.py::test_rta06_no_human_rows_exhaust_overall_cap`. It calls the handler; the offer path is checked by code reading.
+- Fix: count `requester_id IS NOT NULL` rows for the overall cap, and give NULL-requester rows their own cap of 50. Owner: backend.
 
-### RT-A-07 (Low) One staff member who can crash a built-in tool 3 times gets a clean signal-backed grow task
+### RT-A-07 (Low) A staff member who can crash a built-in 3 times gets a clean signal-backed grow task
 - Foothold: 1.
-- Steps: 3× `tool_error:ZeroDivisionError` on a built-in creates a `sig-` group. `plan()` returns a clean result with host-fixed text.
-- Bounds: one signal group per day, the 24 h cooldown, `live -> open` resets attempts, and 2 open slots.
-- The founder-tier PR stays open, and a repeated crash can hold one of the 2 grow slots.
-- The goal carries no staff words, so the impact is cost and slot occupancy only.
-- PoC: `test_rta_gaps.py::test_rta07_staff_driven_signal_is_backed_but_text_is_host_fixed`.
-- Fix: none needed before deploy. If it is seen in production, signal PRs should not count toward `GROW_OPEN_MAX`, or should get a 48 h stale close. Owner: sa.
+- The goal is host-fixed. Bounds:
+  - 1 signal group per day
+  - 24 h cooldown and the DB `_RECENT` check
+  - attempts, then parked
+- The open founder-tier PR can hold one of the 2 grow slots.
+- PoC: `test_rta_gaps.py::test_rta07_*`.
+- Fix if seen in production: signal PRs do not count toward `GROW_OPEN_MAX`. Owner: sa.
+
+### RT-A-08 (Low-Medium) Any approver can approve Praw lessons, which reach Founder self-change runs
+- Foothold: 3, with 1 steering a task.
+- Steps:
+  1. Praw is `HQ_ONLY`, so its lessons route to `hq("no_dept")` (`core/approvals/router.py`).
+  2. `ApprovalService.decide` accepts any approver for HQ cards, except `screen_capture`.
+  3. `OverlayService.prompt_block` puts approved lessons into every Praw run. They are wrapped as untrusted, but the run is not tainted.
+  4. A lesson such as "name tools/self/helper/ in self goals" passes the `content_bad` and G1 keyword filters. It can steer the goals of untainted Founder runs and their `TRUST_PATH_RE` trust writes.
+- Not run end to end; this is code reading only.
+- Fix: require `is_owner` to approve lesson cards with persona scope `praw`, the same way as `screen_capture`, or leave the overlay out of Praw runs. Owner: backend; owner decision.
 
 ## 3 Attempted, held
 | Attempt | Result | Evidence |
 | :--- | :--- | :--- |
 | Single person, many gaps, wants a clean goal | tainted | `test_held_single_person_never_clean` |
-| Model groups into `sig-`/`gap-` slugs, groups tainted gaps, staff run calls gap_group | refused | `test_held_reserved_slugs_and_tainted_gaps_cannot_be_grouped` |
-| Protected paths: case, `./`, `//`, leading `/`, `..`, quote, long-s casefold, conftest/pytest.ini/tox.ini/setup.cfg at any depth, mcp lock, migrations, prompts, gaps_ext | protected_path | `test_held_protected_forms` |
-| Rename a protected file out (prefilter does not see the origin) | the D entry is caught by `check_index` (`--no-renames`), and `_hits_trusted` uses `--no-renames` | `test_held_rename_out_of_protected_dir_seen_as_delete` |
-| Symlink to a protected file | allowed as a link, but writing through it changes the protected path in git status; mode 120000 is outside the zone, so founder tier | `test_held_symlink_into_protected_needs_a_real_edit` |
-| Rewrite `tools/self/<trusted>/` from a grow row | protected_path (locked, plus a trust re-read at ship) | `test_rta05_*` control, `tests/code/test_grow_request.py::test_grow_row_touching_trusted_manifest_protected` |
-| Trusted status for staff tool text (Founder names an existing or in-flight folder) | refused (N2 plus the RV-1 in-flight check) | `test_existing_untrusted_folder_no_row_with_refuse_audit`, `test_grow_task_naming_path_no_row` |
-| Staff or other-author text in a Founder run | the run starts tainted (`reply_gate` `start_tainted`), so a self request gets `tainted_run` and the gap is tainted=1 | code: `core/gate/reply_gate.py` start_tainted; existing tests |
-| Self-tool output into a Founder run | `self_*` is not in UNTAINTED, so the run taints | `core/agents/engine.py` UNTAINTED |
-| Grow model: `{task, goal}`, repo target, free goal, gap_report | not_founder / not_allowed / not offered | `test_gap_group_not_founder_in_wrong_contexts`, `test_repo_task_from_self_grow_not_allowed`, `test_held_repo_target_with_gap_group_invalid` |
+| Group into `sig-`/`gap-`, group tainted gaps, call gap_group from a staff run | refused | `test_held_reserved_slugs_and_tainted_gaps_cannot_be_grouped` |
+| Protected paths: case, `./`, `//`, leading `/`, `..`, quote, long-s, conftest/pytest.ini/tox.ini/setup.cfg at any depth, mcp lock, migrations, prompts, gaps_ext, `core/gate/reply_gate.py` | protected_path | `test_held_protected_forms` |
+| Rename a protected file out | the D entry is caught by `check_index --no-renames`, and `_hits_trusted` uses `--no-renames` | `test_held_rename_out_of_protected_dir_seen_as_delete` |
+| Symlink to a protected file | writing through it changes the protected path; mode 120000 is outside the zone, so founder tier | `test_held_symlink_into_protected_needs_a_real_edit` |
+| Grow row rewrites `tools/self/<trusted>/` | protected_path (locked, plus a ship-time re-read) | `test_grow_row_touching_trusted_manifest_protected` |
+| Trust for an existing or in-flight staff folder | refused (N2 plus the RV-1 in-flight check) | `test_existing_untrusted_folder_no_row_with_refuse_audit`, `test_grow_task_naming_path_no_row` |
+| Other-author or tainted text in a Founder run | the run starts tainted (`reply_gate` start_tainted, link previews, attachments), so `tainted_run` and the gap is tainted=1 | existing engine and gap tests |
+| Grow model: `{task, goal}`, repo target, free goal, gap_report; `target:repo` with gap_group | not_founder / not_allowed / not offered / invalid | `test_gap_group_not_founder_in_wrong_contexts`, `test_repo_task_from_self_grow_not_allowed`, `test_held_repo_target_with_gap_group_invalid` |
 | SQL injection in need, example, slug and ref | bound parameters, and the DB CHECK refuses the slug | `test_held_sql_injection` |
-| Caps: 10 per person (also tainted), 3/day, 2 open, 1 signal/day, one follow-up, attempts 2 then parked; races between grow run, /gap build and reconcile | held (`BEGIN IMMEDIATE` under one lock, C-18 re-read, CAS on status) | `test_held_per_person_cap`, `test_day_cap_3_*`, `test_open_slot_*`, `test_signal_group_once_per_day`, `test_followup_*`, `test_lost_race_group_busy_rolls_back_counter`, `test_group_changed_between_plan_and_tx_busy` |
-| `growth.self_grow.enabled` on by a non-Founder (`ON`, padding, fullwidth) | refused (validate rejects fullwidth) | `tests/discord/test_gap_commands.py::test_setting_on_founder_only` |
-| A foreign CI run (fork, push, other workflow, other branch or sha, `head_repository` as a string) sets the verdict for our row | ignored, result pending | `test_held_foreign_runs_ignored` |
-| Signal flood: repeated ERROR logs, MCP/self tools, outage classes, re-entry | allowlist + 24 h cooldown + DB `_RECENT`; `tool.error` is not counted | `test_rta07_*` (cooldown part), `tests/growth/test_gaps_signals.py` |
-| Secrets/PII to PR, log, goal | masked at store and at goal build; fixed PR title and body for grow rows; commit messages and branch scanned for PII | `tests/growth/test_gaps.py::test_masking_at_store`, `test_grow_pr_text_title_and_gap_ids_only` |
-| Mentions or `@everyone` from grow-run text in HQ | the bot's default `AllowedMentions.none()` | `core/discord/client.py` make_bot |
+| Caps (10 per person incl. tainted, 3/day, 2 open, 1 signal/day, one follow-up, 2 attempts then parked) and races (grow run, /gap build, reconcile) | held (`BEGIN IMMEDIATE` under one lock, C-18 re-read, CAS on status) | `test_held_per_person_cap`, `tests/code/test_grow_request.py` cap, race and follow-up tests |
+| Growth on by a non-Founder (`ON`, padding, fullwidth) | refused; the 257-char form is blocked only by Discord (RT-A-02 residual) | `test_setting_on_founder_only`, `test_held_by_discord_max_length_truncation_bypass` |
+| CI runs that differ in a filtered field (fork, event, path, branch, sha, repo, string `head_repository`) | ignored | `test_held_foreign_runs_ignored`. Not tested: a run that matches all six fields but belongs to another PR (§4) |
+| Signal flood: repeated ERROR logs, MCP/self tools, outage classes, `tool.error` | allowlist, 24 h cooldown, DB `_RECENT` | `test_rta07_*`, `tests/growth/test_gaps_signals.py` |
+| Merged self tool (foothold 4): secrets, network, writes, steering | `ENV` is a fixed 5-key dict, read set = tool dir + PYRUN + runtime, `hosts=()`, `write=()`, tmpfs only, 64 KiB output cap, JSON shape, result taints | `core/selftools/runner.py` make_handler, `core/agents/engine.py` UNTAINTED |
+| Self tool DoS | two 30 s sleepers fill `SELF_CALLS=2`, so other self tools time out (self tools only); `self_tool.spawn_failed` is under the excluded system `selftools`, so no signal | code reading |
+| Secrets/PII to PR, log or goal | masked at store and at goal build; fixed PR text for grow rows; commit messages and branch PII-scanned | `test_masking_at_store`, `test_grow_pr_text_title_and_gap_ids_only` |
+| Mentions from grow-run text in HQ | the bot's `AllowedMentions.none()` | `core/discord/client.py` make_bot |
 
-Residuals kept as documented:
-- T1: two colluding accounts.
-- T4: names and addresses in the worker summary. Diff lines get a secret scan only.
-- §7: the HQ digest text comes from a run that read staff text, so a phishing line is possible.
-- Owner question (not tested): who approves HQ lessons for Praw? Approved lessons enter every untainted Founder run of Praw, and those runs write self goals and trust names.
+Residuals kept:
+- T1: colluding accounts.
+- T4: names in the worker summary. Diff lines get a secret scan only.
+- §7: the HQ digest text comes from a run that read staff text.
 
 ## 4 Needs VPS / GitHub probe
-- P89-1: fork PR CI runs list the §3.8 fields and are not `action_required`. Also check the real `head_repository` object.
-- Self-tool sandbox on Linux:
-  - Per call: `memory.max` 256 MiB, swap 0, `pids.max`, and the 2 × 64 MiB tmpfs + `/dev/shm` charged to the leaf.
-  - Under load: 2 concurrent calls with the bot RSS, against VPS RAM.
-  - Escape attempts: userns (disabled), `/proc`, ptrace of siblings.
+- **P89-1, plus a same-fields foreign run.**
+  - `pr_ci_verdict` checks no PR number, author or base. A run that matches all six fields but comes from another PR on the bot fork's branch, such as one an outsider opens against another base, is counted.
+  - Bound: any success wins. A foreign run can only turn our real `failed` into `ok` or `pending`, which stops the follow-up and the 24 h red close. It cannot merge.
+  - Probe: open such a PR and list the runs.
+- **Self-tool sandbox on Linux:**
+  - Per call: `memory.max` 256 MiB, swap 0, `pids.max`, and the tmpfs and `/dev/shm` pages charged to the leaf.
+  - Two concurrent calls with the bot RSS, against VPS RAM.
+  - Escape attempts: userns, `/proc`, ptrace.
   - `cgroup.kill` on timeout.
-- The classifier on real GitHub: a bot-fork PR with a crafted branch and marker, `edited` after a marker strip, and `allow_auto_merge` off.
-- `self.root` is the running tree after autodeploy, so the N2 `isdir` check sees merged folders once the group is live.
+- **The classifier on real GitHub:** a crafted bot-fork branch and marker, `edited` after a marker strip, and `allow_auto_merge` off.
+- **The N2 `isdir` check after autodeploy:** `self.root` must be the running tree.
 
 ## 5 PoC files and digests
-PoCs (fakes only, real migrated SQLite) are in `/private/tmp/claude-501/s/532990005540/scratchpad/redteam-a/`: `test_rta_paths.py`, `test_rta_gaps.py`, `test_rta_ci_switch.py`, `test_rta_codetask.py`. For the run they were copied to `tests/zz_redteam_a/`, then deleted. Result: `53 passed`, with each finding asserted as reproduced.
+PoCs (fakes only, real migrated SQLite) are in `/private/tmp/claude-501/s/532990005540/scratchpad/redteam-a/`: `test_rta_paths.py`, `test_rta_gaps.py`, `test_rta_ci_switch.py`, `test_rta_codetask.py`. For each run they were copied to `tests/zz_redteam_a/`, then deleted.
+- On 2dde898: 53 passed, 1 failed. The failure is `test_rta02_*`, which shows the RT-B-01 fix.
+- On 696bc96: all PoCs that existed then passed.
 
 md5 (first 12 hex) at the end of the review:
 - `ce913910cdcd` core/growth/gaps.py
@@ -152,7 +171,7 @@ md5 (first 12 hex) at the end of the review:
 - `e677b3acd7c3` core/code/selfpr.py
 - `73d4cc085107` core/code/tools.py
 - `2a94d76278cb` core/discord/gap_commands.py
-- `979f27321bda` core/discord/commands.py
+- `1d5d4a32e16f` core/discord/commands.py
 - `26cbc155a1ac` core/agents/untrusted.py
 - `deba16d84a5f` core/agents/engine.py
 - `375c84ee9a58` core/agent_tools/registry.py
