@@ -957,6 +957,56 @@ class CodeService:
             with contextlib.suppress(Exception):
                 await asyncio.to_thread(W.rm, code)
 
+    async def _grow_row(self, code):
+        row = await self.ctx.db.fetchrow("SELECT * FROM code_tasks WHERE code=?1 AND target='self'", code)
+        ok = row and row["pr_number"] and not sys.platform == "darwin" and self.environ.get("SELF_PR_TOKEN") and self.environ.get("SELF_FORK_TOKEN")
+        return row if ok else None
+
+    async def grow_ci(self, code) -> str:
+        """PR CI verdict of a self row: ok | pending | failed | unknown (spec 3.8)."""
+        row = await self._grow_row(code)
+        if row is None or not (row["pushed_sha"] and row["branch"]):
+            return "unknown"
+        try:
+            sp = self._selfpr()
+            return SP.pr_ci_verdict(await sp.pr_ci_runs(row["pushed_sha"]), row["pushed_sha"], row["branch"])
+        except SP.SelfPrError as e:
+            self._log("code.self_watch_failed", "WARNING", code=code, status=e.code)
+            return "unknown"
+
+    async def close_grow_pr(self, code) -> bool:
+        """Close a red grow PR once per pushed sha (spec 3.8); True when it was closed now."""
+        row = await self._grow_row(code)
+        if row is None or not row["pushed_sha"] or await self._seen(code, "cancel", "grow_red", row["pushed_sha"]):
+            return False
+        try:
+            if await self._selfpr().close(row["pr_number"]) != "closed":
+                return False
+        except SP.SelfPrError as e:  # includes self_pr_foreign: a foreign PR is never touched
+            self._log("code.self_watch_failed", "WARNING", code=code, status=e.code)
+            return False
+        await self._audit(code, "cancel", "grow_red", None, row["pushed_sha"], "agent:praw")
+        return True
+
+    async def merged_tools(self, code) -> list[str]:
+        """`self_<name>` entries of the merged PR; any error gives []."""
+        row = await self._grow_row(code)
+        if row is None:
+            return []
+        try:
+            return ["self_" + n for n in self._tools([f for f in await self._selfpr().files(row["pr_number"]) if isinstance(f, dict)])]
+        except SP.SelfPrError:
+            return []
+
+    async def is_live(self, code) -> bool:
+        """True when the running checkout contains the merge commit."""
+        row = await self._grow_row(code)
+        try:
+            run_sha = self._run_sha or SP.head_sha(self.root)
+            return bool(row and row["merge_sha"] and run_sha and await self._selfpr().compare(row["merge_sha"], run_sha) in ("ahead", "identical"))
+        except SP.SelfPrError:
+            return False
+
     async def _reopen(self, row, pr, n):
         if pr.get("merged") is True and not await self._seen(row["code"], "escalate", "merge", row["pushed_sha"]):
             if await self._hq(row, S18.format(code=row["code"], n=n)):

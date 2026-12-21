@@ -246,6 +246,25 @@ def _own(p):
     return p
 
 
+def pr_ci_verdict(body, sha, branch):
+    """ok | pending | failed | unknown for the PR CI runs of `sha`; same shape as autodeploy.ci_verdict, `action_required` counts as pending."""
+    runs = body.get("workflow_runs") if isinstance(body, dict) else None
+    if not isinstance(runs, list):
+        return "unknown"
+
+    def full(r, k):
+        v = r.get(k)
+        return v.get("full_name") if isinstance(v, dict) else None
+    mine = [r for r in runs if isinstance(r, dict) and r.get("head_sha") == sha and r.get("path") == ".github/workflows/ci.yml"
+            and r.get("event") == "pull_request" and r.get("head_branch") == branch
+            and full(r, "repository") == "%s/%s" % UPSTREAM and full(r, "head_repository") == "%s/%s" % (FORK_OWNER, UPSTREAM[1])]
+    if any(r.get("status") == "completed" and r.get("conclusion") == "success" for r in mine):
+        return "ok"
+    if not mine or any(r.get("status") != "completed" or r.get("conclusion") == "action_required" for r in mine):
+        return "pending"
+    return "failed"
+
+
 class SelfPR:
     """Token A (SELF_FORK_TOKEN) is used only for the fork branch delete; token C (SELF_PR_TOKEN) for everything else."""
 
@@ -390,6 +409,12 @@ class SelfPR:
         if not (isinstance(sha, str) and _SHA_RE.fullmatch(sha)):
             raise SelfPrError("self_pr_invalid")
         return await self._call("ci_runs", "pr", "GET", "%s/actions/workflows/ci.yml/runs?head_sha=%s&event=push&branch=master&per_page=20" % (_REPO, sha), (200,))
+
+    async def pr_ci_runs(self, sha):
+        """Raw workflow-runs body for the pull_request CI of `sha` (token C); filter it with `pr_ci_verdict`."""
+        if not (isinstance(sha, str) and _SHA_RE.fullmatch(sha)):
+            raise SelfPrError("self_pr_invalid")
+        return await self._call("pr_ci_runs", "pr", "GET", "%s/actions/workflows/ci.yml/runs?head_sha=%s&event=pull_request&per_page=20" % (_REPO, sha), (200,))
 
     async def merge_upstream(self):
         """Fork sync with token A (spec 3.2); anything but 200 raises."""
