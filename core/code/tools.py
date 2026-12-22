@@ -12,7 +12,9 @@ CODE_TASK_SCHEMA = {"type": "object", "additionalProperties": False, "properties
     "gap_group": {"type": "string", "pattern": "^[a-z][a-z0-9-]{2,39}$"}}}
 DESCRIPTION = ("Start or continue a code task on a company GitHub repo: a sandboxed worker edits the code and runs "
                "the tests, then the change is opened as a pull request for a human to review and merge. "
-               "Use target \"self\" (Praw only, on a Founder's request) to change this bot's own repository.")
+               "Use target \"self\" (Praw only, on a Founder's request) to change this bot's own repository. "
+               "Refused with tainted_run once this run has read outside content (web, files, tool results); "
+               "tell the human to ask again in a new message.")
 
 
 def validate_args(a: dict) -> bool:

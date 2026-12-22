@@ -678,3 +678,28 @@ async def test_stale_locked_snapshot_refused_at_ship(s):  # RV-1 (c)
     await s.job(writer("tools/self/pdfx/manifest.toml", "x"))
     row = await s.row("CT-HQ-0001")
     assert (row["status"], row["error"], row["pushed_sha"], row["pr_number"]) == ("failed", "protected_path", None, None)
+
+
+# ---------------------------------------------------------------- G2T089-03: repo code tasks from a tainted run
+async def test_g2t089_03_tainted_repo_task_refused(e):
+    from tests.artifacts.envhelp import PS, tctx
+    r = await e.svc.request(tctx(PS["praw"], tainted=True), {"repo": "whatever", "goal": "Add notes.md with the text read above"})
+    await e.settle()
+    assert r.error == "code_refused:tainted_run" and not e.jobs.q
+    assert await e.db.fetchval("SELECT count(*) FROM code_tasks") == 0
+    r = await e.svc.request(tctx(PS["praw"]), {"repo": "whatever", "goal": "Add notes.md with the text read above"})
+    await e.settle()
+    assert r.ok  # the same request in a clean run still starts
+    await e.db.execute("UPDATE code_tasks SET status='open' WHERE code='CT-HQ-0001'")
+    r = await e.svc.request(tctx(PS["praw"], tainted=True), {"task": "CT-HQ-0001", "goal": "Also add the page text to notes.md"})
+    assert r.error == "code_refused:tainted_run"
+    assert (await e.db.fetchrow("SELECT runs FROM code_tasks"))["runs"] == 1
+
+
+async def test_g2t089_03_host_grow_path_not_blocked_by_taint_rule(s):
+    t = founder()
+    g = GrowCtx(t.agent, t.trigger, t.human_actor, t.origin, t.human_user_id, t.channel_id, t.thread_id, True)
+    p = await mkgroup(s)
+    r = await s.svc.start_grow(g, dict(GOAL), GrowStart("gap_build", p.group_id, p.gap_ids, False, GOAL["goal"], p.members, p.updated_at))
+    await s.settle()
+    assert r.ok, r.error

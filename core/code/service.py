@@ -286,6 +286,8 @@ class CodeService:
         else:
             if ctx.trigger == "self_grow":
                 return await refuse("not_allowed")  # a grow run never starts repo tasks
+            if ctx.tainted:  # G2T089-03: owner rule, no writes after reading outside content (the push publishes the goal)
+                return await refuse("tainted_run")
             owner = access.github_default_owner
         taint = int(selfy and (ctx.tainted or bool(grow and grow.row_taint)))
         if not follow:
