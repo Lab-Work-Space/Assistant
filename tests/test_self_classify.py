@@ -309,13 +309,13 @@ EVIL = "tools/self/echo/x\n::stop-commands::tok\n::error::boom"
 
 class FakeApi:
     def __init__(self, pr=None, repo=None, reviews=None, comments=None, psize=100, gql=None, files=None,
-                 boom_after=None):
+                 boom_after=None, merge_status=200):
         self.pr = pr or mkpr(number=7, node_id="N", auto_merge={"x": 1})
         self.repo = {"allow_auto_merge": True} if repo is None else repo
         self.reviews, self.comments, self.psize = reviews or [], comments or [], psize
         self.gql = gql or {"data": {"x": 1}}
         self.files = mkfiles() if files is None else files
-        self.calls, self.boom_after = [], boom_after
+        self.calls, self.boom_after, self.merge_status = [], boom_after, merge_status
 
     def names(self):
         return [(m, p.split("?")[0], b) for m, p, b in self.calls]
@@ -342,7 +342,7 @@ class FakeApi:
         if re.fullmatch(rf"repos/{REPO}/pulls/7/reviews/\d+/dismissals", p):
             return 200, {}
         if p == f"repos/{REPO}/pulls/7/merge":
-            return 200, {"merged": True}
+            return self.merge_status, {"merged": self.merge_status == 200}
         if p == f"repos/{REPO}/issues/7/comments":
             return (201, {}) if method == "POST" else chunk(self.comments)
         if p.startswith(f"repos/{REPO}/issues/comments/"):
@@ -432,7 +432,7 @@ def test_put_merge_on_clean_or_unstable_status(msg):
     assert kinds(api).count("merge") == 1
 
 
-def test_put_merge_only_on_clean_status():
+def test_put_merge_not_on_other_status():
     api = FakeApi(gql={"errors": [{"message": "Pull request Pull request is in blocked status"}]}, reviews=[rv(5)])
     assert act(api) == 1
     assert "merge" not in kinds(api) and "dismiss" in kinds(api)
@@ -450,6 +450,16 @@ def test_act_auto_merge_off_at_act_time(repo):
     k = kinds(api)
     assert not {"approve", "gql-enable", "merge"} & set(k) and {"dismiss", "gql-disable"} <= set(k)
     assert comment_body(api) == f"<!-- self-classify v1 -->\nverdict=pending head={H} reasons=auto_merge_off"
+
+
+@pytest.mark.parametrize("status", [405, 409])
+def test_put_merge_refused_undoes(status):
+    """The ruleset (405) or a moved head (409) refuses the fallback merge: undo and exit 1."""
+    api = FakeApi(gql={"errors": [{"message": "Pull request Pull request is in unstable status"}]},
+                  reviews=[rv(5)], merge_status=status)
+    assert act(api) == 1
+    k = kinds(api)
+    assert "merge" in k and "dismiss" in k and "comment" not in k
 
 
 def test_act_auto_merge_missing_is_off():
