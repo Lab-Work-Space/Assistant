@@ -544,8 +544,8 @@ class CodeService:
             "goal": row["goal"], "repo": row["repo"], "owner": row["owner"], "base": row["base"], "branch": row["branch"],
             "followup": row["runs"] > 1, "review": review, "self_target": row["target"] == "self"}
         payload["grow"] = bool(await self.ctx.db.fetchval("SELECT 1 FROM gap_tasks WHERE code=?1 AND origin='self_grow'", code))  # also follow-ups
-        if payload["grow"]:  # locked: trusted tool folders a staff-driven row may not rewrite (spec 3.13)
-            payload["locked"] = [r["name"] for r in await self.ctx.db.fetch("SELECT name FROM self_tool_trust ORDER BY name")]
+        if payload["grow"] or await self._is_gap_build(code):  # locked: trusted tool folders a staff-driven row may not rewrite (spec 3.13)
+            payload["locked"] = await self._locked(code)
         jid = await self.ctx.jobs.enqueue("code_task", payload, f"agent:{row['last_requested_by']}", payload["timeout_s"])
         await self.ctx.db.execute("UPDATE code_tasks SET status='running', job_id=?2, updated_at=" + _NOW + " WHERE code=?1 AND status='cloning'",
                                   code, jid)
@@ -641,17 +641,26 @@ class CodeService:
         except (SP.SelfPrError, G.GitError):
             raise G.GitError("fork_behind") from None
 
+    async def _is_gap_build(self, code):
+        return bool(await self.ctx.db.fetchval("SELECT 1 FROM gap_tasks WHERE code=?1 AND origin='gap_build'", code))
+
+    async def _locked(self, code):
+        """Trusted tool names a staff-driven row may not rewrite; a gap_build row's own just-trusted tool is the one it builds."""
+        return [r["name"] for r in await self.ctx.db.fetch(
+            "SELECT name FROM self_tool_trust WHERE NOT (code=?1 AND origin='gap_build') ORDER BY name", code)]
+
     async def _hits_trusted(self, row):
-        """True when a grow row's unpushed commits touch tools/self/<trusted name>/ (trust re-read now, not at enqueue)."""
+        """True when a grow or gap_build row's unpushed commits touch tools/self/<trusted name>/ (trust re-read now, not at enqueue)."""
         code = row["code"]
-        if not await self.ctx.db.fetchval("SELECT 1 FROM gap_tasks WHERE code=?1 AND origin='self_grow'", code):
+        grow = bool(await self.ctx.db.fetchval("SELECT 1 FROM gap_tasks WHERE code=?1 AND origin='self_grow'", code))
+        if not grow and not await self._is_gap_build(code):
             return False
-        names = [r["name"] for r in await self.ctx.db.fetch("SELECT name FROM self_tool_trust")]
+        names = await self._locked(code)
         if not names:
             return False
         out = await G._local(code, ["log", "--name-only", "--no-renames", "-z", "--format=", row["head_sha"], "--not", "--remotes"], cap=8 << 20)
         paths = out.decode(errors="replace").split("\0")
-        return any(K.path_rule(p, True, True, names) for p in paths if p)
+        return any(K.path_rule(p, True, grow, names) for p in paths if p)
 
     async def _ship(self, code, res):
         try:

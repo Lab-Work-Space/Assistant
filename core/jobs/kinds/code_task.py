@@ -161,7 +161,7 @@ async def _after(x, v, wr, progress, env) -> dict:
         await G.restore_tracked_ai(code)
         st = await G._local(code, ["status", "--porcelain=v1", "-z", "--untracked-files=all"], cap=8 << 20)
         paths = K.parse_status(st)
-        gk = {"grow": True, "locked": v.locked} if v.grow else {}  # grow rows only (TASK-089 3.7)
+        gk = {"grow": True, "locked": v.locked} if v.grow else {"locked": v.locked} if v.locked else {}  # grow rows (3.7); gap_build rows lock only trusted tools (G2T089-02)
         K.prefilter(paths, _lstat(src), lambda p: os.readlink(os.path.join(src, p)), *([True] if v.self_target else []), **gk)  # repo rows keep the 3-arg call
         await asyncio.to_thread(K.walk_git, src, paths)
         await G.add_all_except_ai(code)

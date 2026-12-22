@@ -35,11 +35,11 @@ PROTECTED = (
 PROTECTED_NAMES = ("__init__.py", "conftest.py", "pytest.ini", ".pytest.ini", "tox.ini", "setup.cfg")
 
 
-def protected(p, locked=()):
-    # G2T089-01: tools/<cat>/ is imported in the bot process, only tools/self/ stays open
-    return (p.startswith(PROTECTED) or p.rsplit("/", 1)[-1] in PROTECTED_NAMES or (p.startswith("tools/") and not p.startswith("tools/self/"))
-            or (p.startswith("mcp/") and p.endswith("/requirements.lock"))
-            or any(p.startswith(f"tools/self/{n}/") for n in locked))
+def protected(p, locked=(), grow=True):
+    # G2T089-01: tools/<cat>/ is imported in the bot process, only tools/self/ stays open. grow=False judges `locked` alone (gap_build rows)
+    return (any(p.startswith(f"tools/self/{n}/") for n in locked) or grow and (
+        p.startswith(PROTECTED) or p.rsplit("/", 1)[-1] in PROTECTED_NAMES or (p.startswith("tools/") and not p.startswith("tools/self/"))
+        or (p.startswith("mcp/") and p.endswith("/requirements.lock"))))
 
 
 class Refused(Exception):
@@ -62,9 +62,9 @@ def path_rule(path: str, self_row: bool = False, grow: bool = False, locked=()) 
         return "ai_dir_committed"
     if (self_row and parts[0] == ".github") or any(c in p for c in _CI) or parts[-1] in ("action.yml", "action.yaml"):
         return "ci_change_refused"
-    if grow:  # odd forms (quotes, "..", "./", "//", leading "/") are refused as well: only the normalised path may be judged
+    if grow or locked:  # odd forms (quotes, "..", "./", "//", leading "/") are refused as well: only the normalised path may be judged
         n = posixpath.normpath(p).lstrip("/")
-        if '"' in p or ".." in parts or protected(p, locked) or protected(n, locked) or protected(p.lstrip("/"), locked):
+        if '"' in p or ".." in parts or protected(p, locked, grow) or protected(n, locked, grow) or protected(p.lstrip("/"), locked, grow):
             return "protected_path"
     return None
 

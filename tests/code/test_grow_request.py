@@ -487,7 +487,7 @@ async def test_payload_grow_and_locked_only_for_self_grow_rows(s):  # #32
     bp = GrowStart("gap_build", plan.group_id, plan.gap_ids, False, TASK_GOAL, plan.members, plan.updated_at)
     assert (await s.svc.start_grow(GrowCtx(t.agent, "human_message", t.human_actor, "discord", None, 5, None), dict(GOAL), bp)).ok
     await s.settle()
-    assert s.jobs.q[-1][1]["grow"] is False and "locked" not in s.jobs.q[-1][1]
+    assert s.jobs.q[-1][1]["grow"] is False and s.jobs.q[-1][1]["locked"] == ["aaa", "zzz"]  # G2T089-02: gap_build rows lock too
     await s.db.execute("UPDATE code_tasks SET status='closed'")
     await growing(s, await mkgroup(s, slug="other-grp"))
     assert (await grow_ask(s)).ok
@@ -703,3 +703,35 @@ async def test_g2t089_03_host_grow_path_not_blocked_by_taint_rule(s):
     r = await s.svc.start_grow(g, dict(GOAL), GrowStart("gap_build", p.group_id, p.gap_ids, False, GOAL["goal"], p.members, p.updated_at))
     await s.settle()
     assert r.ok, r.error
+
+
+# ---------------------------------------------------------------- G2T089-02: gap_build rows lock trusted tools
+async def _gap_build(s, tool_name=None):
+    p = await mkgroup(s)
+    p = GrowStart("gap_build", p.group_id, p.gap_ids, False, TASK_GOAL, p.members, p.updated_at, tool_name=tool_name)
+    t = founder()
+    assert (await s.svc.start_grow(GrowCtx(t.agent, "human_message", t.human_actor, "discord", None, 5, None), dict(GOAL), p)).ok
+    await s.settle()
+
+
+async def test_g2t089_02_gap_build_cannot_rewrite_trusted_tool(s):
+    await s.db.execute("INSERT INTO self_tool_trust (name, code, origin) VALUES ('pdfx','CT-HQ-0009','gap_build')")
+    await _gap_build(s)
+    res = await s.job(writer("tools/self/pdfx/manifest.toml", "x"))
+    assert res.get("error") == "protected_path" and (await s.row("CT-HQ-0001"))["status"] == "failed"
+
+
+async def test_g2t089_02_gap_build_own_tool_and_other_paths_still_allowed(s):
+    await _gap_build(s, tool_name="newx")
+    assert s.jobs.q[-1][1]["locked"] == []  # its own just-trusted tool is not locked
+    res = await s.job(writer("tools/self/newx/manifest.toml", "x"))
+    assert res["status"] == "committed"
+
+
+async def test_g2t089_02_stale_snapshot_refused_at_ship_for_gap_build(s):
+    await _gap_build(s)
+    assert s.jobs.q[-1][1]["locked"] == []
+    await s.db.execute("INSERT INTO self_tool_trust (name, code, origin) VALUES ('pdfx', 'CT-HQ-9999', 'founder_task')")  # trusted after enqueue
+    await s.job(writer("tools/self/pdfx/manifest.toml", "x"))
+    row = await s.row("CT-HQ-0001")
+    assert (row["status"], row["error"], row["pushed_sha"], row["pr_number"]) == ("failed", "protected_path", None, None)

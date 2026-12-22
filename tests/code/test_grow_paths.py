@@ -15,7 +15,7 @@ def rule(p, **kw):
 def test_grow_path_rule(p):
     q = p if p.endswith("/") or "." in p.rsplit("/", 1)[-1] else p + "x"
     assert rule(q, grow=True, locked=("pdfx",)) == "protected_path"
-    assert rule(q, grow=False, locked=("pdfx",)) in (None, "ci_change_refused")
+    assert rule(q, grow=False, locked=("pdfx",)) in (None, "ci_change_refused", *(("protected_path",) if "tools/self/pdfx/" in q else ()))
 
 
 def test_grow_allows_new_tool_and_plain_paths():
