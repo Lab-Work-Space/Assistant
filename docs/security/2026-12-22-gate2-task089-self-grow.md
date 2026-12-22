@@ -233,3 +233,7 @@ ab8d65ea56b4 core/approvals/depts.py
 e5044d5ac154 core/selftools/discovery.py
 375c84ee9a58 core/agent_tools/registry.py
 ```
+
+## Main-thread record (2026-12-22)
+- G2T089-04: decided by the owner on 2026-12-22. The RT-B-02 question named MCP results as outside content, and the owner chose "block writes after reading". `mcp_use` stays tainting; no change to `UNTAINTED`.
+- G2T089-06 part 1: Fixed in 322fbc0. Grow rows refuse `.so`, `.pyd`, `.pth` and `.dylib` paths at any depth (test `test_grow_refuses_native_and_pth_files`, red before the fix).
