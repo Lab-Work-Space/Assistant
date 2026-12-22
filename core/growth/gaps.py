@@ -17,6 +17,7 @@ from core.interfaces import Actor, ToolResult, ToolSpec
 
 GROW_OPEN_MAX, GROW_DAY_MAX, GROW_SIGNAL_DAY_MAX, GROUP_ATTEMPTS_MAX = 2, 3, 1, 2
 RETENTION_DAYS, GAP_PER_PERSON_DAY, GAP_ALL_DAY, CORROBORATE_MIN = 90, 10, 200, 0.6
+GAP_NOHUMAN_DAY = 50  # RT-A-06: rows with no human id (task runs) get their own cap, so they cannot fill GAP_ALL_DAY
 
 WORD_RE = re.compile(r"[a-z0-9]+")
 
@@ -218,7 +219,9 @@ class GapService:
         async with self.ctx.db.transaction() as tx:
             if uid is not None and await tx.fetchval(f"SELECT count(*) FROM gaps WHERE requester_id=?1 AND {_DAY}", uid) >= GAP_PER_PERSON_DAY:
                 return _refused("gap_rate")
-            if await tx.fetchval(f"SELECT count(*) FROM gaps WHERE source='agent' AND {_DAY}") >= GAP_ALL_DAY:
+            human = "IS NOT NULL" if uid is not None else "IS NULL"
+            if await tx.fetchval(f"SELECT count(*) FROM gaps WHERE source='agent' AND requester_id {human} AND {_DAY}") >= (
+                    GAP_ALL_DAY if uid is not None else GAP_NOHUMAN_DAY):
                 return _refused("gap_rate")
             gid = await tx.fetchval(_INSERT, a["kind"], need, example, ctx.agent.id, code_of(ctx.agent.dept), ctx.channel_id,
                                     ctx.thread_id, uid, founder, ctx.trigger, 0 if eligible else 1)

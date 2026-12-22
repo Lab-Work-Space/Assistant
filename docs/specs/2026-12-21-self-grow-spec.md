@@ -1482,6 +1482,7 @@ Existing assertions to recheck (rule 4/7):
   - RT-A-03: a clean (auto-tier) goal shows at most one need line per requester (the newest), so one person cannot stack lines beside a co-requester. The `notify` set is unchanged.
   - RT-A-04: `core/agents/untrusted.py` `_escape` turns every `<`, `＜` and `﹤` in untrusted text into `&lt;` (not only marker words), so combining-mark and homoglyph variants cannot close the wrapper.
   - RT-A-05: `/gap build` uses tool name `gg<group id>` when the slug's name is already in `self_tool_trust`, so a staff-written gap never rewrites a trusted tool.
+  - RT-A-06: the 200/day overall gap cap counts only rows with a human requester; rows with no human id (task runs) have their own cap of 50/day (`GAP_NOHUMAN_DAY`).
 
 No open questions remain.
 

@@ -16,5 +16,6 @@ def hits(text, suffixes=(".py", ".sql")):
 def test_trust_scan():
     found = set(hits("self_tool_trust"))
     assert "core/code/service.py" in found
-    assert found <= {"core/code/service.py", "core/selftools/offer.py", "core/migration/versions/0017_self_grow.sql"}
+    assert found <= {"core/code/service.py", "core/selftools/offer.py", "core/migration/versions/0017_self_grow.sql",
+                      "core/growth/gaps.py"}  # gaps.py only reads (RT-A-05); the INSERT pin below still holds
     assert hits("INSERT INTO self_tool_trust", (".py",)) == ["core/code/service.py"]

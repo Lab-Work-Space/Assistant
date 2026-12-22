@@ -70,3 +70,21 @@ async def test_rta05_gap_build_never_targets_trusted_tool(db):
     assert gs.tool_name == "gg1" and "tools/self/gg1/" in gs.goal and "pdfcsv" not in gs.goal
     await db.execute("DELETE FROM self_tool_trust")
     assert (await s.build_goal("GG-1")).tool_name == "pdfcsv"
+
+
+async def test_rta06_no_human_rows_have_own_cap(db):
+    s = svc(db)
+    for i in range(GG.GAP_NOHUMAN_DAY):
+        assert (await s._report(tc(f"n{i}", None, trigger="task_assigned"), {"kind": "tool", "need": f"filler need {i}"})).ok
+    assert (await s._report(tc("n-x", None, trigger="task_assigned"), {"kind": "tool", "need": "one more"})).error == "gap_refused:gap_rate"
+    assert (await s._report(tc("human", B), {"kind": "tool", "need": NEED_B})).ok   # humans are unaffected
+
+
+async def test_rta06_overall_cap_counts_human_rows_only(db, monkeypatch):
+    s = svc(db)
+    monkeypatch.setattr(GG, "GAP_ALL_DAY", 3)
+    monkeypatch.setattr(GG, "GAP_PER_PERSON_DAY", 99)
+    await s._report(tc("n0", None, trigger="task_assigned"), {"kind": "tool", "need": "no human"})
+    for i in range(3):
+        assert (await s._report(tc(f"h{i}", B), {"kind": "tool", "need": f"human need {i}"})).ok
+    assert (await s._report(tc("h3", B), {"kind": "tool", "need": "human need 3"})).error == "gap_refused:gap_rate"
