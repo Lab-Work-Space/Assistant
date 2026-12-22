@@ -124,3 +124,11 @@ def test_g2t089_01_protected(p):
 @pytest.mark.parametrize("p", ["tools/self/newtool/tool.py", "tools/self/newtool/manifest.toml", "tools/self/README.md"])
 def test_g2t089_01_tools_self_open(p):
     assert c.path_rule(p, True, True) is None
+
+
+def test_grow_refuses_native_and_pth_files():  # G2T089-06
+    from core.code.checks import path_rule
+    for p in ("core/config.so", "core/agents/engine.cpython-313-darwin.so", "core/x.PYD", "evil.pth", "tools/self/t/lib.dylib"):
+        assert path_rule(p, self_row=True, grow=True) == "protected_path", p
+        assert path_rule(p) != "protected_path" or p.startswith("tools/"), p
+    assert path_rule("tools/self/t/tool.py", self_row=True, grow=True) is None

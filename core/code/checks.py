@@ -32,13 +32,15 @@ PROTECTED = (
 # basename, any depth: conftest.py plus every config file pytest reads (pytest.ini, .pytest.ini, tox.ini, setup.cfg beat or sit beside
 # pyproject.toml, and the nearest one to the test args wins), so a grow PR cannot add addopts such as --ignore=tests/code
 # G2T089-01: __init__.py at any depth runs on import before a protected module
+# G2T089-06: a native module or .pth loads before (or instead of) the .py it shadows
+NATIVE = (".so", ".pyd", ".pth", ".dylib")
 PROTECTED_NAMES = ("__init__.py", "conftest.py", "pytest.ini", ".pytest.ini", "tox.ini", "setup.cfg")
 
 
 def protected(p, locked=(), grow=True):
     # G2T089-01: tools/<cat>/ is imported in the bot process, only tools/self/ stays open. grow=False judges `locked` alone (gap_build rows)
     return (any(p.startswith(f"tools/self/{n}/") for n in locked) or grow and (
-        p.startswith(PROTECTED) or p.rsplit("/", 1)[-1] in PROTECTED_NAMES or (p.startswith("tools/") and not p.startswith("tools/self/"))
+        p.startswith(PROTECTED) or p.rsplit("/", 1)[-1] in PROTECTED_NAMES or p.lower().endswith(NATIVE) or (p.startswith("tools/") and not p.startswith("tools/self/"))
         or (p.startswith("mcp/") and p.endswith("/requirements.lock"))))
 
 
