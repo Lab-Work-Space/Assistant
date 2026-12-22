@@ -24,6 +24,8 @@ PROTECTED = (
     "core/config.py", "core/approvals/", "core/interfaces.py", "core/extensions.py",
     "core/gate/", "core/discord/client.py", "core/discord/threads.py", "core/discord/commands.py", "core/budget/",
     "core/discord/approver.py", "core/discord/allowlist.py", "core/discord/code_commands.py", "core/discord/growth_commands.py",
+    "mcp/", "tools/access.toml", "core/artifacts/", "core/mcp/", "core/db/", "core/__main__.py", "core/growth/",
+    "core/tools_builtin/net.py",  # RT-A-01: authority and sandbox code a staff-backed row must not rewrite
     "skills/", "pyproject.toml", "constraints/", "deploy/", ".github/",
     "tests/growth/test_selfgrow", "tests/growth/test_gaps", "tests/code/", "tests/selftools/", "tests/sandbox/",
     "tests/test_agent_engine.py", "docs/specs/2026-12-21-self-grow", "docs/specs/2026-12-20-self-change")

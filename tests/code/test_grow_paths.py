@@ -85,3 +85,17 @@ def test_payload_grow_must_be_true():  # RF-11
 @pytest.mark.parametrize("p", ["pytest.ini", ".pytest.ini", "tox.ini", "setup.cfg", "tests/pytest.ini", "Pytest.INI"])
 def test_pytest_config_files_protected(p):  # RV-3
     assert c.path_rule(p, True, True) == "protected_path"
+
+
+AUTHORITY = ["mcp/access.toml", "mcp/github/server.toml", "mcp/github/policy.toml", "tools/access.toml",
+             "core/artifacts/toolhost.py", "core/artifacts/manifest.py", "core/artifacts/checks.py", "core/mcp/host.py",
+             "core/mcp/gateway.py", "core/db/sqlite.py", "core/__main__.py", "core/growth/lessons.py", "core/growth/g1.py",
+             "core/growth/overlays.py", "core/tools_builtin/net.py"]
+
+
+@pytest.mark.parametrize("p", AUTHORITY)
+def test_rta01_authority_paths_protected(p):  # RT-A-01
+    import os
+    assert os.path.exists(os.path.join(os.path.dirname(__file__), "..", "..", p)), p
+    assert c.path_rule(p, True, True) == "protected_path"
+    assert c.path_rule(p, True, False) is None
