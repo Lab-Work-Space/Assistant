@@ -28,14 +28,14 @@ inputs: docs/security/2026-12-21-redteam-a-self-change.md, docs/security/2026-12
 
 Original verdict at 1f06c4d: CONDITIONAL_APPROVE, with `code.enabled` off until G2T089-03 was fixed.
 
-Results:
-- Of the 18 red-team findings, 11 are fixed (RT-B-05 is fixed as a side effect of RT-B-02).
-- Two are partially fixed: RT-A-01 and RT-A-05.
+Results (re-check b3bbcc4):
+- Of the 18 red-team findings, 13 are fixed. RT-B-05 is fixed as a side effect of RT-B-02. RT-A-01 and RT-A-05 are fixed through G2T089-01 and -02.
 - Five Low items are open: RT-A-07 and RT-B-06..09.
-- One new High finding, G2T089-03, is the code-task sibling of RT-B-02. It is gated by `code.enabled`.
+- G2T089-01, -02, -03 and -05 are fixed. G2T089-04 waits for the owner.
+- G2T089-06 is new. Its extension-module part is a condition before `growth.self_grow.enabled`; its root-level `.py` part is Info.
 
 ## 2. Red-team fixes verified
-The red-team PoCs were re-run against HEAD in a separate worktree (`scratchpad/g2_poc_run.txt`): 25 failed and 33 passed. Each failure is a PoC that asserted the old vulnerable behaviour, so a failure means the fix holds. Each failure fails for the expected reason (`protected_path`, `off`, `tainted_run`, `rate_limited`, `gg1`, `&lt;`). Two vulnerable PoCs still pass: `test_rta01_..[tools/calc/tool.py]` and `test_rta05_gap_build_row_can_rewrite_trusted_tool`.
+The red-team PoCs were re-run against HEAD in a separate worktree (`scratchpad/g2_poc_run.txt`): 25 failed and 33 passed. Each failure is a PoC that asserted the old vulnerable behaviour, so a failure means the fix holds. Each failure fails for the expected reason (`protected_path`, `off`, `tainted_run`, `rate_limited`, `gg1`, `&lt;`). At 1f06c4d, two vulnerable PoCs still passed: `test_rta01_..[tools/calc/tool.py]` and `test_rta05_gap_build_row_can_rewrite_trusted_tool`. At b3bbcc4, the first fails (fixed). The second still passes only because it is a unit call with `locked=()` (see the RT-A-05 row).
 
 | ID | Status | Bypass check |
 | :--- | :--- | :--- |
@@ -87,7 +87,7 @@ The red-team PoCs were re-run against HEAD in a separate worktree (`scratchpad/g
 - `_start` and `_enqueue` only run rows that an allowed request created.
 - PR review text in follow-ups is the pre-existing R-1 accepted path, and it needs a clean request.
 
-The Praw prompt (b3bbcc4) matches the enforcement. This fix widens G2T089-04: repo tasks are now refused too after any read.
+Across runs, it inherits RT-B-02's model: "ask again in a new message" needs a new clean human turn. The Praw prompt (b3bbcc4) matches the enforcement. This fix widens G2T089-04: repo tasks are now refused too after any read.
 - **Evidence.**
   - In `core/code/service.py` `_request`, the non-self branch (`owner = access.github_default_owner`) has no `ctx.tainted` check. Only the self branches refuse `tainted_run`.
   - The bot then pushes `ai/ct-*` and opens the PR through `call_for`, whose `SimpleNamespace` has no `tainted`.
@@ -104,16 +104,18 @@ The Praw prompt (b3bbcc4) matches the enforcement. This fix widens G2T089-04: re
 - **Fix if the owner wants those writes.** Add `mcp_use` to `UNTAINTED` in `core/agents/engine.py`, with a test. This decision is recommended before deploy.
 
 ### G2T089-05 (Low) The `updateTask` carve-out is wide in fields
-**Re-check (b3bbcc4): Fixed** (96b0b8f). `set(final) - {"task_id","status"}` runs on the final args that `host.call` sends. Attribution adds `description` only when it is already present (`set_if_absent = false`). These were refused: odd-case keys, an empty key and `custom_fields`. Nested values: a dict or list `status` reaches the server only if a caller skips the registry. In the real path, `ToolRegistry` jsonschema-validates against the offered server schema, and the pinned server also checks `status: z.string()`.
+**Re-check (b3bbcc4): Fixed** (96b0b8f). `set(final) - {"task_id","status"}` runs on the final args that `host.call` sends. Attribution adds `description` only when it is already present (`set_if_absent = false`). These were refused: odd-case keys, an empty key and `custom_fields`. Nested values: a dict or list `status` reaches the server only if a caller skips the registry. In the real path, `ToolRegistry` jsonschema-validates against `offered_schema`, a deep copy of the server `inputSchema` (`status` is a string). The pinned server also checks `status: z.string()`.
 - **Bound.** It applies only in a tainted run and only to ClickUp `updateTask`. The task id must be at least 6 characters and appear in the human's own message. Praw is unscoped, and every field is writable (name, description, status, assignees, dates). The target stays inside ClickUp.
 - **Impact.** Injected text can rewrite the named task, or copy data read in the run into its description.
 - **Fix (backend).** In a tainted run, allow only `{task_id, status}`, which is the cancel use case in `prompts/assistant/Praw.md`.
 - **When.** After deploy.
 
-### G2T089-06 (Info) Denylist residual: module shadowing outside `core/`
+### G2T089-06 (Low: `.so`; Info: root-level `.py`) Denylist residual: module shadowing
 - **Evidence.** `path_rule(p, True, True, ())` is None for a repo-root `discord.py`, `anthropic.py` or `json.py`, and for `core/interfaces.so`. The unit runs `python -m core` from `/opt/employee/app` (deploy/employee.service), so the repo root is `sys.path[0]`. Extension loaders come before `.py` in `_get_supported_file_loaders()`.
-- **Why Info.** A grow row can already edit unprotected modules that run in the bot process (for example `core/agent_tools/respond.py` and `core/core.py`). Shadowing adds no new capability. Any path outside `ZONE_RE` makes the PR founder tier, so owner review stays the control, as G2T089-01 states.
-- **Hardening (optional, before `growth.self_grow.enabled`).** For grow rows, refuse new top-level `*.py` files and binary extensions (`*.so`, `*.pyd`, `*.pth`).
+- **Root-level `.py` (Info).** A grow row can already edit unprotected modules that run in the bot process, such as `core/agent_tools/respond.py` and `core/core.py`. So this adds no new capability. Any path outside `ZONE_RE` makes the PR founder tier, and owner review stays the control.
+- **`.so` beside a protected module (Low).** This replaces a protected module, which is the class G2T089-01 closed for packages. It is also a binary the owner cannot read in the PR diff, and owner review is the control this rests on.
+- **Fix (backend, one check).** For grow rows, refuse binary extension suffixes (`.so`, `.pyd`, `.pth`) at any depth. Refusing new top-level `*.py` files is optional.
+- **When.** Before `growth.self_grow.enabled`.
 
 ## 4. Remaining Low items: deploy or later
 | ID | Call |
@@ -125,7 +127,7 @@ The Praw prompt (b3bbcc4) matches the enforcement. This fix widens G2T089-04: re
 | RT-B-08 | Deploy; extend masking later (`[MNO]`, `sk-proj-`, JWT, `AKIA`). |
 | RT-B-09 | Deploy. Add `MemorySwapMax=0` at deploy if probe B2 shows swap; restore the rest after the P0 re-probe. |
 | G2T089-02, G2T089-05 | Fixed at b3bbcc4. |
-| G2T089-06 | Info; optional hardening before `growth.self_grow.enabled`. |
+| G2T089-06 | Extension-suffix refusal before `growth.self_grow.enabled`; root-level `.py` Info. |
 
 ## 5. Conditions before each switch goes on
 **Deploy (all three self switches off):**
@@ -147,7 +149,8 @@ The Praw prompt (b3bbcc4) matches the enforcement. This fix widens G2T089-04: re
 
 **`growth.self_grow.enabled`:**
 - Every `code.self_enabled` condition is met.
-- G2T089-01: fixed at b3bbcc4. G2T089-06 hardening is optional.
+- G2T089-01: fixed at b3bbcc4.
+- G2T089-06: grow rows refuse `.so`, `.pyd` and `.pth` (or the owner accepts it in writing).
 - P89-1 (T89-36) is recorded, with probe A1.
 - Probe A4 passes.
 
