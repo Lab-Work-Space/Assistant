@@ -99,3 +99,28 @@ def test_rta01_authority_paths_protected(p):  # RT-A-01
     assert os.path.exists(os.path.join(os.path.dirname(__file__), "..", "..", p)), p
     assert c.path_rule(p, True, True) == "protected_path"
     assert c.path_rule(p, True, False) is None
+
+
+G2_01 = ["tools/calc/tool.py", "tools/CMD/tool.py", "tools/compression/child.py", "core/tools_builtin/access.py", "core/tools_builtin/service.py",
+         "core/tools_builtin/pins.py", "core/tools_builtin/loader.py", "core/tools_builtin/run.py", "core/tools_builtin/fetch_child.py",
+         "core/config.py", "core/config/__init__.py", "core/interfaces/__init__.py", "core/discord/commands/__init__.py",
+         "core/tools_builtin/net/__init__.py", "core/__init__.py", "core/discord/__init__.py", "core/jobs/kinds/__init__.py",
+         "core/jobs/runner.py", "core/jobs/__init__.py", "core/discord/buttons.py"]
+G2_01_EXISTS = [x for x in G2_01 if "/config/" not in x and "interfaces/" not in x and "commands/" not in x and "net/" not in x]
+
+
+@pytest.mark.parametrize("p", G2_01_EXISTS)
+def test_g2t089_01_paths_exist(p):
+    import os
+    assert os.path.exists(os.path.join(os.path.dirname(__file__), "..", "..", p)), p
+
+
+@pytest.mark.parametrize("p", G2_01 + ["Tools/Calc/Tool.py", "./tools/calc/tool.py", "tools//calc/tool.py", "/core/jobs/runner.py",
+                                       "tools/self/x/__init__.py", "a/b/__init__.py"])
+def test_g2t089_01_protected(p):
+    assert c.path_rule(p, True, True) == "protected_path"
+
+
+@pytest.mark.parametrize("p", ["tools/self/newtool/tool.py", "tools/self/newtool/manifest.toml", "tools/self/README.md"])
+def test_g2t089_01_tools_self_open(p):
+    assert c.path_rule(p, True, True) is None

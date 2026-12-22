@@ -21,21 +21,23 @@ PROTECTED = (
     "core/growth/selfgrow", "core/growth/gaps", "core/discord/gap_commands", "prompts/",
     "core/migration/", "core/settings/", "core/code/", "core/jobs/kinds/code_task.py",
     "core/selftools/", "core/sandbox/", "core/agents/", "core/agent_tools/registry.py", "core/functions/logs/",
-    "core/config.py", "core/approvals/", "core/interfaces.py", "core/extensions.py",
+    "core/config", "core/approvals/", "core/interfaces.py", "core/extensions.py",
     "core/gate/", "core/discord/client.py", "core/discord/threads.py", "core/discord/commands.py", "core/budget/",
-    "core/discord/approver.py", "core/discord/allowlist.py", "core/discord/code_commands.py", "core/discord/growth_commands.py",
+    "core/discord/approver.py", "core/discord/allowlist.py", "core/discord/code_commands.py", "core/discord/growth_commands.py", "core/discord/buttons.py",
     "mcp/", "tools/access.toml", "core/artifacts/", "core/mcp/", "core/db/", "core/__main__.py", "core/growth/",
-    "core/tools_builtin/net.py",  # RT-A-01: authority and sandbox code a staff-backed row must not rewrite
+    "core/tools_builtin/", "core/jobs/",  # RT-A-01 / G2T089-01: authority and sandbox code a staff-backed row must not rewrite
     "skills/", "pyproject.toml", "constraints/", "deploy/", ".github/",
     "tests/growth/test_selfgrow", "tests/growth/test_gaps", "tests/code/", "tests/selftools/", "tests/sandbox/",
     "tests/test_agent_engine.py", "docs/specs/2026-12-21-self-grow", "docs/specs/2026-12-20-self-change")
 # basename, any depth: conftest.py plus every config file pytest reads (pytest.ini, .pytest.ini, tox.ini, setup.cfg beat or sit beside
 # pyproject.toml, and the nearest one to the test args wins), so a grow PR cannot add addopts such as --ignore=tests/code
-PROTECTED_NAMES = ("conftest.py", "pytest.ini", ".pytest.ini", "tox.ini", "setup.cfg")
+# G2T089-01: __init__.py at any depth runs on import before a protected module
+PROTECTED_NAMES = ("__init__.py", "conftest.py", "pytest.ini", ".pytest.ini", "tox.ini", "setup.cfg")
 
 
 def protected(p, locked=()):
-    return (p.startswith(PROTECTED) or p.rsplit("/", 1)[-1] in PROTECTED_NAMES
+    # G2T089-01: tools/<cat>/ is imported in the bot process, only tools/self/ stays open
+    return (p.startswith(PROTECTED) or p.rsplit("/", 1)[-1] in PROTECTED_NAMES or (p.startswith("tools/") and not p.startswith("tools/self/"))
             or (p.startswith("mcp/") and p.endswith("/requirements.lock"))
             or any(p.startswith(f"tools/self/{n}/") for n in locked))
 
