@@ -306,6 +306,8 @@ class Gateway:
             return await refuse("not_allowed")
         # G1T076-01b: a tainted run may update only a ClickUp task the human named in their own message
         tid = str(final.get("task_id") or "").lower()
+        if svc == "clickup" and tool == "updateTask" and ctx.tainted and set(final) - {"task_id", "status"}:
+            return await refuse("tainted_run")  # G2T089-05: the exception is cancel/close only, no other field is writable
         if svc == "clickup" and tool == "updateTask" and ctx.tainted and not (
                 len(tid) >= 6 and re.search(rf"(?<![0-9a-z]){re.escape(tid)}(?![0-9a-z])", ctx.human_text.lower())):
             return await refuse("not_allowed")

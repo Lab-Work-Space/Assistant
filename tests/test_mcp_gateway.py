@@ -786,3 +786,15 @@ async def test_tainted_irreversible_refused_before_card(env):
     r = await env.gw.handle(_tainted("praw", "t4"), "github", "delete_forever", {"id": "a"})
     assert r.error == "mcp_refused:tainted_run"
     assert await env.db.fetchval("SELECT count(*) FROM approvals") == 0
+
+
+async def test_clickup_update_task_tainted_only_task_id_and_status(env):  # G2T089-05
+    pol = P.parse_policy(tomllib.loads((Path(__file__).resolve().parents[1] / "mcp" / "clickup" / "policy.toml").read_text())).tools
+    env.gw.policies["clickup"], env.gw.host = pol, _CuHost(pol)
+    c = ToolContext(PS["praw"], "g5", None, 5, None, "human_message", None, None, "cli", tainted=True)
+    c.human_text = "close 86abc12xy"
+    go = lambda a: env.gw.handle(c, "clickup", "updateTask", {"task_id": "86abc12xy", **a})  # noqa: E731
+    for extra in ({"description": "copied page text"}, {"name": "x"}, {"assignees": ["1"]}, {"status": "closed", "due_date": 1}):
+        assert (await go(extra)).error == "mcp_refused:tainted_run"
+    assert not env.gw.host.sent
+    assert (await go({"status": "closed"})).ok
