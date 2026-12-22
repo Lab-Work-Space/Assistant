@@ -423,10 +423,19 @@ def test_act_rerun_attempt_mismatch_undo_only():
     assert "dismiss" in k and not {"approve", "gql-enable", "merge", "comment"} & set(k)
 
 
-def test_put_merge_only_on_clean_status():
-    api = FakeApi(gql={"errors": [{"message": sc.CLEAN_STATUS}]})
+@pytest.mark.parametrize("msg", ["Pull request Pull request is in clean status",
+                                 "Pull request Pull request is in unstable status"])
+def test_put_merge_on_clean_or_unstable_status(msg):
+    """Real GitHub texts recorded by probe P-SC10 (2026-12-22); unstable = the act job itself is still running."""
+    api = FakeApi(gql={"errors": [{"message": msg}]})
     assert act(api) == 0
     assert kinds(api).count("merge") == 1
+
+
+def test_put_merge_only_on_clean_status():
+    api = FakeApi(gql={"errors": [{"message": "Pull request Pull request is in blocked status"}]}, reviews=[rv(5)])
+    assert act(api) == 1
+    assert "merge" not in kinds(api) and "dismiss" in kinds(api)
     api = FakeApi(gql={"errors": [{"message": "Auto merge is not allowed for this repository"}]},
                   reviews=[rv(5)])
     assert act(api) == 1
