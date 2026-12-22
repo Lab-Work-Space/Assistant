@@ -1234,6 +1234,7 @@ Folder index: [security/_index.md](security/_index.md)
   - [6. Consolidated VPS / GitHub probe list](security/2026-12-22-gate2-task089-self-grow.md#6-consolidated-vps--github-probe-list)
   - [7. Main-thread notes: rulings](security/2026-12-22-gate2-task089-self-grow.md#7-main-thread-notes-rulings)
   - [8. Tests run, missing context, audited files](security/2026-12-22-gate2-task089-self-grow.md#8-tests-run-missing-context-audited-files)
+  - [Main-thread record (2026-12-22)](security/2026-12-22-gate2-task089-self-grow.md#main-thread-record-2026-12-22)
 
 ## specs
 
