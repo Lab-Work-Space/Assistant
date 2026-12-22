@@ -237,3 +237,12 @@ e5044d5ac154 core/selftools/discovery.py
 ## Main-thread record (2026-12-22)
 - G2T089-04: decided by the owner on 2026-12-22. The RT-B-02 question named MCP results as outside content, and the owner chose "block writes after reading". `mcp_use` stays tainting; no change to `UNTAINTED`.
 - G2T089-06 part 1: Fixed in 322fbc0. Grow rows refuse `.so`, `.pyd`, `.pth` and `.dylib` paths at any depth (test `test_grow_refuses_native_and_pth_files`, red before the fix).
+- Pre-deploy probes, 2026-12-22 (VPS read-only as the ops account with sudo; GitHub via the API):
+  - B1: `APPROVER_ROLE_ID` is NOT set (count 0). After RT-B-04 the bot refuses to start if two Discord roles share the approver role name. Before or at deploy: confirm the name is unique, or set `APPROVER_ROLE_ID` (owner). A failed start is covered by the deploy rollback.
+  - B1b: the env sets neither `JOB_MAX_CONCURRENCY` nor `JOB_MEMORY_LIMIT_MB`, so the defaults (1 job, 1024 MB) apply and fit `MemoryMax=2600M`.
+  - B2: swap is `/swapfile`, 2 GiB, 21 MiB used. `systemd-analyze security employee.service` gives 2.9 OK. The unit's `memory.max` is `root:root 0644`, 2726297600 (2600M). The delegated-subtree check waits for the new unit (P0-CG).
+  - B3: ruleset `master-protection` is active on the default branch with an empty bypass list. It allows no deletion and no force push, and requires a pull request and status check `test`. `allow_auto_merge=false`. The only public org repo is Assistant. Collaborators: 3 admins, including the bot account Labworkspace309 (O-4 lowers it to write). The rename history and the `MCP_GITHUB_TOKEN` repo list are owner checks in the web UI.
+  - B6: env `root:employee 0640`, DB `employee:employee 0600`, predeploy backup dir `root:root 0700`.
+  - B7: `kernel.dmesg_restrict=1`, `kernel.unprivileged_userns_clone=1`.
+  - B8: P-AD0 passed on 2026-12-04 (setup.md 8.2.2). The timer is enabled. This release changes `deploy/autodeploy.py`, so reinstall the deployer after the manual deploy.
+  - P0-CG: needs the new unit and code on the VPS. It is not run yet and waits for the owner's deploy OK.
