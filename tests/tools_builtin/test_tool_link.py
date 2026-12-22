@@ -75,7 +75,7 @@ def test_truncation_and_offset(tmp_path):
 
 def test_text_verbatim_and_charset_meta(tmp_path):
     _, _, r = go(tmp_path, b'{"a": 1, "b": "<p>x</p>"}', "application/json")
-    assert '{"a": 1, "b": "<p>x</p>"}' in r.content
+    assert '{"a": 1, "b": "&lt;p>x&lt;/p>"}' in r.content  # RT-A-04: every "<" of untrusted text is escaped
     _, _, r = go(tmp_path, b"<meta charset='latin-1'><p>caf\xe9 au lait and more words here to pass the hint</p>")
     assert "caf\xe9" in r.content
 

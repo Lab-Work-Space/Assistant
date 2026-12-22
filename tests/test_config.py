@@ -134,5 +134,10 @@ def test_memory_max_check(tmp_path, monkeypatch):
     monkeypatch.setattr(C, "CGROUP_ROOT", str(tmp_path))
     mm.write_text("1073741824\n")
     assert code(tmp_path) == "bounds:MEMORY_MAX"
+    mm.write_text(f"{2047 * 2**20}\n")  # default: bot 512 + 1 job x 1024 + 2 self-tool leaves x 256 = 2048 (G2T088-02)
+    assert code(tmp_path) == "bounds:MEMORY_MAX"
+    mm.write_text(f"{2600 * 2**20}\n")
+    load(tmp_path)
+    assert code(tmp_path, JOB_MAX_CONCURRENCY="2") == "bounds:MEMORY_MAX"  # 3072 > 2600
     mm.write_text("max\n")
     load(tmp_path)

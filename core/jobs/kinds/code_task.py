@@ -14,6 +14,7 @@ import stat
 import sys
 from types import SimpleNamespace
 
+from core.artifacts import manifest as M
 from core.code import checks as K, git as G, prompts, workspace as W
 from core.jobs.kinds import SECRETS, JobError
 from core.jobs.kinds.artifact_build import (NPM_HOSTS, PIN_FILE, PY_HOSTS, WORKER_MAIN, ZERO, _backend, _node, _sh, _term_cleanup,
@@ -28,7 +29,9 @@ def _validate(p: dict) -> SimpleNamespace:
             code=p["code"], persona_name=str(p["persona_name"]), requested_by=str(p["requested_by"]), email=str(p["commit_email"]),
             model=p.get("model"), timeout_s=int(p["timeout_s"]), max_turns=int(p["max_turns"]),
             ws_max_mb=int(p["ws_max_mb"]), root=p["root"], venv=p.get("worker_venv"), goal=str(p["goal"]), repo=str(p["repo"]),
-            base=str(p["base"]), branch=p["branch"], followup=bool(p.get("followup")), review=p.get("review") or None)
+            base=str(p["base"]), branch=p["branch"], followup=bool(p.get("followup")), self_target=p.get("self_target") is True, review=p.get("review") or None,
+            grow=p.get("grow") is True, locked=tuple(x for x in (p.get("locked") if isinstance(p.get("locked"), (list, tuple)) else ())
+                                                      if isinstance(x, str) and M.NAME_RE.fullmatch(x)))
     except (KeyError, TypeError, ValueError):
         raise JobError("payload_invalid")
     if not (isinstance(v.code, str) and _CODE.fullmatch(v.code) and isinstance(v.branch, str) and G.BRANCH_RE.fullmatch(v.branch)
@@ -53,11 +56,11 @@ async def _real_worker(x) -> dict:
         reads = list(runtime_reads(py)) + list(py_reads(py)) + ([*runtime_reads("node")] if nd else []) + [WORKER_MAIN]
     except (RuntimeError, ValueError):
         return {"ok": False, "error": "sandbox_unavailable"}
-    spec = SandboxSpec(label="code-task", read=tuple(dict.fromkeys(reads)), write=(x.src, x.ws + "/home", x.ws + "/tmp"), hosts=PY_HOSTS + NPM_HOSTS,
+    spec = SandboxSpec(label="code-task", read=tuple(dict.fromkeys(reads)), write=(x.src, x.ws + "/home", x.ws + "/tmp"), hosts=() if x.self_target else PY_HOSTS + NPM_HOSTS,
                        api=ApiForwardCfg(x.key, x.model, x.usage_path),
                        cpu_s=max(60, x.deadline), nofile=1024, fsize_mb=256)
     review = x.review
-    req = {"system": prompts.SYSTEM_PROMPT,
+    req = {"system": prompts.SYSTEM_PROMPT + ("\n" + prompts.SELF_NOTE if x.self_target else ""),
            "prompt": prompts.build_prompt(x.goal, x.repo, x.base, x.branch, x.followup, x.conventions, review),
            "model": x.model, "max_turns": x.max_turns, "cwd": x.src, "cli_path": cli}
     env = {**worker_env(x.ws, x.venv, nd.prefix if nd else None), "SETUPTOOLS_SCM_PRETEND_VERSION": "0.0.0", "PYTHONDONTWRITEBYTECODE": "1"}
@@ -114,7 +117,7 @@ async def acode(p: dict, progress, *, worker=None, env=None, backend=None, pin_f
         raise JobError("payload_invalid")
     x = SimpleNamespace(src_id=(st.st_dev, st.st_ino), be=be, key=key, model=v.model, venv=v.venv, ws=pth.ws, src=pth.src, wt=wt, usage_path=pth.usage,
                         max_turns=v.max_turns, ws_max_mb=v.ws_max_mb, meter=None, deadline=max(60, v.timeout_s - 300), pin_file=pin_file,
-                        goal=v.goal, repo=v.repo, base=v.base, branch=v.branch, followup=v.followup, review=v.review,
+                        goal=v.goal, repo=v.repo, base=v.base, branch=v.branch, followup=v.followup, review=v.review, self_target=v.self_target,
                         conventions=K.read_conventions(wt))
     try:
         W.unpark(v.code)
@@ -158,7 +161,8 @@ async def _after(x, v, wr, progress, env) -> dict:
         await G.restore_tracked_ai(code)
         st = await G._local(code, ["status", "--porcelain=v1", "-z", "--untracked-files=all"], cap=8 << 20)
         paths = K.parse_status(st)
-        K.prefilter(paths, _lstat(src), lambda p: os.readlink(os.path.join(src, p)))
+        gk = {"grow": True, "locked": v.locked} if v.grow else {"locked": v.locked} if v.locked else {}  # grow rows (3.7); gap_build rows lock only trusted tools (G2T089-02)
+        K.prefilter(paths, _lstat(src), lambda p: os.readlink(os.path.join(src, p)), *([True] if v.self_target else []), **gk)  # repo rows keep the 3-arg call
         await asyncio.to_thread(K.walk_git, src, paths)
         await G.add_all_except_ai(code)
         entries = K.parse_raw(await G._local(code, ["diff", "--cached", "--raw", "-z", "--no-renames", "--no-abbrev"], cap=8 << 20))
@@ -173,7 +177,7 @@ async def _after(x, v, wr, progress, env) -> dict:
         for sha in blobs:
             if sha not in cache and sizes.get(sha, 1 << 62) <= K.MAX_FILE:
                 cache[sha] = await G.blob(code, sha, K.MAX_FILE)
-        flags = K.check_index(entries, lambda s: cache.get(s, b""), sizes)
+        flags = K.check_index(entries, lambda s: cache.get(s, b""), sizes, v.self_target, **gk)
         diff = await G._local(code, ["diff", "--cached", "-U0", "--no-color", "--no-ext-diff", "--no-textconv"], cap=8 << 20)
         raw = [cache[e[2]] for e in entries if e[3] == "A" and e[2] in cache and b"\0" in cache[e[2]]]
         if K.secret_found(K.added_lines(diff), raw, x.key or ""):
@@ -185,7 +189,7 @@ async def _after(x, v, wr, progress, env) -> dict:
     title = summary["title"] or K.clean_title(v.goal.split("\n")[0]) or "Code task"
     progress("committing")
     try:
-        head = await G.commit(code, f"{v.persona_name} (AI)", v.email, f"{title}\n\nCode-Task: {code}\nRequested-By: {v.requested_by}\n")
+        head = await G.commit(code, f"{v.persona_name} (AI)", v.email, f"{title}\n\nCode-Task: {code}\nRequested-By: {v.requested_by}\n", self_row=v.self_target)
     except G.GitError as e:
         return _result(x, "failed", error=e.token)
     progress("done")

@@ -336,16 +336,19 @@ class PgApprovalService:
             ok = False  # fail closed
         if not ok:
             return deny("role")
-        own = action == "approve" and await self.pool.fetchval("SELECT kind FROM approvals WHERE id=?1", aid) == "screen_capture" \
-            and await is_owner(self.cfg, self.policy, actor)
+        # G065-02 / RT-A-08: screen_capture cards and Praw lesson cards are approved only by the owner
+        gated = bool(await self.pool.fetchval(
+            "SELECT kind='screen_capture' OR json_extract(payload,'$.lesson') IN "
+            "(SELECT id FROM lessons WHERE scope_kind='persona' AND scope_id='praw') FROM approvals WHERE id=?1", aid))
+        own = action == "approve" and gated and await is_owner(self.cfg, self.policy, actor)
         async with self.pool.transaction() as tx:
             r = await tx.fetchrow(
                 "UPDATE approvals SET status=?2, decided_by=?3, decided_at=" + NOW + ", overridden_from = "
                 "CASE WHEN status='pending' THEN NULL ELSE decided_by END WHERE id=?1 AND origin=?4 AND expires_at > " + NOW +
                 " AND (kind != 'artifact_enable' OR json_extract(payload,'$.artifact.grant_rev') = ?5)"
-                " AND (kind != 'screen_capture' OR ?2 = 'rejected' OR ?6 = 1)"  # G065-02: any approver may reject, only the owner approves
+                " AND (?7 = 0 OR ?2 = 'rejected' OR ?6 = 1)"  # any approver may reject, only the owner approves a gated card
                 " AND (status='pending' OR (decided_by GLOB 'agent:*' AND status IN ('approved','rejected') AND status != ?2))"
-                " RETURNING *", aid, _STATUS[action], actor.ref, actor.kind, expect, int(own))
+                " RETURNING *", aid, _STATUS[action], actor.ref, actor.kind, expect, int(own), int(gated))
             if r is not None and r["overridden_from"]:
                 await tx.execute(_AUDIT, r["code"], "override", "decided_by", r["overridden_from"], actor.ref, actor.ref)
             elif r is not None:
@@ -356,7 +359,7 @@ class PgApprovalService:
                 return Decision("not_found")
             if cur["origin"] != actor.kind:
                 return deny("origin_mismatch")
-            if cur["kind"] == "screen_capture" and cur["status"] == "pending" and cur["live"]:
+            if gated and cur["status"] == "pending" and cur["live"]:
                 await self.pool.execute(_AUDIT, cur["code"], "refuse", "status", "pending", "owner_only", actor.ref)
                 return deny("owner_only")
             if cur["status"] == "pending" and cur["live"] and cur["kind"] == "artifact_enable":

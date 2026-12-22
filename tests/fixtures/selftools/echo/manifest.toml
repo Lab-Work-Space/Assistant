@@ -1,0 +1,6 @@
+name = "echo"
+description = "Echo the given text back."
+language = "python"
+class = "read"
+timeout_s = 10
+input_schema = {"type" = "object", "additionalProperties" = false, "properties" = {"t" = {"type" = "string"}}}

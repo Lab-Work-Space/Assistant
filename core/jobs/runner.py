@@ -42,6 +42,9 @@ def _rm_job_dir(path: str) -> None:
         shutil.rmtree(real, ignore_errors=True)
 
 
+JOB_ENV_ALLOWED = frozenset({"ARTIFACT_WORKER_ANTHROPIC_KEY", "ANTHROPIC_API_KEY"})
+
+
 class PgJobRunner:
     def __init__(self, pool, config, sweep_interval_s: float = SWEEP_INTERVAL_S):
         self.pool, self.cfg = pool, config
@@ -58,7 +61,9 @@ class PgJobRunner:
     def register_kind(self, kind: JobKind) -> None:
         if not KIND_RE.match(kind.name):
             raise ValueError("kind_invalid")
-        if {"DATABASE_PATH", "DISCORD_BOT_TOKEN"} & (set(kind.env_secrets) | set(kind.env_pick)):
+        names = set(kind.env_secrets) | set(kind.env_pick)
+        # G2T088-06: allowlist; a job kind may only carry the worker Anthropic keys (add a name here with a security review)
+        if not names <= JOB_ENV_ALLOWED:
             raise ValueError("kind_invalid")
         self._kinds[kind.name] = kind
 

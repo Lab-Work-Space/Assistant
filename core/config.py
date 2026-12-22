@@ -10,11 +10,12 @@ from typing import Mapping
 
 from core.db.sqlite import DbError, validate_db_path
 from core.functions.logs import masking
+from core.sandbox.cgroup import SELF_CALL_MB, SELF_CALLS
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 # Secrets: never in repr (spec 5.7).
-SECRETS = ("DISCORD_BOT_TOKEN", "ANTHROPIC_API_KEY", "GOOGLE_API_TOKEN", "GOOGLE_STT_API_KEY", "ARTIFACT_WORKER_ANTHROPIC_KEY")
+SECRETS = ("DISCORD_BOT_TOKEN", "ANTHROPIC_API_KEY", "GOOGLE_API_TOKEN", "GOOGLE_STT_API_KEY", "ARTIFACT_WORKER_ANTHROPIC_KEY", "SELF_FORK_TOKEN", "SELF_PR_TOKEN")
 _REQ = object()  # required marker
 _OPT = None      # optional, default None
 
@@ -23,6 +24,7 @@ _SPEC: dict[str, tuple[type, object]] = {
     "DISCORD_BOT_TOKEN": (str, _OPT), "DATABASE_PATH": (str, _REQ),
     "ANTHROPIC_API_KEY": (str, _OPT), "GOOGLE_API_TOKEN": (str, _OPT), "GOOGLE_STT_API_KEY": (str, _OPT),
     "ARTIFACT_WORKER_ANTHROPIC_KEY": (str, _OPT), "ARTIFACT_WORKER_MODEL": (str, "claude-opus-5-5"),  # bare Anthropic id in budget prices
+    "SELF_FORK_TOKEN": (str, _OPT), "SELF_PR_TOKEN": (str, _OPT), "SELF_APP_SLUG": (str, _OPT), "SELF_APP_BOT_ID": (int, _OPT),  # TASK-088; neither is a secret (bot id = `id` of users/<slug>[bot], G1R2-09)
     "CODE_COMMIT_EMAIL": (str, _OPT),  # not a secret; empty -> code_refused:not_configured
     "ARTIFACT_WORKER_VENV": (str, str(PROJECT_ROOT / ".venv-artifact-worker")),
     "DISCORD_GUILD_ID": (int, _REQ), "APPROVAL_CHANNEL_ID": (int, _REQ),
@@ -39,7 +41,7 @@ _SPEC: dict[str, tuple[type, object]] = {
     "AGENT_MAX_TOOL_ROUNDS": (int, 8), "AGENT_MAX_OUTPUT_TOKENS": (int, 2048), "AGENT_MAX_CONCURRENCY": (int, 4),
     "AGENT_RUN_TIMEOUT_S": (float, 180), "PROVIDER_IDLE_TIMEOUT_S": (float, 30),
     "BRAINSTORM_TURN_MAX_OUTPUT_TOKENS": (int, 800),
-    "JOB_MAX_CONCURRENCY": (int, 2), "JOB_DEFAULT_TIMEOUT_S": (int, 300), "JOB_OUTPUT_CAP_BYTES": (int, 1048576),
+    "JOB_MAX_CONCURRENCY": (int, 1), "JOB_DEFAULT_TIMEOUT_S": (int, 300), "JOB_OUTPUT_CAP_BYTES": (int, 1048576),
     "JOB_POLL_INTERVAL_S": (float, 2), "JOB_MEMORY_LIMIT_MB": (int, 1024), "JOBS_ENABLE_SELFTEST": (bool, False),
     "VOICE_TMP_DIR": (str, "/tmp/employee-voice"), "VOICE_NOTICE_DELAY_S": (int, 10), "VOICE_CHUNK_S": (int, 30),
     "VOICE_ENABLED": (bool, False), "GEMINI_PAID_TIER_CONFIRMED": (bool, False), "VOICE_LIVE_CAPTURE": (bool, False), "VOICE_DEBUG_TRANSCRIPT_USER": (int, 0), "VOICE_FOUNDER_FOLLOW": (bool, False), "VOICE_SILENCE_FLUSH_MS": (int, 1500),
@@ -151,6 +153,8 @@ class Config:
                 vals[name.lower()] = _conv(name, typ, raw)
         v = type("V", (), vals)  # attribute view for the checks below
         _check_secrets(vals, env)
+        if vals["self_app_bot_id"] is not None and vals["self_app_bot_id"] < 1:
+            raise ConfigError("invalid:SELF_APP_BOT_ID")
         _check_bounds(v)
         vals["voice_tmp_dir"] = _check_voice_dir(v)
         vals["database_path"] = _check_db_path(v)
@@ -162,11 +166,11 @@ class Config:
 
 def _secret_values(vals) -> list[str]:
     return [vals["discord_bot_token"], vals["anthropic_api_key"], vals["google_api_token"], vals["google_stt_api_key"],
-            vals["artifact_worker_anthropic_key"], *vals["persona_tokens"].values(), vals["system_token"]]
+            vals["artifact_worker_anthropic_key"], vals["self_fork_token"], vals["self_pr_token"], *vals["persona_tokens"].values(), vals["system_token"]]
 
 
 def _check_secrets(vals, env) -> None:
-    for name in ("DISCORD_BOT_TOKEN", "ANTHROPIC_API_KEY", "GOOGLE_API_TOKEN", "GOOGLE_STT_API_KEY", "ARTIFACT_WORKER_ANTHROPIC_KEY"):
+    for name in SECRETS:
         s = vals[name.lower()]
         if s is not None and len(s) < masking.MIN_SECRET_LEN:
             raise ConfigError(f"secret_too_short:{name}")
@@ -186,13 +190,13 @@ def _check_db_path(c) -> str:
 
 def _check_memory(c) -> None:
     """Global rule 11: the unit's MemoryMax (shared by bot + workers) must hold the bot baseline plus every
-    concurrent job's RLIMIT_AS. Skipped when not under a cgroup v2 memory limit (dev shell, macOS, tests)."""
+    concurrent job's RLIMIT_AS plus every concurrent self-tool call's cgroup memory.max (G2T088-02). Skipped when not under a cgroup v2 memory limit (dev shell, macOS, tests)."""
     try:
         cg = Path(CGROUP_FILE).read_text().strip().split("::", 1)[1]
         raw = Path(CGROUP_ROOT + cg + "/memory.max").read_text().strip()
     except (OSError, IndexError):
         return
-    if raw != "max" and int(raw) < (BOT_BASELINE_MB + c.job_max_concurrency * c.job_memory_limit_mb) * 2**20:
+    if raw != "max" and int(raw) < (BOT_BASELINE_MB + c.job_max_concurrency * c.job_memory_limit_mb + SELF_CALLS * SELF_CALL_MB) * 2**20:
         raise ConfigError("bounds:MEMORY_MAX")
 
 

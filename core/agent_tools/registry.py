@@ -32,6 +32,7 @@ class Registry:
 
     def __init__(self, log):
         self._log = log
+        self.on_fail = None  # TASK-089: (name, error) callback for failed calls; set by GapService
         self._tools: dict[str, ToolSpec] = {}
         self._validators: dict[str, jsonschema.Draft202012Validator] = {}
 
@@ -77,7 +78,14 @@ class Registry:
         t0 = time.monotonic()
         spec = next((s for s in allowed if s.name == call.name), None)
         res = await self._invoke(ctx, call, spec)
-        self._log_call(ctx, call.name if _NAME.fullmatch(call.name) else "invalid", res.ok, res.error, t0)
+        name_logged = call.name if _NAME.fullmatch(call.name) else "invalid"
+        self._log_call(ctx, name_logged, res.ok, res.error, t0)
+        cb = self.on_fail
+        if cb is not None and not res.ok:
+            try:
+                cb(name_logged, res.error)
+            except Exception:
+                pass
         return res
 
     async def _invoke(self, ctx: ToolContext, call: ToolCall, spec: ToolSpec | None) -> ToolResult:

@@ -196,7 +196,7 @@ def test_host_allowed_wildcard_edges(h, ok):
     assert host_allowed(h, ("*.googleapis.com",), False) is False   # artifacts can never use a wildcard
 
 
-# ---- usage metering (no budget gate, no daily cap since TASK-067)
+# ---- usage metering (no budget gate, since TASK-067; day cap 3 per requester since RT-B-03)
 async def test_failed_build_still_records(e):
     r = await e.svc.request(tctx(PS["praw"]), {"type": "tool", "name": "demo", "purpose": "purpose of the artifact"})
     assert r.ok
@@ -207,10 +207,10 @@ async def test_failed_build_still_records(e):
     assert a[0] == "praw" and a[3].input_tokens == 100 and a[3].output_tokens == 50 and a[4] == "artifact_build"
 
 
-async def test_no_daily_cap_on_builds(e):
-    for i in range(6):
+async def test_builds_carry_no_cost_cap_payload(e):  # RT-B-03: count cap only (3/day), still no cents cap
+    for i in range(3):
         assert (await e.svc.request(tctx(PS["praw"]), {"type": "skill", "name": f"s{i}", "purpose": "purpose of the artifact"})).ok
-    assert len(e.jobs.q) == 6
+    assert len(e.jobs.q) == 3
     assert not any("build_cap_cents" in q[1] for q in e.jobs.q)
 
 

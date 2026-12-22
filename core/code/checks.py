@@ -16,6 +16,32 @@ _DEPS = ("package.json", "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "re
 _DEPCFG = (".npmrc", ".yarnrc*", "pip.conf", ".pypirc", "*.pth", "sitecustomize.py", ".pre-commit-config.yaml",
            "renovate.json")
 CONVENTIONS = ("AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", ".github/copilot-instructions.md")
+# TASK-089 3.7: files a self-grow row (staff-driven, no human review) may never touch
+PROTECTED = (
+    "core/growth/selfgrow", "core/growth/gaps", "core/discord/gap_commands", "prompts/",
+    "core/migration/", "core/settings/", "core/code/", "core/jobs/kinds/code_task.py",
+    "core/selftools/", "core/sandbox/", "core/agents/", "core/agent_tools/registry.py", "core/functions/logs/",
+    "core/config", "core/approvals/", "core/interfaces.py", "core/extensions.py",
+    "core/gate/", "core/discord/client.py", "core/discord/threads.py", "core/discord/commands.py", "core/budget/",
+    "core/discord/approver.py", "core/discord/allowlist.py", "core/discord/code_commands.py", "core/discord/growth_commands.py", "core/discord/buttons.py",
+    "mcp/", "tools/access.toml", "core/artifacts/", "core/mcp/", "core/db/", "core/__main__.py", "core/growth/",
+    "core/tools_builtin/", "core/jobs/",  # RT-A-01 / G2T089-01: authority and sandbox code a staff-backed row must not rewrite
+    "skills/", "pyproject.toml", "constraints/", "deploy/", ".github/",
+    "tests/growth/test_selfgrow", "tests/growth/test_gaps", "tests/code/", "tests/selftools/", "tests/sandbox/",
+    "tests/test_agent_engine.py", "docs/specs/2026-12-21-self-grow", "docs/specs/2026-12-20-self-change")
+# basename, any depth: conftest.py plus every config file pytest reads (pytest.ini, .pytest.ini, tox.ini, setup.cfg beat or sit beside
+# pyproject.toml, and the nearest one to the test args wins), so a grow PR cannot add addopts such as --ignore=tests/code
+# G2T089-01: __init__.py at any depth runs on import before a protected module
+# G2T089-06: a native module or .pth loads before (or instead of) the .py it shadows
+NATIVE = (".so", ".pyd", ".pth", ".dylib")
+PROTECTED_NAMES = ("__init__.py", "conftest.py", "pytest.ini", ".pytest.ini", "tox.ini", "setup.cfg")
+
+
+def protected(p, locked=(), grow=True):
+    # G2T089-01: tools/<cat>/ is imported in the bot process, only tools/self/ stays open. grow=False judges `locked` alone (gap_build rows)
+    return (any(p.startswith(f"tools/self/{n}/") for n in locked) or grow and (
+        p.startswith(PROTECTED) or p.rsplit("/", 1)[-1] in PROTECTED_NAMES or p.lower().endswith(NATIVE) or (p.startswith("tools/") and not p.startswith("tools/self/"))
+        or (p.startswith("mcp/") and p.endswith("/requirements.lock"))))
 
 
 class Refused(Exception):
@@ -26,7 +52,7 @@ def _rel(p: str) -> str:
     return p.replace("\\", "/")
 
 
-def path_rule(path: str) -> str | None:
+def path_rule(path: str, self_row: bool = False, grow: bool = False, locked=()) -> str | None:
     """Rules that need only the path; applied to every status letter incl. D."""
     p = _rel(path).casefold()
     parts = p.split("/")
@@ -36,8 +62,12 @@ def path_rule(path: str) -> str | None:
         return "gitlink"
     if parts[0] == ".ai":
         return "ai_dir_committed"
-    if any(c in p for c in _CI) or parts[-1] in ("action.yml", "action.yaml"):
+    if (self_row and parts[0] == ".github") or any(c in p for c in _CI) or parts[-1] in ("action.yml", "action.yaml"):
         return "ci_change_refused"
+    if grow or locked:  # odd forms (quotes, "..", "./", "//", leading "/") are refused as well: only the normalised path may be judged
+        n = posixpath.normpath(p).lstrip("/")
+        if '"' in p or ".." in parts or protected(p, locked, grow) or protected(n, locked, grow) or protected(p.lstrip("/"), locked, grow):
+            return "protected_path"
     return None
 
 
@@ -62,14 +92,14 @@ def parse_status(raw: bytes) -> list[str]:
     return out
 
 
-def prefilter(paths, lstat, readlink) -> None:
+def prefilter(paths, lstat, readlink, self_row: bool = False, grow: bool = False, locked=()) -> None:
     """Worktree pass. lstat(path) -> os.stat_result|None (deleted); readlink(path) -> str. Raises Refused."""
     if not paths:
         raise Refused("no_changes")
     if len(paths) > MAX_FILES:
         raise Refused("too_many_files")
     for p in paths:
-        t = path_rule(p)
+        t = path_rule(p, self_row, grow, locked)
         if t:
             raise Refused(t)
         st = lstat(p)
@@ -124,12 +154,12 @@ def _any(name, pats):
     return any(fnmatch.fnmatchcase(name, p) for p in pats)
 
 
-def check_index(entries, read_blob, sizes) -> list[str]:
+def check_index(entries, read_blob, sizes, self_row: bool = False, grow: bool = False, locked=()) -> list[str]:
     """G060-05: all path rules on the immutable index entries. read_blob(sha)->bytes, sizes {sha: size}.
     Raises Refused; returns sorted flags."""
     flags, total = set(), 0
     for om, nm, sha, letter, path in entries:
-        t = path_rule(path)
+        t = path_rule(path, self_row, grow, locked)
         if t:
             raise Refused(t)
         base = _rel(path).rsplit("/", 1)[-1]

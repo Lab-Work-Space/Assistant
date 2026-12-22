@@ -1,0 +1,63 @@
+name: self-classify
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+    branches: [master]
+permissions: {}
+concurrency:
+  group: self-classify-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  decide:
+    if: github.event.pull_request.head.repo.full_name == 'Labworkspace309/Assistant' || github.event.pull_request.user.login == 'Labworkspace309'
+    permissions:
+      contents: read
+      pull-requests: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      verdict: ${{ steps.decide.outputs.verdict }}
+      head: ${{ steps.decide.outputs.head }}
+      reasons: ${{ steps.decide.outputs.reasons }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: python3 -I .github/scripts/self_classify.py decide
+  act:
+    needs: decide
+    if: ${{ !cancelled() && needs.decide.result != 'skipped' }}
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: self-merge
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ secrets.SELF_APP_CLIENT_ID }}
+          private-key: ${{ secrets.SELF_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: act
+        env:
+          APP_TOKEN: ${{ steps.app.outputs.token }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+          DECIDE_RESULT: ${{ needs.decide.result }}
+          VERDICT: ${{ needs.decide.outputs.verdict }}
+          HEAD: ${{ needs.decide.outputs.head }}
+          REASONS: ${{ needs.decide.outputs.reasons }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: python3 -I .github/scripts/self_classify.py act

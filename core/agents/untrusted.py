@@ -11,7 +11,9 @@ _TOOL = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 
 
 def _escape(text: str) -> str:
-    return _TAG.sub(lambda m: "&lt;" + (m.group(1) or "") + m.group(2), text)
+    # RT-A-04: every "<" goes, so a combining mark or homoglyph inside the marker word cannot close the wrapper
+    text = _TAG.sub(lambda m: "&lt;" + (m.group(1) or "") + m.group(2), text)
+    return text.replace("<", "&lt;").replace("＜", "&lt;").replace("﹤", "&lt;")
 
 
 def wrap_untrusted(text: str, source: str, author_id: str = "", author_name: str = "") -> str:

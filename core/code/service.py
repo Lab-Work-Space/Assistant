@@ -4,16 +4,25 @@ push + PR (bot, tracked background task) -> human review. The AI never merges; e
 import asyncio
 import contextlib
 import dataclasses
+import datetime as dt
+import importlib.util
 import json
 import os
 import re
+import sys
 from pathlib import Path
+from typing import Any
+from zoneinfo import ZoneInfo
 
 from core.approvals.depts import code_of
+from core.approvals.service import is_owner
 from core.artifacts.checks import _forms, reuse_set
 from core.artifacts.service import SYSTEM, _j, usage_from
-from core.code import checks as K, git as G, prompts, workspace as W
+from core.config import PROJECT_ROOT
+from core.code import checks as K, git as G, prompts, selfpr as SP, workspace as W
 from core.code.tools import specs, validate_args
+from core.functions.logs.masking import add_exact, mask_secrets
+from core.growth.gaps import GROUP_ATTEMPTS_MAX, GROW_DAY_MAX, GROW_OPEN_MAX, GROW_SIGNAL_DAY_MAX
 from core.interfaces import ToolResult
 from core.jobs import repo as jobs_repo
 from core.jobs.kinds.artifact_build import PIN_FILE, verify_pin
@@ -24,17 +33,78 @@ from core.sandbox import get_backend
 
 _NOW = "strftime('%Y-%m-%dT%H:%M:%fZ','now')"
 DEFAULT_GOAL = "Address the latest pull request review comments."
-TRUSTED = ("OWNER", "MEMBER", "COLLABORATOR")
-REVIEW_CAP = 20 * 1024
+TRUSTED, REVIEW_CAP = SP.TRUSTED, SP.REVIEW_CAP
+WATCH_S = 120
+HQ_RETRY_MAX = 30  # failed HQ sends per notice (30 x WATCH_S = 1 h)
+CHECK_S = 600  # deploy and reopen checks (spec 3.5)
+DEPLOY_WAIT_S = 7200
+_TOKEN_NAMES = {"fork": "SELF_FORK_TOKEN", "pr": "SELF_PR_TOKEN"}
 _TOKEN = re.compile(r"[a-z_]{1,40}")
 _ACTOR = re.compile(r"^(discord|cli|agent):")
 RUN_TOKENS = {"clone_failed", "clone_timeout", "base_not_found", "branch_exists", "branch_diverged", "workspace_too_large", "commit_failed",
-              "push_refused", "push_rejected", "push_failed", "pr_failed", "secret_found", "interrupted", "internal_error"}
+              "push_refused", "push_rejected", "push_failed", "pr_failed", "secret_found", "self_disabled", "fork_behind", "interrupted", "internal_error"}
+S12 = ("{code}: the bot's fork is behind master and cannot sync by itself. Click \"Sync fork\" on github.com/Labworkspace309/Assistant, then ask again. "
+       "/ fork ของบอทตามหลัง master และ sync เองไม่ได้ ให้กด \"Sync fork\" แล้วสั่งใหม่")
+S17 = ("{code}: the self-change push was refused: a secret-like value was found in the change. If it is a real secret, rotate it now. "
+       "/ งานแก้โค้ดตัวเองถูกปฏิเสธ พบค่าที่เหมือนความลับในการเปลี่ยนแปลง ถ้าเป็นความลับจริงให้เปลี่ยนค่าทันที")
+S16 = ("Note: the goal and the code of this task become public on GitHub (Lab-Work-Space/Assistant). Do not put private data in the request. "
+       "/ หมายเหตุ: goal และโค้ดของงานนี้จะเป็นสาธารณะบน GitHub ห้ามใส่ข้อมูลส่วนตัวในคำสั่ง")
+SELF_OPEN_MAX, SELF_DAY_MAX = 3, 10
+TRUST_PATH_RE = re.compile(r"tools/self/([a-z][a-z0-9]{1,15})/")  # spec 3.13 writer (i)
+AUDITED = frozenset(("not_allowed scope_denied not_founder tainted_run self_limit_open self_limit_day not_configured grow_disabled grow_limit_open "
+                     "grow_limit_day grow_signal_day group_busy group_parked group_closed group_unqualified gap_unknown gap_access goal_protected "
+                     "grow_followup_used grow_attempts").split())  # spec 3.4.7
 LIVE = ("cloning", "running", "shipping")
+WATCHED = ("open", "failed", "swept")
+S1 = "{code}: PR #{n} is low-risk (auto tier). It merges by itself after CI passes. / PR #{n} ความเสี่ยงต่ำ (auto) จะ merge เองเมื่อ CI ผ่าน"
+S2 = "{code}: PR #{n} needs a Founder review on GitHub ({reasons}). / PR #{n} ต้องให้ Founder รีวิวบน GitHub ({reasons})"
+S3_FOOT = "Approve on GitHub; the bot cannot approve. / อนุมัติบน GitHub เท่านั้น บอทอนุมัติเองไม่ได้"
+S4 = "{code}: PR #{n} merged ({sha7}). Waiting for auto-deploy. / PR #{n} merge แล้ว รอ auto-deploy"
+S5 = "{code}: PR #{n} merged ({sha7}). It touches held paths; a human must deploy it. / PR #{n} merge แล้ว แต่แตะไฟล์ที่ต้อง deploy เอง ต้องให้คน deploy"
+S5B = "{code}: PR #{n} merged ({sha7}). This host does not auto-deploy; deploy it by hand. / PR #{n} merge แล้ว เครื่องนี้ไม่ auto-deploy ต้อง deploy เอง"
+S9 = "{code}: PR #{n} was closed without merge; the task is closed. / PR #{n} ถูกปิดโดยไม่ merge งานปิดแล้ว"
+S10 = "{code}: no tier verdict for PR #{n} after 30 minutes; check the self-classify workflow. / ผ่านไป 30 นาทียังไม่มีผลจัดระดับ PR #{n} ตรวจ workflow self-classify"
+S11 = "{code}: auto-tier PR #{n} is not merged after 2 hours (CI or merge is blocked). / PR #{n} ระดับ auto ยังไม่ merge หลัง 2 ชั่วโมง (CI หรือการ merge ติดอยู่)"
+S15 = "{code}: GitHub refused the self-change token ({token}); check SELF_PR_TOKEN. / GitHub ปฏิเสธ token ของงานแก้โค้ดตัวเอง ({token}) ตรวจ SELF_PR_TOKEN"
+S19 = "{code}: PR #{n} merged without classifier verdict. / PR #{n} merge แล้วโดยไม่มีผลจัดระดับจากบอท"
+S6 = "{code}: deployed and live ({sha7}). / deploy แล้ว ใช้งานได้ ({sha7})"
+S7 = "{code}: CI failed on master for {sha7}; not deployed. / CI บน master ไม่ผ่านสำหรับ {sha7} ยังไม่ได้ deploy"
+S8 = ("{code}: {sha7} is not live 2 hours after merge (deploy failed, rolled back or paused). Reason: {reason}. Check the deploy log. "
+      "/ ผ่านไป 2 ชั่วโมงหลัง merge ยังไม่ขึ้นระบบ (deploy ล้มเหลว ถูก rollback หรือหยุดไว้) สาเหตุ: {reason} ตรวจ deploy log")
+S14 = "Self-change token {name} expires in {d} days; renew it. / token {name} จะหมดอายุใน {d} วัน ให้ต่ออายุ"
+S18 = ("{code}: PR #{n} shows merged, but the task was closed or cancelled. Check GitHub and the fork branch. "
+       "/ PR #{n} แสดงว่า merge แล้ว แต่งานถูกปิดหรือยกเลิก ตรวจ GitHub และ fork branch")
+S20 = "(manifest unreadable) / (อ่าน manifest ไม่ได้)"
 
 
 class _Refused(Exception):
     pass
+
+
+@dataclasses.dataclass(frozen=True)
+class GrowStart:
+    origin: str                   # "self_grow" | "gap_build" | "grow_followup"
+    group_id: int
+    gap_ids: tuple                # goal gaps (ints); () for follow-ups
+    row_taint: bool
+    goal: str                     # host-built; "" for follow-ups
+    members: tuple = ()           # sorted ids of all group gaps at plan (C-18)
+    updated_at: str = ""          # group updated_at at plan (C-18)
+    notify_ids: tuple = ()        # C-23
+    skipped: tuple = ()           # C-15 offending gap ids
+    tool_name: str | None = None  # gap_build tool groups only (C-09)
+
+
+@dataclasses.dataclass(frozen=True)
+class GrowCtx:
+    agent: Any
+    trigger: str
+    human_actor: Any
+    origin: str
+    human_user_id: int | None
+    channel_id: int
+    thread_id: int | None
+    tainted: bool = False
 
 
 def branch_name(code: str, goal: str) -> str:
@@ -59,11 +129,20 @@ class CodeService:
         self.pin_check = pin_check
         self.environ = os.environ if environ is None else environ
         self.git_ok = git_ok  # set by ext after G.version_ok()
+        self.sp_opener = None  # selfpr opener; None = real HTTPS (tests set a fake)
         self._tasks: set = set()
+        self.clock = None  # tests set a fake `() -> aware datetime`
+        self.root = PROJECT_ROOT  # .git/HEAD and deploy/autodeploy.py for the watcher
+        self._held, self._auth_n, self._watcher = None, 0, None
+        self._hq_fail: dict[str, int] = {}  # notice key -> failed HQ sends (G2T088-07)
+        self._ad, self._sp, self._sp_key, self._check_at, self._run_sha = None, None, None, None, None
+        self.status_path, self.status_owner = SP.STATUS_PATH, 0  # tests point these at a tmp file
         self._run: dict[str, asyncio.Task] = {}  # code -> the `_start` task (cancel kills its git children)
         self._sem = asyncio.Semaphore(2)
         self._specs = specs(self)
         W.root(Path(ctx.config.database_path).parent)
+        for n in ("SELF_FORK_TOKEN", "SELF_PR_TOKEN"):  # G1T088-10: runtime masking of both self tokens
+            add_exact(self.environ.get(n) or "")
 
     # ---- helpers
     def _log(self, event, level="INFO", **f):
@@ -91,9 +170,8 @@ class CodeService:
     def _gw(self):
         return self.ctx.mcp
 
-    @property
-    def _token(self) -> str:
-        return self.environ.get("MCP_GITHUB_TOKEN") or ""
+    def _tok(self, row) -> str:
+        return self.environ.get("SELF_FORK_TOKEN" if row.get("target") == "self" else "MCP_GITHUB_TOKEN") or ""
 
     def _access(self):
         return getattr(self._gw, "access", None)
@@ -125,19 +203,35 @@ class CodeService:
 
     # ---- tool (3.2, 3.3)
     async def request(self, ctx, args) -> ToolResult:
+        return await self._request(ctx, args)
+
+    async def start_grow(self, gctx: GrowCtx, args: dict, grow: GrowStart) -> ToolResult:
+        """Host-only entry (never a ToolSpec handler, G1T089-02): a GrowCtx is read like a ToolCtx."""
+        return await self._request(gctx, args, grow)
+
+    async def _request(self, ctx, args, grow: GrowStart | None = None) -> ToolResult:
         p, st, c = ctx.agent, self.ctx.settings, self.ctx.config
         a = args if isinstance(args, dict) else {}
 
         async def refuse(tok):
-            if tok in ("not_allowed", "scope_denied"):
+            if tok in AUDITED:
                 await self._audit(a.get("task") or "-", "refuse", "request", None, tok, f"agent:{p.id}")
             self._log("code.refused", agent=p.id, status=tok)
             return ToolResult(ok=False, error=f"code_refused:{tok}")
 
         if not self._is_requester(p):
             return await refuse("not_allowed")
+        follow = "task" in a
+        prior = await self.ctx.db.fetchrow("SELECT target, dept FROM code_tasks WHERE code=?1", a["task"]) if follow and isinstance(a["task"], str) else None
+        selfy = a.get("target") == "self" or bool(prior and prior["target"] == "self")
+        if selfy and p.id != "praw":
+            return await refuse("not_allowed")
         if not await st.code_enabled():
             return await refuse("code_disabled")
+        if selfy and not await st.self_enabled("code.self_enabled"):
+            return await refuse("self_disabled")
+        if selfy and sys.platform == "darwin":  # G1T088-02: self target is Linux only
+            return await refuse("not_configured")
         if self.backend is None:
             return await refuse("sandbox_unavailable")
         venv = c.artifact_worker_venv
@@ -146,58 +240,189 @@ class CodeService:
         if await asyncio.to_thread(self.pin_check or (lambda: self._pin_bad(venv))):
             return await refuse("worker_pin_mismatch")
         gw, access = self._gw, self._access()
-        if (gw is None or gw.host.state("github") != "running" or not self._token or not getattr(c, "code_commit_email", "")
-                or not access or not access.github_default_owner or not self.git_ok):
+        if selfy:  # spec 3.1 step 4: three distinct github_pat_ tokens; the gateway is not needed
+            ta, tc, tb = (self.environ.get(k) or "" for k in ("SELF_FORK_TOKEN", "SELF_PR_TOKEN", "MCP_GITHUB_TOKEN"))
+            bad = (any(len(t) < 12 or not t.startswith("github_pat_") for t in (ta, tc)) or not tb.startswith("github_pat_")
+                   or len({ta, tc, tb}) < 3 or not getattr(c, "code_commit_email", "") or not self.git_ok
+                   or not getattr(c, "self_app_slug", None) or type(getattr(c, "self_app_bot_id", None)) is not int or c.self_app_bot_id < 1)  # G1R2-09
+        else:
+            bad = (gw is None or gw.host.state("github") != "running" or not self._tok({}) or not getattr(c, "code_commit_email", "")
+                   or not access or not access.github_default_owner or not self.git_ok)
+        if bad:
             return await refuse("not_configured")
         if not validate_args(args):
             return await refuse("invalid_args")
-        owner = access.github_default_owner
-        follow = "task" in a
-        if not follow:
-            repo = a["repo"]
-            ok = ID_KINDS["gh_repo"](repo) if p.id == "praw" else repo_in_scope(
-                owner, repo, owner, (access.scopes.get("DEV") or {}).get("github_repos", ()))
-            if not ok:
-                return await refuse("scope_denied")
+        trust_names = []
+        if selfy:
+            if grow is not None:  # host path only (start_grow)
+                if grow.origin == "gap_build":
+                    if ctx.trigger != "human_message" or not await is_owner(c, self.ctx.approver_policy, ctx.human_actor):
+                        return await refuse("not_founder")
+                elif ctx.trigger != "self_grow" or ctx.human_actor is not None:
+                    return await refuse("not_founder")
+                if grow.origin != "gap_build" and not await st.self_enabled("growth.self_grow.enabled"):
+                    return await refuse("grow_disabled")
+            elif "gap_group" in a:  # grow-run model path
+                if ctx.trigger != "self_grow" or ctx.human_actor is not None:
+                    return await refuse("not_founder")
+                if ctx.tainted:
+                    return await refuse("tainted_run")
+                if not await st.self_enabled("growth.self_grow.enabled"):
+                    return await refuse("grow_disabled")
+                gaps = getattr(self.ctx, "gaps", None)
+                if gaps is None:
+                    return await refuse("not_configured")
+                plan = await gaps.plan(a["gap_group"])  # GrowStart | refusal token
+                if isinstance(plan, str):
+                    return await refuse(plan)
+                grow, a = plan, {"target": "self", "goal": plan.goal}
+            else:  # TASK-088 human path
+                if ctx.trigger != "human_message" or not await is_owner(c, self.ctx.approver_policy, ctx.human_actor):
+                    return await refuse("not_founder")
+                if ctx.tainted:  # G1T088-01: no row, no publish
+                    return await refuse("tainted_run")
+                trust_names = sorted(set(TRUST_PATH_RE.findall(a.get("goal") or "")))[:10]
+            owner = G.UPSTREAM[0]
         else:
-            old = await self.ctx.db.fetchrow("SELECT dept FROM code_tasks WHERE code=?1", a["task"])
+            if ctx.trigger == "self_grow":
+                return await refuse("not_allowed")  # a grow run never starts repo tasks
+            if ctx.tainted:  # G2T089-03: owner rule, no writes after reading outside content (the push publishes the goal)
+                return await refuse("tainted_run")
+            owner = access.github_default_owner
+        taint = int(selfy and (ctx.tainted or bool(grow and grow.row_taint)))
+        if not follow:
+            repo = a["repo"] if not selfy else G.UPSTREAM[1]
+            if not selfy and (owner.casefold(), repo.casefold()) == tuple(x.casefold() for x in G.UPSTREAM):
+                return await refuse("use_target_self")
+            if not selfy:
+                ok = ID_KINDS["gh_repo"](repo) if p.id == "praw" else repo_in_scope(
+                    owner, repo, owner, (access.scopes.get("DEV") or {}).get("github_repos", ()))
+                if not ok:
+                    return await refuse("scope_denied")
+        else:
+            old = prior or await self.ctx.db.fetchrow("SELECT target, dept FROM code_tasks WHERE code=?1", a["task"])
             if old is None:
                 return await refuse("task_not_found")
             if p.id != "praw" and old["dept"] != "DEV":
                 return await refuse("not_allowed")
         goal = a.get("goal") or DEFAULT_GOAL
         dept = code_of(p.dept)
+        day = self._now().astimezone(ZoneInfo(getattr(c, "app_timezone", "Asia/Bangkok"))).date().isoformat()  # local day (spec 3.4.5)
         try:
             async with self.ctx.db.transaction() as tx:
                 if follow:
+                    if grow is not None and grow.origin == "grow_followup":  # spec 3.4.6: the one follow-up and the attempts guard
+                        gid = await tx.fetchval("UPDATE gap_tasks SET followups = 1 WHERE code=?1 AND origin='self_grow' AND followups = 0 RETURNING group_id",
+                                                a["task"])
+                        if gid is None:
+                            raise _Refused("grow_followup_used")
+                        if await tx.fetchval("UPDATE gap_groups SET attempts = attempts + 1, updated_at=" + _NOW +
+                                             " WHERE id=?1 AND status='building' AND attempts < ?2 RETURNING id", gid, GROUP_ATTEMPTS_MAX) is None:
+                            raise _Refused("grow_attempts")
+                        await self._tx_audit(tx, a["task"], "build", "grow_followup", f"GG-{gid}", f"agent:{p.id}")
                     row = await tx.fetchrow(
                         "UPDATE code_tasks SET status='cloning', runs=runs+1, goal=?2, last_requested_by=?3, error=NULL, job_id=NULL, "
-                        "origin=?4, human_user_id=?5, origin_channel_id=?6, origin_thread_id=?7, activity_at=" + _NOW + ", updated_at="
+                        "origin=?4, human_user_id=?5, origin_channel_id=?6, origin_thread_id=?7, tainted=max(tainted, ?8), activity_at=" + _NOW + ", updated_at="
                         + _NOW + " WHERE code=?1 AND status IN ('open','failed','swept') RETURNING *",
-                        a["task"], goal, p.id, ctx.origin, ctx.human_user_id, ctx.channel_id, ctx.thread_id)
+                        a["task"], goal, p.id, ctx.origin, ctx.human_user_id, ctx.channel_id, ctx.thread_id, taint)
                     if row is None:
                         cur = await tx.fetchval("SELECT status FROM code_tasks WHERE code=?1", a["task"])
                         raise _Refused("task_busy" if cur in LIVE else "task_closed")
                     code = a["task"]
+                    await self._trust(tx, code, trust_names, "founder_task", f"agent:{p.id}")  # A3: a Founder follow-up writes too
                 else:
+                    if selfy:  # spec 3.7, inside the transaction
+                        if await tx.fetchval("SELECT count(*) FROM code_tasks WHERE target='self' AND (status IN ('cloning','running','shipping','open')"
+                                             " OR (status IN ('failed','swept') AND pr_number IS NOT NULL))") >= SELF_OPEN_MAX:
+                            raise _Refused("self_limit_open")
+                        if await tx.fetchval("SELECT count(*) FROM code_tasks WHERE target='self' AND created_at >= "
+                                             "strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day')") >= SELF_DAY_MAX:
+                            raise _Refused("self_limit_day")
+                    if grow is not None:
+                        await self._grow_caps(tx, grow, day)
                     n = await tx.fetchval("INSERT INTO code_counters (kind, dept, last) VALUES ('code', ?1, 1) "
                                           "ON CONFLICT (kind, dept) DO UPDATE SET last = last + 1 RETURNING last", dept)
                     code = f"CT-{dept}-{n:04d}"
                     # base 'HEAD' is the placeholder for "the repo's default branch" (resolved by `_start`)
                     await tx.execute(
                         "INSERT INTO code_tasks (code, dept, requested_by, last_requested_by, owner, repo, base, branch, goal, origin,"
-                        " human_user_id, origin_channel_id, origin_thread_id) VALUES (?1,?2,?3,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
-                        code, dept, p.id, owner, repo, a.get("base") or "HEAD", branch_name(code, goal), goal, ctx.origin,
-                        ctx.human_user_id, ctx.channel_id, ctx.thread_id)
+                        " human_user_id, origin_channel_id, origin_thread_id, target, fork_owner, tainted)"
+                        " VALUES (?1,?2,?3,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)",
+                        code, dept, p.id, owner, repo, "master" if selfy else a.get("base") or "HEAD", branch_name(code, goal), goal, ctx.origin,
+                        ctx.human_user_id, ctx.channel_id, ctx.thread_id, "self" if selfy else "repo", G.FORK_OWNER if selfy else None,
+                        taint)
                     row = await tx.fetchrow("SELECT * FROM code_tasks WHERE code=?1", code)
+                    if grow is not None:
+                        await self._grow_rows(tx, grow, code, day, ctx, p.id)
+                    if grow is None:
+                        await self._trust(tx, code, trust_names, "founder_task", f"agent:{p.id}")
+                    elif grow.origin == "gap_build" and grow.tool_name:
+                        await self._trust(tx, code, [grow.tool_name], "gap_build", f"agent:{p.id}")
                 await tx.execute("INSERT INTO audit_log (scope, ref, action, field, old_value, new_value, actor) "
-                                 "VALUES ('code', ?1, 'request', 'repo', NULL, ?2, ?3)", code, f"{row['owner']}/{row['repo']}", f"agent:{p.id}")
+                                 "VALUES ('code', ?1, 'request', ?4, NULL, ?2, ?3)", code, f"{row['owner']}/{row['repo']}", f"agent:{p.id}",
+                                 "self" if selfy else "repo")
         except _Refused as e:
             return await refuse(str(e))
         self._spawn(self._start(code), code)
         self._log("code.requested", code=code, agent=p.id)
         return ToolResult(ok=True, content=f"Code task started: {code} on {row['repo']}, branch {row['branch']}. "
-                          "I will post the pull request here.", data={"code": code})
+                          "I will post the pull request here." + ("\n" + S16 if selfy else ""), data={"code": code})
+
+    @staticmethod
+    async def _grow_caps(tx, grow, day):
+        """Spec 3.4.5, inside the request tx: open/day/signal caps (self_grow only) and the C-18 re-read of the group."""
+        if grow.origin == "self_grow":
+            if await tx.fetchval("SELECT count(*) FROM gap_tasks g JOIN code_tasks c ON c.code = g.code WHERE g.origin = 'self_grow' AND "
+                                 "(c.status IN ('cloning','running','shipping','open') OR (c.status IN ('failed','swept') AND c.pr_number IS NOT NULL))"
+                                 ) >= GROW_OPEN_MAX:
+                raise _Refused("grow_limit_open")
+            if await tx.fetchval("SELECT count(*) FROM gap_tasks WHERE origin = 'self_grow' AND day = ?1", day) >= GROW_DAY_MAX:
+                raise _Refused("grow_limit_day")
+            if await tx.fetchval("SELECT slug GLOB 'sig-*' FROM gap_groups WHERE id = ?1", grow.group_id) and await tx.fetchval(
+                    "SELECT count(*) FROM gap_tasks t JOIN gap_groups p ON p.id = t.group_id WHERE t.origin = 'self_grow' AND t.day = ?1 "
+                    "AND p.signal_key IS NOT NULL", day) >= GROW_SIGNAL_DAY_MAX:
+                raise _Refused("grow_signal_day")
+        if grow.origin in ("self_grow", "gap_build"):  # C-18
+            ua = await tx.fetchval("SELECT updated_at FROM gap_groups WHERE id = ?1", grow.group_id)
+            ids = tuple(r["id"] for r in await tx.fetch("SELECT id FROM gaps WHERE group_id = ?1 ORDER BY id", grow.group_id))
+            if ua != grow.updated_at or ids != tuple(grow.members):
+                raise _Refused("group_busy")
+
+    async def _trust(self, tx, code, names, origin, actor):
+        """Spec 3.13 / 3.4.5 (N2): the only writer of self_tool_trust. An existing untrusted folder is never lifted."""
+        # RV-1 (A4): a folder may be in flight in a staff PR (open, or merged and not yet live), so it is never lifted then
+        inflight = bool(names) and bool(await tx.fetchval(
+            "SELECT 1 FROM gap_tasks WHERE code=?1 AND origin='self_grow' UNION ALL SELECT 1 FROM gap_groups "
+            "WHERE status IN ('building','shipped') AND (code IS NULL OR code != ?1) LIMIT 1", code))
+        for name in names:
+            if await tx.fetchval("SELECT 1 FROM self_tool_trust WHERE name=?1", name):
+                continue
+            if inflight or os.path.isdir(os.path.join(self.root, "tools", "self", name)):
+                await self._tx_audit(tx, code, "refuse", "self_tool_trust", name, actor)
+            elif await tx.fetchval("INSERT INTO self_tool_trust (name, code, origin) VALUES (?1, ?2, ?3) ON CONFLICT (name) DO NOTHING RETURNING name",
+                                   name, code, origin):
+                await self._tx_audit(tx, code, "add", "self_tool_trust", name, actor)
+
+    @staticmethod
+    async def _tx_audit(tx, ref, action, field, new, actor):
+        await tx.execute("INSERT INTO audit_log (scope, ref, action, field, old_value, new_value, actor) VALUES ('code', ?1, ?2, ?3, NULL, ?4, ?5)",
+                         ref, action, field, new, actor)
+
+    async def _grow_rows(self, tx, grow, code, day, ctx, pid):
+        """Spec 3.4.5 after the code_tasks INSERT: group -> building, gap_tasks row, build and skip audits (all in the request tx)."""
+        allowed = "'open','failed'" + (",'parked'" if grow.origin == "gap_build" else "")  # constants, never user text
+        if await tx.fetchval("UPDATE gap_groups SET status='building', attempts = attempts + 1, code=?2, note=NULL, updated_at=" + _NOW +
+                             " WHERE id=?1 AND status IN (" + allowed + ") RETURNING id", grow.group_id, code) is None:
+            raise _Refused("group_busy")
+        await tx.execute("INSERT INTO gap_tasks (code, group_id, origin, day, gap_ids, notify_ids) VALUES (?1,?2,?3,?4,?5,?6)", code, grow.group_id,
+                         grow.origin, day, json.dumps(list(grow.gap_ids)), json.dumps(list(grow.notify_ids)))
+        ids = ",".join(map(str, grow.gap_ids[:20])) + (f"+{len(grow.gap_ids) - 20}" if len(grow.gap_ids) > 20 else "")
+        if grow.origin == "self_grow":
+            await self._tx_audit(tx, code, "build", "self_grow", f"GG-{grow.group_id}:gaps={ids}", f"agent:{pid}")
+        else:
+            await self._tx_audit(tx, code, "build", "gap_build", f"GG-{grow.group_id}", f"discord:{ctx.human_actor.user_id}")
+        for i in grow.skipped:  # C-15
+            await self._tx_audit(tx, f"GAP-{i}", "set", "goal_protected", "skipped", f"agent:{pid}")
 
     # ---- bot: clone / recreate, then enqueue (3.3 step 4, 3.4)
     async def _row(self, code):
@@ -238,7 +463,8 @@ class CodeService:
 
     async def _prepare(self, row):
         """Workspace ready on the task branch. Returns the review text (follow-up with a PR) or False when the task was closed."""
-        code, owner, repo, branch, tok = row["code"], row["owner"], row["repo"], row["branch"], self._token
+        code, owner, repo, branch, tok = row["code"], row["owner"], row["repo"], row["branch"], self._tok(row)
+        dst = row.get("fork_owner") or owner  # branch calls go to the fork for self rows
         st, db = self.ctx.settings, self.ctx.db
         max_bytes = await st.code_int("code.workspace_max_mb") << 20
         have = os.path.isdir(W.paths(code).git)
@@ -250,9 +476,9 @@ class CodeService:
             if not await G.ref_exists(owner, repo, tok, base):
                 raise G.GitError("base_not_found")
             if row["pushed_sha"]:
-                await G.clone(code, owner, repo, base, tok, branch=branch, max_bytes=max_bytes)
+                await G.clone(code, dst, repo, base, tok, branch=branch, max_bytes=max_bytes)
             else:
-                if await G.ref_exists(owner, repo, tok, branch):
+                if await G.ref_exists(dst, repo, tok, branch):
                     raise G.GitError("branch_exists")
                 await G.clone(code, owner, repo, base, tok, max_bytes=max_bytes)
                 await G.switch_new(code, branch)
@@ -261,7 +487,7 @@ class CodeService:
             await G.checkout_head(code)
         if row["pushed_sha"]:
             head = await G.rev_parse(code, "HEAD")
-            tip = await G.fetch_branch(code, owner, repo, branch, tok)
+            tip = await G.fetch_branch(code, dst, repo, branch, tok)
             if tip is None:
                 await db.execute("UPDATE code_tasks SET status='closed', error='task_closed', updated_at=" + _NOW + " WHERE code=?1", code)
                 await asyncio.to_thread(W.rm, code)
@@ -275,6 +501,12 @@ class CodeService:
 
     async def _review(self, row) -> str | None:
         """G060-07: only OWNER/MEMBER/COLLABORATOR comments, fail closed; newest first, <= 20 KiB."""
+        if row["target"] == "self":  # token C through SelfPR (G2T088-03): no gateway, trusted filter and REVIEW_CAP inside
+            try:
+                return "\n---\n".join(i["body"] for i in await self._selfpr().comments(row["pr_number"])) or None
+            except SP.SelfPrError as e:
+                self._log("code.review_failed", "WARNING", code=row["code"], status=e.code)
+                return None
         persona = self.ctx.personas.get(row["last_requested_by"])
         items = []
         for method in ("get_review_comments", "get_comments"):
@@ -310,10 +542,18 @@ class CodeService:
             "root": W._ROOT, "worker_venv": c.artifact_worker_venv,
             "sandbox_paths": dataclasses.asdict(self.backend.paths) if hasattr(self.backend, "paths") else {},
             "goal": row["goal"], "repo": row["repo"], "owner": row["owner"], "base": row["base"], "branch": row["branch"],
-            "followup": row["runs"] > 1, "review": review}
+            "followup": row["runs"] > 1, "review": review, "self_target": row["target"] == "self"}
+        payload["grow"] = bool(await self.ctx.db.fetchval("SELECT 1 FROM gap_tasks WHERE code=?1 AND origin='self_grow'", code))  # also follow-ups
+        if payload["grow"] or await self._is_gap_build(code):  # locked: trusted tool folders a staff-driven row may not rewrite (spec 3.13)
+            payload["locked"] = await self._locked(code)
         jid = await self.ctx.jobs.enqueue("code_task", payload, f"agent:{row['last_requested_by']}", payload["timeout_s"])
         await self.ctx.db.execute("UPDATE code_tasks SET status='running', job_id=?2, updated_at=" + _NOW + " WHERE code=?1 AND status='cloning'",
                                   code, jid)
+
+    async def _grow_info(self, code):
+        """(group_id, kind, gap_ids) of a grow row, or None (spec 3.4.10; PR text, C-12)."""
+        r = await self.ctx.db.fetchrow("SELECT t.group_id, p.kind, t.gap_ids FROM gap_tasks t JOIN gap_groups p ON p.id = t.group_id WHERE t.code=?1", code)
+        return r and (r["group_id"], r["kind"], tuple(json.loads(r["gap_ids"])))
 
     # ---- job finished (3.3 step 6)
     async def on_job_done(self, job) -> None:
@@ -356,27 +596,105 @@ class CodeService:
             self._spawn(self._ship(code, res), code)
 
     # ---- ship (3.9): background, never inline in the runner
-    async def _scan(self, row) -> bool:
-        """True when a secret form (every reuse_set value, MCP_GITHUB_TOKEN included) is in the added lines not on any remote ref."""
-        diff = await G._local(row["code"], ["log", "-p", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--format=", row["head_sha"],
-                                            "--not", "--remotes"], cap=8 << 20)
-        added = "\n".join(K.added_lines(diff)).encode()
-        return any(f in added for v in reuse_set(self.environ) for f in _forms(v))
+    def _hit(self, *texts) -> bool:
+        blob = "\n".join(texts).encode()
+        return any(f in blob for v in reuse_set(self.environ) for f in _forms(v))
+
+    async def _scan(self, row, extra=()) -> bool:
+        """True when a secret form (every reuse_set value, MCP_GITHUB_TOKEN included) is in the added lines not on any remote ref.
+        Self rows also scan commit messages, branch and `extra` (PR title and body), and refuse PII in messages and branch (G1T088-08)."""
+        base = ["log", "-p", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--format=", row["head_sha"], "--not", "--remotes"]
+        added = "\n".join(K.added_lines(await G._local(row["code"], base, cap=8 << 20)))
+        if row["target"] != "self":
+            return self._hit(added)
+        msgs = (await G._local(row["code"], base[:6] + ["--format=%B"] + base[7:], cap=1 << 20)).decode(errors="replace")
+        return self._hit(added, msgs, row["branch"], *extra) or any(SP.mask_pii(x) != x for x in (msgs, row["branch"])) or SP.phone_in_branch(row["branch"])
+
+    def _self_text(self, row, res, grow=None):
+        """(title, body) for the public PR: scanned raw, PII masked, neutralised, marker last (spec 3.3 step 3-4).
+        grow = _grow_info(): fixed title, gap ids instead of the goal, ids masked (C-12)."""
+        s, persona = res.get("summary") or {}, self.ctx.personas.get(row["last_requested_by"])
+        title, goal = s.get("title") or K.clean_title(row["goal"].split("\n")[0]) or "Code task", row["goal"]
+        if grow is not None:
+            gid, kind, ids = grow
+            title = f"Self-grow GG-{gid}: {kind}"
+            goal = title + "\nGaps: " + ", ".join(f"GAP-{i}" for i in ids[:20]) + (f" +{len(ids) - 20}" if len(ids) > 20 else "")
+        body = prompts.pr_body(row["code"], persona.name if persona else "AI", row["branch"], SP.BASE, goal, s, res.get("test_tail", ""),
+                               res.get("flags") or [], footer=prompts.SELF_FOOTER)
+        if self._hit(title, body):
+            raise G.GitError("secret_found")
+        if grow is not None:
+            body = SP.mask_ids(mask_secrets(body))
+        return (SP.mask_pii(title), SP.body_with_marker(SP.mask_pii(body), row["code"], row["runs"], row["tainted"], row["head_sha"]))
+
+    async def _push(self, row):
+        """Push; a self row's first push that fails syncs the fork once and retries once (spec 3.2)."""
+        try:
+            return await G.push(row, self._tok(row))
+        except G.GitError as e:
+            if row["target"] != "self" or row["pushed_sha"] or e.token not in ("push_rejected", "push_failed"):
+                raise
+        try:
+            await SP.SelfPR(self.environ.get("SELF_FORK_TOKEN") or "", self.environ.get("SELF_PR_TOKEN") or "",
+                            opener=self.sp_opener or SP.urllib_opener).merge_upstream()
+            await G.push(row, self._tok(row))
+        except (SP.SelfPrError, G.GitError):
+            raise G.GitError("fork_behind") from None
+
+    async def _is_gap_build(self, code):
+        return bool(await self.ctx.db.fetchval("SELECT 1 FROM gap_tasks WHERE code=?1 AND origin='gap_build'", code))
+
+    async def _locked(self, code):
+        """Trusted tool names a staff-driven row may not rewrite; a gap_build row's own just-trusted tool is the one it builds."""
+        return [r["name"] for r in await self.ctx.db.fetch(
+            "SELECT name FROM self_tool_trust WHERE NOT (code=?1 AND origin='gap_build') ORDER BY name", code)]
+
+    async def _hits_trusted(self, row):
+        """True when a grow or gap_build row's unpushed commits touch tools/self/<trusted name>/ (trust re-read now, not at enqueue)."""
+        code = row["code"]
+        grow = bool(await self.ctx.db.fetchval("SELECT 1 FROM gap_tasks WHERE code=?1 AND origin='self_grow'", code))
+        if not grow and not await self._is_gap_build(code):
+            return False
+        names = await self._locked(code)
+        if not names:
+            return False
+        out = await G._local(code, ["log", "--name-only", "--no-renames", "-z", "--format=", row["head_sha"], "--not", "--remotes"], cap=8 << 20)
+        paths = out.decode(errors="replace").split("\0")
+        return any(K.path_rule(p, True, grow, names) for p in paths if p)
 
     async def _ship(self, code, res):
         try:
             row = await self._row(code)
             if row is None or row["status"] != "shipping":
                 return
-            if await self._scan(row):
-                return await self._fail(code, "secret_found")
+            selfy, text = row["target"] == "self", ()
+            if selfy and not await self.ctx.settings.self_enabled("code.self_enabled"):
+                return await self._fail(code, "self_disabled")
+            if selfy and await self.ctx.db.fetchval("SELECT 1 FROM gap_tasks WHERE code=?1 AND origin='self_grow'", code) \
+                    and not await self.ctx.settings.self_enabled("growth.self_grow.enabled"):
+                return await self._fail(code, "grow_disabled")  # N5: no push, no PR
+            if selfy and await self._hits_trusted(row):  # RV-1: `locked` was snapshotted at enqueue; a tool trusted since may not be rewritten
+                return await self._fail(code, "protected_path")
+            try:
+                if selfy:
+                    text = self._self_text(row, res or {}, await self._grow_info(code))
+                if await self._scan(row, text):
+                    raise G.GitError("secret_found")
+            except G.GitError as e:
+                if e.token != "secret_found":
+                    raise
+                if selfy:
+                    await self._post(row, S17.format(code=code))
+                return await self._fail(code, "secret_found", note=not selfy)
             if row["pushed_sha"] != row["head_sha"]:
-                await G.push(row, self._token)
-                await self.ctx.db.execute("UPDATE code_tasks SET pushed_sha=head_sha WHERE code=?1", code)
+                await self._push(row)
+                await self.ctx.db.execute("UPDATE code_tasks SET pushed_sha=head_sha, tier=NULL WHERE code=?1", code)
                 await self._audit(code, "push", "sha", None, row["head_sha"])
             pr, url = row["pr_number"], row["pr_url"]
             if not pr:
-                pr, url = await self._pr(row, res or {})
+                pr, url = await self._pr(row, res or {}, text)
+            elif selfy:  # follow-up: the push is done, so the classifier's `edited` run sees the new head
+                await self._selfpr().update_body(pr, text[1])
             if not pr:
                 return await self._fail(code, "pr_failed")
             row = await self.ctx.db.fetchrow(
@@ -390,13 +708,37 @@ class CodeService:
                                                       r.get("flags") or []))
         except asyncio.CancelledError:
             raise
+        except SP.SelfPrError as e:
+            await self._fail(code, e.code)  # token matches [a-z_]{1,40}; the failure note is the thread message
         except G.GitError as e:
-            await self._fail(code, _err(e, "push_failed"))
+            if e.token == "fork_behind":
+                row = await self._row(code)
+                msg = S12.format(code=code)
+                await self._post(row, msg)
+                await self._post(row, msg, getattr(self.ctx.config, "approval_channel_id", None))
+            await self._fail(code, _err(e, "push_failed"), note=e.token != "fork_behind")
         except Exception as e:
             self._log("code.ship_failed", "ERROR", code=code, error=type(e).__name__)
             await self._fail(code, "internal_error")
 
-    async def _pr(self, row, res):
+    def _selfpr(self):
+        """One instance per token pair and opener, so the token-expiry data (`_exp`) survives between calls."""
+        key = (self.environ.get("SELF_FORK_TOKEN") or "", self.environ.get("SELF_PR_TOKEN") or "", self.sp_opener or SP.urllib_opener)
+        if self._sp is None or self._sp_key != key:
+            self._sp, self._sp_key = SP.SelfPR(key[0], key[1], opener=key[2]), key
+        return self._sp
+
+    async def _pr(self, row, res, text=()):
+        if row["target"] == "self":  # spec 3.3 step 6: find before create (a restart may have lost the number); a foreign author raises
+            sp = self._selfpr()
+            found = await sp.find(row["branch"])
+            if found is None:
+                return await sp.create(text[0], row["branch"], text[1], row["pushed_sha"] or row["head_sha"])
+            n, url = found.get("number"), found.get("html_url")
+            if (found.get("head") or {}).get("sha") != (row["pushed_sha"] or row["head_sha"]) or not SP._URL_RE.fullmatch(str(url)):
+                raise SP.SelfPrError("self_head_moved")
+            await sp.update_body(n, text[1])
+            return n, url
         code, owner, repo, branch = row["code"], row["owner"], row["repo"], row["branch"]
         persona = self.ctx.personas.get(row["last_requested_by"])
         rid, rx = f"code:{code}:{row['runs']}", re.compile(rf"https://github\.com/{re.escape(owner)}/{re.escape(repo)}/pull/(\d+)", re.I)
@@ -415,23 +757,378 @@ class CodeService:
         return await call("create_pull_request", {"title": "[AI] " + prompts.clean(title, 72), "head": branch, "base": row["base"],
                                                   "body": body, "draft": False}) or (None, None)
 
-    async def _post(self, row, text: str) -> None:
-        """Thread message as the last requester (worker-written text is marked by prompts.thread_text)."""
+    async def _post(self, row, text: str, cid=None) -> bool:
+        """Thread message (or channel `cid`, e.g. HQ) as the last requester (worker-written text is marked by prompts.thread_text). True when sent."""
         try:
             ctx = self.ctx
             persona, sinks = ctx.personas.get(row["last_requested_by"]), getattr(ctx, "sinks", None)
-            cid = row["origin_thread_id"] or row["origin_channel_id"]
+            hq, cid = cid is not None, cid or row["origin_thread_id"] or row["origin_channel_id"]
             if persona is None or sinks is None:
-                return
+                return True  # nowhere to send: not a transient failure, so no retry
             chan = ctx.bot.get_channel(cid) if getattr(ctx, "bot", None) else cid
             if chan is None:
-                return
+                return not hq  # G2T088-07: a cold HQ cache is retried; a gone thread is not
             sink = sinks.for_channel(chan, persona)
             await sink.start()
             await sink.write(text[:1900])
             await sink.finish()
+            return True
         except Exception as e:
             self._log("code.post_failed", "WARNING", code=row["code"], error=type(e).__name__)
+            return False
+
+    # ---- watcher (spec 3.5, 3.5a, 3.5c): self rows only; the AI never merges
+    def _now(self):
+        return self.clock() if self.clock else dt.datetime.now(dt.timezone.utc)
+
+    def _age(self, row) -> float:
+        try:
+            return (self._now() - dt.datetime.strptime(row["activity_at"], "%Y-%m-%dT%H:%M:%S.%fZ").replace(tzinfo=dt.timezone.utc)).total_seconds()
+        except (TypeError, ValueError):
+            return 0.0
+
+    def _app(self):
+        c = self.ctx.config
+        return getattr(c, "self_app_slug", None), getattr(c, "self_app_bot_id", None)
+
+    async def _hq(self, row, text) -> bool:
+        cid = getattr(self.ctx.config, "approval_channel_id", None)
+        return await self._post(row, text, cid) if cid else True
+
+    async def _hq_bounded(self, row, text, key) -> bool:
+        """G2T088-07: True when the HQ send worked, or after HQ_RETRY_MAX failed ticks (ERROR logged) so a deleted HQ channel cannot hold a row open."""
+        if await self._hq(row, text):
+            self._hq_fail.pop(key, None)
+            return True
+        n = self._hq_fail[key] = self._hq_fail.get(key, 0) + 1  # shortcut: in memory, a restart resets the budget
+        if n >= HQ_RETRY_MAX:
+            self._log("code.hq_notice_dropped", "ERROR", code=row["code"], key=key[:40], tries=n)
+            self._hq_fail.pop(key, None)
+            return True
+        return False
+
+    async def _hq_embed(self, row, embed):
+        try:
+            persona, sinks, cid = self.ctx.personas.get(row["last_requested_by"]), getattr(self.ctx, "sinks", None), getattr(self.ctx.config, "approval_channel_id", None)
+            chan = (self.ctx.bot.get_channel(cid) if getattr(self.ctx, "bot", None) else cid) if cid else None
+            if persona is not None and sinks is not None and chan is not None:
+                await sinks.for_channel(chan, persona).send_embed(embed)
+        except Exception as e:
+            self._log("code.post_failed", "WARNING", code=row["code"], error=type(e).__name__)
+
+    async def _seen(self, code, action, field, new) -> bool:
+        return bool(await self.ctx.db.fetchval("SELECT count(*) FROM audit_log WHERE scope='code' AND ref=?1 AND action=?2 AND field=?3 AND new_value=?4",
+                                               code, action, field, new))
+
+    def start_watch(self):
+        """Every WATCH_S, first tick now (ext calls it once after `recover`)."""
+        if self._watcher is None or self._watcher.done():
+            self._watcher = asyncio.ensure_future(self._watch_loop())
+
+    async def _watch_loop(self):
+        while True:
+            try:
+                await self.watch()
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                self._log("code.self_watch_failed", "WARNING", error=type(e).__name__)
+            await asyncio.sleep(WATCH_S)
+
+    async def watch(self) -> None:
+        """One tick. An error on one row is logged as WARNING and retried next tick."""
+        if not all(self.environ.get(k) for k in ("SELF_FORK_TOKEN", "SELF_PR_TOKEN")):
+            return
+        now = self._now()
+        due = self._check_at is None or (now - self._check_at).total_seconds() >= CHECK_S
+        # shortcut: reopen polling has no age bound (one GET per unmerged closed row per 10 min); add a window once rows reach ~100
+        rows = await self.ctx.db.fetch(
+            "SELECT * FROM code_tasks WHERE target='self' AND pr_number IS NOT NULL AND (status IN ('open','failed','swept') "
+            "OR (?1 AND status='closed' AND deploy='waiting') OR (?1 AND status IN ('closed','cancelled') AND merge_sha IS NULL)) "
+            "ORDER BY created_at, code", 1 if due else 0)
+        if not rows:
+            return
+        if due:
+            self._check_at = now
+        on, sp = await self.ctx.settings.self_enabled("code.self_enabled"), self._selfpr()
+        grow_off = (frozenset() if await self.ctx.settings.self_enabled("growth.self_grow.enabled") else
+                    frozenset(r["code"] for r in await self.ctx.db.fetch("SELECT code FROM gap_tasks WHERE origin='self_grow'")))  # C-11
+        for row in rows:
+            try:
+                await self._watch_row(sp, row, on, grow_off)
+                self._auth_n = 0
+            except asyncio.CancelledError:
+                raise
+            except SP.SelfPrError as e:
+                await self._watch_err(row, e.code)
+            except Exception as e:
+                self._log("code.self_watch_failed", "WARNING", code=row["code"], error=type(e).__name__)
+        await self._token_expiry(sp, rows[0], now)
+
+    async def _token_expiry(self, sp, row, now):
+        """S14 to HQ once per token per day (audit escalate/token, new_value = name:date)."""
+        for which in sp.expiring(now):
+            name, day = _TOKEN_NAMES[which], now.strftime("%Y-%m-%d")
+            self._log("code.self_token_expiring", "WARNING", token=name, days=sp.days_left(which))
+            if not await self._seen("self", "escalate", "token", f"{name}:{day}"):
+                if await self._hq(row, S14.format(name=name, d=max(sp.days_left(which), 0))):  # G2T088-07: retried next tick when the send failed
+                    await self._audit("self", "escalate", "token", None, f"{name}:{day}")
+
+    async def _watch_err(self, row, token):
+        self._log("code.self_watch_failed", "WARNING", code=row["code"], status=token)
+        if token == "self_pr_foreign":  # G1T088-06: nothing else is done to a foreign PR
+            await self.ctx.db.execute("UPDATE code_tasks SET error=?2 WHERE code=?1 AND error IS NOT ?2", row["code"], token)
+        self._auth_n = self._auth_n + 1 if token == "self_pr_auth" else 0
+        if self._auth_n == 2:  # two in a row: S15 once until a success or another error resets the count
+            await self._hq(row, S15.format(code=row["code"], token=token))
+
+    async def _watch_row(self, sp, row, on, grow_off=frozenset()):
+        n, pr = row["pr_number"], await sp.read(row["pr_number"])
+        body, merged = pr.get("body") if isinstance(pr.get("body"), str) else "", pr.get("merged") is True
+        if (not on or row["status"] == "cancelled" or row["code"] in grow_off) and pr.get("state") == "open" and not merged and "employee-self" in body.lower():  # G1T088-05c, G2T088-09 (a cancelled row whose PR close failed): once, the marker is gone after
+            await sp.update_body(n, "\n".join(ln for ln in body.split("\n") if "employee-self" not in ln.lower()))
+            self._log("code.self_marker_stripped", "WARNING", code=row["code"])
+        if row["status"] in ("closed", "cancelled"):  # deploy check or reopen check (read above already refused a foreign author)
+            return await (self._deploy(sp, row) if row["deploy"] == "waiting" else self._reopen(row, pr, n))
+        if merged:
+            await self._merged(sp, row, pr)
+        elif pr.get("state") == "closed":
+            await self._closed(sp, row)
+        elif pr.get("state") == "open":
+            await self._open(sp, row)
+
+    def _held_fn(self):
+        if self._held is None:
+            spec = importlib.util.spec_from_file_location("_autodeploy_held", PROJECT_ROOT / "deploy" / "autodeploy.py")
+            m = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(m)
+            self._held = m.held
+        return self._held
+
+    def _manual(self, files, pr):
+        """None, or why a human must deploy: 'held' (held path, unknown file list, loader failure) or 'host' (no detached HEAD here)."""
+        try:
+            held = self._held_fn()
+        except Exception as e:
+            self._log("code.self_watch_failed", "WARNING", error=type(e).__name__)
+            return "held"
+        paths = [f[k] for f in files for k in ("filename", "previous_filename") if isinstance(f.get(k), str)]
+        full = type(pr.get("changed_files")) is int and len(files) >= pr["changed_files"]  # one page only: a longer PR fails closed
+        if not full or any(held(p) for p in paths):
+            return "held"
+        return "host" if SP.head_sha(self.root) is None else None
+
+    @staticmethod
+    def _tools(files):
+        """Distinct tool names in the zone (taken from the path regex), minus whole-tool deletions."""
+        names: dict[str, list] = {}
+        for f in files:
+            m = SP.ZONE_RE.fullmatch(f.get("filename") or "")
+            if m:
+                names.setdefault(m.group(1), []).append(f.get("status"))
+        return [k for k, v in sorted(names.items()) if not (len(v) == 3 and all(s == "removed" for s in v))]
+
+    async def _tool_lines(self, sp, names, sha):
+        out = []
+        for nm in names:
+            try:
+                d = prompts.clean(await sp.manifest_desc(nm, sha), 300)
+            except SP.SelfPrError as e:
+                self._log("code.self_watch_failed", "WARNING", status=e.code)
+                d = S20
+            out.append(f"self_{nm}: {d}")
+        return out
+
+    async def _fast_merge(self, sp, row, files, msha):
+        """Spec 3.5a (G1R-03, G1R2-08): merged with no tier. Posts the HQ new-tool notice at-least-once; returns the tier to record."""
+        names = self._tools(files)
+        if not names:
+            return None
+        code, slug, bid = row["code"], *self._app()
+        app = SP.approved_by(await sp.reviews(row["pr_number"]), slug, bid, row["pushed_sha"])
+        if not await self._seen(code, "decide", "tier", "fastmerge:" + msha):
+            head = (S1 if app else S19).format(code=code, n=row["pr_number"])
+            if not await self._hq_bounded(row, head + "\n" + "\n".join(await self._tool_lines(sp, names, msha)), "fm:" + msha):
+                raise SP.SelfPrError("self_pr_unavailable")  # the row stays open: the next tick retries (the PR is merged either way)
+            await self._audit(code, "decide", "tier", None, "fastmerge:" + msha)
+        return "auto" if app else None
+
+    async def _merged(self, sp, row, pr):
+        code, n, msha = row["code"], row["pr_number"], pr.get("merge_commit_sha")
+        if not (isinstance(msha, str) and SP._SHA_RE.fullmatch(msha)):
+            raise SP.SelfPrError("self_pr_unavailable")
+        files = [f for f in await sp.files(n) if isinstance(f, dict)]
+        manual = self._manual(files, pr)
+        tier = await self._fast_merge(sp, row, files, msha) if row["tier"] is None else None
+        now = self._now()
+        at = now.strftime("%Y-%m-%dT%H:%M:%S.") + "%03dZ" % (now.microsecond // 1000)
+        r = await self.ctx.db.fetchrow(
+            "UPDATE code_tasks SET status='closed', error=NULL, merge_sha=?2, merged_at=?3, deploy=?4, tier=COALESCE(?5, tier), updated_at=" + _NOW +
+            " WHERE code=?1 AND status IN ('open','failed','swept') RETURNING *", code, msha, at, "waiting" if manual is None else "manual_required", tier)
+        if r is None:
+            return
+        await self._audit(code, "activate", "merge", None, msha)
+        await self._post(r, {None: S4, "held": S5, "host": S5B}[manual].format(code=code, n=n, sha7=msha[:7]))
+        with contextlib.suppress(Exception):
+            await asyncio.to_thread(W.rm, code)
+
+    async def _closed(self, sp, row):
+        code = row["code"]
+        try:
+            await sp.delete_branch(row["branch"])  # before the status write: a failure is retried (G1T088-15)
+        except SP.SelfPrError as e:
+            if e.code != "self_pr_not_found":
+                raise
+        r = await self.ctx.db.fetchrow("UPDATE code_tasks SET status='closed', error='pr_closed', updated_at=" + _NOW +
+                                       " WHERE code=?1 AND status IN ('open','failed','swept') RETURNING *", code)
+        if r is not None:
+            await self._post(r, S9.format(code=code, n=row["pr_number"]))
+            with contextlib.suppress(Exception):
+                await asyncio.to_thread(W.rm, code)
+
+    async def _grow_row(self, code):
+        row = await self.ctx.db.fetchrow("SELECT * FROM code_tasks WHERE code=?1 AND target='self'", code)
+        ok = row and row["pr_number"] and not sys.platform == "darwin" and self.environ.get("SELF_PR_TOKEN") and self.environ.get("SELF_FORK_TOKEN")
+        return row if ok else None
+
+    async def grow_ci(self, code) -> str:
+        """PR CI verdict of a self row: ok | pending | failed | unknown (spec 3.8)."""
+        row = await self._grow_row(code)
+        if row is None or not (row["pushed_sha"] and row["branch"]):
+            return "unknown"
+        try:
+            sp = self._selfpr()
+            return SP.pr_ci_verdict(await sp.pr_ci_runs(row["pushed_sha"]), row["pushed_sha"], row["branch"])
+        except SP.SelfPrError as e:
+            self._log("code.self_watch_failed", "WARNING", code=code, status=e.code)
+            return "unknown"
+
+    async def close_grow_pr(self, code) -> bool:
+        """Close a red grow PR once per pushed sha (spec 3.8); True when it was closed now."""
+        row = await self._grow_row(code)
+        if row is None or not row["pushed_sha"] or await self._seen(code, "cancel", "grow_red", row["pushed_sha"]):
+            return False
+        try:
+            if await self._selfpr().close(row["pr_number"]) != "closed":
+                return False
+        except SP.SelfPrError as e:  # includes self_pr_foreign: a foreign PR is never touched
+            self._log("code.self_watch_failed", "WARNING", code=code, status=e.code)
+            return False
+        await self._audit(code, "cancel", "grow_red", None, row["pushed_sha"], "agent:praw")
+        return True
+
+    async def merged_tools(self, code) -> list[str]:
+        """`self_<name>` entries of the merged PR; any error gives []."""
+        row = await self._grow_row(code)
+        if row is None:
+            return []
+        try:
+            return ["self_" + n for n in self._tools([f for f in await self._selfpr().files(row["pr_number"]) if isinstance(f, dict)])]
+        except SP.SelfPrError:
+            return []
+
+    async def is_live(self, code) -> bool:
+        """True when the running checkout contains the merge commit."""
+        row = await self._grow_row(code)
+        try:
+            run_sha = self._run_sha or SP.head_sha(self.root)
+            return bool(row and row["merge_sha"] and run_sha and await self._selfpr().compare(row["merge_sha"], run_sha) in ("ahead", "identical"))
+        except SP.SelfPrError:
+            return False
+
+    async def _reopen(self, row, pr, n):
+        if pr.get("merged") is True and not await self._seen(row["code"], "escalate", "merge", row["pushed_sha"]):
+            if await self._hq(row, S18.format(code=row["code"], n=n)):
+                await self._audit(row["code"], "escalate", "merge", None, row["pushed_sha"])
+
+    async def _deploy(self, sp, row):
+        """Spec 3.5 deploy check: compare, then CI, then the 2 h limit. A failing API call counts as 'not yet'."""
+        code, msha = row["code"], row["merge_sha"]
+        if self._run_sha is None:
+            self._run_sha = SP.head_sha(self.root)  # R: read once (the service restarts after a deploy)
+        outcome = None
+        try:
+            if self._run_sha and await sp.compare(msha, self._run_sha) in ("ahead", "identical"):
+                outcome = "deployed"
+            elif self._ci_verdict(await sp.ci_runs(msha), msha) == "failed":
+                outcome = "ci_failed"
+        except SP.SelfPrError as e:
+            self._log("code.self_watch_failed", "WARNING", code=code, status=e.code)
+        if outcome is None:
+            try:
+                age = (self._now() - dt.datetime.strptime(row["merged_at"], "%Y-%m-%dT%H:%M:%S.%fZ").replace(tzinfo=dt.timezone.utc)).total_seconds()
+            except (TypeError, ValueError):
+                age = 0.0
+            if age <= DEPLOY_WAIT_S:
+                return
+            outcome = "not_live"
+        r = await self.ctx.db.fetchrow("UPDATE code_tasks SET deploy=?2, updated_at=" + _NOW + " WHERE code=?1 AND deploy='waiting' RETURNING *", code, outcome)
+        if r is None:
+            return
+        await self._audit(code, "activate", "deploy", None, outcome)
+        reason = SP.deploy_reason(msha, self.status_path, self.status_owner) if outcome == "not_live" else None
+        text = {"deployed": S6, "ci_failed": S7, "not_live": S8}[outcome].format(code=code, sha7=msha[:7], reason=reason)
+        await self._post(r, text)
+        if outcome != "deployed":
+            await self._hq(r, text)
+
+    def _ci_verdict(self, body, sha):
+        if self._ad is None:  # same loader as _held_fn: the deployer's own strict CI filter
+            spec = importlib.util.spec_from_file_location("_autodeploy_held", PROJECT_ROOT / "deploy" / "autodeploy.py")
+            self._ad = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(self._ad)
+        return self._ad.ci_verdict(json.dumps(body).encode(), sha)
+
+    def _s3(self, row, reasons, files):
+        from core.tasks.ports import default_embed
+        lines, n = [], 0
+        for f in files:
+            p = SP.path_span(f.get("filename", ""))
+            if len(lines) >= 15 or n + len(p) + 1 > 900:
+                break
+            lines.append(p)
+            n += len(p) + 1
+        if len(files) > len(lines):
+            lines.append("+%d more" % (len(files) - len(lines)))
+        e = default_embed("Self-change needs review / งานแก้โค้ดตัวเองรอรีวิว", "", [
+            ("Task", row["code"]), ("PR", row["pr_url"] or ""), ("Reasons", reasons), ("Taint", "tainted" if row["tainted"] else "clean"),
+            ("Changed paths", "\n".join(lines) or "-")])
+        e.set_footer(text=S3_FOOT)
+        return e
+
+    async def _open(self, sp, row):
+        code, n, sha, tier = row["code"], row["pr_number"], row["pushed_sha"], row["tier"]
+        slug, bid = self._app()
+        if tier is None:
+            v = None
+            for c in await sp.issue_comments(n):  # trusted by login + type + int id only (G1R2-09); the last valid one wins
+                v = SP.verdict_of(c, slug, bid) or v
+            if v and v[1] == sha and v[0] in ("auto", "founder"):
+                verdict, reasons = v[0], v[2]
+                if verdict == "auto" and not SP.approved_by(await sp.reviews(n), slug, bid, sha):  # G1T088-17e
+                    verdict, reasons = "founder", "no_approval"
+                files = [f for f in await sp.files(n) if isinstance(f, dict)]
+                lines = await self._tool_lines(sp, self._tools(files), sha) if verdict == "auto" else []
+                r = await self.ctx.db.fetchrow("UPDATE code_tasks SET tier=?2 WHERE code=?1 AND tier IS NULL AND pushed_sha=?3 AND status IN "
+                                               "('open','failed','swept') RETURNING *", code, verdict, sha)
+                if r is not None:
+                    tier = verdict
+                    await self._audit(code, "decide", "tier", None, f"{verdict}:{reasons}")
+                    if verdict == "auto":
+                        await self._post(r, S1.format(code=code, n=n))
+                        if lines:
+                            await self._hq(r, S1.format(code=code, n=n) + "\n" + "\n".join(lines))
+                    else:
+                        await self._post(r, S2.format(code=code, n=n, reasons=reasons))
+                        await self._hq_embed(r, self._s3(r, reasons, files))
+        if tier is None and self._age(row) > 1800 and not await self._seen(code, "escalate", "classifier", sha):
+            if "s10:" + sha not in self._hq_fail:  # the thread message goes out once, not on every tick HQ keeps failing
+                await self._post(row, S10.format(code=code, n=n))
+            if await self._hq_bounded(row, S10.format(code=code, n=n), "s10:" + sha):
+                await self._audit(code, "escalate", "classifier", None, sha)
+        elif tier == "auto" and self._age(row) > 7200 and not await self._seen(code, "escalate", "stuck", sha):
+            if await self._post(row, S11.format(code=code, n=n)):
+                await self._audit(code, "escalate", "stuck", None, sha)
 
     # ---- commands API (3.5, 3.11)
     async def list_rows(self, limit=20) -> list[dict]:
@@ -440,7 +1137,8 @@ class CodeService:
 
     async def show_row(self, code) -> dict | None:
         return await self.ctx.db.fetchrow(
-            "SELECT code, status, owner, repo, branch, pr_number, pr_url, cost_micro_usd, error, runs, created_at, updated_at, activity_at "
+            "SELECT code, status, owner, repo, branch, pr_number, pr_url, cost_micro_usd, error, runs, created_at, updated_at, activity_at, "
+            "target, tier, deploy, tainted "
             "FROM code_tasks WHERE code=?1", str(code))
 
     async def cancel(self, code, actor) -> str:
@@ -466,18 +1164,33 @@ class CodeService:
         with contextlib.suppress(Exception):
             await asyncio.to_thread(W.rm, row["code"])
         await self._audit(row["code"], "cancel", None, None, None, actor if _ACTOR.match(str(actor)) else f"discord:{actor}")
+        if row["target"] == "self" and (row["pr_number"] or row["pushed_sha"]):
+            return await self._cancel_self(row)
+        return "ok"
+
+    async def _cancel_self(self, row) -> str:
+        """Spec 3.11 / G1T088-15: close the PR (token C), then delete the fork branch (token A; 404 = done). The row stays cancelled on any failure."""
+        sp = self._selfpr()
+        try:
+            if row["pr_number"] and await sp.close(row["pr_number"]) != "closed":
+                return "ok_pr_open"  # the branch stays: the Founder closes the PR by hand
+            await sp.delete_branch(row["branch"])
+        except SP.SelfPrError as e:
+            if e.code != "self_pr_not_found":
+                self._log("code.cancel_self_failed", "WARNING", code=row["code"], status=e.code)
+                return e.code
         return "ok"
 
     # ---- daily sweep (3.10)
     async def sweep(self) -> None:
         db = self.ctx.db
-        for r in await db.fetch("SELECT code FROM code_tasks WHERE status IN ('open','failed','swept') AND pr_number IS NOT NULL"):
+        for r in await db.fetch("SELECT code FROM code_tasks WHERE target='repo' AND status IN ('open','failed','swept') AND pr_number IS NOT NULL"):
             try:
                 if await self._pr_closed(await self._row(r["code"])):
                     await self._retire(r["code"], "closed", ("open", "failed", "swept"))
             except Exception as e:
                 self._log("code.sweep_failed", "WARNING", code=r["code"], error=type(e).__name__)
-        for r in await db.fetch("SELECT code FROM code_tasks WHERE status IN ('open','failed') AND activity_at < "
+        for r in await db.fetch("SELECT code FROM code_tasks WHERE target='repo' AND status IN ('open','failed') AND activity_at < "
                                 "strftime('%Y-%m-%dT%H:%M:%fZ','now','-7 days')"):
             await self._retire(r["code"], "swept", ("open", "failed"))
 

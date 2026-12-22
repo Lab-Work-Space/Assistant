@@ -164,7 +164,11 @@ class DiscordApp:
     async def _intake_ready(self) -> None:
         c, pid = self.cfg, self.intake_persona
         g = await self._common_ready(pid)
-        role = g.get_role(c.approver_role_id) if c.approver_role_id else discord.utils.get(g.roles, name=c.approver_role_name)
+        if c.approver_role_id:
+            role = g.get_role(c.approver_role_id)
+        else:  # RT-B-04: a name shared by two roles could be planted by anyone with Manage Roles
+            hits = [r for r in g.roles if r.name == c.approver_role_name]
+            role = hits[0] if len(hits) == 1 else None
         if role is None or role.id == g.id or role.managed:  # 10.13.6
             raise Refusal("approver_role_invalid")
         self.gate.approver_role_id = role.id

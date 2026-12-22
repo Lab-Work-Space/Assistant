@@ -42,6 +42,39 @@ class _Tool:
     sem: asyncio.Semaphore = field(default_factory=lambda: asyncio.Semaphore(4))
 
 
+async def spawn_once(backend, spec, py, argv, env, cwd, stdin_line, timeout) -> bytes:
+    """One sandboxed child: write stdin_line, read the first stdout line (b"" on EOF), kill the group. HostError tool_timeout /
+    service_error; a backend.wrap failure is service_error with the original exception as __cause__."""
+    try:
+        w = await backend.wrap(spec, py, argv, env)
+    except Exception as e:
+        raise HostError("service_error") from e
+    proc = None
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            w.cmd, *w.args, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL, env=w.env, cwd=cwd)
+        w.attach(proc.pid)
+        proc.stdin.write(stdin_line.encode())
+        await proc.stdin.drain()
+        proc.stdin.close()
+        try:
+            return await asyncio.wait_for(proc.stdout.readline(), timeout)
+        except (TimeoutError, asyncio.TimeoutError):
+            raise HostError("tool_timeout") from None
+        except ValueError:  # line over the stream limit
+            raise HostError("service_error") from None
+    except (BrokenPipeError, ConnectionResetError, OSError):
+        raise HostError("service_error") from None
+    finally:
+        await w.close()  # killpg: nothing outlives the call
+        if proc is not None:
+            try:
+                await asyncio.wait_for(proc.wait(), 5)
+            except Exception:
+                pass
+
+
 class ToolHost:
     def __init__(self, store: Store, backend, policies, log, *, environ=None, on_changed=None):
         self.store, self.backend, self.policies, self.log = store, backend, policies, log
@@ -150,36 +183,14 @@ class ToolHost:
                            hosts=tuple(t.granted.get("hosts", ())), cpu_s=timeout + 5)
         async with t.sem:
             try:
-                w = await self.backend.wrap(spec, py, ["-I", "-S", "-B", PYRUN, t.root, "main.py"], self._env(t, run))
-            except Exception as e:
-                self.log.write_log("artifacts", "artifact.spawn_failed", level="ERROR", service=svc,
-                                   error=type(e).__name__)
-                raise HostError("service_error") from None
-            proc = None
-            try:
-                proc = await asyncio.create_subprocess_exec(
-                    w.cmd, *w.args, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
-                    stderr=asyncio.subprocess.DEVNULL, env=w.env, cwd=str(run))
-                w.attach(proc.pid)
-                proc.stdin.write((json.dumps({"args": args}) + "\n").encode())
-                await proc.stdin.drain()
-                proc.stdin.close()
-                try:
-                    line = await asyncio.wait_for(proc.stdout.readline(), timeout)
-                except (TimeoutError, asyncio.TimeoutError):
-                    raise HostError("tool_timeout") from None
-                except ValueError:  # line over the stream limit
-                    raise HostError("service_error") from None
-                return self._shape(line)
-            except (BrokenPipeError, ConnectionResetError, OSError):
-                raise HostError("service_error") from None
-            finally:
-                await w.close()  # killpg: nothing outlives the call
-                if proc is not None:
-                    try:
-                        await asyncio.wait_for(proc.wait(), 5)
-                    except Exception:
-                        pass
+                line = await spawn_once(self.backend, spec, py, ["-I", "-S", "-B", PYRUN, t.root, "main.py"], self._env(t, run),
+                                        str(run), json.dumps({"args": args}) + "\n", timeout)
+            except HostError as e:
+                if e.__cause__ is not None:  # only a backend.wrap failure carries a cause
+                    self.log.write_log("artifacts", "artifact.spawn_failed", level="ERROR", service=svc,
+                                       error=type(e.__cause__).__name__)
+                raise
+            return self._shape(line)
 
     @staticmethod
     def _shape(line: bytes) -> tuple[bool, str]:

@@ -54,9 +54,9 @@ def _head(m):
     return head
 
 
-async def test_no_daily_build_cap(e):  # TASK-067: builds are not counted per day
+async def test_day_cap_is_per_requester_persona(e):  # RT-B-03 replaces TASK-067 "no daily cap": 3 per requester per day
     e.settings.head = _head({"dev": "tek"})
-    for n in ("aaa", "bbb", "ccc", "ddd", "eee"):
+    for n in ("aaa", "bbb", "ccc"):
         assert (await req(e, name=n)).ok
     assert (await req(e, who="tek", name="fff")).ok
 
@@ -100,3 +100,16 @@ async def test_card_too_large_never_truncates_access(e):
     v = await e.ctx.db.fetchrow("SELECT status, error FROM artifact_versions WHERE code=?1", code)
     assert (v["status"], v["error"]) == ("checks_failed", "too_large:card")
     assert await e.ctx.db.fetchval("SELECT count(*) FROM approvals") == 0
+
+
+async def test_day_cap_per_requester(e):  # RT-B-03
+    def at(h, name):
+        t = tctx(PS["praw"])
+        t.human_user_id = h
+        return e.svc.request(t, {"type": "skill", "name": name, "purpose": "purpose of the artifact"})
+    for n in ("aa", "bb", "cc"):
+        assert (await at(7, n)).ok
+    assert (await at(7, "dd")).error == "artifact_refused:rate_limited"
+    assert (await at(8, "dd")).ok  # another requester
+    await e.ctx.db.execute("UPDATE artifact_versions SET created_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','-25 hours') WHERE human_user_id=7")
+    assert (await at(7, "ee")).ok  # older than 24 h does not count

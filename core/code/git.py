@@ -29,6 +29,8 @@ ENV = {
 _PROTO = ["-c", "protocol.allow=never", "-c", "protocol.https.allow=always"]  # tests widen this (file:// is otherwise refused)
 FLAGS = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-c", "http.followRedirects=false",
          "-c", "commit.gpgsign=false", "-c", "diff.external=", "-c", "core.protectHFS=true", "-c", "core.protectNTFS=true"]
+UPSTREAM = ("Lab-Work-Space", "Assistant")
+FORK_OWNER = "Labworkspace309"
 TIMEOUT = {"ls-remote": 30, "clone": 300, "fetch": 120, "push": 120}
 LOCAL_T = 60
 CAP = 1 << 16
@@ -131,10 +133,10 @@ def _argv(code, sub, cred=None, tree=True):
     return a + _PROTO + FLAGS + (cred or []) + sub
 
 
-async def _run(argv, *, timeout, cwd="/", stdin=None, cap=CAP, watch=None):
+async def _run(argv, *, timeout, cwd="/", stdin=None, cap=CAP, watch=None, env=None):
     """Spawn in its own session; killed on timeout, size overrun or cancel. Returns (rc, out, err) or raises GitError."""
     proc = await asyncio.create_subprocess_exec(
-        *argv, env=dict(ENV), cwd=cwd, start_new_session=True, stdin=asyncio.subprocess.PIPE if stdin is not None else asyncio.subprocess.DEVNULL,
+        *argv, env=dict(env or ENV), cwd=cwd, start_new_session=True, stdin=asyncio.subprocess.PIPE if stdin is not None else asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
     bufs, over = (bytearray(), bytearray()), []
 
@@ -202,13 +204,13 @@ async def _net(code, owner, repo, token, sub, kind, *, tree=True, cwd="/", **kw)
         return await _run(_argv(code, sub, c, tree), timeout=TIMEOUT[kind], cwd=cwd, **kw)
 
 
-async def _local(code, sub, *, stdin=None, cap=CAP, ok=(0,), token="git_failed", pre=()):
+async def _local(code, sub, *, stdin=None, cap=CAP, ok=(0,), token="git_failed", pre=(), env=None):
     cwd = _tree(code)
     argv = _argv(code, sub)
     if pre:
         i = argv.index(sub[0])
         argv = argv[:i] + list(pre) + argv[i:]
-    rc, out, err = await _run(argv, timeout=LOCAL_T, cwd=cwd, stdin=stdin, cap=cap)
+    rc, out, err = await _run(argv, timeout=LOCAL_T, cwd=cwd, stdin=stdin, cap=cap, env=env)
     if rc not in ok:
         raise GitError(token)
     return out
@@ -297,7 +299,14 @@ def push_argv(row) -> list[str]:
     if (not isinstance(branch, str) or not BRANCH_RE.fullmatch(branch) or len(branch) > 80 or not dflt
             or branch.casefold() == dflt.casefold() or not isinstance(sha, str) or not _SHA_RE.fullmatch(sha)):
         raise GitError("push_refused")
-    return ["push", "--porcelain", "--no-follow-tags", url(row["owner"], row["repo"]), f"{sha}:refs/heads/{branch}"]
+    owner, repo = row["owner"], row["repo"]
+    if row.get("target") == "self":
+        if row.get("fork_owner") != FORK_OWNER or (owner, repo) != UPSTREAM:
+            raise GitError("push_refused")
+        owner = FORK_OWNER  # self rows push to the fork only
+    elif (str(owner).casefold(), str(repo).casefold()) == tuple(x.casefold() for x in UPSTREAM):
+        raise GitError("push_refused")
+    return ["push", "--porcelain", "--no-follow-tags", url(owner, repo), f"{sha}:refs/heads/{branch}"]
 
 
 async def push(row, token) -> None:
@@ -369,9 +378,10 @@ async def blob(code, sha, limit=4096) -> bytes:
     return (await _local(code, ["cat-file", "blob", sha], cap=limit))[:limit]
 
 
-async def commit(code, name, email, message) -> str:
+async def commit(code, name, email, message, self_row=False) -> str:
     """Commit the index; author = committer. Returns the new HEAD sha."""
     clean = lambda s: re.sub(r"[\x00-\x1f\x7f<>]", " ", str(s)).strip()
     await _local(code, ["commit", "--no-verify", "-q", "-F", "-"], stdin=message.encode(), token="commit_failed",
+                 env={**ENV, "TZ": "UTC"} if self_row else None,  # public repo: no local offset in commit dates
                  pre=["-c", f"user.name={clean(name)}", "-c", f"user.email={clean(email)}"])
     return await rev_parse_head(code)

@@ -26,6 +26,19 @@ GIT = "/usr/local/bin/git"
 SERVICE = "employee.service"
 INSTALLED = "/usr/local/sbin/employee-autodeploy"
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+# OQ-1 status file (TASK-088 T88-34; consumed by core/code T88-12, which imports this contract). Fixed tokens only, no free text.
+# Root-owned dir 0755 (not /var/lib/employee: that dir is employee-writable and root must not write into it); file 0644, atomic rename.
+STATUS_PATH = "/var/lib/employee-deploy-status/deploy-status.json"
+STATUS_RE = {"sha": r"^[0-9a-f]{40}$", "outcome": r"^(deployed|rolled_back|paused|failed)$", "reason": r"^[a-z_]{1,40}$",
+             "ts": r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$"}
+STATUS_REASONS = frozenset(  # the only reason values ever written; anything else becomes "unknown"
+    "healthy forced inactive no_ready restarted refused recovery checkout stop_window start_failed two_rollbacks rollback_failed "
+    "manual_required not_descendant git_failed lock_read lock_bad mkdir venv perms pip rmpip import unknown".split())
+# event -> (outcome, fixed reason or None = take the event's reason/step field)
+STATUS_EVENTS = {"succeeded": ("deployed", "healthy"), "rolled_back": ("rolled_back", None), "paused": ("paused", None),
+                 "rollback_failed": ("paused", "rollback_failed"), "venv_failed": ("failed", None),
+                 "manual_required": ("failed", "manual_required"), "not_descendant": ("failed", "not_descendant"),
+                 "git_failed": ("failed", "git_failed")}
 CODE_RE = re.compile(r"^[a-z0-9_.]{1,64}$")
 HASH_RE = re.compile(r"^--hash=sha256:[0-9a-f]{64}$")
 # event -> (level, exit code). Extras beyond the spec table: tree_owner (G1T085-06), git_failed, bad_sha, busy_unknown.
@@ -126,6 +139,7 @@ class Deployer:
         self.app, self.venv, self.state_dir, self.git = APP, VENV, STATE, GIT
         self.logdir, self.applog = "/var/log/employee-deploy", "/var/log/employee/app.jsonl"
         self.db, self.installed = "/var/lib/employee/employee.db", INSTALLED
+        self.status_dir = os.path.dirname(STATUS_PATH)
         self.emp_uid = self.root_uid = None
         self.run, self.http, self.sleep = _real_run, _real_http, time.sleep
         self.now = lambda: dt.datetime.now(dt.timezone.utc)
@@ -178,10 +192,33 @@ class Deployer:
         line = json.dumps({"ts": self.now().isoformat(), "level": EVENTS[event], "system": "deploy", "event": event,
                            "fields": {"sha": sha, **fields}}, ensure_ascii=True)
         print(line, flush=True)  # journald
+        if event in STATUS_EVENTS:
+            outcome, reason = STATUS_EVENTS[event]
+            self.write_status(outcome, sha, reason or fields.get("reason") or fields.get("step"))
         try:
             os.makedirs(self.logdir, mode=0o750, exist_ok=True)
             with open(os.path.join(self.logdir, "deploy.jsonl"), "a") as f:
                 f.write(line + "\n")
+        except OSError:
+            pass
+
+    def write_status(self, outcome, sha, reason):
+        """OQ-1: best effort, never changes deploy behaviour. Only whitelisted tokens reach the file."""
+        reason = re.sub(r"\d+$", "", str(reason or "").split(":")[0])
+        reason = reason if reason in STATUS_REASONS else "unknown"
+        if not SHA_RE.match(sha or ""):
+            return
+        tmp = os.path.join(self.status_dir, os.path.basename(STATUS_PATH) + ".tmp")
+        try:
+            os.makedirs(self.status_dir, mode=0o755, exist_ok=True)
+            os.chmod(self.status_dir, 0o755)
+            if os.path.lexists(tmp):
+                os.unlink(tmp)  # root-owned dir, so only root plants entries; this also drops a stale temp
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
+            with open(fd, "w") as f:
+                json.dump({"sha": sha, "outcome": outcome, "reason": reason, "ts": self.now().strftime("%Y-%m-%dT%H:%M:%SZ")}, f)
+                os.fchmod(f.fileno(), 0o644)
+            os.replace(tmp, os.path.join(self.status_dir, os.path.basename(STATUS_PATH)))
         except OSError:
             pass
 

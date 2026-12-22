@@ -14,8 +14,8 @@ import subprocess
 import sys
 import tempfile
 
-from core.sandbox import SandboxSpec, SandboxUnavailable, Wrapped
-from core.sandbox.macos import _PLAIN_ENV, LAUNCH, MacosBackend, _under, check_spec
+from core.sandbox import SandboxSpec, SandboxUnavailable, Wrapped, cgroup
+from core.sandbox.macos import _PLAIN_ENV, BAD_CHARS, LAUNCH, MacosBackend, _under, check_spec
 from core.sandbox.proxy import CONNECT_TIMEOUT, ApiForward, EgressProxy
 
 log = logging.getLogger(__name__)
@@ -27,6 +27,12 @@ ETC_RO = ("/etc/ssl", "/etc/ca-certificates", "/etc/alternatives", "/etc/localti
 SBX = "/run/sbx"
 NPROC = 128          # per-sandbox task cap (G1T075-02); the unit has TasksMax=256, probes R9/R10 confirm the headroom
 MASK_BYTES = 1024    # dir masks are tmpfs of one page, remounted read-only (G1T075-05)
+# Self-tool (tmpfs_mb) sandbox, G2T088-02: RLIMIT_AS misses memfd/shm/tmpfs pages, so every call also runs in its own cgroup leaf
+# (core.sandbox.cgroup: memory.max SELF_CALL_MB, swap 0, pids.max); two calls (runner Semaphore) = 512 MiB counted in core.config._check_memory.
+# RLIMIT_NPROC counts every task of the sandbox uid in its own userns (threads too).
+AS_MB = 128          # RLIMIT_AS (per process), set by fwd.py
+SELF_NPROC = 6       # replaces NPROC for tmpfs_mb sandboxes
+TMPFS_MAX_MB = 256
 SHM_MB = {"": 1, "chromium": 64, "deno": 1}
 # G1T075-08: build_argv may only emit these options
 ALLOWED_OPTS = frozenset({"--unshare-user", "--unshare-ipc", "--unshare-pid", "--unshare-net", "--unshare-uts", "--disable-userns",
@@ -42,7 +48,8 @@ def _base_python() -> str:
     return os.path.realpath(sys.executable)
 
 
-def build_argv(read, write, masks, sock_dir: str, ports, shm_mb: int, cmd: str, args, *, base_python: str | None = None) -> list[str]:
+def build_argv(read, write, masks, sock_dir: str, ports, shm_mb: int, cmd: str, args, *, base_python: str | None = None,
+               tmpfs=(), tmpfs_mb: int = 0) -> list[str]:
     """Pure. read/write: realpaths; masks: [("dir"|"file", path)]; sock_dir "" means no relay socket dir. Order matters (spec 3.2)."""
     a = [BWRAP, "--unshare-user", "--unshare-ipc", "--unshare-pid", "--unshare-net", "--unshare-uts", "--disable-userns",
          "--die-with-parent", "--cap-drop", "ALL", "--ro-bind", "/usr", "/usr"]
@@ -57,10 +64,12 @@ def build_argv(read, write, masks, sock_dir: str, ports, shm_mb: int, cmd: str, 
         a += ["--bind", p, p]
     if ports:
         a += ["--ro-bind", sock_dir, SBX]
+    for p in dict.fromkeys(tmpfs if tmpfs_mb else ()):  # writable scratch that dies with the sandbox; never a host dir
+        a += ["--size", str(int(tmpfs_mb) * 1024 * 1024), "--tmpfs", p]
     a += ["--ro-bind", FWD, FWD]  # fwd.py is the entry of every wrap (G1T075-02: it sets RLIMIT_NPROC)
     for kind, m in masks:
         a += ["--size", str(MASK_BYTES), "--tmpfs", m, "--remount-ro", m] if kind == "dir" else ["--ro-bind", "/dev/null", m]
-    a += ["--remount-ro", "/", "--", base_python or _base_python(), "-I", "-S", FWD, f"nproc={NPROC}"]
+    a += ["--remount-ro", "/", "--", base_python or _base_python(), "-I", "-S", FWD, f"nproc={SELF_NPROC if tmpfs_mb else NPROC}", *([f"as_mb={AS_MB}"] if tmpfs_mb else [])]
     a += [f"{int(p)}={SBX}/{int(p)}.sock" for p in ports]
     return a + ["--", cmd, *args]
 
@@ -263,7 +272,13 @@ class LinuxBackend(MacosBackend):
         wr = self._check_paths("write", spec.write)
         masks = pick_masks(self._deny(spec.label), reads + wr)
         shm = SHM_MB.get(spec.rules, 1)
+        scratch: tuple[str, ...] = ()
+        if spec.tmpfs_mb:
+            scratch = (env.get("HOME", ""), env.get("TMPDIR", ""))
+            if not 0 < spec.tmpfs_mb <= TMPFS_MAX_MB or any(not p.startswith("/") or ".." in p.split("/") or BAD_CHARS.search(p) for p in scratch):
+                raise ValueError("sandbox_spec_invalid")
         proxy = api = relays = None
+        leaf = ""
         ports: list[int] = list(dict.fromkeys(spec.local_ports))  # duplicates would be EADDRINUSE in fwd
         env = {k: v for k, v in env.items() if not k.upper().endswith("_PROXY")}
         try:
@@ -287,12 +302,15 @@ class LinuxBackend(MacosBackend):
                 soft = resource.getrlimit(resource.RLIMIT_NOFILE)[0]  # ~4 bot fds per relayed connection (unix + tcp, proxy accept + upstream)
                 relays = _Relays(ports, max(4, min(64, soft // 64)))
                 sock_dir = await relays.start()
-            argv = ["-I", "-S", LAUNCH, str(int(spec.cpu_s)), str(int(spec.fsize_mb)), str(int(spec.nofile)), "--",
-                    *build_argv(reads, wr, masks, sock_dir, ports, shm, cmd, args)]
+            leaf = cgroup.new_leaf() if spec.tmpfs_mb else ""  # fail closed: SandboxUnavailable when the delegated cgroup is not set up
+            argv = ["-I", "-S", LAUNCH, str(int(spec.cpu_s)), str(int(spec.fsize_mb)), str(int(spec.nofile)), *([f"cg={leaf}"] if leaf else []), "--",
+                    *build_argv(reads, wr, masks, sock_dir, ports, shm, cmd, args, tmpfs=scratch, tmpfs_mb=spec.tmpfs_mb)]
         except BaseException:
             for x in (relays, proxy, api):
                 if x:
                     await x.close()
+            if leaf:
+                await cgroup.remove(leaf)
             raise
         w = Wrapped(cmd=sys.executable, args=argv, env=env, close=None, meter=api.meter if api else None)  # type: ignore[arg-type]
         closed = False
@@ -313,6 +331,8 @@ class LinuxBackend(MacosBackend):
             for x in (relays, proxy, api):
                 if x:
                     await x.close()
+            if leaf:
+                await cgroup.remove(leaf)  # cgroup.kill reaches any setsid/escaped task, then rmdir
 
         w.close = close
         return w

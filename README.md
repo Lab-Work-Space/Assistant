@@ -170,6 +170,7 @@ Approvals   APR-FIN-0007          APR-HQ-0001
 | `/mcp status` | Company tools: each service's state, tool counts, restarts and calls in 24 h. Approver role, in ⚙️ setting |
 | `/artifact list` · `show` · `enable` · `disable` · `delete` · `narrow` | Self-built skills, tools, MCP servers and plugins (Phase 2B). Approvers, in ⚙️ setting. `narrow` only tightens a pending card |
 | `/code list` · `show` · `cancel` | Code tasks (Phase 3A): pull requests made by the Dev team. Approvers, in ⚙️ setting |
+| `/gap list` · `build` · `ungroup` · `dismiss` | Self-grow (TASK-089, off): list capability gaps. `build`, `ungroup` and `dismiss` are Founder only. Owner setup: [setup.md §12.8](docs/helper/setup.md#128-self-change-and-self-grow-task-088-task-089-unreleased-switches-off) |
 | `/voice …` | Voice features. Off by default |
 
 > 💡 `.env.local` holds the fixed values. `/setting` holds the values you tune from Discord.
@@ -245,6 +246,7 @@ docs/        📖 PRD · specs · security reviews · guides
 | 🚢 | VPS deploy & restore | [setup.md](docs/helper/setup.md) |
 | 📐 | Specs | [docs/specs/](docs/specs/_index.md) |
 | 🧩 | Self-built artifacts (Phase 2B) | [setup.md §11](docs/helper/setup.md#11-self-built-artifacts-phase-2b-v050) · [architecture §11](docs/development/architecture.md#11-self-built-artifacts-and-sandbox-phase-2b-v050) · [Phase 2B spec](docs/specs/2026-11-25-phase2b-self-built-spec.md) |
+| 🧬 | Self-change and self-grow (TASK-088, TASK-089; off) | [setup.md §12.8](docs/helper/setup.md#128-self-change-and-self-grow-task-088-task-089-unreleased-switches-off) · [self-change spec](docs/specs/2026-12-20-self-change-spec.md) · [self-grow spec](docs/specs/2026-12-21-self-grow-spec.md) |
 | 🔐 | Security reviews | [docs/security/](docs/security/) |
 
 ---
@@ -259,6 +261,7 @@ docs/        📖 PRD · specs · security reviews · guides
 - 🔌 **v0.4, Company tools (Phase 2A).** Released v0.4.0–v0.4.1; live since v0.5.0 (Gates 1 and 2 done with conditions; reads, writes and the approval card tested live). Praw and heads use ClickUp, GitHub, Google Workspace and Hostinger through one policy gateway. Irreversible actions need a human. Owner setup: [setup.md §10](docs/helper/setup.md#10-company-tools-phase-2a-mcp).
 - 🧩 **v0.5, Self-built artifacts (Phase 2B).** Agents build their own skills, tools, MCP servers and plugins in a macOS sandbox. Each build waits for a human's approval, and each one stays off until it is enabled. Owner setup and limits: [setup.md §11](docs/helper/setup.md#11-self-built-artifacts-phase-2b-v050). Status: released v0.5.0–v0.5.1; Gates 1 and 2 done with conditions; all four artifact types built, approved and used live.
 - 🛠️ **v0.6, Code tasks (Phase 3A).** Praw and the Dev team turn a request into a pull request: a sandboxed worker edits the code and runs the tests, humans review and merge. Owner setup and checklist: [setup.md §12](docs/helper/setup.md#12-code-tasks-phase-3).
+- 🧬 **Unreleased, Self-change and self-grow (TASK-088, TASK-089).** The bot can change its own code through a pull request and grow from recorded gaps. Built on branch `self-change-design`; all three switches are off and only a Founder can turn them on. Migrations 0016 and 0017 are applied by hand on the VPS. Owner setup: [setup.md §12.8](docs/helper/setup.md#128-self-change-and-self-grow-task-088-task-089-unreleased-switches-off).
 
 ---
 

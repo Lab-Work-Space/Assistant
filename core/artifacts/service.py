@@ -31,6 +31,7 @@ from core.sandbox import get_backend
 
 GATE = ("read", "write", "delete_recoverable", "irreversible", "blocked")  # D6: settings/payment are never settable
 _RANK = {c: i for i, c in enumerate(GATE)}
+ARTIFACT_DAY_MAX = 3
 _NOW = "strftime('%Y-%m-%dT%H:%M:%fZ','now')"
 CARD_MAX = 3900
 DESC_CAP, DESC_BUDGET = 150, 1200  # G2-03: per-tool description cap and the total the card spends on them
@@ -282,6 +283,11 @@ class ArtifactService:
         if row is not None and await self.ctx.db.fetchval(
                 "SELECT 1 FROM artifact_versions WHERE name=?1 AND status IN ('building','pending_approval','enabling')", name):
             return await refuse("build_in_progress")
+        who, col = (ctx.human_user_id, "human_user_id") if ctx.human_user_id is not None else (p.id, "requested_by")
+        if await self.ctx.db.fetchval(  # RT-B-03: bound builds per requester per day; the cap counts every row, success or not
+                f"SELECT count(*) >= ?2 FROM artifact_versions WHERE {col}=?1 AND created_at > strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day')",
+                who, ARTIFACT_DAY_MAX):
+            return await refuse("rate_limited")
         timeout, turns = await st.artifact_int("artifact.build_timeout_s"), await st.artifact_int("artifact.worker_max_turns")
         dept, vid = code_of(p.dept), str(uuid.uuid4())
         try:

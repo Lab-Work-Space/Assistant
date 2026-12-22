@@ -15,6 +15,16 @@ MAXC = 64      # concurrent relayed connections per sandbox; at the cap the list
 IDLE_S = 300   # as EgressProxy IDLE_S
 
 
+def as_mb(argv: list[str]) -> int:
+    """Optional `as_mb=N` head item: RLIMIT_AS in MiB (1..65536); 0 when absent."""
+    for a in argv[:argv.index("--") if "--" in argv else len(argv)]:
+        if a.startswith("as_mb="):
+            if not a[6:].isdigit() or not 1 <= int(a[6:]) <= 65536:
+                raise ValueError("fwd_usage")
+            return int(a[6:])
+    return 0
+
+
 def parse(argv: list[str]) -> tuple[int, list[tuple[int, str]], list[str]]:
     if "--" not in argv:
         raise ValueError("fwd_usage")
@@ -26,7 +36,10 @@ def parse(argv: list[str]) -> tuple[int, list[tuple[int, str]], list[str]]:
     if not 0 <= nproc <= 65535:
         raise ValueError("fwd_usage")
     ports: list[tuple[int, str]] = []
+    as_mb(argv)
     for a in head[1:]:
+        if a.startswith("as_mb="):
+            continue
         p, _, path = a.partition("=")
         if not p.isdigit() or not 1 <= int(p) <= 65535 or not path.startswith(PREFIX) or ".." in path or "\x00" in path:
             raise ValueError("fwd_usage")
@@ -147,6 +160,9 @@ def main(argv: list[str]) -> None:
         sys.exit(2)
     if nproc:  # counts only this userns's tasks since Linux 5.14 (ucounts); verified by probe R9/R10 on the VPS
         resource.setrlimit(resource.RLIMIT_NPROC, (nproc, nproc))
+    if as_mb(argv):
+        lim = as_mb(argv) << 20
+        resource.setrlimit(resource.RLIMIT_AS, (lim, lim))
     listeners: dict[socket.socket, str] = {}
     for port, path in ports:
         ls = socket.socket()

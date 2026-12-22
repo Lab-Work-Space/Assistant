@@ -110,7 +110,7 @@ def check_schema(s) -> None:
     """C11 plus G050-07 string rules."""
     try:
         if (not isinstance(s, dict) or s.get("type") != "object" or s.get("additionalProperties") is not False
-                or len(json.dumps(s)) > MAX_MANIFEST):
+                or len(json.dumps(s, allow_nan=False)) > MAX_MANIFEST):  # N4: NaN/inf are invalid JSON for the model API
             raise ManifestError("schema_invalid")
         jsonschema.Draft202012Validator.check_schema(s)
         for x in _schema_strings(s):

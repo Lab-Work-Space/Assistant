@@ -93,7 +93,10 @@ def test_migration_0010_seeded_rows_payload_and_checks_survive(tmp_path):
 # ---- decide gate with an unset owner: the f-string must never make "discord:None" an owner
 def test_decide_gate_owner_unset_binds_zero():
     src = (ROOT / "core" / "approvals" / "service.py").read_text()
-    assert "kind != 'screen_capture' OR ?2 = 'rejected' OR ?6 = 1" in src
+    # RT-A-08 generalised the gate: gated cards (screen_capture or Praw lesson) need ?6 = 1, bound from is_owner
+    assert "kind='screen_capture' OR json_extract(payload,'$.lesson')" in src
+    assert "AND (?7 = 0 OR ?2 = 'rejected' OR ?6 = 1)" in src
+    assert "own = action == \"approve\" and gated and await is_owner(" in src
     # reachable ref forms are numeric only (decided_by CHECK), so "discord:None" can not exist as a real actor
     assert re.search(r"discord:\*' AND length\(decided_by\) BETWEEN 25 AND 28", (ROOT / "core/migration/versions/0010_screen_capture.sql").read_text())
 

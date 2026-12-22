@@ -9,7 +9,7 @@ if TYPE_CHECKING:
 
 Effort = Literal["low", "medium", "high"]
 Trigger = Literal["human_message", "task_assigned", "brainstorm_turn", "brainstorm_summary",
-                  "approval_decided", "voice_note", "approval_review"]
+                  "approval_decided", "voice_note", "approval_review", "self_grow"]
 GateRule = Literal["dm", "mention", "reply_to_agent", "active_conversation", "name_tier1",
                    "name_tier2", "silent", "ignored"]
 
@@ -367,6 +367,8 @@ class AppContext:
     spend: Any = None                 # SpendReport, set by core.budget.ext (TASK-082)
     library: Any = None               # LibraryService, set by core.tools_builtin.ext (TASK-083)
     reminders: Any | None = None      # ReminderService, set by core.reminders.ext (TASK-066)
+    selftools: Any | None = None      # SelfTools, set by core.selftools.offer (TASK-088)
+    gaps: Any | None = None           # GapService, set by core.growth.selfgrow (TASK-089)
 
 
 def require_real_budget(ctx: AppContext) -> None:

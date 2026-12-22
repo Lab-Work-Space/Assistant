@@ -39,5 +39,6 @@ def _init(ctx) -> None:
         if not state["done"]:
             state["done"] = True
             await svc.recover()
+            svc.start_watch()  # spec 3.5: first tick right after recover
 
     ctx.approvals.recover = recover

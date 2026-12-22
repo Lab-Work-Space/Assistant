@@ -49,6 +49,7 @@ class Log:
         self.log_file, self.stdout = log_file, stdout  # stdout=False: file only (CLI); True stays default for containers
         self._lock = threading.Lock()
         self.tap = None  # 12.14.4: (level, rendered line) hook for the System forwarder; set only by core/__main__
+        self.signal = None  # TASK-089: (system, event) hook for GapService, ERROR and CRITICAL only; separate from tap
         self._fd = _open_log(log_file)  # startup may fail; writes never raise
 
     def _render(self, system: str, message: str, level: str, fields: dict) -> str:
@@ -82,6 +83,12 @@ class Log:
         if tap and lv in ("WARNING", "ERROR", "CRITICAL"):
             try:
                 tap(lv, line)
+            except Exception:
+                pass
+        sig = self.signal
+        if sig is not None and lv in ("ERROR", "CRITICAL"):
+            try:
+                sig(str(system), str(message))
             except Exception:
                 pass
 
