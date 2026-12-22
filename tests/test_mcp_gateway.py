@@ -763,3 +763,26 @@ async def test_clickup_update_task_id_must_match_a_whole_token(env):  # TASK-076
     assert len(env.gw.host.sent) == 2
     short = lambda text, run: env.gw.handle(tc(text, run), "clickup", "updateTask", {"task_id": "12", "status": "closed"})  # noqa: E731
     assert (await short("close DEV-12 now", "w5")).error == "mcp_refused:not_allowed"  # G2T076-01: ids under 6 chars never match
+
+
+# ---------------- RT-B-02: a tainted run may not write (owner decision 2026-12-22)
+def _tainted(pid, run):
+    return ToolContext(PS[pid], run, None, 5, None, "human_message", None, None, "cli", tainted=True)
+
+
+@pytest.mark.parametrize("pid", ["praw", "tek"])
+async def test_tainted_write_refused(env, pid):
+    r = await env.gw.handle(_tainted(pid, "t1"), "github", "write_note", {"body": "x", "repo": "dev-a"})
+    assert r.error == "mcp_refused:tainted_run" and gh_calls(env) == []
+    assert any(a["old_value"] == "tainted_run" for a in await audit(env, "refuse"))
+
+
+async def test_tainted_read_and_untainted_write_unchanged(env):
+    assert (await env.gw.handle(_tainted("praw", "t2"), "github", "read_echo", {"q": "a"})).ok
+    assert (await handle(env, "praw", "github", "write_note", {"body": "x"}, run="t3")).ok
+
+
+async def test_tainted_irreversible_refused_before_card(env):
+    r = await env.gw.handle(_tainted("praw", "t4"), "github", "delete_forever", {"id": "a"})
+    assert r.error == "mcp_refused:tainted_run"
+    assert await env.db.fetchval("SELECT count(*) FROM approvals") == 0

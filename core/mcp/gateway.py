@@ -210,7 +210,8 @@ class Gateway:
         async def handler(ctx, a):
             return await self.use(ctx, a["service"])
         s = ToolSpec("mcp_use", "Make a company-tool service's tools available for the rest of this run "
-                     "(github, clickup, google, hostinger, search, or an approved self-built tool).", USE_SCHEMA, handler, override_only=True)
+                     "(github, clickup, google, hostinger, search, or an approved self-built tool). Writes are blocked (tainted_run) in a run that "
+                     "already read outside content; if that happens, tell the person to ask again in a new message.", USE_SCHEMA, handler, override_only=True)
         self._specs["mcp_use"] = s
         return s
 
@@ -308,6 +309,10 @@ class Gateway:
         if svc == "clickup" and tool == "updateTask" and ctx.tainted and not (
                 len(tid) >= 6 and re.search(rf"(?<![0-9a-z]){re.escape(tid)}(?![0-9a-z])", ctx.human_text.lower())):
             return await refuse("not_allowed")
+        # RT-B-02: a run that read outside content may not write (any persona, any write class, before any card);
+        # the ClickUp updateTask case above is the one human-named exception
+        if getattr(ctx, "tainted", False) and cls != "read" and not (svc == "clickup" and tool == "updateTask"):
+            return await refuse("tainted_run")
         is_praw = p.id == "praw"
         dept = code_of(p.dept)
         if not is_praw and cls != "read":

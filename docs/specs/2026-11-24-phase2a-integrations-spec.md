@@ -460,7 +460,7 @@ PASTE VERBATIM: the replacement for the loop body in `core/migration/runner.py` 
 - `ctx.mcp` = the Gateway (set in `core/mcp/ext.py`). `core/extensions.py` EXTENSIONS gets `"core.mcp.ext"` immediately after `"core.approvals.ext"`. It is not REQUIRED, and a failure leaves MCP off.
 
 5.3 Refusal and error tokens (ToolResult.error `mcp_refused:<t>` or `mcp_error:<t>`)
-- Refusals: `mcp_disabled`, `service_unavailable`, `not_allowed`, `tool_blocked`, `class_settings`, `class_payment`, `class_blocked`, `scope_denied`, `scope_unverified`, `rate_limited`, `approval_rate_limited`, `args_too_large_for_approval`.
+- Refusals: `mcp_disabled`, `service_unavailable`, `not_allowed`, `tool_blocked`, `class_settings`, `class_payment`, `class_blocked`, `scope_denied`, `scope_unverified`, `tainted_run`, `rate_limited`, `approval_rate_limited`, `args_too_large_for_approval`.
 - Errors: `tool_timeout`, `service_error`, `auth_required`.
 - Replay states: `claimed | done | failed:<t> | unknown | stale | refused_at_replay:<t>`.
 - Discord and HTTP status mapping: not applicable (internal tool results). `/mcp status` denial reuses `_SETTING_ERR`.
