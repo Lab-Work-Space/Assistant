@@ -224,7 +224,7 @@ async def test_read_without_section_is_contents_plus_first_section(env):
     r = await call(env, "knowledge_read", {"area": "memory", "file": f})
     assert "## Contents" in r.content and "setup text" in r.content and "sub text" in r.content
     assert "thai text" not in r.content and "deploy text" not in r.content and "title:" not in r.content
-    assert "use section=<id> to read more" in r.content
+    assert "use section=&lt;id> to read more" in r.content  # RT-A-04: every "<" is escaped
     assert env.log.ev("knowledge.open")[-1]["section"] == "first"
 
 

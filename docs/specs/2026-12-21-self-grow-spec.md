@@ -1480,6 +1480,7 @@ Existing assertions to recheck (rule 4/7):
   - A signal group reopened from `live` resets `attempts` to 0 (a regression gets a fresh budget).
 - **Amendment A6 (main thread, 2026-12-22, after red team RT-A-03..06):**
   - RT-A-03: a clean (auto-tier) goal shows at most one need line per requester (the newest), so one person cannot stack lines beside a co-requester. The `notify` set is unchanged.
+  - RT-A-04: `core/agents/untrusted.py` `_escape` turns every `<`, `＜` and `﹤` in untrusted text into `&lt;` (not only marker words), so combining-mark and homoglyph variants cannot close the wrapper.
 
 No open questions remain.
 
