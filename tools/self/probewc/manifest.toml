@@ -1,0 +1,6 @@
+name = "probewc"
+description = "Count the words in the given text. Throwaway tool for probe P-SC2; it is deleted right after the probe."
+language = "python"
+class = "read"
+timeout_s = 10
+input_schema = {"type" = "object", "additionalProperties" = false, "required" = ["text"], "properties" = {"text" = {"type" = "string", "maxLength" = 10000}}}
