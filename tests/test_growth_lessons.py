@@ -313,3 +313,23 @@ async def test_cap_recount_in_tx(db):
     w = build(db, js(T1, T2, T3))
     w.settings.vals["growth.lessons_per_day"] = "1"
     assert len(await w.svc.propose(await mk_task(db))) == 1
+
+
+# ---- RT-A-08: a Praw lesson card is approved only by the owner; other lesson cards keep the approver rule
+class _DiscordPolicy(Policy):
+    surface = "discord"
+
+
+async def test_praw_lesson_needs_owner(db):
+    w = build(db, js(T1))
+    w.ctx.config.owner_discord_user_id = 99999999999999999
+    w.ctx.surface = "discord"
+    w.approvals.policy = _DiscordPolicy()
+    await w.svc.propose(await mk_task(db, assignee="praw"))
+    await w.svc.propose(await mk_task(db, assignee="sub"))
+    praw_id = await db.fetchval("SELECT approval_id FROM lessons WHERE scope_id='praw'")
+    other_id = await db.fetchval("SELECT approval_id FROM lessons WHERE scope_id!='praw'")
+    assert (await w.approvals.decide(str(praw_id), "approve", Actor("discord", "55555555555555555"))).outcome == "not_approver"
+    assert (await db.fetchval("SELECT status FROM approvals WHERE id=?1", praw_id)) == "pending"
+    assert (await w.approvals.decide(str(other_id), "approve", Actor("discord", "55555555555555555"))).outcome == "approved"
+    assert (await w.approvals.decide(str(praw_id), "approve", Actor("discord", "99999999999999999"))).outcome == "approved"
