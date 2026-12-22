@@ -38,6 +38,7 @@ The weak spots are:
 ## 2 Findings
 
 ### RT-A-01 (Medium) Authority and sandbox files are outside PROTECTED
+- **Gate 2 status (2026-12-22):** Partially fixed (ddf7e39). The 15 named paths are protected and their PoC fails at 1f06c4d. Still unprotected: `tools/calc/tool.py` (PoC still passes) and the other `tools/<cat>/` built-ins, `core/tools_builtin/` except `net.py`, package shadows such as `core/config/__init__.py`, and ancestor `__init__.py` files. The PR stays founder tier. See G2T089-01 in docs/security/2026-12-22-gate2-task089-self-grow.md.
 - Foothold: 1 or 6.
 - `path_rule(p, True, True, locked)` returns None for 16 paths, and each path is asserted to exist:
   - `mcp/access.toml`, `mcp/github/{server,policy}.toml`: MCP scopes, hosts and secrets
@@ -53,12 +54,14 @@ The weak spots are:
 - Fix: add `"mcp/", "tools/access.toml", "core/artifacts/", "core/mcp/", "core/db/", "core/__main__.py", "core/growth/"` plus `core/tools_builtin/{net,access}.py` to `PROTECTED`, and extend the C-16 tree test. Owner: backend.
 
 ### RT-A-02 (Medium, FIXED in 8706a50 as RT-B-01) An approver re-enables `code.self_enabled` / `tools.self.enabled`
+- **Gate 2 status (2026-12-22):** Fixed (8706a50, residual bc881e3). Both PoCs fail at 1f06c4d.
 - PoC: `test_rta_ci_switch.py::test_rta02_approver_reenables_code_self_enabled`. It passed on 696bc96 and fails on 2dde898, which is the fix.
 - Residual (Low): `setting_set` checks the raw value but writes `value[:VALUE_MAX]`. A 257-character `"on" + spaces + "x"` turns growth on for a non-Founder at handler level (`::test_held_by_discord_max_length_truncation_bypass`).
   - It is blocked in practice because the Discord option has `max_length=VALUE_MAX`.
   - Fix: run the `OWNER_ON` check on the truncated value.
 
 ### RT-A-03 (Medium) One staff member plus an innocent requester gives a clean goal carrying 5 attacker lines
+- **Gate 2 status (2026-12-22):** Fixed (0ff7900, spec A6). PoC fails at 1f06c4d.
 - Foothold: 1 and 6.
 - Spec §6 T1 already accepts that up to 40% of the union of one need may be one person's words, and that two colluding accounts work. What is new here is the multiplier, with no collusion:
   1. B (innocent) reports a 6-word need.
@@ -70,6 +73,7 @@ The weak spots are:
 - Fix: in the clean branch of `plan()`, render one gap per requester. `_order` already lists each requester's newest gap first, so cut after the per-requester firsts. Owner: backend + sa.
 
 ### RT-A-04 (Low) Untrusted-marker escape is bypassed by a combining mark or a homoglyph
+- **Gate 2 status (2026-12-22):** Fixed (603b0fe, spec A6). PoC fails. U+2039, U+3008 and U+27E8 are not the marker, and no step normalises them to `<` (the only NFKC preimages, U+FE64 and U+FF1C, are escaped). No action.
 - Foothold: 1, 2 and 6.
 - `<\u034f/untrusted>`, `<untru\u034fsted` and the Cyrillic `</untruѕted>` reach `gap_list` and every `wrap_untrusted` caller unescaped.
   - `clean` strips only Cc/Cf, and U+034F is Mn.
@@ -79,6 +83,7 @@ The weak spots are:
 - Fix: in `_escape`, replace every `<`, `＜` and `﹤` with `&lt;`. Owner: ai-prompt + backend.
 
 ### RT-A-05 (Low) `/gap build` rewrites an already trusted tool from staff text, clean and unlocked
+- **Gate 2 status (2026-12-22):** Partially fixed (ef82f8d). The goal now names `gg<id>`. A worker steered by staff text can still write `tools/self/<trusted>/` on a gap_build row: no `locked`, and `_hits_trusted` checks `self_grow` only. The path PoC still passes. See G2T089-02 in docs/security/2026-12-22-gate2-task089-self-grow.md.
 - Foothold: 1 and 6.
 - Steps:
   1. The model groups a staff gap under slug `pdf-csv`. Its tool name is `pdfcsv`, which is already trusted.
@@ -90,6 +95,7 @@ The weak spots are:
 - Fix: when the name is already trusted or the folder exists, `build_goal` uses `gg<id>`. Otherwise the card adds "(replaces existing tool)". Owner: backend.
 
 ### RT-A-06 (Low) Runs with no human id fill the overall 200/day cap and block every human report
+- **Gate 2 status (2026-12-22):** Fixed (b6cb301, spec A6). PoC fails at 1f06c4d.
 - Foothold: 1, through tasks.
 - Steps: `task_assigned` runs (`core/tasks/service.py` `_run`) have `human_user_id=None` and no `tools_override`, so `gap_report` is offered and no per-person cap applies.
   - 200 such reports block the Founder and all staff for 24 h.
@@ -98,6 +104,7 @@ The weak spots are:
 - Fix: count `requester_id IS NOT NULL` rows for the overall cap, and give NULL-requester rows their own cap of 50. Owner: backend.
 
 ### RT-A-07 (Low) A staff member who can crash a built-in 3 times gets a clean signal-backed grow task
+- **Gate 2 status (2026-12-22):** Open (Low). Deploy; fix if seen in production.
 - Foothold: 1.
 - The goal is host-fixed. Bounds:
   - 1 signal group per day
@@ -108,6 +115,7 @@ The weak spots are:
 - Fix if seen in production: signal PRs do not count toward `GROW_OPEN_MAX`. Owner: sa.
 
 ### RT-A-08 (Low-Medium) Any approver can approve Praw lessons, which reach Founder self-change runs
+- **Gate 2 status (2026-12-22):** Fixed (2f6f374, test repin 1f06c4d). The gate is read outside the transaction, but its inputs (`approvals.payload.$.lesson`, lesson scope) are never rewritten. Condition before `code.self_enabled`: the owner reviews the Praw lessons approved before the fix. See docs/security/2026-12-22-gate2-task089-self-grow.md.
 - Foothold: 3, with 1 steering a task.
 - Steps:
   1. Praw is `HQ_ONLY`, so its lessons route to `hq("no_dept")` (`core/approvals/router.py`).

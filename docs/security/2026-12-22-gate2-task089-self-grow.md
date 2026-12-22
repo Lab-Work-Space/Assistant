@@ -1,0 +1,189 @@
+---
+title: "Security Gate 2 — TASK-088 + TASK-089 release (red-team fix verification)"
+date: 2026-12-22
+status: conditional
+verdict: CONDITIONAL_APPROVE
+task: TASK-089 / T89-37
+tree: 1f06c4d
+inputs: docs/security/2026-12-21-redteam-a-self-change.md, docs/security/2026-12-21-redteam-b-system.md, docs/security/2026-12-21-gate2-task088-self-change.md, docs/specs/2026-12-21-self-grow-spec.md (A6)
+---
+
+# Security Gate 2 — TASK-088 + TASK-089 release
+
+## Contents
+1. Verdict
+2. Red-team fixes verified
+3. New findings G2T089-01..05
+4. Remaining Low items: deploy or later
+5. Conditions before each switch goes on
+6. Consolidated VPS / GitHub probe list
+7. Main-thread notes: rulings
+8. Tests run, missing context, audited files
+
+## 1. Verdict
+**CONDITIONAL_APPROVE.** The release may deploy under these conditions:
+- `growth.self_grow.enabled`, `code.self_enabled` and `tools.self.enabled` stay `off`.
+- `code.enabled` stays `off` until G2T089-03 is fixed. If the VPS already has it on, either fix G2T089-03 first or set it to off at deploy.
+
+Results:
+- Of the 18 red-team findings, 11 are fixed (RT-B-05 is fixed as a side effect of RT-B-02).
+- Two are partially fixed: RT-A-01 and RT-A-05.
+- Five Low items are open: RT-A-07 and RT-B-06..09.
+- One new High finding, G2T089-03, is the code-task sibling of RT-B-02. It is gated by `code.enabled`.
+
+## 2. Red-team fixes verified
+The red-team PoCs were re-run against HEAD in a separate worktree (`scratchpad/g2_poc_run.txt`): 25 failed and 33 passed. Each failure is a PoC that asserted the old vulnerable behaviour, so a failure means the fix holds. Each failure fails for the expected reason (`protected_path`, `off`, `tainted_run`, `rate_limited`, `gg1`, `&lt;`). Two vulnerable PoCs still pass: `test_rta01_..[tools/calc/tool.py]` and `test_rta05_gap_build_row_can_rewrite_trusted_tool`.
+
+| ID | Status | Bypass check |
+| :--- | :--- | :--- |
+| RT-A-01 | Partially | See G2T089-01. Case, `./`, `..`, `//` and leading `/` are still caught for the new prefixes, and a rename is caught as a delete. Package shadows and ancestor `__init__.py` files are not caught. |
+| RT-A-02 | Fixed | `setting_set` checks the truncated value that is stored. The check and `validate` share the same strip and lower, and `reset` returns to seed `off`. |
+| RT-A-03 | Fixed | One line per requester. Signal rows are host-made, and rows with no human id are tainted. |
+| RT-A-04 | Fixed | U+2039, U+3008 and U+27E8 never normalise to `<`, and no NFD/NFKD step runs before the model. Side effect: every `<` in every tool result now reaches the model as `&lt;`. |
+| RT-A-05 | Partially | See G2T089-02. |
+| RT-A-06 | Fixed | The 50/day cap applies only to rows with no human id. Human rows keep the 200 cap. |
+| RT-A-08 | Fixed | `decide` computes `gated` outside the transaction. Its inputs are never rewritten: lesson scope is set only at INSERT, and the only `json_set` on approvals touches `$.artifact`/`$.mcp`. `decide_as_head` needs `level='dept'`, and Praw cards are `hq`. Lesson cards exist only from `LessonService.propose`, and self tasks are Praw-only. Hardening (Info): move `gated` into the UPDATE `WHERE`. |
+| RT-B-01 | Fixed | Covers all three `OWNER_ON` keys. |
+| RT-B-02 | Fixed | The refusal runs before `_request`. It also covers dispatch classes (`manage_calendar`, Hostinger `execute`). No pinned `read` tool has a write-like name that dispatch does not raise. In the engine, taint is set per call, so a read then a write in one round is refused. Callers without `tainted`: `call_for` is a host-only PR flow (see G2T089-03), `drive_host` writes library files to the fixed company root, and replay needs a human-approved card. |
+| RT-B-03 | Fixed | The cap counts the human id, or the persona id for runs with no human id. Residual Low: no taint refusal. |
+| RT-B-04 | Fixed | The residual DoS needs Manage Roles. Set `APPROVER_ROLE_ID`. |
+| RT-B-05 | Fixed (moot) | Tainted runs never reach the card. |
+| RT-B-10 | Fixed | `_CappedText` replaces `_stdio.TextReceiveStream`, which the SDK looks up at call time. PoC: 32 MiB raised after 0.1 s at 174 MiB (`scratchpad/g2_poc_mcp_line_head.txt`). Restart uses backoff (`_supervise`). |
+
+## 3. New findings
+
+### G2T089-01 (Medium) RT-A-01 residual: the protected list is a denylist with bypass classes
+- **Evidence.** `path_rule(p, True, True, ())` returns None for these paths:
+  - `tools/calc/tool.py` and the other `tools/<cat>/tool.py` files, which `core/tools_builtin/loader.py` imports in the bot process
+  - `core/tools_builtin/{access,service,pins,loader,run,fetch_child}.py`. `service.py` `url_ok` is the G061-04 URL gate.
+  - `core/config/__init__.py`, `core/interfaces/__init__.py`, `core/discord/commands/__init__.py`, `core/tools_builtin/net/__init__.py`. A package directory beats a same-named `.py` module on import, so each one shadows a protected file.
+  - `core/__init__.py`, `core/discord/__init__.py` and `core/jobs/kinds/__init__.py`, which run before protected modules
+  - `core/jobs/runner.py` and `core/discord/buttons.py`
+- **Impact.** A staff-backed grow row can propose authority or sandbox changes. The PR is founder tier, so owner review is the last control, the same as the original finding.
+- **Fix (backend).** In `core/code/checks.py` `PROTECTED`:
+  - drop `.py` from single-file entries so `core/config` also covers `core/config/`
+  - add `core/tools_builtin/` and `core/jobs/`
+  - refuse any `__init__.py` under `core/` for grow rows
+  - add `tools/` except `tools/self/`
+  - extend `test_held_protected_forms` with every path above
+- **When.** Before `growth.self_grow.enabled`.
+
+### G2T089-02 (Low) RT-A-05 residual: a gap_build row can still rewrite a trusted tool
+- **Evidence.** `core/code/service.py` `_enqueue` sets `locked` only when `origin='self_grow'`, and `_hits_trusted` returns False for other origins. `path_rule("tools/self/pdfcsv/manifest.toml", True, False, ())` is None. ef82f8d changes only the goal text.
+- **Impact.** Staff text in the goal can steer the worker into `tools/self/<trusted>/`. The row is clean, so the PR gets auto tier. `/gap build` is Founder-started and skips the grow switch, so `code.self_enabled` gates it.
+- **Fix (backend).** Apply `_hits_trusted` and `locked` to `origin IN ('self_grow','gap_build')`, without the row's own `tool_name`.
+- **When.** Before `code.self_enabled`, or the owner accepts it. Spec A6 says "never rewrites", which overstates the fix.
+
+### G2T089-03 (High while `code.enabled` is on) A tainted run can start a repo code task (sibling of RT-B-02)
+- **Evidence.** In `core/code/service.py` `_request`, the non-self branch (`owner = access.github_default_owner`) has no `ctx.tainted` check. Only the self branches refuse `tainted_run`. The bot then pushes `ai/ct-*` and opens the PR through `call_for`, whose `SimpleNamespace` has no `tainted`.
+- **Impact.** Text Praw reads can make it start a repo task on any org repo (DEV personas: their own scope), with a goal that carries data read in the run. The push publishes that data at push time, before any human review, if the repo is public. This is the same exfiltration that the owner's RT-B-02 decision blocks for MCP writes.
+- **Fix (backend, one check).** Refuse `tainted_run` for every `code_task` request, new task or follow-up, when `ctx.tainted`. Add a test for the repo path.
+- **When.** Before `code.enabled` is on, so before deploy if the VPS has it on.
+
+### G2T089-04 (Info, availability) `mcp_use` taints the run
+- **Evidence.** `untainted("mcp_use", ...)` is False, while `tool_use` is True. The result of `Gateway.use` is fixed text: a count plus pinned tool names.
+- **Impact.** After `mcp_use`, every MCP write is refused with `tainted_run`. A write works only when the human's own message names an alias (`ALIASES`), so "ask again" can loop. A run that starts tainted refuses writes too: other members' lines in the context, link previews and attachments all start a tainted run. This fails closed and is not a security gap. It does mean the owner's "block writes after reading" also blocks many plain requests.
+- **Fix if the owner wants those writes.** Add `mcp_use` to `UNTAINTED` in `core/agents/engine.py`, with a test. This decision is recommended before deploy.
+
+### G2T089-05 (Low) The `updateTask` carve-out is wide in fields
+- **Bound.** It applies only in a tainted run and only to ClickUp `updateTask`. The task id must be at least 6 characters and appear in the human's own message. Praw is unscoped, and every field is writable (name, description, status, assignees, dates). The target stays inside ClickUp.
+- **Impact.** Injected text can rewrite the named task, or copy data read in the run into its description.
+- **Fix (backend).** In a tainted run, allow only `{task_id, status}`, which is the cancel use case in `prompts/assistant/Praw.md`.
+- **When.** After deploy.
+
+## 4. Remaining Low items: deploy or later
+| ID | Call |
+| :--- | :--- |
+| RT-A-07 | Deploy; fix if seen in production. |
+| RT-B-03 residual | Deploy; add a taint refusal later. |
+| RT-B-06 | Deploy; the owner chooses a human-spend ceiling later. |
+| RT-B-07 | Deploy; fix before `reminders.enabled` goes on (seed `off`). |
+| RT-B-08 | Deploy; extend masking later (`[MNO]`, `sk-proj-`, JWT, `AKIA`). |
+| RT-B-09 | Deploy. Add `MemorySwapMax=0` at deploy if probe B2 shows swap; restore the rest after the P0 re-probe. |
+| G2T089-02, G2T089-05 | See §5 and §3. |
+
+## 5. Conditions before each switch goes on
+**Deploy (all three self switches off):**
+- `code.enabled` is `off` (`/setting view code.enabled`) until G2T089-03 lands.
+- Probes B1, B2, P0-CG, B3 and B8 are done.
+- The owner decides G2T089-04.
+
+**`tools.self.enabled`:**
+- P-SC5-CG passes (TASK-088 Gate 2 §11.4.2).
+- Probe A2 (self-tool sandbox on Linux) passes.
+
+**`code.self_enabled`:**
+- `code.enabled` is on, with G2T089-03 fixed.
+- TASK-088 P-SC1..P-SC12 pass.
+- The owner signs setup.md §12.7.
+- Probe A3 (classifier on real GitHub) passes.
+- G2T089-02 is fixed or accepted in writing.
+- The owner reviews the active Praw overlay (`/lesson list`, scope `persona:praw`), because lessons approved before 2f6f374 by any approver are still in it.
+
+**`growth.self_grow.enabled`:**
+- Every `code.self_enabled` condition is met.
+- G2T089-01 is fixed.
+- P89-1 (T89-36) is recorded, with probe A1.
+- Probe A4 passes.
+
+## 6. Consolidated VPS / GitHub probe list
+| # | Probe | Source | Before |
+| :--- | :--- | :--- | :--- |
+| B1 | `grep -c '^APPROVER_ROLE_ID=' /etc/employee/employee.env` (count only) | RT-B §5.1 | deploy |
+| B2 | `swapon --show`, `systemd-analyze security employee.service`, the unit's `memory.max` is root-owned | RT-B §5.2 | deploy |
+| P0-CG | the full new `[Service]` block as `employee`, run as listed in TASK-088 §11.4.1 | TASK-088 Gate 2 | deploy (unit) |
+| B3 | GitHub: master ruleset, who can push, CI required, rename history, `MCP_GITHUB_TOKEN` excludes Assistant, list of public org repos | RT-B §5.3 | deploy |
+| B8 | autodeploy P-AD0 | RT-B §5.8 | relying on the timer |
+| B4 | does Google `manage_event` invite external attendees | RT-B §5.4 | Info now (tainted writes are refused) |
+| B5 | `ARTIFACT_WORKER_VENV` configured | RT-B §5.5 | Info |
+| B6 | `stat` on the env file, DB and backup dir; plan an off-host backup | RT-B §5.6 | after deploy |
+| B7 | `sysctl kernel.dmesg_restrict kernel.unprivileged_userns_clone` | RT-B §5.7 | `tools.self.enabled` |
+| B9 | bot peak RSS with every MCP server up; largest read result (over 4 MiB now drops the service) | RT-B §5.9, RT-B-10 | after deploy |
+| P-SC5-CG | self-tool memory, fork, tmpfs and cgroup-escape probe | TASK-088 §11.4.2 | `tools.self.enabled` |
+| A2 | self-tool sandbox: `memory.max`, swap 0, `pids.max`, tmpfs and `/dev/shm` charged to the leaf, two concurrent calls against VPS RAM, userns, `/proc`, ptrace, `cgroup.kill` on timeout | RT-A §4 | `tools.self.enabled` |
+| P-SC1..12 | the TASK-088 §6 list | TASK-088 Gate 2 | `code.self_enabled` |
+| A3 | classifier on real GitHub: crafted bot-fork branch and marker, `edited` after a marker strip, `allow_auto_merge` off | RT-A §4 | `code.self_enabled` |
+| P89-1 | fork PR CI runs (T89-36, owner prerequisites G-1/G-2) | T89-36 | `growth.self_grow.enabled` |
+| A1 | a run that matches all six fields but belongs to another PR on the bot fork's branch (`pr_ci_verdict` / `grow_ci` check no PR number or author) | RT-A §4, main-thread T89-24 note | `growth.self_grow.enabled` |
+| A4 | N2 `isdir` check after autodeploy: `self.root` is the running tree | RT-A §4 | `growth.self_grow.enabled` |
+
+## 7. Main-thread notes: rulings
+| Note | Ruling |
+| :--- | :--- |
+| T89-01: `strftime(x) = col` CHECKs pass on NULL | Accept (Info). Only the host writes these columns. Add `IS NOT NULL` when the migration is next touched. |
+| `parse_status` drops the rename origin | Held: `check_index --no-renames` sees D plus A (RT-A §3). |
+| grow `path_rule` extras (`..`, `"`) and `codeowners` | Accept. |
+| Overall gap cap counts `source='agent'` only | Accept. A6 split it by human id (RT-A-06). |
+| Inventory scan globs untracked files | Accept (Info). Only the host writes the tree. |
+| Trust-write audit actor `agent:<persona>` (gap_build row uses `discord:{id}`) | Accept. Record it in spec §5.10. |
+| Goal length not rechecked after the args replace | Held: `render` caps at `GOAL_MAX` 4000 plus a header. A short goal hits the CHECK and fails closed. |
+| `grow_ci` has no author check | Bound: a foreign run can only turn `failed` into `ok`/`pending`, never merge. Probe A1. |
+
+## 8. Tests run, missing context, audited files
+Tests:
+- PoCs: RT-A (4 files) and RT-B (`test_rtb_poc.py`, `test_rtb_mcp.py`, `test_rtb_art.py`) gave 25 failed and 33 passed, as §2 explains. `poc_mcp_line` was re-run with the fix imported.
+- Targeted tests in a worktree at 1f06c4d: `.venv/bin/python -m pytest -q tests/test_mcp_gateway.py tests/test_mcp_host.py tests/artifacts/test_service.py tests/test_discord_layer.py tests/discord/test_gap_commands.py tests/growth tests/code tests/acceptance_tools/test_stage6_task065.py tests/test_approvals.py tests/test_approvals_routing.py` gave `1129 passed in 189.22s`.
+- The full suite was not run here; it is the main thread's background run.
+
+Missing context: `<PROJECT_ROOT>/CLAUDE.md` and `<PROJECT_ROOT>/.claude/rules/` do not exist. The Book index was not read; the scope was the fix diffs.
+
+md5 (first 12 hex) at the end of the review:
+```
+8f5211d982b6 core/discord/commands.py
+3eacdf1ddd79 core/discord/client.py
+30fd7eb9328f core/artifacts/service.py
+1d5ff403fc7a core/mcp/gateway.py
+4eeb46d7d1cc core/mcp/host.py
+7e54f9c8db27 core/code/checks.py
+cf474575d23f core/code/service.py
+0c3a996ee7a0 core/agents/untrusted.py
+deba16d84a5f core/agents/engine.py
+769ddb338167 core/growth/gaps.py
+181905a93549 core/growth/lessons.py
+c196336eb0b9 core/growth/overlays.py
+886200b8c0bb core/approvals/service.py
+89beb284c13b core/library/service.py
+20a26a69f31e prompts/assistant/Praw.md
+ce5064cb3161 mcp/google/policy.toml
+f41faf6e9229 mcp/clickup/policy.toml
+```

@@ -1219,6 +1219,20 @@ Folder index: [security/_index.md](security/_index.md)
   - [4. Attempted, held](security/2026-12-21-redteam-b-system.md#4-attempted-held)
   - [5. Needs VPS probe](security/2026-12-21-redteam-b-system.md#5-needs-vps-probe)
   - [6. Missing context and audited files](security/2026-12-21-redteam-b-system.md#6-missing-context-and-audited-files)
+- [Security Gate 2 — TASK-088 + TASK-089 release (red-team fix verification)](security/2026-12-22-gate2-task089-self-grow.md) — 1. Verdict
+  - [1. Verdict](security/2026-12-22-gate2-task089-self-grow.md#1-verdict)
+  - [2. Red-team fixes verified](security/2026-12-22-gate2-task089-self-grow.md#2-red-team-fixes-verified)
+  - [3. New findings](security/2026-12-22-gate2-task089-self-grow.md#3-new-findings)
+    - [G2T089-01 (Medium) RT-A-01 residual: the protected list is a denylist with bypass classes](security/2026-12-22-gate2-task089-self-grow.md#g2t089-01-medium-rt-a-01-residual-the-protected-list-is-a-denylist-with-bypass-classes)
+    - [G2T089-02 (Low) RT-A-05 residual: a gap_build row can still rewrite a trusted tool](security/2026-12-22-gate2-task089-self-grow.md#g2t089-02-low-rt-a-05-residual-a-gap_build-row-can-still-rewrite-a-trusted-tool)
+    - [G2T089-03 (High while `code.enabled` is on) A tainted run can start a repo code task (sibling of RT-B-02)](security/2026-12-22-gate2-task089-self-grow.md#g2t089-03-high-while-codeenabled-is-on-a-tainted-run-can-start-a-repo-code-task-sibling-of-rt-b-02)
+    - [G2T089-04 (Info, availability) `mcp_use` taints the run](security/2026-12-22-gate2-task089-self-grow.md#g2t089-04-info-availability-mcp_use-taints-the-run)
+    - [G2T089-05 (Low) The `updateTask` carve-out is wide in fields](security/2026-12-22-gate2-task089-self-grow.md#g2t089-05-low-the-updatetask-carve-out-is-wide-in-fields)
+  - [4. Remaining Low items: deploy or later](security/2026-12-22-gate2-task089-self-grow.md#4-remaining-low-items-deploy-or-later)
+  - [5. Conditions before each switch goes on](security/2026-12-22-gate2-task089-self-grow.md#5-conditions-before-each-switch-goes-on)
+  - [6. Consolidated VPS / GitHub probe list](security/2026-12-22-gate2-task089-self-grow.md#6-consolidated-vps--github-probe-list)
+  - [7. Main-thread notes: rulings](security/2026-12-22-gate2-task089-self-grow.md#7-main-thread-notes-rulings)
+  - [8. Tests run, missing context, audited files](security/2026-12-22-gate2-task089-self-grow.md#8-tests-run-missing-context-audited-files)
 
 ## specs
 
