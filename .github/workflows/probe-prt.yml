@@ -1,0 +1,10 @@
+name: probe-prt
+on:
+  pull_request_target:
+    branches: [probe/prt-base]
+permissions: {}
+jobs:
+  echo:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo "probe P-SC8 second pull_request_target workflow ran"
