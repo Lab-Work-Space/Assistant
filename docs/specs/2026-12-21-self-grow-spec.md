@@ -11,6 +11,7 @@ Amendment A1 (2026-12-21): Gate 1 conditions C-08..C-23 and 14 spec fixes
 Amendment A2 (2026-12-21): Gate 1 re-check N1-N6
 Amendment A3 (2026-12-21): Gate 1 re-check 2 (N1a no stop words, N2 follow-up order, N4 required subset)
 Amendment A5 (2026-12-21): build review RW-1..RW-3 follow-up goal, follow-up gate and refusal, attempts reset (recorded in §8)
+Amendment A6 (2026-12-22): red team RT-A-03..06 (recorded in §8, overrides §6 T1 where it differs)
 Amendment A4 (2026-12-21): build review RV-1 trust laundering and RV-3 pytest config (recorded in §8, overrides §3.4.5, §3.7, §3.13 where they differ)
 
 ## Contents
@@ -1477,6 +1478,8 @@ Existing assertions to recheck (rule 4/7):
   - A refused follow-up consumes the single follow-up (`gap_tasks.followups = 1`); the worker path then fails the group, the CI path falls to the 24 h close rule. A transient refusal (e.g. `task_busy`) also consumes it.
   - `RETRY_ON` uses `job_timed_out` (the runner's terminal status is `timed_out`), not `job_timeout`.
   - A signal group reopened from `live` resets `attempts` to 0 (a regression gets a fresh budget).
+- **Amendment A6 (main thread, 2026-12-22, after red team RT-A-03..06):**
+  - RT-A-03: a clean (auto-tier) goal shows at most one need line per requester (the newest), so one person cannot stack lines beside a co-requester. The `notify` set is unchanged.
 
 No open questions remain.
 

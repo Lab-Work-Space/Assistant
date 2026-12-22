@@ -258,7 +258,7 @@ async def test_plan_n1b_requester_b_shown_clean(db):
     for _ in range(6):
         await gap(db, gid, req=A_ID)
     gs = await svc(db).plan("pdf-csv")
-    assert not gs.row_taint and b in gs.gap_ids and 7 in gs.gap_ids and len(gs.gap_ids) == 6
+    assert not gs.row_taint and gs.gap_ids == (7, b)  # RT-A-03: one line per requester
 
 
 async def test_plan_n1b_trim_leaves_only_a_tainted_rebuilt_from_e2(db, monkeypatch):
@@ -282,7 +282,7 @@ async def test_plan_notify_ids_capped_at_50(db):
     for i in range(60):
         await gap(db, g2, req=int(FOUNDER), founder=1, need=f"need {i}")
     gs = await svc(db).plan("many")
-    assert len(gs.notify_ids) == 50 and max(gs.notify_ids) == 120 and len(gs.gap_ids) == 6
+    assert len(gs.notify_ids) == 50 and max(gs.notify_ids) == 120 and len(gs.gap_ids) == 1
 
 
 @pytest.mark.parametrize("slug,status,kind,tok", [("nope", None, None, "gap_unknown"), ("a-b", "building", "tool", "group_busy"),
@@ -333,7 +333,7 @@ async def test_goal_more_gaps_line(db):  # RF-14
     for i in range(20):
         await gap(db, gid, req=int(FOUNDER), founder=1, need=f"need {i}")
     gs = await svc(db).plan("pdf-csv")
-    assert len(gs.gap_ids) == 6 and "+14 more gaps not included" in gs.goal
+    assert len(gs.gap_ids) == 1 and "+19 more gaps not included" in gs.goal  # RT-A-03: one requester, one line
 
 
 async def test_plan_goal_protected_all_gaps(db):

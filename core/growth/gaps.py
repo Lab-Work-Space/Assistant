@@ -332,7 +332,12 @@ class GapService:
         goal = shown = None
         clean = False
         if _backed({g["id"] for g in cs.K}, signal, fid, cid):
-            goal, shown = render(grp["id"], grp["kind"], "self_grow", _order(cs.K), len(cs.rows), lambda g: g["id"] in fid)
+            once, seen = [], set()  # RT-A-03: one need line per requester in a clean goal, so nobody stacks lines beside a co-requester
+            for g in _order(cs.K):
+                if g["source"] != "agent" or g["requester_id"] not in seen:
+                    seen.add(g["requester_id"])
+                    once.append(g)
+            goal, shown = render(grp["id"], grp["kind"], "self_grow", once, len(cs.rows), lambda g: g["id"] in fid)
             clean = _backed({g["id"] for g in shown}, signal, fid, cid)
         if not clean:
             goal, shown = render(grp["id"], grp["kind"], "self_grow", _order(cs.E2), len(cs.rows), lambda g: True)

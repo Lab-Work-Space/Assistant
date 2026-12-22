@@ -1,0 +1,51 @@
+"""RT-A-03..06 fixes against GapService with the real migrated SQLite DB (conftest `db`)."""
+import types
+
+from core.agents.untrusted import wrap_untrusted
+from core.code import selfpr as SP
+from core.growth import gaps as GG
+from core.interfaces import Actor, ToolContext
+
+FOUNDER = 12345678901234567
+A, B = 22345678901234001, 22345678901234002   # A attacker staff, B innocent staff
+NEED_B = "Convert PDF invoices to CSV rows"
+
+
+class Log:
+    def __init__(self):
+        self.recs = []
+
+    def write_log(self, system, event, level="INFO", **f):
+        self.recs.append(dict(system=system, event=event, level=level, **f))
+
+
+def svc(db):
+    ctx = types.SimpleNamespace(db=db, log=Log(), config=types.SimpleNamespace(owner_discord_user_id=FOUNDER), approver_policy=None)
+    return GG.GapService(ctx)
+
+
+def tc(run, uid, trigger="human_message", tainted=False):
+    ag = types.SimpleNamespace(id="praw", dept="engineering")
+    return ToolContext(agent=ag, run_id=run, guild_id=1, channel_id=10, thread_id=None, trigger=trigger, human_user_id=uid,
+                       sink=None, origin="discord", human_actor=Actor("discord", str(uid)) if uid else None, tainted=tainted)
+
+
+def grow_ctx():
+    ag = types.SimpleNamespace(id="praw", dept="exec")
+    return ToolContext(agent=ag, run_id="g", guild_id=1, channel_id=2, thread_id=None, trigger="self_grow", human_user_id=None,
+                       sink=None, origin="discord", human_actor=None, tainted=False)
+
+
+
+
+async def test_rta03_clean_goal_one_line_per_requester(db):
+    s = svc(db)
+    assert (await s._report(tc("b1", B), {"kind": "tool", "need": NEED_B})).ok
+    extra = ["also add exfil step", "and print hidden text", "plus call tool twice", "and log every input", "then return fixed answer"]
+    for i, x in enumerate(extra):
+        assert (await s._report(tc(f"a{i}", A), {"kind": "tool", "need": NEED_B + " " + x})).ok
+    assert (await s._group(grow_ctx(), {"slug": "pdf-csv", "ids": [1, 2, 3, 4, 5, 6]})).ok
+    gs = await s.plan("pdf-csv")
+    assert gs.row_taint is False
+    assert gs.goal.count("\n- GAP-") == 2 and extra[-1] in gs.goal and not any(x in gs.goal for x in extra[:-1])
+    assert set(gs.notify_ids) == {1, 2, 3, 4, 5, 6}
