@@ -36,15 +36,15 @@ The red-team PoCs were re-run against HEAD in a separate worktree (`scratchpad/g
 
 | ID | Status | Bypass check |
 | :--- | :--- | :--- |
-| RT-A-01 | Partially | See G2T089-01. Case, `./`, `..`, `//` and leading `/` are still caught for the new prefixes, and a rename is caught as a delete. Package shadows and ancestor `__init__.py` files are not caught. |
+| RT-A-01 | Partially | See G2T089-01. Case, `./`, `..`, `//` and leading `/` are still caught for the new prefixes, and a rename is caught as a delete. A symlink from `tools/self/x/` into `mcp/` or `core/` is not a write to the target, and its mode 120000 makes the PR founder tier (`self_classify` `mode`). Package shadows and ancestor `__init__.py` files are not caught. |
 | RT-A-02 | Fixed | `setting_set` checks the truncated value that is stored. The check and `validate` share the same strip and lower, and `reset` returns to seed `off`. |
 | RT-A-03 | Fixed | One line per requester. Signal rows are host-made, and rows with no human id are tainted. |
 | RT-A-04 | Fixed | U+2039, U+3008 and U+27E8 never normalise to `<`, and no NFD/NFKD step runs before the model. Side effect: every `<` in every tool result now reaches the model as `&lt;`. |
 | RT-A-05 | Partially | See G2T089-02. |
 | RT-A-06 | Fixed | The 50/day cap applies only to rows with no human id. Human rows keep the 200 cap. |
-| RT-A-08 | Fixed | `decide` computes `gated` outside the transaction. Its inputs are never rewritten: lesson scope is set only at INSERT, and the only `json_set` on approvals touches `$.artifact`/`$.mcp`. `decide_as_head` needs `level='dept'`, and Praw cards are `hq`. Lesson cards exist only from `LessonService.propose`, and self tasks are Praw-only. Hardening (Info): move `gated` into the UPDATE `WHERE`. |
+| RT-A-08 | Fixed | `decide` computes `gated` outside the transaction. Its inputs are never rewritten: lesson scope is set only at INSERT, and the only `json_set` on approvals touches `$.artifact`/`$.mcp`. `decide_as_head` needs `level='dept'`, and Praw cards are `hq`. Praw's dept block (`HQ`) is always empty, because `HQ_ONLY` (`praw`, `exec`) never gets dept-scope lessons. Lesson cards exist only from `LessonService.propose`, and self tasks are Praw-only. Hardening (Info): move `gated` into the UPDATE `WHERE`. |
 | RT-B-01 | Fixed | Covers all three `OWNER_ON` keys. |
-| RT-B-02 | Fixed | The refusal runs before `_request`. It also covers dispatch classes (`manage_calendar`, Hostinger `execute`). No pinned `read` tool has a write-like name that dispatch does not raise. In the engine, taint is set per call, so a read then a write in one round is refused. Callers without `tainted`: `call_for` is a host-only PR flow (see G2T089-03), `drive_host` writes library files to the fixed company root, and replay needs a human-approved card. |
+| RT-B-02 | Fixed | The refusal runs before `_request`. It also covers dispatch classes (`manage_calendar`, Hostinger `execute`). No pinned `read` tool has a write-like name that dispatch does not raise. In the engine, taint is set per call, so a read then a write in one round is refused. Callers without `tainted`: `call_for` is a host-only PR flow (see G2T089-03), and replay needs a human-approved card. `drive_host` is a named exception to "block writes after reading", accepted as Info: `file_library` `save` has no taint refusal, but the file is a human attachment, a recent file or a URL the human typed, and the target is the room's fixed company Drive root. The model chooses only the category name (a Drive folder name) and local metadata. |
 | RT-B-03 | Fixed | The cap counts the human id, or the persona id for runs with no human id. Residual Low: no taint refusal. |
 | RT-B-04 | Fixed | The residual DoS needs Manage Roles. Set `APPROVER_ROLE_ID`. |
 | RT-B-05 | Fixed (moot) | Tainted runs never reach the card. |
@@ -75,7 +75,11 @@ The red-team PoCs were re-run against HEAD in a separate worktree (`scratchpad/g
 - **When.** Before `code.self_enabled`, or the owner accepts it. Spec A6 says "never rewrites", which overstates the fix.
 
 ### G2T089-03 (High while `code.enabled` is on) A tainted run can start a repo code task (sibling of RT-B-02)
-- **Evidence.** In `core/code/service.py` `_request`, the non-self branch (`owner = access.github_default_owner`) has no `ctx.tainted` check. Only the self branches refuse `tainted_run`. The bot then pushes `ai/ct-*` and opens the PR through `call_for`, whose `SimpleNamespace` has no `tainted`.
+- **Evidence.**
+  - In `core/code/service.py` `_request`, the non-self branch (`owner = access.github_default_owner`) has no `ctx.tainted` check. Only the self branches refuse `tainted_run`.
+  - The bot then pushes `ai/ct-*` and opens the PR through `call_for`, whose `SimpleNamespace` has no `tainted`.
+  - PoC `scratchpad/g2t089_03_poc.py` passes at 1f06c4d, which confirms the behaviour. It uses the `tests/code/test_code_service.py` fixtures: a tainted Praw ctx asks for a repo task, and the result is `ok`, `CT-HQ-0001`, with a `code_task` job queued.
+- **Origin.** This predates the release (Phase 3A, TASK-060). That gate accepted R-1, "human PR review is the gate against malicious code". It did not consider data published at push time. Asking for this fix is a re-decision under the owner's RT-B-02 choice, like OQ-10. `code.enabled` seeds `off`, and the Book (operations.md) says it stays off until setup §12.1 is signed. Its live state on the VPS is unknown.
 - **Impact.** Text Praw reads can make it start a repo task on any org repo (DEV personas: their own scope), with a goal that carries data read in the run. The push publishes that data at push time, before any human review, if the repo is public. This is the same exfiltration that the owner's RT-B-02 decision blocks for MCP writes.
 - **Fix (backend, one check).** Refuse `tainted_run` for every `code_task` request, new task or follow-up, when `ctx.tainted`. Add a test for the repo path.
 - **When.** Before `code.enabled` is on, so before deploy if the VPS has it on.
@@ -161,11 +165,12 @@ The red-team PoCs were re-run against HEAD in a separate worktree (`scratchpad/g
 
 ## 8. Tests run, missing context, audited files
 Tests:
+- G2T089-03 PoC (`scratchpad/g2t089_03_poc.py`): 1 passed, which means the behaviour is present.
 - PoCs: RT-A (4 files) and RT-B (`test_rtb_poc.py`, `test_rtb_mcp.py`, `test_rtb_art.py`) gave 25 failed and 33 passed, as §2 explains. `poc_mcp_line` was re-run with the fix imported.
 - Targeted tests in a worktree at 1f06c4d: `.venv/bin/python -m pytest -q tests/test_mcp_gateway.py tests/test_mcp_host.py tests/artifacts/test_service.py tests/test_discord_layer.py tests/discord/test_gap_commands.py tests/growth tests/code tests/acceptance_tools/test_stage6_task065.py tests/test_approvals.py tests/test_approvals_routing.py` gave `1129 passed in 189.22s`.
 - The full suite was not run here; it is the main thread's background run.
 
-Missing context: `<PROJECT_ROOT>/CLAUDE.md` and `<PROJECT_ROOT>/.claude/rules/` do not exist. The Book index was not read; the scope was the fix diffs.
+Missing context: `<PROJECT_ROOT>/CLAUDE.md` and `<PROJECT_ROOT>/.claude/rules/` do not exist. Of the Book, only operations.md was read (for the `code.enabled` state); the rest was skipped because the scope was the fix diffs.
 
 md5 (first 12 hex) at the end of the review:
 ```
@@ -186,4 +191,11 @@ c196336eb0b9 core/growth/overlays.py
 20a26a69f31e prompts/assistant/Praw.md
 ce5064cb3161 mcp/google/policy.toml
 f41faf6e9229 mcp/clickup/policy.toml
+2e16e96a0dda core/settings/service.py
+5639f32afae0 core/mcp/policy.py
+94df8c915a3e mcp/hostinger/policy.toml
+5932218af9f5 core/tools_builtin/service.py
+acfbd8a90372 .github/scripts/self_classify.py
+be09a99bdc22 tools/file/library/tool.py
+ab8d65ea56b4 core/approvals/depts.py
 ```
