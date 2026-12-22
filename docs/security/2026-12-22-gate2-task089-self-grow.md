@@ -246,3 +246,10 @@ e5044d5ac154 core/selftools/discovery.py
   - B7: `kernel.dmesg_restrict=1`, `kernel.unprivileged_userns_clone=1`.
   - B8: P-AD0 passed on 2026-12-04 (setup.md 8.2.2). The timer is enabled. This release changes `deploy/autodeploy.py`, so reinstall the deployer after the manual deploy.
   - P0-CG: needs the new unit and code on the VPS. It is not run yet and waits for the owner's deploy OK.
+- Deploy of 3ad191a, 2026-12-22 13:06 +07 (manual: `install.sh <sha>` under the deploy lock, DB backup `daily-20261222T060500821041Z.db` taken first). `schema_version=17`; tables gap_groups, gaps, gap_tasks, grow_runs and self_tool_trust are present. The startup log matches the previous restart (106 `mcp.tool_missing` INFO, no WARNING or ERROR, no `approver_role_invalid`, so the approver role name is unique). The deployer was reinstalled from the new `deploy/autodeploy.py` (`cmp` equal, units verified, timer enabled). The self switches have no settings rows, so the seeds apply (off). `code.enabled` is on.
+- P0-CG on the VPS, 2026-12-22, with the deployed unit:
+  - The bot's `/proc/<pid>/cgroup` is `0::/system.slice/employee.service/main`. The unit dir is `employee:employee 755`, `main/` is 700, and `memory.max` is `root:root 644` (2600M).
+  - As `employee`, writing the unit's `memory.max` or `memory.swap.max` fails with Permission denied.
+  - The real unit with a drop-in `JOB_MEMORY_LIMIT_MB=4096` fails to start with `bounds:MEMORY_MAX`, exit 2, and no restart loop (`RestartPreventExitStatus=2`). A transient unit with `MemoryMax=2600M` refuses 2x1024 and 1x4096 and accepts 1x1024. The drop-in was removed and the bot was started again.
+  - Two `systemctl restart` runs and one `kill -9` of the main PID: each time the bot comes back in `/main`, the only child cgroup is `main/`, there is no `cgroup.setup_failed`, and `memory.events` shows 0 oom and 0 oom_kill.
+  - Open: a non-self bwrap tool call and a `code_task` job under the new unit. These are checked from the app log after the first real use.
