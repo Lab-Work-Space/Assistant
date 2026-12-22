@@ -56,10 +56,10 @@ referenced_plan: "docs/plans/2026-11-23-phase1-plan.md"
   - 12.5 Turn it off — L590
   - 12.6 Accepted residuals — L596
   - 12.7 Self-change prerequisites and probes (TASK-088) — L609
-- 13. Round 2-3 tools (Phase 3B) — L688
-  - 13.y Reminders and appointments (TASK-066) — L712
-  - 13.z Loop breaker (TASK-067) — L728
-- 14. Related documents — L763
+- 13. Round 2-3 tools (Phase 3B) — L728
+  - 13.y Reminders and appointments (TASK-066) — L752
+  - 13.z Loop breaker (TASK-067) — L768
+- 14. Related documents — L803
 
 > Status (v0.2.0 release candidate): the owner pivoted to SQLite and a native systemd service on the Hostinger VPS (spec §11, `docs/specs/2026-11-23-phase1-spec-s11-sqlite-vps.md`). There is no Docker, Compose or Postgres. Deploy files live in `deploy/`. The Discord layer (one client per persona, System log bot, approvals routing) is built in code. It is not live on the VPS; the service is enabled only at B1-ENABLE.
 
@@ -684,6 +684,46 @@ Also: `/setting set code.self_enabled off` strips the marker from every open sel
 - A write holder, including the `Labworkspace309` web session, can still merge PRs whose rules pass, enable auto-merge, edit foreign PR bodies and push non-master branches (residual, not detected; spec §3.9). An approval by that account counts only on zone-only PRs (`tools/self/*/{manifest.toml,tool.py,cases.json}`).
 - GitHub behaviour on `pull_request_target` in public repos, the event policy and environment rules comes from changelog pages read by a summariser. Treat it as unproven until P-SC8 (a)-(c) and P-SC10 pass.
 - Without the event policy the classifier never runs; with it removed, an already approved PR with auto-merge on still merges. Use the three stops.
+
+### 12.8 Self-change and self-grow (TASK-088, TASK-089; unreleased, switches off)
+
+Owner steps for the two self features. Nothing is on by default. Turn a switch on from `/setting`, and only a Founder can do it (Founder role, or `OWNER_DISCORD_USER_ID`). Off and reset stay with the approver.
+
+| Switch | Seed | What it turns on |
+| :--- | :--- | :--- |
+| `code.self_enabled` | `off` | The self target for code tasks: the bot changes its own code and opens a pull request from its fork (TASK-088). |
+| `growth.self_grow.enabled` | `off` | The daily grow run that builds fixes and tools from recorded gaps (TASK-089). |
+| `tools.self.enabled` | `off` | Self-built tools under `tools/self/<name>/` (Founder-named). |
+
+`growth.self_grow.hour` (seed `3`) sets the local hour of the daily grow run. It logs `growth.self_grow.started`, `.done` and `.skipped`.
+
+**Gap commands and tool.** `/gap list` shows capability gaps (any member in their department channel, or a Founder). `/gap build`, `/gap ungroup` and `/gap dismiss` are Founder only. `/gap build` is two steps: the bot attaches the goal as `goal.txt` with a confirm code, the Founder reads it, then runs `/gap build id:<id> confirm:<code>`. `gap_report` is the agent tool that records a gap. Every persona has it, and it is untainted.
+
+**Caps (code constants).** Gaps: 10 per person per day; 200 per day for gap rows with a human id; 50 per day for rows without one (`core/growth/gaps.py:19-20`). Self target: 3 open self tasks and 10 per day (`core/code/service.py:52`). A refusal returns `gap_rate`, `self_limit_open` or `self_limit_day`.
+
+**Release order (held paths; manual VPS deploy, autodeploy does not run them).**
+1. Take a DB backup.
+2. Run `/opt/employee/venv/bin/python -m core.migration` by hand. Migration 0016 (TASK-088) applies first, then 0017 (TASK-089). Both must apply before any code that uses them runs.
+3. Install the unit file `deploy/employee.service` and the code together, then restart.
+4. Keep both switches `off` until the owner signs off (G-2 below).
+
+Rollback is forward-only: restore the pre-deploy backup (`docs/specs/2026-12-20-self-change-spec.md` §5.2, `docs/specs/2026-12-21-self-grow-spec.md` §5.2).
+
+**Concurrency and memory.** `JOB_MAX_CONCURRENCY` defaults to `1`. The unit sets `MemoryMax=2600M`. The bot refuses to start (`bounds:MEMORY_MAX`) when `512 + JOB_MAX_CONCURRENCY x JOB_MEMORY_LIMIT_MB + 2 x 256` MiB is above `MemoryMax`. With `2` and the default 1024 MB per job that is 3072 MiB, so the bot refuses to start. Keep `1` unless MemoryMax is raised (owner decision 2026-12-21). The check only runs under a cgroup v2 memory limit (`core/config.py:191-200`).
+
+**Owner prerequisites.** O-1..O-6 in §12.7 are unchanged. Two more apply to the self-grow switch:
+- G-1: TASK-088 O-1..O-6 are done and TASK-088 is released, including the VPS deploy of 0016.
+- G-2: the manual VPS deploy of 0017 is done before the switch is turned on.
+
+Source: `docs/plans/2026-12-21-task089-self-grow-plan.md` §9.
+
+**User-visible changes from the red-team fixes.**
+- **Tainted runs refuse MCP writes.** A run that read outside content (a web page, an attachment, ClickUp, Drive or Docs content, MCP results) can call only read tools through MCP. Other calls return `tainted_run`. Ask again in a new message. Exception: ClickUp `updateTask` is allowed when the task id is in the human's own message (`core/mcp/gateway.py:307-315`).
+- **Artifact builds: 3 per requester per day** (counting every row, success or not). This reverses the TASK-067 "no daily cap" note (`core/artifacts/service.py:34`).
+- **Approver role name.** With `APPROVER_ROLE_ID` unset, `APPROVER_ROLE_NAME` (default `AI-Admin`) must match exactly one role on the server. Otherwise the bot refuses intake with `approver_role_invalid`. Set `APPROVER_ROLE_ID` to avoid the name rule.
+- **MCP line cap.** One line over 4 MiB ends the MCP session and kills the child process (`core/mcp/host.py:50-52`). The restart behaviour after that was not traced in this run.
+- **Praw lesson cards are owner-only.** Only the owner approves or rejects them (`core/approvals/service.py:339-342`). `screen_capture` cards are owner-only too.
+- **Gap caps:** 200 per day with a human id, 50 per day without one, 10 per person per day.
 
 ## 13. Round 2-3 tools (Phase 3B)
 

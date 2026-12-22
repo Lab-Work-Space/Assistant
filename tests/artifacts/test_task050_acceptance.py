@@ -196,7 +196,7 @@ def test_host_allowed_wildcard_edges(h, ok):
     assert host_allowed(h, ("*.googleapis.com",), False) is False   # artifacts can never use a wildcard
 
 
-# ---- usage metering (no budget gate, no daily cap since TASK-067)
+# ---- usage metering (no budget gate, since TASK-067; day cap 3 per requester since RT-B-03)
 async def test_failed_build_still_records(e):
     r = await e.svc.request(tctx(PS["praw"]), {"type": "tool", "name": "demo", "purpose": "purpose of the artifact"})
     assert r.ok

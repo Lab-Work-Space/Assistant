@@ -1,7 +1,7 @@
 ---
 title: "Self-grow loop — spec (TASK-089)"
 date: 2026-12-21
-status: "Draft"
+status: "Built on branch self-change-design (2026-12-22); Gate 2 pending with security"
 task: TASK-089
 design: docs/specs/2026-12-21-self-grow-design.md
 ---
@@ -1186,7 +1186,7 @@ Changed and new:
 The existing `request` audit row is unchanged.
 
 ### 5.11 Log events
-- system `gaps`: gap.recorded, gap.signal_recorded, gap.ungrouped (INFO); gap.signal_failed, gap.reconcile_failed (WARNING); gap.init_refused (ERROR)
+- system `gaps`: gap.recorded, gap.signal_recorded, gap.ungrouped, gap.followup_refused (INFO); gap.signal_failed, gap.reconcile_failed, gap.notice_failed (WARNING); gap.init_refused (ERROR).
 - system `growth`: growth.self_grow.started, .done, .skipped (INFO); .bad_hour (WARNING); .prompt_missing, .run_failed (ERROR)
 - system `selftools`: self_tool.trust_unavailable (WARNING); self_tool.skipped with reason untrusted_schema (existing event)
 
