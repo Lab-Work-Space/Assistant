@@ -12,6 +12,7 @@ Amendment A2 (2026-12-21): Gate 1 re-check N1-N6
 Amendment A3 (2026-12-21): Gate 1 re-check 2 (N1a no stop words, N2 follow-up order, N4 required subset)
 Amendment A5 (2026-12-21): build review RW-1..RW-3 follow-up goal, follow-up gate and refusal, attempts reset (recorded in §8)
 Amendment A6 (2026-12-22): red team RT-A-03..06 (recorded in §8, overrides §6 T1 where it differs)
+Amendment A7 (2026-12-22): Gate 2 fixes G2T089-01, -02, -03, -05 (recorded in §8)
 Amendment A4 (2026-12-21): build review RV-1 trust laundering and RV-3 pytest config (recorded in §8, overrides §3.4.5, §3.7, §3.13 where they differ)
 
 ## Contents
@@ -1481,8 +1482,14 @@ Existing assertions to recheck (rule 4/7):
 - **Amendment A6 (main thread, 2026-12-22, after red team RT-A-03..06):**
   - RT-A-03: a clean (auto-tier) goal shows at most one need line per requester (the newest), so one person cannot stack lines beside a co-requester. The `notify` set is unchanged.
   - RT-A-04: `core/agents/untrusted.py` `_escape` turns every `<`, `＜` and `﹤` in untrusted text into `&lt;` (not only marker words), so combining-mark and homoglyph variants cannot close the wrapper.
-  - RT-A-05: `/gap build` uses tool name `gg<group id>` when the slug's name is already in `self_tool_trust`, so a staff-written gap never rewrites a trusted tool.
+  - RT-A-05: `/gap build` uses tool name `gg<group id>` when the slug's name is already in `self_tool_trust`, so a staff-written gap does not reuse a trusted tool's name. A7 adds the file-level lock: the row cannot rewrite a trusted tool folder.
   - RT-A-06: the 200/day overall gap cap counts only rows with a human requester; rows with no human id (task runs) have their own cap of 50/day (`GAP_NOHUMAN_DAY`).
+
+- **Amendment A7 (main thread, 2026-12-22, after Gate 2 G2T089-01, -02, -03, -05):**
+  - G2T089-01: `PROTECTED` also covers `tools/<cat>/` outside `tools/self/`, `core/tools_builtin/`, `core/jobs/`, `core/config` (file and package), `core/discord/buttons.py`, and every `__init__.py` at any depth.
+  - G2T089-02: `gap_build` rows get the same `locked` set and ship-time `_hits_trusted` re-check as grow rows, but only for trusted tool folders (not the full `PROTECTED` list). The row's own just-trusted tool is excluded.
+  - G2T089-03: any `code_task` request (repo target, new or follow-up) from a tainted run is refused with `tainted_run`. Host paths (`start_grow`, grow-run `gap_group`) are unchanged.
+  - G2T089-05: in a tainted run ClickUp `updateTask` takes only `task_id` and `status`; any other argument gives `tainted_run`.
 
 No open questions remain.
 
