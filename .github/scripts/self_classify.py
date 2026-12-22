@@ -196,8 +196,10 @@ def emit(pr, verdict, reasons):
 
 
 # ---- T88-31: API modes. Tests inject `api(method, path, body=None) -> (status, data)`. ----
-# Pinned in one place; P-SC10 records the real text. A mismatch fails closed (undo, exit 1).
+# Pinned in one place; P-SC10 recorded the real text: "Pull request Pull request is in clean status" and, while a
+# non-required check such as this `act` job is still running, "... is in unstable status". Anything else fails closed.
 CLEAN_STATUS = "Pull request is in clean status"
+UNSTABLE_STATUS = "Pull request is in unstable status"
 MARK = "<!-- self-classify v1 -->"
 REPO_RE = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 NUM_RE = re.compile(r"[1-9][0-9]{0,8}")
@@ -338,7 +340,8 @@ def _auto(api, repo, n, slug, head):
     if st != 200 or not isinstance(d, dict) or (errs is None and d.get("data") is None):
         raise RuntimeError("gql")
     if errs:
-        if not all(isinstance(e, dict) and CLEAN_STATUS in str(e.get("message")) for e in errs):
+        if not all(isinstance(e, dict) and any(t in str(e.get("message")) for t in (CLEAN_STATUS, UNSTABLE_STATUS))
+                   for e in errs):
             raise RuntimeError("gql")
         _ok(api("PUT", f"repos/{repo}/pulls/{n}/merge", {"sha": head, "merge_method": "squash"}))
     return "auto", None

@@ -334,7 +334,7 @@ Edge cases:
 | Stale approval after push | The ruleset dismisses it (D2). The classifier on `synchronize` sees a stale marker, gives `pending`, disables auto-merge. After the host PATCHes the body, the `edited` run re-approves with `commit_id` equal to the new head |
 | Tool name collision | Dir names are unique on disk. A `self_<name>` already registered is skipped with `name_taken`. The `self_` prefix keeps them apart from built-in and MCP names |
 | Concurrent classifier runs | `concurrency` with cancel-in-progress; the latest event wins and re-derives the state from scratch |
-| PR already mergeable when auto-merge is enabled | GraphQL "clean status" error: fall back to `PUT /pulls/{n}/merge {"sha":H,"merge_method":"squash"}` with the App token |
+| PR already mergeable when auto-merge is enabled | GraphQL "clean status" or "unstable status" error (unstable: a non-required check, such as the `act` job itself, is pending; texts recorded by P-SC10): fall back to `PUT /pulls/{n}/merge {"sha":H,"merge_method":"squash"}` with the App token |
 | Host restart during ship | Existing `recover` (`service.py:507-515`) re-runs `_ship`. The find-before-create step stops duplicate PRs |
 | `Labworkspace309` approves a PR (G1T088-04 residual) | Counts only if every changed file is an ownerless zone file (§5.6b). Any other PR needs a Founder code-owner approval. Not detected (G1R-02); P-SC3b (3) documents the zone-only case |
 | Foreign PR on the bot's branch name (G1T088-06) | `self_pr_foreign`, nothing PATCHed; the task fails and the owner is told in the thread |
@@ -639,7 +639,7 @@ Actions per verdict (all in `act`):
   1. Re-GET the PR. Abort as pending if `head.sha != H`.
   2. Label `self:auto` and remove `self:founder`.
   3. App `POST /pulls/{n}/reviews {"commit_id":H,"event":"APPROVE","body":"self-classify: auto tier"}`. Skip it if a non-dismissed APPROVED review by `{APP_SLUG}[bot]` already has commit_id H.
-  4. App GraphQL `mutation($id:ID!,$oid:GitObjectID!){enablePullRequestAutoMerge(input:{pullRequestId:$id,mergeMethod:SQUASH,expectedHeadOid:$oid}){clientMutationId}}` with the PR `node_id` and H. On the "clean status" error only (matched by a pinned string or type in one constant), App `PUT /pulls/{n}/merge {"sha":H,"merge_method":"squash"}`. Any other error means the undo and exit 1 (G1R2-03).
+  4. App GraphQL `mutation($id:ID!,$oid:GitObjectID!){enablePullRequestAutoMerge(input:{pullRequestId:$id,mergeMethod:SQUASH,expectedHeadOid:$oid}){clientMutationId}}` with the PR `node_id` and H. On the "clean status" or "unstable status" error only (pinned strings `CLEAN_STATUS` and `UNSTABLE_STATUS`; real texts `Pull request Pull request is in clean status` and `... is in unstable status`, P-SC10), App `PUT /pulls/{n}/merge {"sha":H,"merge_method":"squash"}`. Any other error means the undo and exit 1 (G1R2-03).
   5. Upsert the comment last. The watcher trusts an `auto` comment only when the approval from step 3 exists (G1T088-17e), so the comment must come after it.
 - founder: label `self:founder` and remove `self:auto`, then App `disablePullRequestAutoMerge` (only if `auto_merge` is non-null), then dismiss each APPROVED review by `{APP_SLUG}[bot]` with `PUT /pulls/{n}/reviews/{id}/dismissals {"message":"self-classify: not auto","event":"DISMISS"}`, then upsert the comment.
 - pending: the same as founder, but no `self:founder` label. This is the path for `marker_stale` and `auto_merge_off` (G1T088-05a).
