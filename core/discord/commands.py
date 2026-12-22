@@ -193,12 +193,13 @@ async def setting_view(app, interaction, key: str | None = None) -> None:
 async def setting_set(app, interaction, key: str, value: str) -> None:
     actor = await _setting_gate(app, interaction, "setting_set", key)
     if actor:
-        if key in OWNER_ON and (value or "").strip().lower() == "on" \
+        value = (value or "")[:VALUE_MAX]  # RT-A-02: check the value that is stored
+        if key in OWNER_ON and value.strip().lower() == "on" \
                 and not await is_owner(app.cfg, app.ctx.approver_policy, actor):  # G1T089-07: only a Founder turns growth on
             app.log.write_log("settings", "settings.denied", "WARNING", id=key, by=actor.ref, reason="not_owner")
             return await _say(interaction, GROW_ON_DENIED.replace("growth.self_grow.enabled", key))
         try:
-            old, new = await app.ctx.settings.set(key, (value or "")[:VALUE_MAX], actor.ref)
+            old, new = await app.ctx.settings.set(key, value, actor.ref)
         except SettingsError as e:
             app.log.write_log("settings", "settings.denied", "WARNING", id=key, by=actor.ref, reason=e.code)
             return await _say(interaction, _SETTING_ERR[e.code])
