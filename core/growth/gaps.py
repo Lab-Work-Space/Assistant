@@ -389,6 +389,8 @@ class GapService:
             return "gap_access"
         rows = await db.fetch("SELECT * FROM gaps WHERE group_id=?1 ORDER BY id", gid)
         tn = tool_name(grp["slug"], gid) if grp["kind"] == "tool" else None
+        if tn and await db.fetchval("SELECT 1 FROM self_tool_trust WHERE name=?1", tn):  # RT-A-05: never rewrite a trusted tool from staff text
+            tn = f"gg{gid}"
         goal, shown = render(gid, grp["kind"], "gap_build", sorted(rows, key=lambda g: -g["id"]), len(rows), lambda g: True, tn)
         return _gs("gap_build", gid, tuple(g["id"] for g in shown), any(g["tainted"] for g in rows), goal, tuple(g["id"] for g in rows),
                    grp["updated_at"], tuple(sorted(g["id"] for g in shown if g["source"] == "agent")), (), tn)
