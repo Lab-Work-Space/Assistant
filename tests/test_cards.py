@@ -31,12 +31,14 @@ def test_missing_list_in_required_order_blank_counts():
 @pytest.mark.parametrize("a,err", [
     ({"summary": "short"}, "invalid_field field=summary reason=too_short"),
     ({"due": "2020-01-01"}, "invalid_field field=due reason=past"),
-    ({"due": (_today() + timedelta(days=731)).isoformat()}, "invalid_field field=due reason=too_far"),
+    ({"due": "+731"}, "invalid_field field=due reason=too_far"),
     ({"due": "2026-13-40"}, "invalid_field field=due reason=format"), ({"due": "26-1-1"}, "invalid_field field=due reason=format"),
     ({"other_depts": ["nowhere"]}, "invalid_field field=other_depts reason=unknown"),
     ({"assignee": "ghost2"}, "invalid_field field=assignee reason=unknown"),
 ])
 def test_invalid_fields(a, err):
+    if str(a.get("due", "")).startswith("+"):  # computed here, not at collection, so a midnight crossing cannot skew it
+        a = {**a, "due": (_today() + timedelta(days=int(a["due"]))).isoformat()}
     assert check_card({**OK, **a}, CARD_REQUIRED, TZ, REG) == err
     assert check_card({**OK, "due": (_today() + timedelta(days=730)).isoformat()}, CARD_REQUIRED, TZ, REG) is None
 
