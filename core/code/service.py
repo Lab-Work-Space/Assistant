@@ -16,9 +16,9 @@ from zoneinfo import ZoneInfo
 
 from core.approvals.depts import code_of
 from core.approvals.service import is_owner
-from core.artifacts.checks import _forms, reuse_set
+from core.artifacts.checks import _forms
 from core.artifacts.service import SYSTEM, _j, usage_from
-from core.config import PROJECT_ROOT
+from core.config import PROJECT_ROOT, SECRETS
 from core.code import checks as K, git as G, prompts, selfpr as SP, workspace as W
 from core.code.tools import specs, validate_args
 from core.functions.logs.masking import add_exact, mask_secrets
@@ -115,6 +115,12 @@ def branch_name(code: str, goal: str) -> str:
     while len(pre) + len("-".join(words)) > 80 and len(words) > 1:
         words.pop()
     return (pre + "-".join(words))[:80].rstrip("-")
+
+
+def _secret_values(environ) -> set:
+    """Substring-scan set: secret names only (config.SECRETS, MCP_*, DISCORD_BOT_TOKEN*), 8+ chars. reuse_set also holds plain
+    config values (INTAKE_PERSONA=praw, VOICE_ENABLED=true) that match ordinary commit text and code (CT-HQ-0005)."""
+    return {v for k, v in environ.items() if v and len(v) >= 8 and (k in SECRETS or k.startswith(("MCP_", "DISCORD_BOT_TOKEN")))}
 
 
 def _err(e, fallback: str) -> str:
@@ -598,10 +604,10 @@ class CodeService:
     # ---- ship (3.9): background, never inline in the runner
     def _hit(self, *texts) -> bool:
         blob = "\n".join(texts).encode()
-        return any(f in blob for v in reuse_set(self.environ) for f in _forms(v))
+        return any(f in blob for v in _secret_values(self.environ) for f in _forms(v))
 
     async def _scan(self, row, extra=()) -> bool:
-        """True when a secret form (every reuse_set value, MCP_GITHUB_TOKEN included) is in the added lines not on any remote ref.
+        """True when a secret form (every _secret_values value, MCP_GITHUB_TOKEN included) is in the added lines not on any remote ref.
         Self rows also scan commit messages, branch and `extra` (PR title and body), and refuse PII in messages and branch (G1T088-08)."""
         base = ["log", "-p", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--format=", row["head_sha"], "--not", "--remotes"]
         added = "\n".join(K.added_lines(await G._local(row["code"], base, cap=8 << 20)))

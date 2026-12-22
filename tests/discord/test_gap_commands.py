@@ -180,6 +180,10 @@ def binter(w, uid=FOUNDER):
         i.files.append(file)
         i.response.said.append((text, ephemeral))
     i.response.send_message = send
+
+    async def defer(ephemeral=False):
+        i.deferred = ephemeral
+    i.response.defer, i.deferred = defer, None
     return i
 
 
@@ -210,6 +214,7 @@ async def test_build_two_steps_card_has_no_goal(w):
     i = binter(w)
     await GC.gap_build(w.app, i, f"GG-{g}", h)
     (gctx, args, gs), = c.calls
+    assert i.deferred is True  # start_grow can take longer than Discord's 3 s reply window
     assert said(i) == GC.G5.format(code="CT-HQ-0007", gid=f"GG-{g}") and args == {"target": "self", "goal": gs.goal} and gs.goal.encode() == b
     assert (gctx.trigger, gctx.origin, gctx.human_user_id, gctx.channel_id, gctx.thread_id, gctx.human_actor.user_id) == \
         ("human_message", "discord", FOUNDER, ALLOWED, None, str(FOUNDER)) and gctx.agent.id == "praw"
