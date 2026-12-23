@@ -506,3 +506,28 @@ async def test_repeat_trip_closes_with_summary_instead_of_pausing(db, monkeypatc
     b = await row_of(e, r)
     assert (b["status"], b["close_reason"], len(summaries(e))) == ("closed", "turn_limit", 1)
     assert lg.cleared == ["brainstorm_closed"] and any(n == "huddle.repeat_closed" for n, _ in e.ctx.log.recs)
+
+
+async def test_slash_start_refused_over_spend_ceiling_unless_founder(db, monkeypatch):  # G2T090-09
+    from core.agents.messages import SPEND_CEILING
+    e = hw(db)
+    await mapped(e)
+    app = capp(e)
+
+    async def over():
+        return True
+    e.ctx.budget = types.SimpleNamespace(over_ceiling=over)
+    owner = {"v": False}
+
+    async def fake_owner(cfg, pol, actor):
+        return owner["v"]
+    monkeypatch.setattr(K, "is_owner", fake_owner)
+    i = inter(HR_CH)
+    await K.huddle_start(app, i, "topic", "mali", None)
+    assert i.response.said == [SPEND_CEILING]
+    assert await db.fetchrow("SELECT 1 FROM brainstorm_threads") is None
+    assert app.log.events("command.denied")
+    owner["v"] = True
+    i = inter(HR_CH)
+    await K.huddle_start(app, i, "topic", "mali", None)
+    assert i.response.said[0].startswith("huddle started")
