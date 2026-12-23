@@ -105,14 +105,20 @@ class SpendReport:
                 except Exception as e:
                     self._log("spend.tick_failed", "ERROR", error=type(e).__name__)
         limit = await self.ctx.settings._int("spend.alert_cents")
-        if limit <= 0:
+        cap = await self.ctx.settings._int("spend.daily_ceiling_cents")
+        if limit <= 0 and cap <= 0:
             return
         spent = await repo.day_total(self.ctx.db, today)
-        if spent >= limit * 10_000 and await repo.claim(self.ctx.db, f"_spend:{limit}", today, ALERT_LEVEL):
+        if limit > 0 and spent >= limit * 10_000 and await repo.claim(self.ctx.db, f"_spend:{limit}", today, ALERT_LEVEL):
             text = (f"**Spend alert / แจ้งเตือนค่าใช้จ่าย** {today}: today {usd(spent)} ≥ limit {usd(limit * 10_000)} "
                     f"({self.ctx.config.app_timezone}). Estimate, not a bill. / วันนี้ใช้ไปเกินเกณฑ์แล้ว (ประมาณการ)")
             if await self.deliver(text):
                 self._log("spend.alert_sent", day=today.isoformat(), limit_cents=limit, total_micro=spent)
+        if cap > 0 and spent >= cap * 10_000 and await repo.claim(self.ctx.db, f"_spend_ceiling:{cap}", today, ALERT_LEVEL):
+            text = (f"**Daily spend ceiling / เพดานค่าใช้จ่ายรายวัน** {today}: today {usd(spent)} ≥ ceiling {usd(cap * 10_000)}. "
+                    f"New requests from non-Founders are refused until tomorrow. / ผู้ใช้ที่ไม่ใช่ Founder ถูกปฏิเสธคำขอใหม่จนถึงพรุ่งนี้")
+            if await self.deliver(text):
+                self._log("spend.ceiling_notice_sent", day=today.isoformat(), limit_cents=cap, total_micro=spent)
 
     # -- content -----------------------------------------------------------------------------------------
     async def summary(self, d) -> tuple[str, int]:

@@ -67,6 +67,7 @@ async def env(tmp_path):
     e.svc = SpendReport(ctx, clock=lambda: e.now)
     e.svc.app = e.app
     await set_setting(db, "spend.alert_cents", "0")
+    await set_setting(db, "spend.daily_ceiling_cents", "0")  # RT-B-06 off here; its own test turns it on
     yield e
     await db.close()
 
@@ -364,3 +365,16 @@ async def test_task086_usage_day_still_posts_and_zero_day_alert_still_fires(env)
     await run(env, at(10, d=6))  # yesterday 12-05 has no rows: skipped; alert for today fires
     assert env.log.events("spend.summary_skipped")[-1] == {"day": "2026-12-05"}
     assert len(env.admin) == 1 and "limit" in env.admin[0] and "Spend 2026" not in env.admin[0]
+
+
+async def test_rtb06_ceiling_notice_once_per_day_and_no_migration(env):
+    today = date(2026, 12, 3)
+    await set_setting(env.db, "spend.daily_ceiling_cents", "3000")
+    await use(env, "p", "google/x", 31_000_000, day=today)
+    await run(env, at(8))  # alert_cents=0
+    assert len(env.admin) == 1 and "Daily spend ceiling" in env.admin[0] and "$31.00" in env.admin[0]
+    await run(env, at(8))
+    assert len(env.admin) == 1
+    await set_setting(env.db, "spend.daily_ceiling_cents", "2000")  # other limit, new claim key: one more
+    await run(env, at(8))
+    assert len(env.admin) == 2
