@@ -55,10 +55,12 @@ def test_bot_hung_only_after_grace(host):
 
 def test_backup_failed_stale_missing(host):
     assert host(employee_backup=FAILED)["backup"] == "failed"
-    assert host(employee_backup=NEVER)["backup"] == ""  # after a reboot the file age decides
+    assert host(employee_backup=NEVER)["backup"] is None  # G2T091-03: a reboot after a failed run is not a recovery
     os.utime(host.dir / "b/daily-1.db", (NOW - 27 * 3600,) * 2)
     assert host()["backup"] == "stale"
     (host.dir / "b/daily-1.db").unlink()
+    assert host()["backup"] == "stale"
+    (host.dir / "b/daily-2.db").symlink_to("daily-2.db")  # unreadable entry: an alert, not a crash of every check
     assert host()["backup"] == "stale"
 
 
@@ -66,8 +68,11 @@ def test_oneshot_failed_never_running(host):
     assert host(employee_backup_offsite=FAILED)["offsite"] == "failed"
     assert host(employee_backup_offsite=NEVER)["offsite"] is None  # a reboot clears "failed": not a recovery
     assert host(employee_autodeploy={**OK, "ActiveState": "activating"})["deploy"] is None
-    assert host({"outcome": "failed", "reason": "manual_required", "ts": "t"}, employee_autodeploy=FAILED)["deploy"] == "manual_required"
-    assert host({"outcome": "failed", "reason": "@everyone x", "ts": "t"}, employee_autodeploy=FAILED)["deploy"] == "failed"
+    ts = "2027-01-15T07:55:00Z"  # 5 min before NOW
+    assert host({"outcome": "failed", "reason": "manual_required", "ts": ts}, employee_autodeploy=FAILED)["deploy"] == "manual_required"
+    assert host({"outcome": "failed", "reason": "@everyone x", "ts": ts}, employee_autodeploy=FAILED)["deploy"] == "failed"
+    for old in ("2027-01-14T07:55:00Z", "bad"):  # G2T091-04: tree_owner/tree_dirty write no status; never show the previous reason
+        assert host({"outcome": "failed", "reason": "manual_required", "ts": old}, employee_autodeploy=FAILED)["deploy"] == "failed"
 
 
 def test_step_debounce_once_and_recovery():
@@ -93,8 +98,33 @@ def test_step_short_deploy_stop_is_silent():
 def test_step_restart_loop_not_one_restart():
     s, _ = W.step({}, GOOD, 5, {})  # first run: no baseline
     assert W.step(s, GOOD, 6, {})[1] == []  # /restart
-    assert "restarted 3 times" in W.step(s, GOOD, 8, {})[1][0]
-    assert W.step(s, GOOD, 0, {})[1] == []  # counter reset by a manual start
+    out = []
+    for n in (6, 7, 8, 9, 12, 20):  # G2T091-01: one crash per tick is a loop too; one post, not one per tick
+        s, o = W.step(s, GOOD, n, {})
+        out += o
+    assert len(out) == 1 and "3 or more restarts" in out[0]
+    s2, o = W.step(s, {**GOOD, "bot": None}, None, {})  # systemctl gave nothing: keep the counts
+    assert o == [] and s2["hist"] == s["hist"] and s2["units"]["restarts"]["bad"]
+    for _ in range(W.HIST + 1):  # an hour without a restart
+        s, o = W.step(s, GOOD, 20, {})
+        out += o
+    assert len(out) == 2 and "🟢" in out[1]
+    s, o = W.step(s, GOOD, 0, {})  # counter reset by a manual start
+    assert o == [] and s["hist"] == [0]
+
+
+def test_step_one_shot_build_failure_is_posted():
+    """G2T091-02: the next deploy tick skips the bad commit and exits 0, so the unit is "failed" for one check only."""
+    s, _ = W.step({}, GOOD, 0, {"outcome": "deployed", "reason": "healthy", "ts": "1"})
+    st = {"outcome": "failed", "reason": "pip", "ts": "2"}
+    s, out = W.step(s, {**GOOD, "deploy": "pip"}, 0, st)
+    assert len(out) == 1 and "skipped" in out[0] and "(pip)" in out[0]
+    assert W.step(s, GOOD, 0, st)[1] == []
+    s, _ = W.step({}, GOOD, 0, {"outcome": "deployed", "reason": "healthy", "ts": "1"})
+    st = {"outcome": "failed", "reason": "manual_required", "ts": "2"}  # keeps failing: the unit check posts it, once
+    s, a = W.step(s, {**GOOD, "deploy": "manual_required"}, 0, st)
+    s, b = W.step(s, {**GOOD, "deploy": "manual_required"}, 0, st)
+    assert a == [] and len(b) == 1 and "manual deploy" in b[0]
 
 
 def test_step_rollback_event_once_and_not_on_first_run():

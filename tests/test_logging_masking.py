@@ -177,6 +177,8 @@ def test_g2t090_06_pii_in_log_fields_only(tmp_path):
     from core.functions.logs.masking import mask_log
     tid = "1101700230708"  # valid check digit
     assert mask_log(f"to a.b+c@mail.example.co.th id {tid} / 1-1017-00230-70-8") == "to <email> id <id> / <id>"
+    thai = tid.translate(str.maketrans("0123456789", "๐๑๒๓๔๕๖๗๘๙"))
+    assert mask_log(f"1 1017 00230 70 8|{thai}|0101593499255") == "<id>|<id>|<id>"  # G2T091-05: as printed on the card, Thai digits, 0-series
     keep = "ts 1766480787123 snowflake 111111111111111111 wrong 1101700230709 a@b x@"
     assert mask_log(keep) == keep
     assert M(f"a@b.com {tid}") == f"a@b.com {tid}"  # tool results and Discord text keep them
