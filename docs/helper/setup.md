@@ -333,6 +333,15 @@ systemctl start employee.service employee-backup.timer
 - `<backup-name>` is a file name under `/var/lib/employee/backups/` (for example `daily-20261124T033012345678Z.db`), never a path.
 - The `retention_main` line is the one-shot retention sweep (spec OQ-6): exit 0 is ok, exit 2 is failure. Do not start the service if it fails.
 - If the current DB is unreadable, the restore refuses unless you pass `--allow-optout-gap` (owner decision, spec OQ-9). With the flag it restores anyway and writes the marker `/var/lib/employee/consent_gap`.
+
+#### 8.5a Off-host copy on Google Drive (TASK-090c)
+
+`employee-backup-offsite.timer` (daily 03:55 Bangkok, after the local backup) encrypts the newest `daily-*.db` and `knowledge-*.tar.gz` with `gpg` (symmetric AES256) and uploads them to Drive with the Google account signed in by `python -m core.mcp google-auth`. It keeps the newest 14 files of each kind that it created.
+
+1. Add to `/etc/employee/employee.env`: `BACKUP_PASSPHRASE=<16+ random characters>`. Optional: `BACKUP_DRIVE_FOLDER_ID=<folder id>`; if unset, the job finds or creates a folder `employee-backups` in the account root and logs its id (`journalctl -u employee-backup-offsite`).
+2. Store the same passphrase offline (password manager or paper). Without it a restore after losing the VPS is impossible.
+3. Check: `systemctl start employee-backup-offsite.service; journalctl -u employee-backup-offsite -n 20`. Exit 2 prints a code only (`passphrase_missing_or_short`, `no_credentials`, `token_refresh_failed`, `drive_http_<status>`, `gpg_failed`).
+4. Restore: download `employee-daily-<ts>.db.gpg` from Drive, then `gpg -d employee-daily-<ts>.db.gpg > daily-<ts>.db` (enter the passphrase), put it in `/var/lib/employee/backups/` and follow 8.5. Same for `employee-knowledge-<ts>.tar.gz.gpg`.
 - While `consent_gap` exists, voice must re-ask consent from everyone at the next recording. Clearing it is a manual owner step, done only after consent has been re-collected: `runuser -u employee -- rm /var/lib/employee/consent_gap`.
 - Privacy notice: backups are kept locally for 14 days, Hostinger snapshots have their own retention, and snapshots also capture `/var/lib/employee/knowledge` (transcripts). Data is stored in Mumbai, India (spec §11.19.11).
 

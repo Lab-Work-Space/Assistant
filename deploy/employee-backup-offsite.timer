@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily Employee off-host backup to Google Drive
+
+[Timer]
+# After the 03:30 (+10m) local backup, before the 04:30 reboot.
+OnCalendar=*-*-* 03:55:00 Asia/Bangkok
+Persistent=true
+RandomizedDelaySec=3m
+
+[Install]
+WantedBy=timers.target

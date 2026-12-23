@@ -1,0 +1,43 @@
+[Unit]
+Description=Employee off-host backup to Google Drive (B6, encrypted)
+
+[Service]
+Type=oneshot
+User=employee
+Group=employee
+WorkingDirectory=/opt/employee/app
+Environment=PYTHONDONTWRITEBYTECODE=1 DATABASE_PATH=/var/lib/employee/employee.db
+# Passphrase and Drive folder id come from the env file read in-process (never in the unit environment).
+Environment=EMP_ENV_FILE=/etc/employee/employee.env
+ExecStart=/opt/employee/venv/bin/python -m core.db.offsite
+UMask=0077
+ReadOnlyPaths=-/var/lib/employee/backups -/var/lib/employee/mcp/google/credentials
+LimitCORE=0
+MemoryMax=256M
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+LockPersonality=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RemoveIPC=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+SystemCallErrorNumber=EPERM
