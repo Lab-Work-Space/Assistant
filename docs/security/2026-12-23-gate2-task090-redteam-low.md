@@ -13,17 +13,17 @@ inputs: docs/security/2026-12-21-redteam-b-system.md (RT-B-06..09), PR #36 body
 ## Contents
 1. Verdict
 2. Red-team items verified
-3. Findings G2T090-01..10
+3. Findings G2T090-01..11
 4. Conditions and VPS probes
 5. Tests, probes, missing context, audited files
 
 ## 1. Verdict
-**CONDITIONAL_APPROVE.** Merge is fine. Three gate fixes were made (G2T090-01, -03, -04) plus one small widening (G2T090-02). Under global rule 25, d227b06 and b0bef10 change a masking control, and this note is their Gate 2 review. Before the off-host timer is relied on, run the §4 probes and keep `BACKUP_PASSPHRASE` offline. The remaining items are Low or Info and may stay open.
+**CONDITIONAL_APPROVE.** Merge is fine. Three gate fixes were made (G2T090-01, -03, -04) plus one small widening (G2T090-02). RT-B-06 stays Partial until G2T090-09 (the `/huddle start` bypass, Low) is fixed. Under global rule 25, d227b06 and b0bef10 change a masking control, and this note is their Gate 2 review. Before the off-host timer is relied on, run the §4 probes and keep `BACKUP_PASSPHRASE` offline. The remaining items are Low or Info and may stay open.
 
 ## 2. Red-team items verified
 | Item | Status | Evidence |
 | :--- | :--- | :--- |
-| RT-B-06 | Fixed (residuals G2T090-08, -09) | `Engine._run` runs `if req.trigger == "human_message" and await self._over_ceiling(req)` before `sink.start()`. Every human path uses `human_message`: `discord/client.py`, `discord/threads.py`, and `gate/reply_gate.py`, which also carries voice talk. The Founder bypass is `is_owner`, so it checks the owner id or `DiscordApproverPolicy.is_founder` (`fetch_member` on each call, fail closed), never a display name. Fail-open on an exception is accepted: it logs `spend.ceiling_check_failed`, and a broken settings or DB read already breaks the bot. Non-human triggers are unchanged. The setting is bounded to `(0, 10_000_000)`. |
+| RT-B-06 | Partial (G2T090-09 open; G2T090-08 residual) | `Engine._run` runs `if req.trigger == "human_message" and await self._over_ceiling(req)` before `sink.start()`. Every human path uses `human_message`: `discord/client.py`, `discord/threads.py`, and `gate/reply_gate.py`, which also carries voice talk. The Founder bypass is `is_owner`, so it checks the owner id or `DiscordApproverPolicy.is_founder` (`fetch_member` on each call, fail closed), never a display name. Fail-open on an exception is accepted: it logs `spend.ceiling_check_failed`, and a broken settings or DB read already breaks the bot. Non-human triggers are unchanged. The setting is bounded to `(0, 10_000_000)`, and production `ctx.budget` is a `Guard` (`core/budget/ext.py`). `tests/test_spend_ceiling.py` drives the real `Engine.run` and `is_owner`; `over_ceiling` itself is tested separately on a real `Guard`. A CLI turn (`core/cli/script.py`) is refused at the ceiling unless `owner_discord_user_id` matches. |
 | RT-B-07 | Fixed | One statement, `INSERT ... SELECT ... WHERE (SELECT COUNT(*) ... status IN ('active','sending')) < 20`, so SQLite runs the count and the insert atomically. The owner is `tctx.human_user_id`. There is only one `INSERT INTO reminders`. The only writes that set `status='active'` start from `sending` (lease recovery, recurrence) or from `active` (edit). No terminal status (`done`, `failed`, `missed`, `cancelled`) returns to active, so no status bypass exists. |
 | RT-B-08 | Partial | The PoC shapes `O` Discord, `sk-proj-`, JWT, `AKIA` and URL basic auth are masked. Thai ID and email are left out on purpose (G2T090-06). The fixes are G2T090-01, -02 and -04. |
 | RT-B-09 | Partial | `MemorySwapMax=0` is in `deploy/employee.service`. Still open: `IPAddressDeny`, the P0 re-probe of `ProtectKernelTunables`, `ProtectKernelLogs` and `ProcSubset`, and `OOMPolicy`. |
@@ -39,8 +39,9 @@ inputs: docs/security/2026-12-21-redteam-b-system.md (RT-B-06..09), PR #36 body
 | G2T090-06 | Low | `masking.py` | Thai national ID and email are not masked. 13-digit timestamps would collide with ID numbers. | Residual. Needs a separate PII decision (checksum-validated ID). |
 | G2T090-07 | Low | `employee-backup-offsite.service` | The unit can read all of `/var/lib/employee` and the whole env file, with open IPv4/IPv6 egress. `employee-backup.service` has `PrivateNetwork=yes`. | Later: `TemporaryFileSystem=/var/lib/employee:ro` plus `BindReadOnlyPaths=` for `backups` and `mcp/google/credentials`. |
 | G2T090-08 | Low | `core/discord/commands.py` setting_set | Any approver can set `spend.daily_ceiling_cents` to 0. | Accept (same trust level as `spend.alert_cents`), or make the key owner-only like `growth.self_grow.enabled`. |
-| G2T090-09 | Info | RT-B-06 scope | Brainstorms, artifact builds and voice notes already in flight keep spending past the ceiling. New ones are blocked because they start from a refused human turn. `loop.spend_10min_cents` still applies. | Accept. |
-| G2T090-10 | Info | `offsite.py` | (a) gpg-agent starts and caches the symmetric passphrase until the unit cgroup is killed (seen locally with gpg 2.5.24), so add `--no-symkey-cache`. (b) Drive folder and file ids from API responses skip `_ID` before they go into the query and the DELETE URL. (c) Entries added after upload carry `"id": ""`. (d) `KeyError` and `http.client.HTTPException` escape `run()`, giving exit 1 and a traceback (no secrets). (e) A failure is visible only in the journal; there is no `OnFailure=` alert. | Backlog. |
+| G2T090-09 | Low | `core/discord/commands.py` `huddle_start` | Any member can run `/huddle start`, which calls `orch.start_huddle(kind="human")` without passing the ceiling. This starts `brainstorm_turn` agent turns past the daily ceiling, braked only by `loop.spend_10min_cents` ($10 per 10 min). Turns already in flight also continue. Artifact builds, code tasks and `gap_build` start only from a refused human turn or behind `_founder`. | Open, owner backend. In `huddle_start` (or `start_huddle` when `kind == "human"`), refuse with `strings.SPEND_CEILING` when `ctx.budget.over_ceiling()` is true and `is_owner` is false. Add a test through the real command. |
+| G2T090-10 | Info | `offsite.py` | (a) gpg spawns a `gpg-agent` that outlives the call; a lingering agent process was seen locally with gpg 2.5.24 (the cache itself was not observed). The agent may hold the passphrase until the unit cgroup is killed, so add `--no-symkey-cache`. (b) Drive folder and file ids from API responses skip `_ID` before they go into the query and the DELETE URL. (c) Entries added after upload carry `"id": ""`. (d) `KeyError` and `http.client.HTTPException` escape `run()`, giving exit 1 and a traceback (no secrets). (e) A failure is visible only in the journal; there is no `OnFailure=` alert. | Backlog. |
+| G2T090-11 | Info | `artifacts/checks.py`, `agents/prompt_builder.py` | Both use `mask_secrets(x) != x` as a detector, so the new shapes widen what they refuse (for example a long `sk-…` slug). | Accept. Watch for false refusals. |
 
 Checked with no finding:
 - The passphrase goes only to gpg stdin. It is never in argv or the child env (`PATH`, `GNUPGHOME`, `LC_ALL`). The env file is parsed into a dict, never into `os.environ`.
@@ -48,11 +49,11 @@ Checked with no finding:
 - Tokens are never logged, and the `_Mask` filter sits on the root handler.
 - Pruning is limited to names with the `employee-` prefix and the app-private `appProperties` marker.
 - `BACKUP_DRIVE_FOLDER_ID` is regex-checked before it goes into the query, and file names go into the JSON body only.
-- `gpg` is in the `install.sh` `PKGS` list.
+- `gpg` is in the `install.sh` `PKGS` list. It installs with `--no-install-recommends`, so whether `gpg-agent` is present is a VPS probe (§4).
 
 ## 4. Conditions and VPS probes
 1. The owner stores `BACKUP_PASSPHRASE` (16+ characters) offline before relying on the copy.
-2. VPS probes: `systemctl start employee-backup-offsite.service` exits 0 under the unit's `SystemCallFilter`. A file shows up in Drive. One `gpg -d` restore of the newest DB passes `sqlite3 ... "PRAGMA integrity_check"`. The Google token has Drive write scope.
+2. VPS probes: `systemctl start employee-backup-offsite.service` exits 0 under the unit's `SystemCallFilter`. A file shows up in Drive. One `gpg -d` restore of the newest DB passes `sqlite3 ... "PRAGMA integrity_check"`. The Google token has Drive write scope. `dpkg -s gpg-agent` (loopback symmetric encryption may need the agent).
 3. Deploy `deploy/` by hand (setup §8.2) and re-run `install.sh`.
 
 ## 5. Tests, probes, missing context, audited files
@@ -63,7 +64,7 @@ Checked with no finding:
   - 300 random 200 KB inputs: worst case 0.038 s after the fixes.
   - 2000 idempotence cases: 0 failures.
 - Real gpg (2.5.24, local): the exact argv encrypted a file, and `gpg -d` decrypted it back.
-- Missing context: no project `.claude/rules/`. The Book was not opened (no chapter covers these modules).
+- Missing context: no project `.claude/rules/` and no `CLAUDE.md` at the project root. Book: `00-INDEX.md` was read and grepped for backup, spend and masking. `data.md` (backup section and the "knowledge dir is NOT included" line) is now stale.
 
 md5 (first 12 hex) at b0bef10:
 ```

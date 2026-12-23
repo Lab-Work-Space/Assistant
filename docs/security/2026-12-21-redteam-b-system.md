@@ -97,7 +97,7 @@ RT-B-05..09 are Low and can follow after deploy.
 Reasoned from code, no PoC. `Gateway._request` builds the card from the args only. Artifact cards carry `TAINT_LINE` (G1T077-06), but MCP cards do not. An approver cannot tell that a `push_files` or `merge_pull_request` card came after third-party text. Fix: pass `ctx.tainted` and add the same line to the summary.
 
 ### RT-B-06 Low — human spend has no ceiling
-- **Gate 2 status (2026-12-23):** Fixed (PR #36): global `spend.daily_ceiling_cents` (seed $30) refuses non-Founder human turns. Residuals G2T090-08/09. See docs/security/2026-12-23-gate2-task090-redteam-low.md.
+- **Gate 2 status (2026-12-23):** Partial (PR #36): global `spend.daily_ceiling_cents` (seed $30) refuses non-Founder human turns. `/huddle start` still bypasses it (G2T090-09, Low, open); approver can set 0 (G2T090-08). See docs/security/2026-12-23-gate2-task090-redteam-low.md.
 
 Reasoned from code, no PoC. `Guard` only tracks usage (TASK-067). The R3 trip blocks agent turns and jobs, not human turns (`engine.py` `agent_turn`). The bounds are 30 runs per member per hour, the per-run token caps, and the `spend.alert_cents` alert. Several members, or one compromised account, get no hard stop. Fix (owner choice): a per-member daily run cap, or a global human-spend ceiling that answers "busy".
 
