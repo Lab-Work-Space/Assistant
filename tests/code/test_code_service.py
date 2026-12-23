@@ -11,7 +11,7 @@ import pytest
 
 from core.agent_tools.registry import Registry
 from core.code import git as G, workspace as W
-from core.code.service import CodeService, branch_name
+from core.code.service import CodeService, _secret_values, branch_name
 from core.interfaces import AppContext, ToolResult
 from core.jobs.kinds.code_task import acode
 from core.mcp import policy as P
@@ -408,11 +408,18 @@ async def test_push_refused_rejected_and_pr_failed_then_retry(e, remote, monkeyp
 async def test_secret_in_unpushed_commit_blocks_push(e, remote):
     await e.req()
     kind, pl, *_ = e.jobs.q[0]
-    res = await acode(pl, lambda m: None, worker=writer("c.txt", "ok\n"), backend=e.backend)
-    e.svc.environ = {"MCP_GITHUB_TOKEN": "not-in-diff", "DISCORD_BOT_TOKEN": "ok"}  # a reuse_set value that is in the added lines
+    res = await acode(pl, lambda m: None, worker=writer("c.txt", "tok-0123456789\n"), backend=e.backend)
+    e.svc.environ = {"MCP_GITHUB_TOKEN": "not-in-diff", "DISCORD_BOT_TOKEN": "tok-0123456789"}  # a secret value that is in the added lines
     await e.svc.on_job_done({"status": "succeeded", "payload": json.dumps(pl), "result": json.dumps(res)})
     await e.settle()
     assert (await e.row())["error"] == "secret_found" and "ai/ct" not in sh("--git-dir=" + remote, "branch")
+
+
+def test_secret_values_skip_plain_config_and_short_values():  # CT-HQ-0005: "Requested-By: praw" and "true" in code hit
+    env = {"INTAKE_PERSONA": "praw", "VOICE_ENABLED": "true", "DATABASE_PATH": "/var/lib/employee/employee.db",
+           "SELF_PR_TOKEN": "github_pat_0123456789", "MCP_CLICKUP_TEAM_ID": "90181234567", "DISCORD_BOT_TOKEN_PRAW": "x" * 72,
+           "ANTHROPIC_API_KEY": "short"}
+    assert _secret_values(env) == {"github_pat_0123456789", "90181234567", "x" * 72}
 
 
 # ---------------------------------------------------------------- cancel (3.5)

@@ -137,11 +137,13 @@ async def gap_build(app, interaction, ref: str, confirm: str | None = None) -> N
     if code is None or agent is None:
         _deny_log(app, "gap_build", actor, "not_configured")
         return await _say(interaction, G6.format(token="not_configured"))
+    await interaction.response.defer(ephemeral=True)  # start_grow (claim, workspace, job) can pass Discord's 3 s reply window
     r = await code.start_grow(GrowCtx(agent, "human_message", actor, "discord", int(actor.user_id), interaction.channel_id, None),
                               {"target": "self", "goal": gs.goal}, gs)
     if not r.ok:
         _deny_log(app, "gap_build", actor, "start_refused")
-    await _say(interaction, G5.format(code=r.data["code"], gid=gid) if r.ok else G6.format(token=r.error))
+    await interaction.followup.send(mask_secrets(G5.format(code=r.data["code"], gid=gid) if r.ok else G6.format(token=r.error))[:2000],
+                                    ephemeral=True)
 
 
 _REF = re.compile(r"(GG|GAP)-(\d{1,9})")
