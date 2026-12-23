@@ -172,6 +172,11 @@ async def test_timestamp_commit_not_refused_g2t088_05(s, remote):
     assert row["error"] != "secret_found" and row["pushed_sha"]
 
 
+async def test_pii_like_number_in_file_content_ships(s, remote):  # CT-HQ-0005/0006: the %B scan read the patch (-p), so a 13-digit test value failed
+    row = await shipped(s, writer("tools/self/x/cases.json", '{"amount": "1000000000000"}\n', "Add a self tool"))
+    assert row["error"] != "secret_found" and row["pushed_sha"]
+
+
 async def test_phone_goal_branch_refused_g2t088_08(s, remote):
     row = await shipped(s, w("Fine title"), "call 0812345678 now")
     assert (row["status"], row["error"], row["pushed_sha"]) == ("failed", "secret_found", None)
