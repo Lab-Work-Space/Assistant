@@ -562,7 +562,7 @@ Do not set `code.enabled` to `on` until every line is signed. Lines marked *requ
 | 1 | *Required.* Git is at or above the floor. | `git --version`. Accepted: 2.50.2, 2.51.3, 2.52.1, 2.53.1, 2.54.1, 2.55.1, 2.56.1, or a later series. Below 2.50 is refused (`not_configured`). Gate 2 saw 2.56.1 locally. | ____ / ____ |
 | 2 | *Required.* Worker venv installed. | Run `scripts/artifact-worker-install.sh` from the repo root (§11.1). Shared with 2B. Build and code tasks run on macOS and on Linux (bwrap sandbox, TASK-075); the Linux pin was added 2026-12-04 (TASK-084). | ____ / ____ |
 | 3 | *Required.* `CODE_COMMIT_EMAIL` set in `.env.local`. | Use the noreply address of the GitHub account that owns `MCP_GITHUB_TOKEN` (spec §0). It is not a secret. Empty gives `not_configured`. | ____ / ____ |
-| 4 | *Required.* `mcp/access.toml` scope set. | `github_default_owner = "Lab-Work-Space"` and `[scopes.DEV]` with `github_repos = ["ai-sandbox"]` (owner 2026-11-29: the free plan has no rulesets on private repos, so the DEV scope stays on the sandbox repo; add real repos one by one). Praw is not limited by this scope. Check `/mcp status` shows GitHub running. | ____ / ____ |
+| 4 | *Required.* `mcp/access.toml` scope set. | `github_default_owner = "Lab-Work-Space"` and `[scopes.DEV]` with `github_repos = []` (owner 2026-12-24: the `ai-sandbox` repo is gone, so the DEV head can write to no repo; the free plan has no rulesets on private repos, so add a repo only after line 5 holds for it). Praw is not limited by this scope. Check `/mcp status` shows GitHub running. | ____ / ____ |
 | 5 | *Required.* Org ruleset protects the default branch of every in-scope repo (OQ-9). | In the org rules settings, block direct pushes and deletion of the default branch for every repo that code tasks can reach. Until this exists, R-6 applies. | ____ / ____ |
 | 6 | *Required.* Org default `GITHUB_TOKEN` permission is read-only (G060-03). | Check the org Actions settings. | ____ / ____ |
 | 7 | *Required.* Per repo: secrets used by `push` or `pull_request` workflows are moved to environments with required reviewers, or the repo stays out of real use (G060-03; clears R-2). | `branches-ignore: ['ai/**']` on `push` does not cover `pull_request`. Check each repo that has workflows using secrets. | ____ / ____ |
@@ -570,7 +570,7 @@ Do not set `code.enabled` to `on` until every line is signed. Lines marked *requ
 | 9 | *Required.* One `-m core` process runs, started after the latest release. | `pgrep -af 'python.*-m core'` prints one line. Gate 2 closed C-2 with one instance. | ____ / ____ |
 | 10 | *Required.* No leftover sandboxed process from earlier runs. | Use `pgrep -af` on the worker venv and MCP paths. Stop any leftover before enabling (Gate 2 G2T060-03). | ____ / ____ |
 | 11 | *Required.* P-CT6 run and recorded. | github-mcp-server results match the code: `create_pull_request` returns the number and `html_url`; `pull_request_read` accepts `get`, `get_review_comments` and `get_comments`; `list_pull_requests` honours the `head` filter. Record the run in a test report. | ____ / ____ |
-| 12 | *Required.* P-CT7 canary run and recorded. | A canary repo with a `CLAUDE.md` and a `.claude/settings.json` hook: neither reaches the worker (`setting_sources=[]`). Record the run in a test report. | ____ / ____ |
+| 12 | *Required.* P-CT7 canary run and recorded. | A canary repo with a `CLAUDE.md` and a `.claude/settings.json` hook: neither reaches the worker (`setting_sources=[]`). Record the run in a test report. Run on the VPS 2026-12-24: PASS (`docs/test-reports/2026-12-24-p-ct7-canary.md`). | ____ / ____ |
 | 13 | *Required.* Settings and limits read. | `/setting view` shows the values in §12.3. `code.enabled` stays `off` until this line is signed. | ____ / ____ |
 | 14 | *Required.* Off switch understood. | §12.5. | ____ / ____ |
 | 15 | *Required.* Residuals R-0 to R-6 and G060-11 read and accepted. | §12.6. | ____ / ____ |
@@ -631,7 +631,7 @@ Owner-accepted or carried, from spec §6 and the Gate 1 report §7.5.
 - **R-4:** process listing and metadata leaks.
 - **R-5:** `setsid` survivors keep write access to the children of `src`, `home` and `tmp`. They cannot rename or replace those directories. Host git runs on the parked `<CODE>.wt`, which no sandbox can write (G2T060-01). Between jobs `src` is back under their reach, so line 10 (stop leftovers) still matters.
 - **R-6:** until an org ruleset exists (§12.1 line 5), the host refspec rules and the four irreversible GitHub tools are the only default-branch protection.
-- **G060-11**: accepted for `["*"]`, then narrowed by the owner to `["ai-sandbox"]` (§12.1 line 4). Widening it again re-opens org-wide DEV writes.
+- **G060-11**: accepted for `["*"]`, then narrowed by the owner to `["ai-sandbox"]`, and to `[]` on 2026-12-24 (§12.1 line 4). Setting `["*"]` again re-opens org-wide DEV writes.
 
 ### 12.7 Self-change prerequisites and probes (TASK-088)
 

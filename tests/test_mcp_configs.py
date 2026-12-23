@@ -47,7 +47,7 @@ def test_access_loads_with_secure_defaults():
     assert a.services["github"].depts == ("DEV", "PRD", "IT", "DAT") and a.services["hostinger"].depts == ("IT",)
     assert a.services["search"].depts == ("*",)  # TASK-074: every persona, read-only service
     granted = {(d, k) for d, sc in a.scopes.items() for k, v in sc.items() if v}
-    assert granted == {("DEV", "github_repos")} and tuple(a.scopes["DEV"]["github_repos"]) == ("ai-sandbox",)  # only the owner's grant
+    assert granted == set()  # owner 2026-12-24: ai-sandbox removed, no department has a write grant
     assert "HQ" not in a.services["clickup"].depts
 
 

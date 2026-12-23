@@ -110,7 +110,7 @@ google_folders = []
 hostinger_vms = []
 
 [scopes.DEV]
-github_repos = ["ai-sandbox"]  # owner 2026-11-29: sandbox only (free plan: no rulesets on private repos)
+github_repos = []  # owner 2026-12-24: ai-sandbox is gone; add a repo only after its default branch has a ruleset (setup 12.1 lines 4, 5)
 clickup_spaces = []
 google_calendars = []
 google_folders = []
