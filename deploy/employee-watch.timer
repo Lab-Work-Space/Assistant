@@ -1,0 +1,10 @@
+[Unit]
+Description=Employee ops watcher tick (TASK-091)
+
+[Timer]
+OnBootSec=10min
+OnUnitInactiveSec=5min
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

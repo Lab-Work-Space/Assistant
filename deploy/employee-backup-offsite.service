@@ -11,7 +11,9 @@ Environment=PYTHONDONTWRITEBYTECODE=1 DATABASE_PATH=/var/lib/employee/employee.d
 Environment=EMP_ENV_FILE=/etc/employee/employee.env
 ExecStart=/opt/employee/venv/bin/python -m core.db.offsite
 UMask=0077
-ReadOnlyPaths=-/var/lib/employee/backups -/var/lib/employee/mcp/google/credentials
+# G2T090-07: the rest of the bot's data (live DB, library, workspaces, other MCP state) is not visible to this unit.
+TemporaryFileSystem=/var/lib/employee:ro
+BindReadOnlyPaths=-/var/lib/employee/backups -/var/lib/employee/mcp/google/credentials
 LimitCORE=0
 MemoryMax=256M
 Nice=10

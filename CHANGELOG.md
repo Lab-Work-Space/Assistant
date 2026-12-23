@@ -19,6 +19,10 @@ All notable changes. Versions are git tags; full release notes are on the GitHub
 - [0.1.0](#010) — core engine
 
 ## Unreleased
+- **Ops watcher (TASK-091).** `employee-watch.timer` posts to the admin channel when the bot is down, hung or restarting, a backup fails or goes stale, or an auto-deploy fails; and when it recovers. It runs outside the bot (setup 8.5b).
+- **Weekly summary (TASK-091).** From Monday 09:00 the bot posts last week's spend, own tools shipped, new gaps, waiting gap groups and failed code tasks to `spend.report_channel`.
+- **Gap reports for hand work (TASK-091).** Personas also record a gap when they did by hand what a small tool should do exactly.
+- **Low findings (TASK-091).** Only a Founder can change or reset `spend.daily_ceiling_cents` (G2T090-08). Log lines mask email addresses and valid Thai national IDs; tool results and Discord text do not (G2T090-06). The off-host backup unit sees only the backup folder and the Google credentials (G2T090-07).
 - **Red-team Low fixes (TASK-090).** Reminders refuse a 21st active reminder per owner (`too_many_active`, RT-B-07); log masking also covers Discord tokens starting with `O`, `sk-`/`sk-proj-` keys, JWTs, AWS `AKIA` key ids and URL basic-auth passwords (RT-B-08; Thai ID and email are not masked); the unit sets `MemorySwapMax=0` (RT-B-09).
 - **Daily spend ceiling (RT-B-06).** `spend.daily_ceiling_cents` (default $30, 0 = off, owner-settable with `/setting`): once today's estimated spend reaches it, new human requests from non-Founders get a short bilingual refusal until the next local day; Founders and agent turns are unaffected. One log event (`spend.ceiling_hit`) and one notice in the spend report channel per day.
 - **Off-host backup (B6, TASK-090c).** A daily timer `employee-backup-offsite.timer` encrypts the newest DB and knowledge backups with gpg (AES256, passphrase `BACKUP_PASSPHRASE`) and uploads them to Google Drive, keeping the last 14 of each; see `docs/helper/setup.md` 8.5a.

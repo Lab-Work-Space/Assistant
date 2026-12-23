@@ -4,6 +4,7 @@ Own asyncio loop, no model. Estimates, not a bill. Claim-before-send in budget_n
 beyond yesterday; upgrade if the bot is expected to be down for days). Running worker meters reach the DB only when the
 job ends, so an alert can lag by a job's length (R-12)."""
 import asyncio
+import os
 import unicodedata
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -51,6 +52,32 @@ async def month_text(db, first, last, label: str) -> str:
             f"Top agents / เอเจนต์ที่ใช้มากสุด: {top or '-'}")
 
 
+async def weekly_text(db, monday, tz) -> str:
+    """TASK-091: the week before `monday`: spend, own tools shipped, gaps, what is stuck. Counts, codes and slugs only, never gap text. "" = nothing."""
+    first, last = monday - timedelta(days=7), monday - timedelta(days=1)
+    a, b = (datetime(d.year, d.month, d.day, tzinfo=tz).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z") for d in (first, monday))
+    ag = await repo.by_agent(db, first, last)
+    before = sum(r["c"] for r in await repo.by_agent(db, first - timedelta(days=7), first - timedelta(days=1)))
+    merged = await db.fetch("SELECT c.pr_number n, g.slug s FROM code_tasks c LEFT JOIN gap_groups g ON g.code=c.code"
+                            " WHERE c.target='self' AND c.merged_at>=?1 AND c.merged_at<?2 ORDER BY c.merged_at", a, b)
+    failed = await db.fetch("SELECT code, error e FROM code_tasks WHERE status='failed' AND updated_at>=?1 AND updated_at<?2 ORDER BY code", a, b)
+    gaps = await db.fetchval("SELECT COUNT(*) FROM gaps WHERE created_at>=?1 AND created_at<?2", a, b)
+    stuck = await db.fetch("SELECT id, slug, status s FROM gap_groups WHERE status IN ('open','parked','failed') ORDER BY id")
+    if not (ag or merged or failed or gaps):
+        return ""
+
+    def some(rows, fmt, n=5):
+        return (" · ".join(map(fmt, rows[:n])) + (f" (+{len(rows) - n})" if len(rows) > n else "")) or "-"
+    return "\n".join([
+        f"**Weekly summary / สรุปประจำสัปดาห์** {first:%m-%d} – {last:%m-%d}",
+        f"Spend / ค่าใช้จ่าย: {usd(sum(r['c'] for r in ag))} (week before / สัปดาห์ก่อน {usd(before)})",
+        f"Top agents / เอเจนต์ที่ใช้มากสุด: {some(ag, lambda r: f'{clean(r['agent_id'])} {usd(r['c'])}')}",
+        f"Own changes shipped / สิ่งที่บอทสร้างเองและขึ้นระบบ: {some(merged, lambda r: f'#{r['n']} {clean(r['s'] or '')}'.strip())}",
+        f"New gaps / สิ่งที่ยังทำไม่ได้ (ใหม่): {gaps}",
+        f"Waiting / รอจัดการ: {some(stuck, lambda r: f'GG-{r['id']} {clean(r['slug'])} ({r['s']})')}",
+        f"Failed code tasks / งานโค้ดที่ล้มเหลว: {some(failed, lambda r: clean(r['code']))}"])
+
+
 class SpendReport:
     def __init__(self, ctx, clock=None):
         self.ctx, self.app, self.clock = ctx, None, clock or (lambda: datetime.now(timezone.utc))
@@ -69,11 +96,22 @@ class SpendReport:
             except asyncio.TimeoutError:
                 pass
         while True:
+            self._beat()
             try:
                 await self.tick(self.clock())
             except Exception as e:
                 self._log("spend.tick_failed", "ERROR", error=type(e).__name__)
             await asyncio.sleep(TICK_S)
+
+    def _beat(self) -> None:
+        """TASK-091: deploy/watch.py reports the bot as hung when this file goes stale (the only always-on 60 s loop). systemd only."""
+        d, intake = os.environ.get("RUNTIME_DIRECTORY"), self.app.intake
+        if d and intake.is_ready() and not intake.is_closed():
+            try:
+                with open(os.path.join(d, "heartbeat"), "w"):
+                    pass
+            except OSError:
+                pass
 
     def start(self) -> None:
         if not self._started:
@@ -104,6 +142,14 @@ class SpendReport:
                             self._log("spend.summary_sent", day=d.isoformat(), total_micro=total, target=tgt)
                 except Exception as e:
                     self._log("spend.tick_failed", "ERROR", error=type(e).__name__)
+        monday = today - timedelta(days=today.weekday())
+        if (today > monday or local.hour >= SUMMARY_HOUR) and await repo.claim(self.ctx.db, "_weekly", monday, SUMMARY_LEVEL):
+            try:  # same rule as the daily post: claim first, so at most one per week
+                text = await weekly_text(self.ctx.db, monday, local.tzinfo)
+                if text and await self.deliver(text):
+                    self._log("spend.weekly_sent", week=monday.isoformat())
+            except Exception as e:
+                self._log("spend.tick_failed", "ERROR", error=type(e).__name__)
         limit = await self.ctx.settings._int("spend.alert_cents")
         cap = await self.ctx.settings._int("spend.daily_ceiling_cents")
         if limit <= 0 and cap <= 0:

@@ -396,3 +396,21 @@ async def test_dismiss_race_group_busy(w):  # RF-25
     i = inter(w, FOUNDER)
     await GC.gap_dismiss(w.app, i, f"GG-{g}")
     assert said(i) == GC.G12.format(gid=f"GG-{g}") and await db.fetchval("SELECT status FROM gap_groups WHERE id=?1", g) == "building"
+
+
+async def test_spend_ceiling_change_is_founder_only(w):  # G2T090-08: any value, set and reset
+    await setup(w)
+    st, key = w.app.ctx.settings, "spend.daily_ceiling_cents"
+    w.pol.is_founder = lambda a: _t(False)
+    for call in (lambda i: K.setting_set(w.app, i, key, "0"), lambda i: K.setting_set(w.app, i, key, "9000"), lambda i: K.setting_reset(w.app, i, key)):
+        i = ok(w)
+        await call(i)
+        assert said(i) == K.OWNER_ONLY_DENIED.format(key=key)
+    assert await st.get(key) == "3000"
+    w.pol.is_founder = lambda a: _t(True)
+    i = ok(w)
+    await K.setting_set(w.app, i, key, "5000")
+    assert await st.get(key) == "5000"
+    i = ok(w)
+    await K.setting_reset(w.app, i, key)
+    assert await st.get(key) == "3000"

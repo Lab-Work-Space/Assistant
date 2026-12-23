@@ -58,7 +58,8 @@ EXCLUDED_SUFFIXES = ("present_failed", "attach_failed", "notify_failed", "notice
 
 RUN_LRU = 1000
 DESC_R = ("Record that you could not do what was asked: kind tool (a capability is missing), bug (something that should work failed) "
-          "or access (a permission, account or secret is missing). Call it once per request, then tell the person plainly. "
+          "or access (a permission, account or secret is missing). Also kind tool: you did it yourself, but a small tool should do it exactly every time. "
+          "Call it once per request, then tell the person plainly what you could not do. "
           "need: one English line naming the missing capability, with no names or personal data. "
           "example: optional sample input that should have worked.")
 SCHEMA_R = {"type": "object", "additionalProperties": False, "required": ["kind", "need"], "properties": {

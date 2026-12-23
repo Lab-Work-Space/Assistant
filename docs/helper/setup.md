@@ -29,37 +29,37 @@ referenced_plan: "docs/plans/2026-11-23-phase1-plan.md"
   - 8.3 Editing the env file — L293
   - 8.4 Weekly dependency scan (dev account) — L309
   - 8.5 Restore a backup (spec §11.18.3) — L321
-  - 8.6 Restore the knowledge directory (spec §11.19.9) — L348
-  - 8.7 Restoring a Hostinger backup (spec §11.19.10) — L364
-- 9. Checks for a new environment — L374
-- 10. Company tools (Phase 2A, MCP) — L380
-  - 10.1 Install the pinned servers — L384
-  - 10.2 Env names (names only) — L398
-  - 10.3 Least privilege per service — L411
-  - 10.4 Google login (one time) — L418
-  - 10.5 Fill tool hashes into policy.toml — L429
-  - 10.6 Department scopes (`mcp/access.toml`, OWN-05) — L440
-  - 10.7 Status and kill switch — L449
-  - 10.8 Rate limits — L454
-  - 10.9 Web search (SearXNG, TASK-074) — L467
-- 11. Self-built artifacts (Phase 2B, v0.5.0) — L479
-  - 11.1 Install the worker — L483
-  - 11.2 Env names (names only) — L496
-  - 11.3 Settings — L507
-  - 11.4 Approve and manage artifacts — L518
-  - 11.5 Known limits — L528
-- 12. Code tasks (Phase 3) — L534
-  - 12.1 Pre-enable checklist — L538
-  - 12.2 Env names (names only) — L562
-  - 12.3 Settings and limits — L573
-  - 12.4 Usage: who starts a task, the pull request and merge — L586
-  - 12.5 Turn it off — L599
-  - 12.6 Accepted residuals — L605
-  - 12.7 Self-change prerequisites and probes (TASK-088) — L618
-- 13. Round 2-3 tools (Phase 3B) — L747
-  - 13.y Reminders and appointments (TASK-066) — L771
-  - 13.z Loop breaker (TASK-067) — L787
-- 14. Related documents — L823
+  - 8.6 Restore the knowledge directory (spec §11.19.9) — L366
+  - 8.7 Restoring a Hostinger backup (spec §11.19.10) — L382
+- 9. Checks for a new environment — L392
+- 10. Company tools (Phase 2A, MCP) — L398
+  - 10.1 Install the pinned servers — L402
+  - 10.2 Env names (names only) — L416
+  - 10.3 Least privilege per service — L429
+  - 10.4 Google login (one time) — L436
+  - 10.5 Fill tool hashes into policy.toml — L447
+  - 10.6 Department scopes (`mcp/access.toml`, OWN-05) — L458
+  - 10.7 Status and kill switch — L467
+  - 10.8 Rate limits — L472
+  - 10.9 Web search (SearXNG, TASK-074) — L485
+- 11. Self-built artifacts (Phase 2B, v0.5.0) — L497
+  - 11.1 Install the worker — L501
+  - 11.2 Env names (names only) — L514
+  - 11.3 Settings — L525
+  - 11.4 Approve and manage artifacts — L536
+  - 11.5 Known limits — L546
+- 12. Code tasks (Phase 3) — L552
+  - 12.1 Pre-enable checklist — L556
+  - 12.2 Env names (names only) — L580
+  - 12.3 Settings and limits — L591
+  - 12.4 Usage: who starts a task, the pull request and merge — L604
+  - 12.5 Turn it off — L617
+  - 12.6 Accepted residuals — L623
+  - 12.7 Self-change prerequisites and probes (TASK-088) — L636
+- 13. Round 2-3 tools (Phase 3B) — L765
+  - 13.y Reminders and appointments (TASK-066) — L789
+  - 13.z Loop breaker (TASK-067) — L805
+- 14. Related documents — L841
 
 > Status (v0.2.0 release candidate): the owner pivoted to SQLite and a native systemd service on the Hostinger VPS (spec §11, `docs/specs/2026-11-23-phase1-spec-s11-sqlite-vps.md`). There is no Docker, Compose or Postgres. Deploy files live in `deploy/`. The Discord layer (one client per persona, System log bot, approvals routing) is built in code. It is not live on the VPS; the service is enabled only at B1-ENABLE.
 
@@ -344,6 +344,24 @@ systemctl start employee.service employee-backup.timer
 4. Restore: download `employee-daily-<ts>.db.gpg` from Drive, then `gpg -d employee-daily-<ts>.db.gpg > daily-<ts>.db` (enter the passphrase), put it in `/var/lib/employee/backups/` and follow 8.5. Same for `employee-knowledge-<ts>.tar.gz.gpg`.
 - While `consent_gap` exists, voice must re-ask consent from everyone at the next recording. Clearing it is a manual owner step, done only after consent has been re-collected: `runuser -u employee -- rm /var/lib/employee/consent_gap`.
 - Privacy notice: backups are kept locally for 14 days, Hostinger snapshots have their own retention, and snapshots also capture `/var/lib/employee/knowledge` (transcripts). Data is stored in Mumbai, India (spec §11.19.11).
+
+#### 8.5b Ops watcher (TASK-091)
+
+`employee-watch.timer` (every 5 min) runs `deploy/watch.py` with the system Python, outside the bot, and posts to `ADMIN_NOTIFY_CHANNEL_ID` as the System bot. No new secret.
+
+| Alert | Condition |
+| :--- | :--- |
+| bot not running | `employee.service` not active on 2 checks in a row (a normal deploy stays silent) |
+| bot not responding | active for 10 min and `/run/employee/heartbeat` older than 10 min |
+| bot restarting | 3 or more automatic restarts between two checks |
+| local backup | last run failed, or newest `daily-*.db` older than 26 h |
+| off-host backup | last run failed (for example no `BACKUP_PASSPHRASE`) |
+| auto-deploy | failing on 2 checks in a row (shows `manual_required`), rolled back, or paused |
+
+- One post per change, plus one when it recovers. State: `/var/lib/employee-watch/state.json`. A failed post is retried on the next tick.
+- Test the channel: `systemd-run --wait --pipe -p User=employee /usr/bin/python3.13 -I -S /opt/employee/app/deploy/watch.py --test`.
+- Before planned work: `systemctl stop employee-watch.timer`; start it again afterwards.
+- Limit: it runs on the same VPS, so it cannot report a dead host or network. That needs an outside monitor.
 
 ### 8.6 Restore the knowledge directory (spec §11.19.9)
 
