@@ -2,6 +2,7 @@
 Runs outside the bot (stdlib only, system Python, no app import) so it still reports when the bot or its venv is broken.
 It cannot report a dead host or a dead network. Fixed text and tokens only: no log line, message or secret is ever posted.
 Exit 0 ok, 1 refusal/send failure (type or code on stderr); unsent changes are retried on the next tick."""
+import calendar
 import glob
 import json
 import os
@@ -17,14 +18,19 @@ STATUS = "/var/lib/employee-deploy-status/deploy-status.json"
 BACKUPS = "/var/lib/employee/backups"
 HEARTBEAT = "/run/employee/heartbeat"
 API = "https://discord.com/api/v10/channels/{}/messages"
-HUNG_S, STALE_S, RESTARTS = 600, 26 * 3600, 3
+HUNG_S, STALE_S, FRESH_S = 600, 26 * 3600, 1800
+RESTARTS, HIST = 3, 12  # this many restarts within HIST checks (about an hour) is a crash loop
 DEBOUNCE = 2  # checks in a row before a "bad" is posted: a deploy stops the bot for a minute or two
 TOKEN = re.compile(r"[a-z_]{1,40}")
 NAMES = {"bot": "bot / บอท", "backup": "local backup / backup ในเครื่อง", "offsite": "off-host backup / backup ขึ้น Drive",
-         "deploy": "auto-deploy / deploy อัตโนมัติ"}
+         "deploy": "auto-deploy / deploy อัตโนมัติ", "restarts": "bot restarts / การรีสตาร์ตของบอท"}
 HINT = {"down": "service is not running / ไม่ทำงาน", "hung": "running but not responding / ค้าง ไม่ตอบสนอง",
         "stale": "no new backup for 26 h / ไม่มี backup ใหม่เกิน 26 ชม.", "failed": "last run failed / รอบล่าสุดล้มเหลว",
-        "manual_required": "needs a manual deploy / ต้อง deploy ด้วยมือ"}
+        "manual_required": "needs a manual deploy / ต้อง deploy ด้วยมือ",
+        "looping": "3 or more restarts within an hour / รีสตาร์ตซ้ำตั้งแต่ 3 ครั้งใน 1 ชม."}
+EVENT = {"rolled_back": "rolled back / ย้อนกลับเวอร์ชันเดิม", "paused": "paused / หยุดไว้",
+         "failed": "build failed, this commit is skipped / build ไม่ผ่าน ข้าม commit นี้"}
+REPEATS = ("manual_required", "not_descendant", "git_failed")  # fail on every deploy tick: the unit check posts them, not the event
 
 
 def read_env(path=ENV_FILE):
@@ -48,7 +54,7 @@ def show(unit):
 def age(path, now):
     try:
         return now - os.stat(path).st_mtime
-    except FileNotFoundError:
+    except OSError:  # the bot can write these folders: a bad entry must not stop the other checks
         return float("inf")
 
 
@@ -59,6 +65,13 @@ def deploy_status(path=STATUS):
         return {k: str(d[k]) for k in ("outcome", "reason", "ts")}
     except (OSError, ValueError, KeyError, TypeError):
         return {}
+
+
+def recent(ts, now):
+    try:
+        return now - calendar.timegm(time.strptime(ts, "%Y-%m-%dT%H:%M:%SZ")) < FRESH_S
+    except (TypeError, ValueError):
+        return False
 
 
 def job(p):
@@ -84,18 +97,23 @@ def checks(show=show, now=None, mono=None, backups=BACKUPS, heartbeat=HEARTBEAT,
     out["backup"] = job(show("employee-backup"))
     if out["backup"] != "failed":
         ages = [age(f, now) for f in glob.glob(os.path.join(backups, "daily-*.db"))]
-        out["backup"] = "stale" if not ages or min(ages) > STALE_S else ""
+        out["backup"] = "stale" if not ages or min(ages) > STALE_S else out["backup"]
     out["offsite"] = job(show("employee-backup-offsite"))
     out["deploy"] = job(show("employee-autodeploy"))
     st = deploy_status() if status is None else status
-    if out["deploy"] == "failed" and st.get("outcome") == "failed" and TOKEN.fullmatch(st.get("reason", "")):
+    # recent: some failures (tree_owner, tree_dirty) write no status, and the old reason would mislead
+    if out["deploy"] == "failed" and st.get("outcome") == "failed" and TOKEN.fullmatch(st.get("reason", "")) and recent(st.get("ts"), now):
         out["deploy"] = st["reason"]
-    return out, int((bot or {}).get("NRestarts") or 0), st
+    return out, None if bot is None else int(bot.get("NRestarts") or 0), st
 
 
 def step(state, res, restarts, st):
     """Pure: (old state, results) -> (new state, lines to post). A line appears once per change."""
-    new, lines = {"units": {}, "restarts": restarts, "status_ts": st.get("ts", state.get("status_ts", ""))}, []
+    hist = state.get("hist", [])
+    if restarts is not None:  # counts above the current one are from before a manual start or a reboot
+        hist = [n for n in hist if n <= restarts][-HIST:] + [restarts]
+    res = {**res, "restarts": None if restarts is None else "looping" if restarts - hist[0] >= RESTARTS else ""}
+    new, lines = {"units": {}, "hist": hist, "status_ts": st.get("ts", state.get("status_ts", ""))}, []
     for key, tok in res.items():
         old = state.get("units", {}).get(key, {"n": 0, "bad": False})
         if tok is None:
@@ -110,12 +128,9 @@ def step(state, res, restarts, st):
             if bad and not old["bad"]:
                 lines.append(f"🔴 {NAMES[key]}: {HINT.get(tok, tok)}")
             new["units"][key] = {"n": n, "bad": bad}
-    if restarts - state.get("restarts", restarts) >= RESTARTS:
-        lines.append(f"🟠 {NAMES['bot']}: restarted {restarts - state['restarts']} times since the last check / รีสตาร์ตซ้ำหลายครั้ง")
-    if "status_ts" in state and new["status_ts"] != state["status_ts"] and st.get("outcome") in ("rolled_back", "paused"):
+    if "status_ts" in state and new["status_ts"] != state["status_ts"] and st.get("outcome") in EVENT and st.get("reason") not in REPEATS:
         why = st["reason"] if TOKEN.fullmatch(st.get("reason", "")) else "unknown"
-        word = "rolled back / ย้อนกลับเวอร์ชันเดิม" if st["outcome"] == "rolled_back" else "paused / หยุดไว้"
-        lines.append(f"🔴 {NAMES['deploy']}: {word} ({why})")
+        lines.append(f"🔴 {NAMES['deploy']}: {EVENT[st['outcome']]} ({why})")
     return new, lines
 
 

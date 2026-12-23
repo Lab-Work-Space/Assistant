@@ -353,10 +353,10 @@ systemctl start employee.service employee-backup.timer
 | :--- | :--- |
 | bot not running | `employee.service` not active on 2 checks in a row (a normal deploy stays silent) |
 | bot not responding | active for 10 min and `/run/employee/heartbeat` older than 10 min |
-| bot restarting | 3 or more automatic restarts between two checks |
+| bot restarting | 3 or more restarts within about an hour (a slow crash loop counts; `/restart` counts too) |
 | local backup | last run failed, or newest `daily-*.db` older than 26 h |
 | off-host backup | last run failed (for example no `BACKUP_PASSPHRASE`) |
-| auto-deploy | failing on 2 checks in a row (shows `manual_required`), rolled back, or paused |
+| auto-deploy | failing on 2 checks in a row (shows `manual_required`), build failed and commit skipped, rolled back, or paused |
 
 - One post per change, plus one when it recovers. State: `/var/lib/employee-watch/state.json`. A failed post is retried on the next tick.
 - Test the channel: `systemd-run --wait --pipe -p User=employee /usr/bin/python3.13 -I -S /opt/employee/app/deploy/watch.py --test`.

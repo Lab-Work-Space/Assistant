@@ -73,12 +73,12 @@ def mask_secrets(s: str) -> str:
 
 # G2T090-06, log lines only (tool results and Discord text need real addresses). Lookbehind + possessive: linear on long runs.
 _EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]++@[\w-]++(?:\.[\w-]++)+")
-_THAI_ID = re.compile(r"(?<!\d)[1-8]-?\d{4}-?\d{5}-?\d{2}-?\d(?!\d)")
+_THAI_ID = re.compile(r"(?<!\d)\d[- ]?\d{4}[- ]?\d{5}[- ]?\d{2}[- ]?\d(?!\d)")  # spaces: as printed on the card
 
 
 def _thai_id(m) -> str:
     """The check digit keeps most 13-digit numbers that are not an ID (ms timestamps) readable."""
-    d = [int(c) for c in m.group(0) if c != "-"]
+    d = [int(c) for c in m.group(0) if c not in "- "]
     return "<id>" if (11 - sum(x * (13 - i) for i, x in enumerate(d[:12])) % 11) % 10 == d[12] else m.group(0)
 
 
