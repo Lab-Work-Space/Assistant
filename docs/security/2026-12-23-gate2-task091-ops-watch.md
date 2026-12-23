@@ -62,7 +62,7 @@ inputs: docs/security/2026-12-23-gate2-task090-redteam-low.md (G2T090-06/07/08),
 | Real alert | PASS: the failed off-host unit was posted at 21:40 (second bad tick) and the recovery at 21:50 |
 | Restore drill (B6) | PASS: both files downloaded from Drive and decrypted on the VPS; sha256 equal to the local source; DB `integrity_check` ok, 0 foreign key errors, 33 tables; knowledge archive 45 members; no plaintext header on Drive |
 
-Residual (owner): the Google OAuth app is still in Testing mode (`refresh_token_expires_in` about 7 days), so the sign-in made on 2026-12-23 dies about 2026-12-30. Publish the app, then sign in again (setup 10.4). The drill used the passphrase stored on the VPS, not the owner's saved copy.
+Residual closed 2026-12-23: the Google OAuth app was in Testing mode (7-day sign-in limit). It is now published (In production) and the AI account signed in again at 23:38; the new token carries no `refresh_token_expires_in`. The drill used the passphrase stored on the VPS, not the owner's saved copy.
 
 ## 5. Tests, missing context, audited files
 - Brief test set: `373 passed in 30.99s` before the fixes, `374 passed in 29.30s` after. The new tests failed first (5 failed).

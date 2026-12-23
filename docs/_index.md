@@ -2397,6 +2397,11 @@ Folder index: [test-reports/_index.md](test-reports/_index.md)
   - [7. Failed runs and parked gap](test-reports/2026-12-23-task088-089-live-probes.md#7-failed-runs-and-parked-gap)
   - [8. Not run and accepted by the owner](test-reports/2026-12-23-task088-089-live-probes.md#8-not-run-and-accepted-by-the-owner)
   - [9. Evidence sources](test-reports/2026-12-23-task088-089-live-probes.md#9-evidence-sources)
+- [P-CT7 canary: repo config does not reach the code-task worker](test-reports/2026-12-24-p-ct7-canary.md) — Verdict: **PASS** (live, VPS, 2026-12-24). Closes the open probe from `2026-11-29-task060-phase3.md`; evidence for `docs/helper/setup.md` §1
+  - [Question](test-reports/2026-12-24-p-ct7-canary.md#question)
+  - [Setup](test-reports/2026-12-24-p-ct7-canary.md#setup)
+  - [Results](test-reports/2026-12-24-p-ct7-canary.md#results)
+  - [Limits](test-reports/2026-12-24-p-ct7-canary.md#limits)
 - [Phase 1 Slice A acceptance report (TASK-021A)](test-reports/phase1-sliceA.md) — TASK-021A acceptance via CLI script; DEFECT-1..2 | test, phase1
   - [Results (all rc=0 unless noted)](test-reports/phase1-sliceA.md#results-all-rc0-unless-noted)
   - [AC-10 secret grep](test-reports/phase1-sliceA.md#ac-10-secret-grep)
