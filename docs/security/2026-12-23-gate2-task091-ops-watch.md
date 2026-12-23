@@ -70,3 +70,8 @@ ba39e32f4347 core/functions/logs/logsystem.py
 ad1af18ad066 core/growth/gaps.py
 ef6c5e7f4b06 prompts/_system/wrapper.md
 ```
+
+## Closure after the audit (2026-12-23)
+- G2T091-08 fixed: `R1` now covers both cases (could not do it / did it by hand).
+- G2T091-09 fixed: `_beat` also needs an open gateway socket.
+- G2T091-07 stays open for the owner.

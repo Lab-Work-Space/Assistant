@@ -1010,7 +1010,7 @@ gap_group refusals, checked in this order:
 All three tools are in `UNTAINTED`.
 
 **Fixed results:**
-- R1: `Recorded as GAP-{id}. Tell the person you cannot do this yet; the team reviews missing capabilities daily.`
+- R1: `Recorded as GAP-{id}. If you could not do the request, tell the person plainly; if you did it yourself, answer as usual. The team reviews missing capabilities daily.`
 - R2: `Already recorded for this request.`
 - R3: `Grouped {GAP-a, GAP-b} into GG-{gid} ({slug}).`
 - gap_list content:

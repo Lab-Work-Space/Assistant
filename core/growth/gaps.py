@@ -66,7 +66,7 @@ SCHEMA_R = {"type": "object", "additionalProperties": False, "required": ["kind"
     "kind": {"type": "string", "enum": ["tool", "bug", "access"]},
     "need": {"type": "string", "minLength": 5, "maxLength": 200},
     "example": {"type": "string", "minLength": 1, "maxLength": 1000}}}
-R1 = "Recorded as GAP-{id}. Tell the person you cannot do this yet; the team reviews missing capabilities daily."
+R1 = "Recorded as GAP-{id}. If you could not do the request, tell the person plainly; if you did it yourself, answer as usual. The team reviews missing capabilities daily."
 R2 = "Already recorded for this request."
 _DAY = "created_at > strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day')"
 _INSERT = ("INSERT INTO gaps (kind, source, need, example, persona, dept, channel_id, thread_id, requester_id, is_founder, run_trigger, tainted) "
