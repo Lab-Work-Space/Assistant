@@ -1244,6 +1244,7 @@ Folder index: [security/_index.md](security/_index.md)
   - [3. Findings](security/2026-12-23-gate2-task090-redteam-low.md#3-findings)
   - [4. Conditions and VPS probes](security/2026-12-23-gate2-task090-redteam-low.md#4-conditions-and-vps-probes)
   - [5. Tests, probes, missing context, audited files](security/2026-12-23-gate2-task090-redteam-low.md#5-tests-probes-missing-context-audited-files)
+  - [G2T090-09 closure (2026-12-23)](security/2026-12-23-gate2-task090-redteam-low.md#g2t090-09-closure-2026-12-23)
 
 ## specs
 

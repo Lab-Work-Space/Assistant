@@ -82,3 +82,6 @@ dea49a53c4ab deploy/employee-backup-offsite.timer
 b65e71ffb5b3 deploy/employee.service
 b20a19e768ed deploy/install.sh
 ```
+
+## G2T090-09 closure (2026-12-23)
+- Fixed on branch `fix/g2t090-followup`: `/huddle start` checks the daily spend ceiling (`commands._over_ceiling`, Founder bypass via `is_owner`, fails open like `Engine._over_ceiling`) before any thread or agent turn. Test `tests/test_huddle.py::test_slash_start_refused_over_spend_ceiling_unless_founder`.
