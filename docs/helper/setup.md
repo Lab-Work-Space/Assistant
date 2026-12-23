@@ -59,7 +59,7 @@ referenced_plan: "docs/plans/2026-11-23-phase1-plan.md"
 - 13. Round 2-3 tools (Phase 3B) — L738
   - 13.y Reminders and appointments (TASK-066) — L762
   - 13.z Loop breaker (TASK-067) — L778
-- 14. Related documents — L813
+- 14. Related documents — L814
 
 > Status (v0.2.0 release candidate): the owner pivoted to SQLite and a native systemd service on the Hostinger VPS (spec §11, `docs/specs/2026-11-23-phase1-spec-s11-sqlite-vps.md`). There is no Docker, Compose or Postgres. Deploy files live in `deploy/`. The Discord layer (one client per persona, System log bot, approvals routing) is built in code. It is not live on the VPS; the service is enabled only at B1-ENABLE.
 
@@ -777,7 +777,7 @@ Spec: `docs/specs/2026-11-30-reminders-spec.md`. Gate 1: `docs/security/2026-11-
 
 ## 13.z Loop breaker (TASK-067)
 
-The loop breaker replaces the old spend and count caps. It only watches agent-to-agent turns (`brainstorm_turn`, `task_assigned`). A human message is never blocked.
+The loop breaker replaces the old spend and count caps. It only watches agent-to-agent turns (`brainstorm_turn`, `task_assigned`). A human message is never blocked by it.
 
 | Setting | Default | Range | Meaning |
 | :--- | :--- | :--- | :--- |
@@ -785,6 +785,7 @@ The loop breaker replaces the old spend and count caps. It only watches agent-to
 | `loop.human_gap_turns` | 0 | 0 to 10000 | R2: pause after this many agent turns with no human message. 0 is off |
 | `loop.spend_10min_cents` | 1000 | 0 to 1000000 | R3: pause everything when spend in the last 10 minutes reaches this many cents. 0 is off |
 
+- `spend.daily_ceiling_cents` (default 3000 = $30, 0 to 10000000, 0 is off; separate from the loop breaker): when today's estimated spend (local day, same figures as the daily spend report) reaches it, new requests from non-Founder humans are refused with a short English/Thai reply until the next day. Founders and agent turns are not affected. One notice goes to `spend.report_channel` per day.
 - R1 and R2 pause one thread or channel. Post a text message there to continue.
 - R3 is a global pause. Agent turns wait, and an approver gets a notice in the System channel. Running worker jobs (`artifact_build`, `code_task`) are cancelled at the trip.
 - Worker jobs that were queued at the trip, or that start while the pause is on, are cancelled when they start. The System channel is told once. Request them again after the pause is cleared.
