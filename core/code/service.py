@@ -613,7 +613,7 @@ class CodeService:
         added = "\n".join(K.added_lines(await G._local(row["code"], base, cap=8 << 20)))
         if row["target"] != "self":
             return self._hit(added)
-        msgs = (await G._local(row["code"], base[:6] + ["--format=%B"] + base[7:], cap=1 << 20)).decode(errors="replace")
+        msgs = (await G._local(row["code"], ["log", "--no-color", "--format=%B"] + base[7:], cap=1 << 20)).decode(errors="replace")  # no -p: messages only
         return self._hit(added, msgs, row["branch"], *extra) or any(SP.mask_pii(x) != x for x in (msgs, row["branch"])) or SP.phone_in_branch(row["branch"])
 
     def _self_text(self, row, res, grow=None):
