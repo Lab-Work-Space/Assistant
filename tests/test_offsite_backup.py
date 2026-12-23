@@ -138,3 +138,11 @@ def test_gpg_call_hides_passphrase(monkeypatch):
     offsite.gpg_encrypt(["gpg", "-o", "o", "i"], PASS)
     assert seen["input"] == (PASS + "\n").encode() and PASS not in " ".join(seen["argv"])
     assert PASS not in " ".join(f"{k}={v}" for k, v in seen["env"].items())
+
+
+def test_two_credential_files_refused(env):
+    cd = os.path.join(os.path.dirname(env["DATABASE_PATH"]), "mcp", "google", "credentials")
+    with open(os.path.join(cd, "other@x.json"), "w") as f:
+        f.write("{}")
+    drv = FakeDrive()
+    assert offsite.run(env, drv, fake_gpg) == 2 and drv.calls == []  # G2T090-03

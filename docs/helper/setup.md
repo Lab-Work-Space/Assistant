@@ -340,7 +340,7 @@ systemctl start employee.service employee-backup.timer
 
 1. Add to `/etc/employee/employee.env`: `BACKUP_PASSPHRASE=<16+ random characters>`. Optional: `BACKUP_DRIVE_FOLDER_ID=<folder id>`; if unset, the job finds or creates a folder `employee-backups` in the account root and logs its id (`journalctl -u employee-backup-offsite`).
 2. Store the same passphrase offline (password manager or paper). Without it a restore after losing the VPS is impossible.
-3. Check: `systemctl start employee-backup-offsite.service; journalctl -u employee-backup-offsite -n 20`. Exit 2 prints a code only (`passphrase_missing_or_short`, `no_credentials`, `token_refresh_failed`, `drive_http_<status>`, `gpg_failed`).
+3. Check: `systemctl start employee-backup-offsite.service; journalctl -u employee-backup-offsite -n 20`. Exit 2 prints a code only (`passphrase_missing_or_short`, `no_credentials`, `credentials_ambiguous` (more than one signed-in account), `token_refresh_failed`, `drive_http_<status>`, `gpg_failed`).
 4. Restore: download `employee-daily-<ts>.db.gpg` from Drive, then `gpg -d employee-daily-<ts>.db.gpg > daily-<ts>.db` (enter the passphrase), put it in `/var/lib/employee/backups/` and follow 8.5. Same for `employee-knowledge-<ts>.tar.gz.gpg`.
 - While `consent_gap` exists, voice must re-ask consent from everyone at the next recording. Clearing it is a manual owner step, done only after consent has been re-collected: `runuser -u employee -- rm /var/lib/employee/consent_gap`.
 - Privacy notice: backups are kept locally for 14 days, Hostinger snapshots have their own retention, and snapshots also capture `/var/lib/employee/knowledge` (transcripts). Data is stored in Mumbai, India (spec §11.19.11).
