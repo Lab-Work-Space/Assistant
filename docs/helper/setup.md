@@ -29,37 +29,37 @@ referenced_plan: "docs/plans/2026-11-23-phase1-plan.md"
   - 8.3 Editing the env file — L293
   - 8.4 Weekly dependency scan (dev account) — L309
   - 8.5 Restore a backup (spec §11.18.3) — L321
-  - 8.6 Restore the knowledge directory (spec §11.19.9) — L339
-  - 8.7 Restoring a Hostinger backup (spec §11.19.10) — L355
-- 9. Checks for a new environment — L365
-- 10. Company tools (Phase 2A, MCP) — L371
-  - 10.1 Install the pinned servers — L375
-  - 10.2 Env names (names only) — L389
-  - 10.3 Least privilege per service — L402
-  - 10.4 Google login (one time) — L409
-  - 10.5 Fill tool hashes into policy.toml — L420
-  - 10.6 Department scopes (`mcp/access.toml`, OWN-05) — L431
-  - 10.7 Status and kill switch — L440
-  - 10.8 Rate limits — L445
-  - 10.9 Web search (SearXNG, TASK-074) — L458
-- 11. Self-built artifacts (Phase 2B, v0.5.0) — L470
-  - 11.1 Install the worker — L474
-  - 11.2 Env names (names only) — L487
-  - 11.3 Settings — L498
-  - 11.4 Approve and manage artifacts — L509
-  - 11.5 Known limits — L519
-- 12. Code tasks (Phase 3) — L525
-  - 12.1 Pre-enable checklist — L529
-  - 12.2 Env names (names only) — L553
-  - 12.3 Settings and limits — L564
-  - 12.4 Usage: who starts a task, the pull request and merge — L577
-  - 12.5 Turn it off — L590
-  - 12.6 Accepted residuals — L596
-  - 12.7 Self-change prerequisites and probes (TASK-088) — L609
-- 13. Round 2-3 tools (Phase 3B) — L738
-  - 13.y Reminders and appointments (TASK-066) — L762
-  - 13.z Loop breaker (TASK-067) — L778
-- 14. Related documents — L813
+  - 8.6 Restore the knowledge directory (spec §11.19.9) — L348
+  - 8.7 Restoring a Hostinger backup (spec §11.19.10) — L364
+- 9. Checks for a new environment — L374
+- 10. Company tools (Phase 2A, MCP) — L380
+  - 10.1 Install the pinned servers — L384
+  - 10.2 Env names (names only) — L398
+  - 10.3 Least privilege per service — L411
+  - 10.4 Google login (one time) — L418
+  - 10.5 Fill tool hashes into policy.toml — L429
+  - 10.6 Department scopes (`mcp/access.toml`, OWN-05) — L440
+  - 10.7 Status and kill switch — L449
+  - 10.8 Rate limits — L454
+  - 10.9 Web search (SearXNG, TASK-074) — L467
+- 11. Self-built artifacts (Phase 2B, v0.5.0) — L479
+  - 11.1 Install the worker — L483
+  - 11.2 Env names (names only) — L496
+  - 11.3 Settings — L507
+  - 11.4 Approve and manage artifacts — L518
+  - 11.5 Known limits — L528
+- 12. Code tasks (Phase 3) — L534
+  - 12.1 Pre-enable checklist — L538
+  - 12.2 Env names (names only) — L562
+  - 12.3 Settings and limits — L573
+  - 12.4 Usage: who starts a task, the pull request and merge — L586
+  - 12.5 Turn it off — L599
+  - 12.6 Accepted residuals — L605
+  - 12.7 Self-change prerequisites and probes (TASK-088) — L618
+- 13. Round 2-3 tools (Phase 3B) — L747
+  - 13.y Reminders and appointments (TASK-066) — L771
+  - 13.z Loop breaker (TASK-067) — L787
+- 14. Related documents — L823
 
 > Status (v0.2.0 release candidate): the owner pivoted to SQLite and a native systemd service on the Hostinger VPS (spec §11, `docs/specs/2026-11-23-phase1-spec-s11-sqlite-vps.md`). There is no Docker, Compose or Postgres. Deploy files live in `deploy/`. The Discord layer (one client per persona, System log bot, approvals routing) is built in code. It is not live on the VPS; the service is enabled only at B1-ENABLE.
 
@@ -194,7 +194,7 @@ Leave every `DISCORD_BOT_TOKEN*` unset. To run the Discord bot on the Mac instea
 
 ## 8. Native VPS deploy (spec §11.11, §11.18)
 
-Debian 13 only (`install.sh` refuses any other release: `host_not_debian13`). Bot memory cap `MemoryMax=2600M` (512 MB baseline + `JOB_MAX_CONCURRENCY` 1 x 1024 MB + 2 self-tool cgroup leaves x 256 MB = 2048 MB, checked by `core.config` at every start, self switch on or off; `JOB_MAX_CONCURRENCY=2` needs 3072 MB and fails start under 2600M) or a smaller cap with `CPUQuota=60%`, `TasksMax=100`, `Nice=5` (shared host); `JOB_MAX_CONCURRENCY` defaults to 1 (1 vCPU, spec §11.19.6). Layout: code in `/opt/employee/app` (root-owned git checkout), venv in `/opt/employee/venv`, secrets in `/etc/employee/employee.env` (root:employee, 0640; the bot reads it in-process, G060-01), data in `/var/lib/employee`, logs in `/var/log/employee`. The service runs as the unprivileged user `employee` under systemd hardening. The bot needs no inbound port. **Shared host is the default** (spec §11.20, VM 1754227: other services run there; admin account `lw`): `install.sh --shared-host` never touches ufw, sshd, unattended-upgrades, reboot policy or needrestart, prints `skip:<step> shared-host` for each, and exits 1 `host_config_changed` if ufw, `sshd -T`, `/etc/apt/apt.conf.d/` or the Docker container list differ from the pre-install snapshot (`/var/lib/employee-install/pre/`). Use `--dedicated-host` only on a host that runs just this app. `install.sh --plan` prints the commands it would run. The code default for `JOB_MEMORY_LIMIT_MB` is 1024, so on the shared host add to `/etc/employee/employee.env`: `JOB_MAX_CONCURRENCY=1` and `JOB_MEMORY_LIMIT_MB=512` (bot baseline 512 + 512 + 2 x 256 self-tool leaves = 1536 MB, so a shared-host cap must be at least `1536M`; `1G` now fails start with `bounds:MEMORY_MAX`).
+Debian 13 only (`install.sh` refuses any other release: `host_not_debian13`). Bot memory cap `MemoryMax=2600M` with `MemorySwapMax=0` (512 MB baseline + `JOB_MAX_CONCURRENCY` 1 x 1024 MB + 2 self-tool cgroup leaves x 256 MB = 2048 MB, checked by `core.config` at every start, self switch on or off; `JOB_MAX_CONCURRENCY=2` needs 3072 MB and fails start under 2600M) or a smaller cap with `CPUQuota=60%`, `TasksMax=100`, `Nice=5` (shared host); `JOB_MAX_CONCURRENCY` defaults to 1 (1 vCPU, spec §11.19.6). Layout: code in `/opt/employee/app` (root-owned git checkout), venv in `/opt/employee/venv`, secrets in `/etc/employee/employee.env` (root:employee, 0640; the bot reads it in-process, G060-01), data in `/var/lib/employee`, logs in `/var/log/employee`. The service runs as the unprivileged user `employee` under systemd hardening. The bot needs no inbound port. **Shared host is the default** (spec §11.20, VM 1754227: other services run there; admin account `lw`): `install.sh --shared-host` never touches ufw, sshd, unattended-upgrades, reboot policy or needrestart, prints `skip:<step> shared-host` for each, and exits 1 `host_config_changed` if ufw, `sshd -T`, `/etc/apt/apt.conf.d/` or the Docker container list differ from the pre-install snapshot (`/var/lib/employee-install/pre/`). Use `--dedicated-host` only on a host that runs just this app. `install.sh --plan` prints the commands it would run. The code default for `JOB_MEMORY_LIMIT_MB` is 1024, so on the shared host add to `/etc/employee/employee.env`: `JOB_MAX_CONCURRENCY=1` and `JOB_MEMORY_LIMIT_MB=512` (bot baseline 512 + 512 + 2 x 256 self-tool leaves = 1536 MB, so a shared-host cap must be at least `1536M`; `1G` now fails start with `bounds:MEMORY_MAX`).
 
 ### 8.1 Accounts (owner checklist, spec §11.18.2)
 
@@ -333,6 +333,15 @@ systemctl start employee.service employee-backup.timer
 - `<backup-name>` is a file name under `/var/lib/employee/backups/` (for example `daily-20261124T033012345678Z.db`), never a path.
 - The `retention_main` line is the one-shot retention sweep (spec OQ-6): exit 0 is ok, exit 2 is failure. Do not start the service if it fails.
 - If the current DB is unreadable, the restore refuses unless you pass `--allow-optout-gap` (owner decision, spec OQ-9). With the flag it restores anyway and writes the marker `/var/lib/employee/consent_gap`.
+
+#### 8.5a Off-host copy on Google Drive (TASK-090c)
+
+`employee-backup-offsite.timer` (daily 03:55 Bangkok, after the local backup) encrypts the newest `daily-*.db` and `knowledge-*.tar.gz` with `gpg` (symmetric AES256) and uploads them to Drive with the Google account signed in by `python -m core.mcp google-auth`. It keeps the newest 14 files of each kind that it created.
+
+1. Add to `/etc/employee/employee.env`: `BACKUP_PASSPHRASE=<16+ random characters>`. Optional: `BACKUP_DRIVE_FOLDER_ID=<folder id>`; if unset, the job finds or creates a folder `employee-backups` in the account root and logs its id (`journalctl -u employee-backup-offsite`).
+2. Store the same passphrase offline (password manager or paper). Without it a restore after losing the VPS is impossible.
+3. Check: `systemctl start employee-backup-offsite.service; journalctl -u employee-backup-offsite -n 20`. Exit 2 prints a code only (`passphrase_missing_or_short`, `no_credentials`, `token_refresh_failed`, `drive_http_<status>`, `gpg_failed`).
+4. Restore: download `employee-daily-<ts>.db.gpg` from Drive, then `gpg -d employee-daily-<ts>.db.gpg > daily-<ts>.db` (enter the passphrase), put it in `/var/lib/employee/backups/` and follow 8.5. Same for `employee-knowledge-<ts>.tar.gz.gpg`.
 - While `consent_gap` exists, voice must re-ask consent from everyone at the next recording. Clearing it is a manual owner step, done only after consent has been re-collected: `runuser -u employee -- rm /var/lib/employee/consent_gap`.
 - Privacy notice: backups are kept locally for 14 days, Hostinger snapshots have their own retention, and snapshots also capture `/var/lib/employee/knowledge` (transcripts). Data is stored in Mumbai, India (spec §11.19.11).
 
@@ -777,7 +786,7 @@ Spec: `docs/specs/2026-11-30-reminders-spec.md`. Gate 1: `docs/security/2026-11-
 
 ## 13.z Loop breaker (TASK-067)
 
-The loop breaker replaces the old spend and count caps. It only watches agent-to-agent turns (`brainstorm_turn`, `task_assigned`). A human message is never blocked.
+The loop breaker replaces the old spend and count caps. It only watches agent-to-agent turns (`brainstorm_turn`, `task_assigned`). A human message is never blocked by it.
 
 | Setting | Default | Range | Meaning |
 | :--- | :--- | :--- | :--- |
@@ -785,6 +794,7 @@ The loop breaker replaces the old spend and count caps. It only watches agent-to
 | `loop.human_gap_turns` | 0 | 0 to 10000 | R2: pause after this many agent turns with no human message. 0 is off |
 | `loop.spend_10min_cents` | 1000 | 0 to 1000000 | R3: pause everything when spend in the last 10 minutes reaches this many cents. 0 is off |
 
+- `spend.daily_ceiling_cents` (default 3000 = $30, 0 to 10000000, 0 is off; separate from the loop breaker): when today's estimated spend (local day, same figures as the daily spend report) reaches it, new requests from non-Founder humans are refused with a short English/Thai reply until the next day. Founders and agent turns are not affected. One notice goes to `spend.report_channel` per day.
 - R1 and R2 pause one thread or channel. Post a text message there to continue.
 - R3 is a global pause. Agent turns wait, and an approver gets a notice in the System channel. Running worker jobs (`artifact_build`, `code_task`) are cancelled at the trip.
 - Worker jobs that were queued at the trip, or that start while the pause is on, are cancelled when they start. The System channel is told once. Request them again after the pause is cleared.

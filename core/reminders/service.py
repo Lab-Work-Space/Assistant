@@ -22,6 +22,7 @@ from core.tools_builtin.net import _URL_RE, check_url
 CODE_RE = re.compile(r"^RM-([0-9]{1,9})$")
 _URL_ANY = re.compile(_URL_RE.pattern, re.I)  # G2T066-01: Discord links HTTPS:// too; the shared _URL_RE is case-sensitive
 DIGEST_MAX = 25
+ACTIVE_MAX_PER_OWNER = 20  # RT-B-07
 _WD_TH = DOW_TH
 
 DESCRIPTION = (
@@ -240,8 +241,11 @@ class ReminderService:
             return err("mention_not_in_message")
         rid = await self.ctx.db.fetchval(
             "INSERT INTO reminders (owner_user_id, persona_id, target_kind, channel_id, text, mention_ids, local_time, recurrence, next_at, try_at) "
-            "VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?9) RETURNING id",
+            "SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?9 WHERE (SELECT COUNT(*) FROM reminders WHERE owner_user_id=?1 "
+            f"AND status IN ('active','sending')) < {ACTIVE_MAX_PER_OWNER} RETURNING id",
             owner, tctx.agent.id, kind, cid, text, json.dumps(keep), a["at"][11:16], rule, utc_text(first))
+        if rid is None:
+            return err("too_many_active")
         if tctx.tainted:
             tctx.tainted_creates += 1
         code, d = code_of(rid), local_of(first)

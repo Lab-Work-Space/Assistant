@@ -91,6 +91,18 @@ class Engine:
         async with self._sem:
             return await self._run(req, persona, _CountingSink(sink), run_id)
 
+    async def _over_ceiling(self, req) -> bool:
+        """Daily spend ceiling reached and the human is not a Founder. Fails open: a broken check must not stop the bot."""
+        fn = getattr(self.ctx.budget, "over_ceiling", None)
+        try:
+            if fn is None or not await fn():
+                return False
+            from core.approvals.service import is_owner  # lazy: keeps the approvals chain out of module import
+            return not await is_owner(self.ctx.config, self.ctx.approver_policy, req.human_actor)
+        except Exception as e:
+            self._log("spend.ceiling_check_failed", "ERROR", error=type(e).__name__)
+            return False
+
     async def _run(self, req, persona, sink, run_id) -> AgentResult:
         c = self.ctx.config
         res = AgentResult(True, "", [], Usage(), [], run_id)
@@ -103,6 +115,11 @@ class Engine:
         if lg is not None and agent_turn and lg.blocked(req.thread_id or req.channel_id):
             res.ok, res.error = False, "loop_paused"
             self._log("loop.blocked", agent=persona.id, scope=req.thread_id or req.channel_id, trigger=req.trigger)
+            return res
+        if req.trigger == "human_message" and await self._over_ceiling(req):  # RT-B-06
+            res.ok, res.error = False, "spend_ceiling"
+            await sink.fail(strings.SPEND_CEILING)
+            self._log("agent.refused", agent=persona.id, reason="spend_ceiling")
             return res
         await sink.start()
         overlay = ""

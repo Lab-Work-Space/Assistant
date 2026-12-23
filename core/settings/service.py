@@ -16,6 +16,7 @@ _INTS = {"approval.hq_threshold_thb": (1, 100_000_000), "approval.ttl_h": (1, 16
          "code.worker_max_turns": (5, 200), "code.workspace_max_mb": (50, 2000),
          "loop.repeat_max": (0, 8), "loop.human_gap_turns": (0, 10000), "loop.spend_10min_cents": (0, 1000000),  # TASK-067
          "spend.alert_cents": (0, 10_000_000),  # TASK-082: 0 = off
+         "spend.daily_ceiling_cents": (0, 10_000_000),  # RT-B-06: 0 = no ceiling
          "growth.self_grow.hour": (0, 23)}  # TASK-089
 _CODE_SEEDS = {"code.enabled": "off",
                "code.task_timeout_s": "2400", "code.worker_max_turns": "80", "code.workspace_max_mb": "1500"}  # this repo clone + worker venv went past 500 MB on the VPS
@@ -32,7 +33,8 @@ _ART_SEEDS = {"artifact.enabled": "on",
               "artifact.build_timeout_s": "1800", "artifact.worker_max_turns": "60"}
 _LOOP_SEEDS = {"loop.repeat_max": "3", "loop.human_gap_turns": "0", "loop.spend_10min_cents": "1000"}
 _REM_SEEDS = {"reminders.enabled": "off", "reminders.task_due": "on", "reminders.digest_channel": "none"}  # TASK-066
-_SPEND_SEEDS = {"spend.report_channel": "admin", "spend.alert_cents": "2000"}  # TASK-082
+_SPEND_SEEDS = {"spend.report_channel": "admin", "spend.alert_cents": "2000",
+                "spend.daily_ceiling_cents": "3000"}  # TASK-082, RT-B-06
 _LIB_SEEDS = {"library.drive_general": "none", "library.drive_founder": "none"}  # TASK-083: Drive root folder ids
 _DRIVE_ID = re.compile(r"^[A-Za-z0-9_-]{10,128}$")
 _CODES = tuple(DEPT_CODES[s].lower() for s in DEPT_SLUGS)

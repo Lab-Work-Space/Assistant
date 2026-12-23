@@ -20,6 +20,8 @@ class Guard:
         self._warned: set[str] = set()
         self._recent: deque[tuple[float, int]] = deque()
         self._live: dict[str, int] = {}
+        self._today: tuple = (None, 0)  # RT-B-06: (day, total micro) loaded once per day, then grown by record()
+        self._tripped = None
 
     def _log(self, event: str, level: str = "INFO", **f) -> None:
         self.ctx.log.write_log("budget", event, level, **f)
@@ -53,6 +55,20 @@ class Guard:
         self._prune(now)
         return sum(c for t, c in self._recent if now - t <= window_s)
 
+    async def over_ceiling(self) -> bool:
+        """RT-B-06: today's estimated spend has reached spend.daily_ceiling_cents (0 = no ceiling). One DB read per day."""
+        limit = await self.ctx.settings._int("spend.daily_ceiling_cents")
+        if limit <= 0:
+            return False
+        day = self._day()
+        if self._today[0] != day:
+            self._today = (day, await repo.day_total(self.ctx.db, day))
+        hit = self._today[1] >= limit * 10_000
+        if hit and self._tripped != day:
+            self._tripped = day
+            self._log("spend.ceiling_hit", "WARNING", day=day.isoformat(), limit_cents=limit, total_micro=self._today[1])
+        return hit
+
     def _cost(self, model: str, usage: Usage, purpose: str, units: int) -> int:
         rd, wr = getattr(usage, "cache_read_tokens", 0), getattr(usage, "cache_write_tokens", 0)  # same rule as record()
         if purpose == "search":  # token cost of the grounded call + units x per-family fee
@@ -81,6 +97,8 @@ class Guard:
             cost = prices.UNIT["image"]["default"]
         day = self._day()
         rd, wr = getattr(usage, "cache_read_tokens", 0), getattr(usage, "cache_write_tokens", 0)  # callers may pass a bare namespace
+        if self._today[0] == day:  # shortcut: a concurrent first load may double count one row, until midnight
+            self._today = (day, self._today[1] + cost)
         self.add_recent(max(0, cost - self._live.pop(ref, 0)) if ref else cost)  # also on the failed-insert path below
         try:
             await repo.insert_usage(self.ctx.db, agent_id, day, provider, model, purpose,

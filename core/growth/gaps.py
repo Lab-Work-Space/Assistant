@@ -50,7 +50,7 @@ reminder.tick_failed reminder.row_failed tools.load_failed tools.initial_failed 
 EXCLUDED_SYSTEMS = frozenset({"discord", "voice", "provider", "mcp", "logforward", "code", "selftools", "gaps", "loop"})
 EXCLUDED_EVENTS = frozenset({"lib.log", "tool.error", "agent.run_failed", "mcp.server_down", "library.drive", "artifact.worker_pin_mismatch",
                              "artifact.changed", "artifact.disabled", "persona.refused", "persona.template_invalid",
-                             "tools.access_invalid", "mcp.config_invalid",
+                             "tools.access_invalid", "mcp.config_invalid", "spend.ceiling_check_failed",
                              "spend.alert_cents"})  # last one: a setting key the scan meets on the line after spend.tick_failed, not an event
 EXCLUDED_PREFIXES = ("code.", "selfpr.", "self_tool.", "growth.self_grow.", "gap.", "provider.", "mcp.", "tts.", "stt.", "voice.",
                      "loop.", "log.", "startup.", "client.", "listener.")
