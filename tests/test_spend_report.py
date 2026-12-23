@@ -34,6 +34,7 @@ class Sink:
 class Intake:
     def __init__(self, env):
         self.env, self.closed, self.ready = env, False, True
+        self.ws = types.SimpleNamespace(open=True)
 
     def is_closed(self): return self.closed
     def is_ready(self): return self.ready
@@ -414,6 +415,11 @@ async def test_heartbeat_only_under_systemd_and_when_ready(env, tmp_path, monkey
     env.svc._beat()
     assert not (tmp_path / "heartbeat").exists()
     env.app.intake.ready = True
+    for ws in (None, types.SimpleNamespace(open=False)):  # G2T091-09: dropped gateway
+        env.app.intake.ws = ws
+        env.svc._beat()
+        assert not (tmp_path / "heartbeat").exists()
+    env.app.intake.ws = types.SimpleNamespace(open=True)
     env.svc._beat()
     assert (tmp_path / "heartbeat").exists()
     monkeypatch.setenv("RUNTIME_DIRECTORY", str(tmp_path / "gone"))
