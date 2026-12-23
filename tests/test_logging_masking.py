@@ -169,3 +169,29 @@ def test_gate2_task090_escaped_newline_left_context(pre):  # G2T090-04: JSON-esc
     for sec in ("sk-proj-" + "a1B2" * 8, "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ4In0.sig", "AKIAABCDEFGH12345678"):
         out = M('"x":"' + pre + sec + '"')
         assert sec not in out and "***" in out
+
+
+def test_g2t090_06_pii_in_log_fields_only(tmp_path):
+    import json
+    from core.functions.logs.logsystem import Log
+    from core.functions.logs.masking import mask_log
+    tid = "1101700230708"  # valid check digit
+    assert mask_log(f"to a.b+c@mail.example.co.th id {tid} / 1-1017-00230-70-8") == "to <email> id <id> / <id>"
+    keep = "ts 1766480787123 snowflake 111111111111111111 wrong 1101700230709 a@b x@"
+    assert mask_log(keep) == keep
+    assert M(f"a@b.com {tid}") == f"a@b.com {tid}"  # tool results and Discord text keep them
+    p = tmp_path / "l.jsonl"
+    log = Log(str(p), stdout=False)
+    log.write_log("t", "x", "INFO", who=["a@b.com"], n={"id": tid}, num=int(tid))
+    log.close()
+    f = json.loads(p.read_text())["fields"]
+    assert f == {"who": ["<email>"], "n": {"id": "<id>"}, "num": int(tid)}
+
+
+@pytest.mark.parametrize("unit", ["a", "a@", "a.", "a@b", "a@b.", "1", "1-", "a-", "\\n", "@b.c"])
+def test_g2t090_06_linear_on_200kb(unit):
+    import time
+    from core.functions.logs.masking import mask_log
+    t = time.process_time()
+    mask_log(unit * (200_000 // len(unit)))
+    assert time.process_time() - t < 2

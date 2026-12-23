@@ -34,6 +34,8 @@ _SETTING_ERR = {"wrong_channel": "Use the settings channel. / ใช้ห้อ
                 "not_approver": "Only the approver role can change settings. / เฉพาะผู้อนุมัติเท่านั้น",
                 "unknown_key": "Unknown setting key. / ไม่พบคีย์การตั้งค่า",
                 "invalid_value": "Invalid value. / ค่าไม่ถูกต้อง"}
+OWNER_ONLY = ("spend.daily_ceiling_cents",)  # G2T090-08: any change, set or reset
+OWNER_ONLY_DENIED = "Only founders can change {key}. / เฉพาะ Founder เท่านั้นที่เปลี่ยน {key} ได้"
 OWNER_ON = ("growth.self_grow.enabled", "code.self_enabled", "tools.self.enabled")  # RT-B-01: only a Founder turns these on
 GROW_ON_DENIED = "Only founders can turn on growth.self_grow.enabled. / เฉพาะ Founder เท่านั้นที่เปิด growth.self_grow.enabled ได้"  # G17
 RESTART_OK = "Restarting now; back in about a minute. / กำลังรีสตาร์ท จะกลับมาในราว 1 นาที"
@@ -191,9 +193,19 @@ async def setting_view(app, interaction, key: str | None = None) -> None:
             await interaction.followup.send(p, ephemeral=True)
 
 
+async def _owner_only_ok(app, interaction, key: str, actor) -> bool:
+    if key not in OWNER_ONLY or await is_owner(app.cfg, app.ctx.approver_policy, actor):
+        return True
+    app.log.write_log("settings", "settings.denied", "WARNING", id=key, by=actor.ref, reason="not_owner")
+    await _say(interaction, OWNER_ONLY_DENIED.format(key=key))
+    return False
+
+
 async def setting_set(app, interaction, key: str, value: str) -> None:
     actor = await _setting_gate(app, interaction, "setting_set", key)
     if actor:
+        if not await _owner_only_ok(app, interaction, key, actor):
+            return
         value = (value or "")[:VALUE_MAX]  # RT-A-02: check the value that is stored
         if key in OWNER_ON and value.strip().lower() == "on" \
                 and not await is_owner(app.cfg, app.ctx.approver_policy, actor):  # G1T089-07: only a Founder turns growth on
@@ -209,7 +221,7 @@ async def setting_set(app, interaction, key: str, value: str) -> None:
 
 async def setting_reset(app, interaction, key: str) -> None:
     actor = await _setting_gate(app, interaction, "setting_reset", key)
-    if actor:
+    if actor and await _owner_only_ok(app, interaction, key, actor):
         await _say(interaction, f"{key} reset to {await app.ctx.settings.reset(key, actor.ref)}")
 
 

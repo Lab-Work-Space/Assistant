@@ -1,0 +1,45 @@
+[Unit]
+Description=Employee ops watcher: Discord alert when the bot, a backup or a deploy breaks (TASK-091)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=employee
+Group=employee
+# System Python and one stdlib file: independent of the bot's venv and packages.
+ExecStart=/usr/bin/python3.13 -I -S /opt/employee/app/deploy/watch.py
+UMask=0077
+StateDirectory=employee-watch
+StateDirectoryMode=0700
+TimeoutStartSec=2min
+# Of the bot's data only the backup folder is visible (file ages); no DB, library, or MCP credentials.
+TemporaryFileSystem=/var/lib/employee:ro
+BindReadOnlyPaths=-/var/lib/employee/backups
+LimitCORE=0
+MemoryMax=128M
+MemorySwapMax=0
+Nice=10
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+LockPersonality=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+SystemCallErrorNumber=EPERM

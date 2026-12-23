@@ -126,7 +126,7 @@ install -d -o employee -g employee -m 0700 /var/lib/employee
 runuser -u employee -- sh -c 'umask 077; mkdir -p /var/lib/employee/knowledge && cp -r --update=none /opt/employee/app/knowledge/. /var/lib/employee/knowledge/'
 
 # Step 7: units. The service (when present) creates the prod DB via its migration ExecStartPre; the timer waits for it (S11-07).
-install -o root -g root -m 0644 /opt/employee/app/deploy/employee.service /opt/employee/app/deploy/employee-backup.service /opt/employee/app/deploy/employee-backup.timer /opt/employee/app/deploy/employee-backup-offsite.service /opt/employee/app/deploy/employee-backup-offsite.timer /etc/systemd/system/
+install -o root -g root -m 0644 /opt/employee/app/deploy/employee.service /opt/employee/app/deploy/employee-backup.service /opt/employee/app/deploy/employee-backup.timer /opt/employee/app/deploy/employee-backup-offsite.service /opt/employee/app/deploy/employee-backup-offsite.timer /opt/employee/app/deploy/employee-watch.service /opt/employee/app/deploy/employee-watch.timer /etc/systemd/system/
 install -o root -g root -m 0644 /opt/employee/app/deploy/logrotate-employee /etc/logrotate.d/employee
 # Swap on the host would let the units' MemoryMax be dodged by paging (S1119-11): pin the units to no swap.
 if [ -n "$(swapon --show)" ]; then
@@ -136,9 +136,9 @@ if [ -n "$(swapon --show)" ]; then
   done
 fi
 systemctl daemon-reload
-systemd-analyze verify /etc/systemd/system/employee.service /etc/systemd/system/employee-backup.service /etc/systemd/system/employee-backup.timer /etc/systemd/system/employee-backup-offsite.service /etc/systemd/system/employee-backup-offsite.timer
+systemd-analyze verify /etc/systemd/system/employee.service /etc/systemd/system/employee-backup.service /etc/systemd/system/employee-backup.timer /etc/systemd/system/employee-backup-offsite.service /etc/systemd/system/employee-backup-offsite.timer /etc/systemd/system/employee-watch.service /etc/systemd/system/employee-watch.timer
 if [ -f /opt/employee/app/core/__main__.py ]; then systemctl enable --now employee.service; fi
-if [ -f /var/lib/employee/employee.db ]; then systemctl enable --now employee-backup.timer employee-backup-offsite.timer; fi
+if [ -f /var/lib/employee/employee.db ]; then systemctl enable --now employee-backup.timer employee-backup-offsite.timer employee-watch.timer; fi
 
 # Step 7b: SearXNG for the web search MCP (TASK-074, G1T074-07/08). Source at the full-SHA PIN (no git pull), dependencies from the hashed
 # wheel lock, run from the checkout (never pip-installed), everything under /opt/searxng as user searxng. The unit is installed but NOT

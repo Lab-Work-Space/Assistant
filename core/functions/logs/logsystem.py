@@ -58,7 +58,7 @@ class Log:
         try:
             rec = {"ts": datetime.now(timezone.utc).isoformat(), "level": str(level),
                    "system": masking.mask_secrets(str(system)), "event": masking.mask_secrets(str(message)),
-                   "fields": masking.mask_obj(fields)}
+                   "fields": masking.mask_obj(fields, masking.mask_log)}
             line = json.dumps(rec, ensure_ascii=True)
             if any(v in line for v in masking.exact_values()):
                 return failure()

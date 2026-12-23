@@ -71,14 +71,29 @@ def mask_secrets(s: str) -> str:
     return s
 
 
-def mask_obj(o):
-    """Recursive: key-name masking (any value type) plus string masking; tuples/lists/dicts kept in shape."""
+# G2T090-06, log lines only (tool results and Discord text need real addresses). Lookbehind + possessive: linear on long runs.
+_EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]++@[\w-]++(?:\.[\w-]++)+")
+_THAI_ID = re.compile(r"(?<!\d)[1-8]-?\d{4}-?\d{5}-?\d{2}-?\d(?!\d)")
+
+
+def _thai_id(m) -> str:
+    """The check digit keeps most 13-digit numbers that are not an ID (ms timestamps) readable."""
+    d = [int(c) for c in m.group(0) if c != "-"]
+    return "<id>" if (11 - sum(x * (13 - i) for i, x in enumerate(d[:12])) % 11) % 10 == d[12] else m.group(0)
+
+
+def mask_log(s: str) -> str:
+    return _THAI_ID.sub(_thai_id, _EMAIL.sub("<email>", mask_secrets(s)))
+
+
+def mask_obj(o, f=mask_secrets):
+    """Recursive: key-name masking (any value type) plus string masking with f; tuples/lists/dicts kept in shape."""
     if isinstance(o, str):
-        return mask_secrets(o)
+        return f(o)
     if isinstance(o, (int, float, bool)) or o is None:
         return o
     if isinstance(o, dict):
-        return {k: ("***" if isinstance(k, str) and _KEY.search(k) else mask_obj(v)) for k, v in o.items()}
+        return {k: ("***" if isinstance(k, str) and _KEY.search(k) else mask_obj(v, f)) for k, v in o.items()}
     if isinstance(o, (list, tuple)):
-        return type(o)(mask_obj(v) for v in o) if type(o) in (list, tuple) else [mask_obj(v) for v in o]
-    return mask_secrets(str(o))
+        return type(o)(mask_obj(v, f) for v in o) if type(o) in (list, tuple) else [mask_obj(v, f) for v in o]
+    return f(str(o))

@@ -82,7 +82,8 @@ async def run(env, now=None):
 
 
 async def notices(env):
-    return await env.db.fetch("SELECT agent_id, day, level FROM budget_notices ORDER BY agent_id")
+    # the weekly marker has its own tests
+    return await env.db.fetch("SELECT agent_id, day, level FROM budget_notices WHERE agent_id<>'_weekly' ORDER BY agent_id")
 
 
 def at(h, d=3, m=12):
@@ -378,3 +379,42 @@ async def test_rtb06_ceiling_notice_once_per_day_and_no_migration(env):
     await set_setting(env.db, "spend.daily_ceiling_cents", "2000")  # other limit, new claim key: one more
     await run(env, at(8))
     assert len(env.admin) == 2
+
+
+MON = datetime(2026, 12, 7, 2, 30, tzinfo=timezone.utc)  # Monday 09:30 Bangkok; the week before is Nov 30 - Dec 6
+
+
+async def test_weekly_once_with_counts_and_no_gap_text(env):
+    await use(env, "praw", "google/x", 2_500_000, day=date(2026, 12, 1))
+    await use(env, "pim", "google/x", 1_000_000, day=date(2026, 11, 25))
+    await env.db.execute("INSERT INTO gap_groups (slug, kind, status) VALUES ('pdf-merge','tool','parked')")
+    await env.db.execute("INSERT INTO gaps (group_id, kind, source, need, persona, channel_id, run_trigger, tainted, created_at)"
+                         " VALUES (1,'tool','agent','PRIVATE NEED','praw',1,'human_message',0,'2026-12-02T03:00:00.000Z')")
+    await run(env, MON)
+    wk = [t for t in env.admin if "Weekly summary" in t]
+    assert len(wk) == 1 and "$2.50" in wk[0] and "$1.00" in wk[0] and "11-30 – 12-06" in wk[0]
+    assert "GG-1 pdf-merge (parked)" in wk[0] and "(ใหม่): 1" in wk[0] and "PRIVATE" not in wk[0]
+    await run(env, MON)
+    await run(env, at(12, d=9))  # later the same week: the claim is taken
+    assert sum("Weekly summary" in t for t in env.admin) == 1
+
+
+async def test_weekly_waits_for_nine_and_skips_empty_week(env):
+    await run(env, at(8, d=7))
+    assert await env.db.fetchval("SELECT COUNT(*) FROM budget_notices WHERE agent_id='_weekly'") == 0
+    await run(env, MON)
+    assert env.admin == [] and await env.db.fetchval("SELECT COUNT(*) FROM budget_notices WHERE agent_id='_weekly'") == 1
+
+
+async def test_heartbeat_only_under_systemd_and_when_ready(env, tmp_path, monkeypatch):
+    monkeypatch.delenv("RUNTIME_DIRECTORY", raising=False)
+    env.svc._beat()
+    monkeypatch.setenv("RUNTIME_DIRECTORY", str(tmp_path))
+    env.app.intake.ready = False
+    env.svc._beat()
+    assert not (tmp_path / "heartbeat").exists()
+    env.app.intake.ready = True
+    env.svc._beat()
+    assert (tmp_path / "heartbeat").exists()
+    monkeypatch.setenv("RUNTIME_DIRECTORY", str(tmp_path / "gone"))
+    env.svc._beat()  # never raises
