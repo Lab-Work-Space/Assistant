@@ -358,7 +358,7 @@ def test_unit_file_meets_g1t075_01_03_05():
     for call in ("fsopen", "fsconfig", "fsmount", "fspick", "open_tree", "move_mount", "mount_setattr"):
         assert call not in text
     for want in ("LimitNOFILE=4096", "TasksMax=256", "RestrictNamespaces=user mnt pid ipc uts net", "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK",
-                 "ProtectKernelModules=yes", "ProtectProc=invisible", "NoNewPrivileges=yes", "CapabilityBoundingSet=", "PrivateDevices=yes", "PrivateTmp=yes"):
+                 "ProtectKernelModules=yes", "ProtectProc=invisible", "NoNewPrivileges=yes", "CapabilityBoundingSet=", "MemorySwapMax=0", "PrivateDevices=yes", "PrivateTmp=yes"):
         assert want in lines
     assert not any(ln.split("=")[0] in ("ProtectKernelTunables", "ProtectKernelLogs", "ProcSubset", "PrivateUsers") for ln in lines)
 

@@ -138,3 +138,19 @@ def test_google_genai_info_noise_is_pinned_to_warning(tmp_path):
     from core.functions.logs import logsystem
     logsystem.install_logging(logsystem.Log(str(tmp_path / "a.jsonl"), stdout=False), "INFO")
     assert logging.getLogger("google_genai.models").getEffectiveLevel() == logging.WARNING
+
+
+@pytest.mark.parametrize("secret", [
+    "O" + "A" * 23 + "." + "abcdef" + "." + "a" * 27,  # RT-B-08: Discord token starting with O
+    "sk-proj-" + "a1B2" * 8, "sk-" + "a1B2c3D4" * 3,
+    "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ4In0.sig_abc-123",
+    "AKIA" + "ABCDEFGH12345678",
+])
+def test_redteam_b08_shapes_masked(secret):
+    assert M(f"pasted {secret} end") == "pasted *** end"
+
+
+def test_redteam_b08_url_basic_auth_and_benign():
+    assert M("https://bob:hunter22@example.com/x") == "https://bob:***@example.com/x"
+    assert M("see https://example.com/a:b and task-list-item-with-dashes sk-short") == "see https://example.com/a:b and task-list-item-with-dashes sk-short"
+    assert M("x" * 200000 + "://") == "x" * 200000 + "://"
