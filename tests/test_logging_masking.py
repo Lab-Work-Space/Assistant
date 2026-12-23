@@ -154,3 +154,11 @@ def test_redteam_b08_url_basic_auth_and_benign():
     assert M("https://bob:hunter22@example.com/x") == "https://bob:***@example.com/x"
     assert M("see https://example.com/a:b and task-list-item-with-dashes sk-short") == "see https://example.com/a:b and task-list-item-with-dashes sk-short"
     assert M("x" * 200000 + "://") == "x" * 200000 + "://"
+
+
+def test_gate2_task090_jwt_linear_and_empty_user_url():
+    import time
+    t = time.process_time()
+    assert M("eyJ-" * 50_000) == "eyJ-" * 50_000  # G2T090-01: was 21 s CPU at 200 KB (quadratic)
+    assert time.process_time() - t < 2
+    assert M("redis://:hunter2hunter2@cache:6379/0") == "redis://:***@cache:6379/0"  # G2T090-02
