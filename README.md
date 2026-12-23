@@ -268,6 +268,7 @@ docs/        📖 PRD · specs · security reviews · guides
 ## 🔐 Security
 
 - 🔑 **Secrets stay out of the repo.** They live only in `.env.local` (mode 0600, git-ignored), and this README never shows them.
+- 📄 **Google data:** what the bot reads and where it goes is in [PRIVACY.md](PRIVACY.md).
 - 🙈 **Tokens are masked** in replies, logs and `#bot-log`.
 - 🚪 **Access is opt-in.** Bots get no server-wide view; each room grants access.
 - 🧑‍⚖️ **Humans approve HQ-level actions.** The approver role can never be `@everyone`.
