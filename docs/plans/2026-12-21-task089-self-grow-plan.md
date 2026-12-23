@@ -1,6 +1,6 @@
 ---
 title: "TASK-089 plan: self-grow loop (gap reports, signals, daily grow run)"
-status: Draft
+status: Completed with exceptions
 date: 2026-12-21
 task: TASK-089
 spec: docs/specs/2026-12-21-self-grow-spec.md
@@ -22,6 +22,7 @@ gate1: docs/security/2026-12-21-gate1-task089-self-grow.md
 - 9 Owner prerequisites
 - 10 Critical path
 - 11 Risks
+- Sign-off (2026-12-23): open exceptions and accepted items
 
 ## 1 Rules
 - `§` is the spec. A spec test is always written "test #NN" (spec section 7 number). Task IDs are `T89-NN`. Never write a bare "T89-49" for a test.
@@ -89,7 +90,7 @@ Cross-task notes (one test, last piece owns it):
 - #67 (three pins: `signal_key` in the INSERT, `name_logged`, refuse audit tokens) is one combined regression file written by tester; each fix has its own extra test in T89-10, T89-10 and T89-15.
 
 ## 5 WBS
-Status: Todo | In Progress | Blocked | Done. All Todo unless marked. Every task: tests in the named files are written red first.
+Status (2026-12-23): all rows Done (T89-36 probe PASS; T89-40 is the sign-off in section 12). Every task: tests in the named files are written red first.
 "Interfaces" lines use the spec's exact names. A name marked (plan) is chosen by this plan because the spec gives none.
 
 ### 5.1 Foundations (wave 1)
@@ -229,13 +230,13 @@ Status: Todo | In Progress | Blocked | Done. All Todo unless marked. Every task:
 - Acceptance: #30: Founder `GrowCtx` works; non-Founder `not_founder`; tainted gap gives tainted row; works with growth off; parked allowed; grow caps not applied but self caps are; `row_taint = any(g.tainted)`; `notify_ids` = all agent gaps shown.
 - Review Focus: RF-16.
 
-**T89-23** backend, M. Live notice. Status: Todo.
+**T89-23** backend, M. Live notice. Status: Done.
 - Files: `core/growth/gaps.py` (`live(g)`), `tests/growth/test_gaps.py`. Turns green: #39, #66. Depends: T89-22, T89-24.
 - Interfaces: `GapService.live(g)` per §3.9 (CAS to `live`; tool names via `code.merged_tools(code)`; per distinct `coalesce(thread_id, channel_id)` set `notified = 1` then post G1 or G2 via `ctx.sinks.for_channel(...)`; clear `requester_id`). Consumed by 26.
 - Acceptance: one post per distinct thread among `notify_ids`; second pass posts nothing; missing channel skipped; non-counted member gets no post; single non-Founder tainted group notifies its reporter; `gap_build` notifies every agent gap shown.
 - Review Focus: RF-17.
 
-**T89-24** backend, M. CI helpers. Status: Todo.
+**T89-24** backend, M. CI helpers. Status: Done.
 - Files: `core/code/service.py` (`grow_ci`, `close_grow_pr`, `merged_tools`, `is_live`), `core/code/selfpr.py` (`SelfPR.pr_ci_runs`, `pr_ci_verdict`), `tests/code/test_self_ci.py`. Turns green: #37. Depends: T89-19, B-1.
 - Interfaces: signatures in spec §3.8 "CodeService helpers" (restored, B-1). Consumed by 23, 26, 36.
 - Acceptance: #37 filters on each run field, `action_required` is `pending`, foreign runs ignored; fake opener only; no token or body in any log record; foreign author PR is refused (`self_pr_foreign`, TASK-088 rule).
@@ -246,7 +247,7 @@ Status: Todo | In Progress | Blocked | Done. All Todo unless marked. Every task:
 - Acceptance: #46 retention per §3.11 with FK integrity (`foreign_key_check` empty), `self_tool_trust` untouched, audit rows kept; ungroup and dismiss behaviours of §3.10 at service level (extra tests): new `gap-<n>` group, audit `move`, failed source becomes open, parked stays parked, signal gap or sole gap refused, dismiss clears `requester_id` and masks the reason.
 - Review Focus: RF-18.
 
-**T89-26** backend, L. Reconcile, follow-ups, red close. Status: Todo.
+**T89-26** backend, L. Reconcile, follow-ups, red close. Status: Done.
 - Files: `core/growth/gaps.py`, `tests/growth/test_gaps.py`, `tests/growth/test_gaps_reconcile.py`. Turns green: #33, #34, #35, #36, #38. Depends: T89-25, T89-23, T89-24, T89-19.
 - Interfaces: `GapService.reconcile(daily)`, `followup_ok(g, t)`, `fail(g, token)`, `FOLLOWUP_CI`, `FOLLOWUP_WORKER`, `RETRY_ON` (builder checks the set against `_fail` call sites and records the result). Calls `code.start_grow(GrowCtx(praw, "self_grow", None, ...), {"task": r.code, "goal": FOLLOWUP_*}, GrowStart("grow_followup", ...))`, `code.grow_ci`, `code.close_grow_pr`, `code.is_live`, `live(g)`. Consumed by 27.
 - Acceptance: red CI follow-up once (followups 1, attempts 2, audit), a second red no follow-up, one deduped close after 24 h, group parked; `worker_failed` with no PR gives FOLLOWUP_WORKER; `no_changes` and `protected_path` give failed with no follow-up; `gap_build` rows get neither; switches off give neither; every row of the §3.9 state table incl. `manual_required` to `live` only on a daily `is_live` check, `failed` to `open` on ungroup, no path to parked from plan.
@@ -260,7 +261,7 @@ Status: Todo | In Progress | Blocked | Done. All Todo unless marked. Every task:
 - Acceptance: all #40 cases (before hour nothing, at hour one run, second tick nothing, same-day restart runs, next-day no backfill, switch off no claim and later same day runs, `running` at start becomes interrupted, concurrent ticks one run, `run_once` exception becomes `failed/run_failed`).
 - Review Focus: RF-20.
 
-**T89-28** backend, L. `run_once`. Status: Todo. Depends: T89-27, T89-09, T89-21, T89-06.
+**T89-28** backend, L. `run_once`. Status: Done. Depends: T89-27, T89-09, T89-21, T89-06.
 - Files: `core/growth/selfgrow.py`, `tests/growth/test_selfgrow.py`. Turns green: #22, #41, #42.
 - Interfaces: `async run_once(day) -> (status, reason, run_id | None)` steps 1-9 of §3.6; builds `AgentRequest(agent_id="praw", trigger="self_grow", ..., tools_override=("gap_list","gap_group","code_task"), system_extra=<file text>, sink=ctx.sinks.for_channel(hq, praw))`; reasons as the §3.6 list. Reads `prompts/_system/self-grow.md`; reads `ctx.loopguard.global_rule`.
 - Acceptance: exact request fields; nothing eligible gives `skipped/nothing` with no engine call; prompt missing gives `failed/prompt_missing` plus ERROR; `res.ok` False gives `engine_error`; `run_id` kept only if 32 hex; darwin gives `("skipped","not_configured",None)` with no engine call (#22); loop guard `global_rule` set gives `("skipped","paused",None)` (extra test, pinned by #65); G3 footer lists today's codes (#42).
@@ -275,20 +276,20 @@ Status: Todo | In Progress | Blocked | Done. All Todo unless marked. Every task:
 
 ### 5.6 Discord commands (wave 6, serial)
 
-**T89-30** backend, M. `setting_set`, registration, `/gap list`. Status: Todo. Depends: T89-29, T89-25, T89-02.
+**T89-30** backend, M. `setting_set`, registration, `/gap list`. Status: Done. Depends: T89-29, T89-25, T89-02.
 - Files: `core/discord/gap_commands.py` (new, `SlashCommandGroup("gap")`), `core/discord/commands.py` (late-import registration after `register_code_commands`; `setting_set` branch), `tests/discord/test_gap_commands.py`, `tests/growth/test_gaps_scans.py` (`test_settings_write_scan`).
 - Turns green: #04, #43, #62, #64.
 - Interfaces: each handler starts with `_start(app, interaction, "gap_<sub>")`, replies via `_say`, logs denials with `_deny_log`, replies G15 when `ctx.gaps` is None. `setting_set` returns G17 plus `settings.denied` reason `not_owner` when `growth.self_grow.enabled` is set to on by a non-Founder.
 - Acceptance: #04; #43 (Founder, approver in a department channel, approver elsewhere G10, others G9; status filter; no ids; at most 2000 chars); #62 approver scope (DM, Founder room, DEV-persona Founder gap absent; DEV thread gap present; another department absent); #64 write scan allows `settings.set(` only in `commands.py` `setting_set` and the three `core/growth/personas.py` sites.
 - Review Focus: RF-23.
 
-**T89-31** backend, M. `/gap build`. Status: Todo. Depends: T89-30, T89-22.
+**T89-31** backend, M. `/gap build`. Status: Done. Depends: T89-30, T89-22.
 - Files: `core/discord/gap_commands.py`, `tests/discord/test_gap_commands.py`. Turns green: #44, #55.
 - Interfaces: calls `GapService.build_goal(ref)` and `code.start_grow(GrowCtx(...), {"target":"self","goal":gs.goal}, gs)`; attachment `discord.File(io.BytesIO(b), filename="goal.txt")`; confirm = `sha256(b).hexdigest()[:6]`; audit `build/gap_build` in the tx.
 - Acceptance: #44 two steps, card text has no goal and the attachment is `goal.txt`, hash mismatch G7, non-Founder G9, GAP-n becomes a `gap-<n>` group, access G14, tool group card shows `self_<tool_name>`; #55 attachment bytes equal dispatched goal bytes, every gap shown is in the attachment, backticks absent, `sha256(attachment)[:6] == confirm`, `_say` masking does not touch the attachment.
 - Review Focus: RF-24.
 
-**T89-32** backend, M. `/gap ungroup` and `/gap dismiss`. Status: Todo. Depends: T89-31, T89-25.
+**T89-32** backend, M. `/gap ungroup` and `/gap dismiss`. Status: Done. Depends: T89-31, T89-25.
 - Files: `core/discord/gap_commands.py`, `tests/discord/test_gap_commands.py`. Turns green: #45, #51.
 - Interfaces: maps `GapService.ungroup` and `dismiss` tokens to G8, G9, G12, G13, G18, G19; `reason` option declared `max_length=200`.
 - Acceptance: #51 (gap moves to a new open `gap-<n>` group, audit `move`, failed source becomes open, parked stays parked, building or shipped G12, live or dismissed G13, ungrouped or signal or sole G18, non-Founder G9, moved gap cannot be regrouped by `gap_group`); #45 dismiss (permissions, statuses, ids cleared, masked note, audit, `max_length=200`).
@@ -308,7 +309,7 @@ Status: Todo | In Progress | Blocked | Done. All Todo unless marked. Every task:
 
 ### 5.8 Probe (wave 8, blocked on owner)
 
-**T89-36** tester, S. Probe P89-1. Status: Blocked (owner prerequisites G-1, G-2). Depends: T89-35, T89-24.
+**T89-36** tester, S. Probe P89-1. Status: Done (P89-1, A1, A4 PASS on 2026-12-22 and 2026-12-23; the probe ran after G-1 and G-2). Depends: T89-35, T89-24.
 - Files: none (report; raw status codes only, no token values). Acceptance: fork PR CI runs are listed with the fields spec §3.8 `pr_ci_verdict` defines and run without manual approval; result recorded before the owner turns `growth.self_grow.enabled` on.
 
 ### 5.9 Gate 2, docs, release (wave 9)
@@ -398,7 +399,7 @@ TASK-088 is built and not released. Its migration 0016 is also a held path. Rele
 | G-1 | TASK-088 owner prerequisites O-1..O-6 done and TASK-088 released (fork, tokens, App, rulesets, VPS deploy of 0016) | T89-36, T89-39 |
 | G-2 | VPS manual deploy of 0017 before the switch is turned on | T89-36 |
 | G-3 | done 2026-12-21: B-1 and B-2 restored in the spec | none |
-| G-4 | Owner knows the residual: two colluding staff or one person with two accounts corroborate; guild membership hygiene is an owner item (Gate 1 section 7) | Gate 2 sign-off |
+| G-4 | Owner knows the residual: two colluding staff or one person with two accounts corroborate; guild membership hygiene is an owner item (Gate 1 section 7). Accepted by owner 2026-12-23. | Gate 2 sign-off |
 
 None of G-1, G-2, G-4 blocks T89-01..T89-35; code tasks run on a dev Mac plus Linux CI with fakes.
 
@@ -416,3 +417,21 @@ None of G-1, G-2, G-4 blocks T89-01..T89-35; code tasks run on a dev Mac plus Li
 - The word rule allows up to 40 percent of a corroborated need to be one person's words (spec residual, A3). Owner already accepted closure A.
 - TASK-088 is unreleased and still has Gate 2 CONDITIONAL_APPROVE items; this plan builds on that branch, so a Gate 2 fix to TASK-088 may touch `core/code/service.py` and force a rebase of wave 3.
 - Spec §3.5 start by `/gap build` works with growth off and `code.self_enabled` on; the owner should know a Founder can still start self tasks with growth off.
+
+## 12 Sign-off (2026-12-23)
+Status: **Completed with exceptions.** Released on master (`0805b02` at the end of 2026-12-23); `growth.self_grow.enabled` and `code.self_enabled` are on. The first end-to-end grow run shipped `tools/self/gap2` with no human merge. Evidence: `docs/test-reports/2026-12-23-task088-089-live-probes.md`; Gate 2 record: `docs/security/2026-12-22-gate2-task089-self-grow.md`.
+
+Open exceptions (owner list, 2026-12-23):
+- Low RT-A-07 (Gate 2 §4).
+- RT-B-05..09 as listed by the owner. Gate 2 §1 and §3 record RT-B-05 as Fixed (moot); open Lows are RT-B-06, RT-B-07, RT-B-08 and RT-B-09 (Gate 2 §4). Also open: RT-B-03 residual (Gate 2 §4).
+- B6: plan an off-host backup (the `stat` checks are done; the backup is due after deploy, per the Gate 2 record).
+- B9: bot peak RSS check with every MCP server up, and the largest read result.
+- Revoke the old classic PAT "For Assistant" (open; needs the owner's yes).
+- P0-CG open item: the record marks P0-CG done; the open sub-item was not identified in the record. Owner to name it.
+- R-PR33-1 (Low, see `docs/security/2026-12-22-gate2-task089-self-grow.md`, section "Post-release fix PR #33").
+
+Accepted not run (owner, 2026-12-23; recorded in `docs/helper/setup.md` §12.7): P-SC3b step 2 Founder half; P-SC8 forced `decide` failure; P-SC10 event-policy removal. These are TASK-088 items; the TASK-088 plan's sign-off lists them per row.
+
+Accepted residual G-4 (owner, 2026-12-23): two colluding staff or one person with two accounts can corroborate a gap; guild membership hygiene is the owner's job (section 9, G-4).
+
+Not in the owner list, in the record: the P-SC2 re-run after P-SC3b (Gate 2 record, P-SC2 line) is still open.

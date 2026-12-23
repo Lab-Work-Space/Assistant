@@ -56,10 +56,10 @@ referenced_plan: "docs/plans/2026-11-23-phase1-plan.md"
   - 12.5 Turn it off — L590
   - 12.6 Accepted residuals — L596
   - 12.7 Self-change prerequisites and probes (TASK-088) — L609
-- 13. Round 2-3 tools (Phase 3B) — L728
-  - 13.y Reminders and appointments (TASK-066) — L752
-  - 13.z Loop breaker (TASK-067) — L768
-- 14. Related documents — L803
+- 13. Round 2-3 tools (Phase 3B) — L738
+  - 13.y Reminders and appointments (TASK-066) — L762
+  - 13.z Loop breaker (TASK-067) — L778
+- 14. Related documents — L813
 
 > Status (v0.2.0 release candidate): the owner pivoted to SQLite and a native systemd service on the Hostinger VPS (spec §11, `docs/specs/2026-11-23-phase1-spec-s11-sqlite-vps.md`). There is no Docker, Compose or Postgres. Deploy files live in `deploy/`. The Discord layer (one client per persona, System log bot, approvals routing) is built in code. It is not live on the VPS; the service is enabled only at B1-ENABLE.
 
@@ -608,7 +608,7 @@ Owner-accepted or carried, from spec §6 and the Gate 1 report §7.5.
 
 ### 12.7 Self-change prerequisites and probes (TASK-088)
 
-The bot can change its own code (`target:"self"`): a fork `Labworkspace309/Assistant`, a PR into `Lab-Work-Space/Assistant`, a classifier workflow and a merge under Founder and CODEOWNERS control. Both switches ship `off` (`code.self_enabled` for self tasks, `tools.self.enabled` for self tools). Spec: `docs/specs/2026-12-20-self-change-spec.md` (§3.9, §5.3, §5.6, §5.6b). Plan: `docs/plans/2026-12-20-task088-self-change-plan.md` (§5, §6). Gate 1: `docs/security/2026-12-20-gate1-task088-self-change.md`. Self tools and the self worker run on Linux only; on macOS a self task gives `not_configured` and a self tool gives `sandbox_unavailable`. Do not set either switch to `on` until every step below is done and probes P-SC1..P-SC12 pass. Names only; never write a token value anywhere.
+The bot can change its own code (`target:"self"`): a fork `Labworkspace309/Assistant`, a PR into `Lab-Work-Space/Assistant`, a classifier workflow and a merge under Founder and CODEOWNERS control. Both switches seed `off` (`code.self_enabled` for self tasks, `tools.self.enabled` for self tools); on the live VPS both are `on` since 2026-12-22 after the sign-off below. Spec: `docs/specs/2026-12-20-self-change-spec.md` (§3.9, §5.3, §5.6, §5.6b). Plan: `docs/plans/2026-12-20-task088-self-change-plan.md` (§5, §6). Gate 1: `docs/security/2026-12-20-gate1-task088-self-change.md`. Self tools and the self worker run on Linux only; on macOS a self task gives `not_configured` and a self tool gives `sandbox_unavailable`. On a new install, do not set either switch to `on` until every step below is done and probes P-SC1..P-SC12 pass. Names only; never write a token value anywhere.
 
 #### O-1 Fork, tokens, account hygiene
 
@@ -685,9 +685,18 @@ Also: `/setting set code.self_enabled off` strips the marker from every open sel
 - GitHub behaviour on `pull_request_target` in public repos, the event policy and environment rules comes from changelog pages read by a summariser. Treat it as unproven until P-SC8 (a)-(c) and P-SC10 pass.
 - Without the event policy the classifier never runs; with it removed, an already approved PR with auto-merge on still merges. Use the three stops.
 
-### 12.8 Self-change and self-grow (TASK-088, TASK-089; unreleased, switches off)
+**Signed by the owner 2026-12-23** (recorded from the owner's chat confirmation; the repo holds no signature). Accepted, not run:
+1. P-SC3b step 2, Founder half: a Founder approval that unblocks a bot `core/` PR.
+2. P-SC8 forced classifier `decide` failure on GitHub (covered by unit tests).
+3. P-SC10 removal of the event policy.
 
-Owner steps for the two self features. Nothing is on by default. Turn a switch on from `/setting`, and only a Founder can do it (Founder role, or `OWNER_DISCORD_USER_ID`). Off and reset stay with the approver.
+Also accepted on 2026-12-23: residual G-4. Two colluding staff, or one person with two Discord accounts, can corroborate a gap and get a non-Founder gap's tool auto-merged. Keeping guild membership clean is the owner's job. Evidence: `docs/test-reports/2026-12-23-task088-089-live-probes.md`.
+
+### 12.8 Self-change and self-grow (TASK-088, TASK-089; released 2026-12-23 on master `0805b02`, switches on)
+
+Owner steps for the two self features. Current state (2026-12-23): released and deployed (master `0805b02`); `code.enabled`, `tools.self.enabled`, `code.self_enabled` and `growth.self_grow.enabled` are **on**. Only a Founder sets a switch (Founder role, or `OWNER_DISCORD_USER_ID`). Off and reset stay with the approver.
+
+Emergency stop, in the settings channel: `/setting set code.self_enabled off` and `/setting set growth.self_grow.enabled off` (also `/setting set tools.self.enabled off`). Stopping `code.self_enabled` strips the marker from open self PRs; see §12.7 "Emergency stops".
 
 | Switch | Seed | What it turns on |
 | :--- | :--- | :--- |
@@ -705,7 +714,7 @@ Owner steps for the two self features. Nothing is on by default. Turn a switch o
 1. Take a DB backup.
 2. Run `/opt/employee/venv/bin/python -m core.migration` by hand. Migration 0016 (TASK-088) applies first, then 0017 (TASK-089). Both must apply before any code that uses them runs.
 3. Install the unit file `deploy/employee.service` and the code together, then restart.
-4. Keep both switches `off` until the owner signs off (G-2 below).
+4. Both switches are on since 2026-12-23 (owner decision after G-1 and G-2 below were met). To stop, use the emergency stop lines in §12.8.
 
 Rollback is forward-only: restore the pre-deploy backup (`docs/specs/2026-12-20-self-change-spec.md` §5.2, `docs/specs/2026-12-21-self-grow-spec.md` §5.2).
 
@@ -714,6 +723,7 @@ Rollback is forward-only: restore the pre-deploy backup (`docs/specs/2026-12-20-
 **Owner prerequisites.** O-1..O-6 in §12.7 are unchanged. Two more apply to the self-grow switch:
 - G-1: TASK-088 O-1..O-6 are done and TASK-088 is released, including the VPS deploy of 0016.
 - G-2: the manual VPS deploy of 0017 is done before the switch is turned on.
+- Status 2026-12-23: G-1 and G-2 are met (0017 deployed at `3ad191a` on 2026-12-22; released `0805b02` on 2026-12-23).
 
 Source: `docs/plans/2026-12-21-task089-self-grow-plan.md` §9.
 

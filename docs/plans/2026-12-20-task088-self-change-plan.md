@@ -1,6 +1,6 @@
 ---
 title: "TASK-088 plan: self-change pipeline and self tools"
-status: Approved
+status: Completed with exceptions
 date: 2026-12-20
 task: TASK-088
 spec: docs/specs/2026-12-20-self-change-spec.md
@@ -20,6 +20,7 @@ gate1: docs/security/2026-12-20-gate1-task088-self-change.md
 - 7 Critical path
 - 8 Open items resolved or assigned
 - 9 Risks
+- Sign-off (2026-12-23): open exceptions and accepted not-run items
 
 ## 1 Rules
 - `§` is the spec. Tests are written first (red), then code. Each task names the red test file(s) it turns green.
@@ -44,7 +45,7 @@ gate1: docs/security/2026-12-20-gate1-task088-self-change.md
 | 9 Gate 2, docs, release | 60-63 | sequential |
 
 ## 3 WBS
-Status: Todo | In Progress | Blocked | Done. All Todo.
+Status (2026-12-23): all rows Done. The probe rows (3.8) are Done; the two owner-accepted not-run items are noted under 3.8. See Sign-off (2026-12-23) at the end.
 IDs are `T88-NN`.
 
 ### 3.1 Foundations (wave 1)
@@ -109,7 +110,7 @@ IDs are `T88-NN`.
 
 ### 3.8 Probes (wave 8, blocked on owner prerequisites)
 
-Probes need real GitHub, the VPS or tokens. They are not code dependencies of waves 1-7. Workflows and the migration must be merged to master and deployed (manually, section 5) before probes that need them. Status for all: Blocked (owner prerequisites, section 6).
+Probes need real GitHub, the VPS or tokens. They are not code dependencies of waves 1-7. Workflows and the migration must be merged to master and deployed (manually, section 5) before probes that need them. Status (2026-12-23): Done for T88-50..53 (owner prerequisites O-1..O-6 met; probe evidence in `docs/test-reports/2026-12-23-task088-089-live-probes.md`).
 
 | ID | Owner | Probes | Depends | Size | Acceptance criteria |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -119,6 +120,11 @@ Probes need real GitHub, the VPS or tokens. They are not code dependencies of wa
 | T88-53 | tester | P-SC5 | T88-23; Linux host (VPS or Linux CI) with bwrap | S | Procargs canary: planted env value not read by a self tool; stress: allocate 3 GB, write 100 x 16 MB, fork loop; the bot stays healthy, data disk unchanged. On darwin the probe asserts the refusal. |
 
 Probe tasks that find a defect go back to the owner agent per PM rule 4.2. Probe T88-50..53 results are the evidence for Gate 2.
+
+Owner-accepted, not run (2026-12-23; the rows above stay Done with this exception):
+- T88-51: P-SC3b step 2, Founder half (a Founder approval that unblocks a bot `core/` PR). Accepted by owner 2026-12-23.
+- T88-52: P-SC8 forced `decide` failure on GitHub (unit-tested). Accepted by owner 2026-12-23.
+- T88-52: P-SC10 removal of the event policy. Accepted by owner 2026-12-23.
 
 ### 3.9 Gate 2, docs, release (wave 9)
 
@@ -201,3 +207,19 @@ Parallel lanes: classifier lane (30, 31, 32, 33, 34) and self-tool lane (20-23) 
 - Taint carry-over (T-TC3, T-TC4) may reveal stores with no enforcement; fix goes to backend, not the tester.
 - T88-30 is the largest security-sensitive logic task; recommended an extra security read of its tests before wave 7.
 - Wave 6 files are held and human-merged; classifier changes after merge need a human PR each time, so freeze the contract before T88-31.
+
+## Sign-off (2026-12-23)
+Status: **Completed with exceptions.** Released on master (`0805b02` at the end of 2026-12-23); the self switches are on. Evidence: `docs/test-reports/2026-12-23-task088-089-live-probes.md`; Gate 2 record: `docs/security/2026-12-22-gate2-task089-self-grow.md`.
+
+Open exceptions (owner list, 2026-12-23):
+- Low RT-A-07 (Gate 2 §4: deploy, fix if seen in production).
+- RT-B-05..09 as listed by the owner. Gate 2 §1 and §3 record RT-B-05 as Fixed (moot); open Lows are RT-B-06, RT-B-07, RT-B-08 and RT-B-09 (Gate 2 §4). Also open: RT-B-03 residual (Gate 2 §4).
+- B6: plan an off-host backup (the `stat` checks on the env file, DB and backup dir are done; the backup itself is due after deploy, per the Gate 2 record).
+- B9: bot peak RSS check with every MCP server up, and the largest read result (Gate 2 record, RT-B §5.9, RT-B-10).
+- Revoke the old classic PAT "For Assistant" (open; needs the owner's yes).
+- P0-CG open item: the record marks P0-CG done (Gate 2 §5 and the VPS log); the open sub-item was not identified in the record. Owner to name it. Untested residual: many files under 16 MiB that together exceed 256 MiB (P-SC5-CG).
+- R-PR33-1 (Low, see `docs/security/2026-12-22-gate2-task089-self-grow.md`, section "Post-release fix PR #33"): PII-shaped data in added file content of a self PR is not refused on the auto path.
+
+Accepted not run (owner, 2026-12-23; recorded in `docs/helper/setup.md` §12.7): P-SC3b step 2 Founder half; P-SC8 forced `decide` failure; P-SC10 event-policy removal.
+
+Owner acceptance of residual G-4 (two colluding staff or one person with two accounts can corroborate a gap) is recorded in `docs/plans/2026-12-21-task089-self-grow-plan.md` §9.
