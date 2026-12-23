@@ -598,7 +598,7 @@ After every line is signed, run `/setting set code.enabled on` in the settings c
 | `code.workspace_max_mb` | 1500 | 50 to 2000 | Workspace size limit (500 was too small for the Assistant repo plus the worker venv, VPS 2026-12-04) |
 
 - Set them in the settings channel, for example `/setting set code.task_timeout_s 2400`.
-- There are no per-run or per-day cost caps. Spend is metered under the purpose `code_task`, charged to the requester and watched by the loop breaker (section 13.z).
+- There is no cost cap per run. The daily ceiling `spend.daily_ceiling_cents` (section 13) only refuses new requests from non-Founder humans; it does not stop a running code task, and it does not apply to Founders or to tasks the bot starts itself. Spend is metered under the purpose `code_task`, charged to the requester and watched by the loop breaker (section 13.z).
 - Fixed limits, not settings: files ≤ 300, ≤ 1 MiB each, ≤ 5 MiB in total (spec §6). Clone concurrency is 2.
 
 ### 12.4 Usage: who starts a task, the pull request and merge
