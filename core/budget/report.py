@@ -106,7 +106,8 @@ class SpendReport:
     def _beat(self) -> None:
         """TASK-091: deploy/watch.py reports the bot as hung when this file goes stale (the only always-on 60 s loop). systemd only."""
         d, intake = os.environ.get("RUNTIME_DIRECTORY"), self.app.intake
-        if d and intake.is_ready() and not intake.is_closed():
+        ws = getattr(intake, "ws", None)  # is_ready() stays true after a gateway drop (G2T091-09)
+        if d and intake.is_ready() and not intake.is_closed() and ws is not None and ws.open:
             try:
                 with open(os.path.join(d, "heartbeat"), "w"):
                     pass

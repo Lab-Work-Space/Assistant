@@ -1245,6 +1245,13 @@ Folder index: [security/_index.md](security/_index.md)
   - [4. Conditions and VPS probes](security/2026-12-23-gate2-task090-redteam-low.md#4-conditions-and-vps-probes)
   - [5. Tests, probes, missing context, audited files](security/2026-12-23-gate2-task090-redteam-low.md#5-tests-probes-missing-context-audited-files)
   - [G2T090-09 closure (2026-12-23)](security/2026-12-23-gate2-task090-redteam-low.md#g2t090-09-closure-2026-12-23)
+  - [G2T090-06/07/08 closure (2026-12-23)](security/2026-12-23-gate2-task090-redteam-low.md#g2t090-060708-closure-2026-12-23)
+- [Security Gate 2 — TASK-091 ops watcher, weekly summary, Low hardening (feat/ops-watch)](security/2026-12-23-gate2-task091-ops-watch.md) — 1. Verdict
+  - [1. Verdict](security/2026-12-23-gate2-task091-ops-watch.md#1-verdict)
+  - [2. Findings](security/2026-12-23-gate2-task091-ops-watch.md#2-findings)
+  - [3. Checked, no finding](security/2026-12-23-gate2-task091-ops-watch.md#3-checked-no-finding)
+  - [4. Post-deploy probes](security/2026-12-23-gate2-task091-ops-watch.md#4-post-deploy-probes)
+  - [5. Tests, missing context, audited files](security/2026-12-23-gate2-task091-ops-watch.md#5-tests-missing-context-audited-files)
 
 ## specs
 

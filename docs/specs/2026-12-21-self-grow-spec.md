@@ -988,7 +988,7 @@ Then deploy the previous code, or restore the pre-deploy backup. Only gap data a
  "need":{"type":"string","minLength":5,"maxLength":200},
  "example":{"type":"string","minLength":1,"maxLength":1000}}}
 ```
-DESC_R = "Record that you could not do what was asked: kind tool (a capability is missing), bug (something that should work failed) or access (a permission, account or secret is missing). Also kind tool: you did it yourself, but a small tool should do it exactly every time. Call it once per request, then tell the person plainly what you could not do. need: one English line naming the missing capability, with no names or personal data. example: optional sample input that should have worked."
+DESC_R = "Record that you could not do what was asked: kind tool (a capability is missing), bug (something that should work failed) or access (a permission, account or secret is missing). Also kind tool: you did it yourself, but a small tool should do it exactly every time. Call it once per request, then tell the person plainly what you could not do. need: one English line naming the missing capability, with no names or personal data. example: optional sample input that should have worked, with made-up values, never real data."
 
 **gap_list:** `ToolSpec("gap_list", DESC_L, {"type":"object","additionalProperties":false,"properties":{}}, handler, 10.0, override_only=True)`. DESC_L = "List open untainted capability gaps and gap groups for the grow run."
 
@@ -1010,7 +1010,7 @@ gap_group refusals, checked in this order:
 All three tools are in `UNTAINTED`.
 
 **Fixed results:**
-- R1: `Recorded as GAP-{id}. Tell the person you cannot do this yet; the team reviews missing capabilities daily.`
+- R1: `Recorded as GAP-{id}. If you could not do the request, tell the person plainly; if you did it yourself, answer as usual. The team reviews missing capabilities daily.`
 - R2: `Already recorded for this request.`
 - R3: `Grouped {GAP-a, GAP-b} into GG-{gid} ({slug}).`
 - gap_list content:
