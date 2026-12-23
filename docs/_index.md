@@ -1251,7 +1251,9 @@ Folder index: [security/_index.md](security/_index.md)
   - [2. Findings](security/2026-12-23-gate2-task091-ops-watch.md#2-findings)
   - [3. Checked, no finding](security/2026-12-23-gate2-task091-ops-watch.md#3-checked-no-finding)
   - [4. Post-deploy probes](security/2026-12-23-gate2-task091-ops-watch.md#4-post-deploy-probes)
+    - [Results (VPS, release `245d812`, 2026-12-23, +07)](security/2026-12-23-gate2-task091-ops-watch.md#results-vps-release-245d812-2026-12-23-07)
   - [5. Tests, missing context, audited files](security/2026-12-23-gate2-task091-ops-watch.md#5-tests-missing-context-audited-files)
+  - [Closure after the audit (2026-12-23)](security/2026-12-23-gate2-task091-ops-watch.md#closure-after-the-audit-2026-12-23)
 
 ## specs
 

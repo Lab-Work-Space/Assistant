@@ -52,6 +52,14 @@ inputs: docs/security/2026-12-23-gate2-task090-redteam-low.md (G2T090-06/07/08),
 3. `systemctl start employee-backup-offsite.service` exits 0 under the new mounts.
 4. `systemctl list-timers employee-watch.timer` shows a next run.
 
+### Results (VPS, release `245d812`, 2026-12-23, +07)
+| Probe | Result |
+| :--- | :--- |
+| 1 heartbeat | PASS: 21:09:49 -> 21:10:49 over a 75 s wait |
+| 2 test message | PASS: exit 0 (`post` raises on any HTTP error); not read back from Discord |
+| 3 off-host backup | OPEN: `BACKUP_PASSPHRASE` is not set on the VPS yet |
+| 4 timer | PASS: runs at 21:09:24 and 21:14:28, both `Result=success`; all five units `bad: false`, no alert on the healthy host |
+
 ## 5. Tests, missing context, audited files
 - Brief test set: `373 passed in 30.99s` before the fixes, `374 passed in 29.30s` after. The new tests failed first (5 failed).
 - Missing context: no `CLAUDE.md` and no `.claude/rules/` in the project.
