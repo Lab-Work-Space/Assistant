@@ -57,8 +57,12 @@ inputs: docs/security/2026-12-23-gate2-task090-redteam-low.md (G2T090-06/07/08),
 | :--- | :--- |
 | 1 heartbeat | PASS: 21:09:49 -> 21:10:49 over a 75 s wait |
 | 2 test message | PASS: exit 0 (`post` raises on any HTTP error); not read back from Discord |
-| 3 off-host backup | OPEN: `BACKUP_PASSPHRASE` is not set on the VPS yet |
+| 3 off-host backup | PASS at 21:50 (exit 0, 2 files uploaded, 17.6 MB peak). Runs at 21:31 and 21:48 failed with `token_refresh_failed`: the Google sign-in of 2026-12-04 had expired (`invalid_grant`); a run at 21:49 failed with `no_credentials` while the new file was being moved |
 | 4 timer | PASS: runs at 21:09:24 and 21:14:28, both `Result=success`; all five units `bad: false`, no alert on the healthy host |
+| Real alert | PASS: the failed off-host unit was posted at 21:40 (second bad tick) and the recovery at 21:50 |
+| Restore drill (B6) | PASS: both files downloaded from Drive and decrypted on the VPS; sha256 equal to the local source; DB `integrity_check` ok, 0 foreign key errors, 33 tables; knowledge archive 45 members; no plaintext header on Drive |
+
+Residual (owner): the Google OAuth app is still in Testing mode (`refresh_token_expires_in` about 7 days), so the sign-in made on 2026-12-23 dies about 2026-12-30. Publish the app, then sign in again (setup 10.4). The drill used the passphrase stored on the VPS, not the owner's saved copy.
 
 ## 5. Tests, missing context, audited files
 - Brief test set: `373 passed in 30.99s` before the fixes, `374 passed in 29.30s` after. The new tests failed first (5 failed).
