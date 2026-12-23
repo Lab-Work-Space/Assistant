@@ -75,3 +75,4 @@ ef6c5e7f4b06 prompts/_system/wrapper.md
 - G2T091-08 fixed: `R1` now covers both cases (could not do it / did it by hand).
 - G2T091-09 fixed: `_beat` also needs an open gateway socket.
 - G2T091-07 stays open for the owner.
+- PR #38 was merged before this audit ended; these fixes ship in a follow-up PR. Do not deploy 43d4082 on its own.
