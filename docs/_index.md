@@ -1238,6 +1238,12 @@ Folder index: [security/_index.md](security/_index.md)
   - [8. Tests run, missing context, audited files](security/2026-12-22-gate2-task089-self-grow.md#8-tests-run-missing-context-audited-files)
   - [Main-thread record (2026-12-22)](security/2026-12-22-gate2-task089-self-grow.md#main-thread-record-2026-12-22)
   - [Post-release fix PR #33 (2026-12-23)](security/2026-12-22-gate2-task089-self-grow.md#post-release-fix-pr-33-2026-12-23)
+- [Security Gate 2 — TASK-090 red-team Low items and off-host backup (PR #36)](security/2026-12-23-gate2-task090-redteam-low.md) — 1. Verdict
+  - [1. Verdict](security/2026-12-23-gate2-task090-redteam-low.md#1-verdict)
+  - [2. Red-team items verified](security/2026-12-23-gate2-task090-redteam-low.md#2-red-team-items-verified)
+  - [3. Findings](security/2026-12-23-gate2-task090-redteam-low.md#3-findings)
+  - [4. Conditions and VPS probes](security/2026-12-23-gate2-task090-redteam-low.md#4-conditions-and-vps-probes)
+  - [5. Tests, probes, missing context, audited files](security/2026-12-23-gate2-task090-redteam-low.md#5-tests-probes-missing-context-audited-files)
 
 ## specs
 
