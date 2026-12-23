@@ -38,8 +38,13 @@ def exact_values() -> tuple[str, ...]:
 import re
 
 _REGEXES = (
-    (re.compile(r"[MN][A-Za-z\d_-]{23,25}\.[A-Za-z\d_-]{6}\.[A-Za-z\d_-]{27,}"), "***"),
+    (re.compile(r"[MNO][A-Za-z\d_-]{23,25}\.[A-Za-z\d_-]{6}\.[A-Za-z\d_-]{27,}"), "***"),
     (re.compile(r"sk-ant-[A-Za-z0-9_-]{10,}"), "***"),
+    # RT-B-08: OpenAI-style keys, JWTs, AWS key ids, URL basic auth (password only)
+    (re.compile(r"\bsk-(?:proj-)?[A-Za-z0-9_-]{20,}"), "***"),
+    (re.compile(r"\beyJ[\w-]{5,}\.eyJ[\w-]{5,}\.[\w-]+"), "***"),
+    (re.compile(r"\bAKIA[0-9A-Z]{16}\b"), "***"),
+    (re.compile(r"(\b[a-z][a-z0-9+.-]{1,20}://[^:/@\s]{1,100}:)[^@\s/]{1,200}@", re.I), r"\1***@"),
     (re.compile(r"AIza[0-9A-Za-z_-]{35}"), "***"),
     (re.compile(r"discord(?:app)?\.com/api/webhooks/\d+/[A-Za-z0-9_-]+"), "***"),
     (re.compile(r"(postgres(?:ql)?(?:\+\w+)?://[^:/\s]+:)[^@\s]+@"), r"\1***@"),
