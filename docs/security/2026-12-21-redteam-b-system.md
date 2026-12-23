@@ -97,22 +97,22 @@ RT-B-05..09 are Low and can follow after deploy.
 Reasoned from code, no PoC. `Gateway._request` builds the card from the args only. Artifact cards carry `TAINT_LINE` (G1T077-06), but MCP cards do not. An approver cannot tell that a `push_files` or `merge_pull_request` card came after third-party text. Fix: pass `ctx.tainted` and add the same line to the summary.
 
 ### RT-B-06 Low — human spend has no ceiling
-- **Gate 2 status (2026-12-22):** Open (Low). Deploy; owner chooses a ceiling later.
+- **Gate 2 status (2026-12-23):** Partial (PR #36): global `spend.daily_ceiling_cents` (seed $30) refuses non-Founder human turns. the `/huddle start` bypass (G2T090-09) is fixed in the PR #37 follow-up; approver can set 0 (G2T090-08). See docs/security/2026-12-23-gate2-task090-redteam-low.md.
 
 Reasoned from code, no PoC. `Guard` only tracks usage (TASK-067). The R3 trip blocks agent turns and jobs, not human turns (`engine.py` `agent_turn`). The bounds are 30 runs per member per hour, the per-run token caps, and the `spend.alert_cents` alert. Several members, or one compromised account, get no hard stop. Fix (owner choice): a per-member daily run cap, or a global human-spend ceiling that answers "busy".
 
 ### RT-B-07 Low — reminder flood
-- **Gate 2 status (2026-12-22):** Open (Low). Fix before `reminders.enabled` goes on (seed `off`).
+- **Gate 2 status (2026-12-23):** Fixed (PR #36): at most 20 active reminders per owner, count and insert in one statement. See docs/security/2026-12-23-gate2-task090-redteam-low.md.
 
 Reasoned from code, no PoC. `_create` in `core/reminders/service.py` has no cap on active reminders per owner. A tainted run may create one reminder, but an untainted run has no limit. One member can schedule hundreds of daily reminders, each mentioning up to 5 members named in the message. This only applies while `reminders.enabled` is on (seed `off`). Fix: cap active reminders per owner (for example 50), refused as `limit`.
 
 ### RT-B-08 Low — masking coverage
-- **Gate 2 status (2026-12-22):** Open (Low). Deploy; fix later.
+- **Gate 2 status (2026-12-23):** Partial (PR #36 + d227b06, b0bef10): the PoC token shapes are masked. Thai ID and email are still open (G2T090-06). See docs/security/2026-12-23-gate2-task090-redteam-low.md.
 
 PoC: `probe_wrap.py`. `probe_wrap.txt` shows these masked: configured tokens (exact values), Discord tokens starting with `M`/`N`, `sk-ant-`, ClickUp `pk_`. These leak through `mask_secrets`: a Discord token starting with `O` that is not a configured value, `sk-proj-`, JWT, `AKIA`, URL basic auth, Thai ID, email. Most log calls checked pass fixed tokens or ids (not a full audit), and `syslog.FORWARD_KEYS` is an allowlist. So the exposure is mainly persona replies and stored task or knowledge text that echo what a user pasted. Fix: add `O` to the Discord regex (`[MNO]`) and add the `sk-proj-`/JWT/`AKIA` shapes.
 
 ### RT-B-09 Low — unit hardening gaps (`deploy/employee.service`)
-- **Gate 2 status (2026-12-22):** Open (Low). Add `MemorySwapMax=0` at deploy if `swapon --show` lists swap (probe 2); the rest later.
+- **Gate 2 status (2026-12-23):** Partial (PR #36): `MemorySwapMax=0` is in the unit. Still open: `IPAddressDeny`, the P0 re-probe and `OOMPolicy`. See docs/security/2026-12-23-gate2-task090-redteam-low.md.
 
 Reasoned from the unit file, no PoC.
 - No `MemorySwapMax=0`. If the VPS has swap, the cgroup can swap past `MemoryMax=2600M` and thrash the host.

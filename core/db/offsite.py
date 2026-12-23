@@ -67,8 +67,8 @@ def _call(h, method, url, token, body=None, ctype=None):
 
 def _token(h, env, cred_dir) -> str:
     files = [f for f in sorted(glob.glob(os.path.join(cred_dir, "*.json"))) if not f.endswith("oauth_states.json")]
-    if not files:
-        raise OffsiteError("no_credentials")
+    if len(files) != 1:  # G2T090-03: two signed-in accounts must not pick one by file name order
+        raise OffsiteError("credentials_ambiguous" if files else "no_credentials")
     with open(files[0]) as f:
         c = json.load(f)
     form = urllib.parse.urlencode({

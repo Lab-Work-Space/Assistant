@@ -10,6 +10,7 @@ import threading
 
 import discord
 
+from core.agents.messages import SPEND_CEILING
 from core.approvals.service import is_owner
 from core.discord import strings
 from core.discord.allowlist import refuse
@@ -212,10 +213,22 @@ async def setting_reset(app, interaction, key: str) -> None:
         await _say(interaction, f"{key} reset to {await app.ctx.settings.reset(key, actor.ref)}")
 
 
+async def _over_ceiling(app, actor) -> bool:
+    """Daily spend ceiling reached and the actor is not a Founder; fails open like Engine._over_ceiling."""
+    fn = getattr(getattr(app.ctx, "budget", None), "over_ceiling", None)
+    try:
+        return bool(fn is not None and await fn() and not await is_owner(app.cfg, app.ctx.approver_policy, actor))
+    except Exception:
+        return False
+
+
 async def huddle_start(app, interaction, topic: str, extra: str | None = None, extra2: str | None = None) -> None:
     actor = await _start(app, interaction, "huddle_start")
     if actor is None:
         return
+    if await _over_ceiling(app, actor):  # G2T090-09: a huddle starts agent turns, so the RT-B-06 ceiling applies
+        _deny_log(app, "huddle_start", actor, "spend_ceiling")
+        return await _say(interaction, SPEND_CEILING)
     st, topic = app.ctx.settings, (topic or "").strip()[:200]
     code = await st.dept_for_channel(interaction.channel_id) if topic else None  # a thread id never matches
     if code is None:
