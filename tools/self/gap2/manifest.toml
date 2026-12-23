@@ -1,0 +1,6 @@
+name = "gap2"
+description = "Convert a numeric amount (e.g. 98765.50) to Thai Baht text for receipts, like Excel BAHTTEXT. Satang are rounded half up to 2 decimals."
+language = "python"
+class = "read"
+timeout_s = 5
+input_schema = {"type" = "object", "additionalProperties" = false, "required" = ["amount"], "properties" = {"amount" = {"type" = ["string", "number"], "maxLength" = 40}}}

@@ -1,0 +1,16 @@
+{"cases": [
+  {"args": {"amount": "98765.50"}, "expect": {"ok": true, "content": "เก้าหมื่นแปดพันเจ็ดร้อยหกสิบห้าบาทห้าสิบสตางค์"}},
+  {"args": {"amount": 0}, "expect": {"ok": true, "content": "ศูนย์บาทถ้วน"}},
+  {"args": {"amount": "0.50"}, "expect": {"ok": true, "content": "ห้าสิบสตางค์"}},
+  {"args": {"amount": 1}, "expect": {"ok": true, "content": "หนึ่งบาทถ้วน"}},
+  {"args": {"amount": 11}, "expect": {"ok": true, "content": "สิบเอ็ดบาทถ้วน"}},
+  {"args": {"amount": 21.21}, "expect": {"ok": true, "content": "ยี่สิบเอ็ดบาทยี่สิบเอ็ดสตางค์"}},
+  {"args": {"amount": 101}, "expect": {"ok": true, "content": "หนึ่งร้อยเอ็ดบาทถ้วน"}},
+  {"args": {"amount": "1000001"}, "expect": {"ok": true, "content": "หนึ่งล้านเอ็ดบาทถ้วน"}},
+  {"args": {"amount": "20,000,000"}, "expect": {"ok": true, "content": "ยี่สิบล้านบาทถ้วน"}},
+  {"args": {"amount": "1,234,567.891"}, "expect": {"ok": true, "content": "หนึ่งล้านสองแสนสามหมื่นสี่พันห้าร้อยหกสิบเจ็ดบาทแปดสิบเก้าสตางค์"}},
+  {"args": {"amount": "-15.25"}, "expect": {"ok": true, "content": "ลบสิบห้าบาทยี่สิบห้าสตางค์"}},
+  {"args": {"amount": "0.01"}, "expect": {"ok": true, "content": "หนึ่งสตางค์"}},
+  {"args": {"amount": "abc"}, "expect": {"ok": false, "error": "invalid_amount"}},
+  {"args": {"amount": "1000000000000000"}, "expect": {"ok": false, "error": "amount_too_large"}}
+]}
