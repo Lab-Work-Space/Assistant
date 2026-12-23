@@ -208,5 +208,5 @@ async def test_active_cap_per_owner(env):  # RT-B-07
     r = await create(env)
     assert not r.ok and r.error == "too_many_active"
     assert len(await rows(env)) == ACTIVE_MAX_PER_OWNER
-    await env.db.execute("UPDATE reminders SET status='cancelled', cancelled_by='test' WHERE id=1")
+    await env.db.execute("UPDATE reminders SET status='cancelled', cancelled_by='discord:123456789012345678' WHERE id=1")
     assert (await create(env)).ok
