@@ -478,7 +478,7 @@ Names: `SELF_FORK_TOKEN` (token A) and `SELF_PR_TOKEN` (token C). They live in `
 Token shape (G1T088-10): each of `SELF_FORK_TOKEN`, `SELF_PR_TOKEN`, and `MCP_GITHUB_TOKEN` (when `code.self_enabled` is on) must start with `github_pat_`; otherwise `not_configured` (§3.1 step 4). The App slug for the classifier and watcher is the new config value `SELF_APP_SLUG` (name to be confirmed at build), and the numeric App bot id is `SELF_APP_BOT_ID` (G1R check 2a; not secret, not in SECRETS). Its value is the `id` from `GET /users/<slug>%5Bbot%5D` (not the App id, client id or installation id). It is parsed as a positive int at load. When unset or invalid and `code.self_enabled` is on, the result is `not_configured` (§3.1 step 4). Never fall back to login-only (G1R2-09). Setup §12 and plan O-2 state the source. The App key `SELF_APP_PRIVATE_KEY` and client id `SELF_APP_CLIENT_ID` are GitHub environment secrets (§3.9).
 
 Masking and scrubbing:
-- `config.SECRETS` (`core/config.py:17`) gains both names. `core_secret_names()` (`core/artifacts/checks.py:40-43`) then feeds `reuse_set`, which covers the ship scan (`service.py:359-364`) and artifact secret-reuse refusal.
+- `config.SECRETS` (`core/config.py:17`) gains both names. `core_secret_names()` (`core/artifacts/checks.py:40-43`) then feeds `reuse_set` (artifact secret-reuse refusal). The ship scan uses `service._secret_values` (`config.SECRETS`, `MCP_*`, `DISCORD_BOT_TOKEN*`, 8+ chars), so both names are scanned there too.
 - `CORE_REF` (`checks.py:24-25`) gains `|SELF_FORK_TOKEN|SELF_PR_TOKEN`.
 - `masking.add_exact(value)` runs for both in `CodeService.__init__` when the length is ≥ 12 (`MIN_SECRET_LEN`). The `github_pat_` regex in `core/functions/logs/masking.py` is a second layer.
 
