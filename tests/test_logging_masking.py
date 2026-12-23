@@ -162,3 +162,10 @@ def test_gate2_task090_jwt_linear_and_empty_user_url():
     assert M("eyJ-" * 50_000) == "eyJ-" * 50_000  # G2T090-01: was 21 s CPU at 200 KB (quadratic)
     assert time.process_time() - t < 2
     assert M("redis://:hunter2hunter2@cache:6379/0") == "redis://:***@cache:6379/0"  # G2T090-02
+
+
+@pytest.mark.parametrize("pre", ["\\n", "\\t"])
+def test_gate2_task090_escaped_newline_left_context(pre):  # G2T090-04: JSON-escaped tool results
+    for sec in ("sk-proj-" + "a1B2" * 8, "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ4In0.sig", "AKIAABCDEFGH12345678"):
+        out = M('"x":"' + pre + sec + '"')
+        assert sec not in out and "***" in out
