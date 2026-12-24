@@ -117,15 +117,17 @@ class Orchestrator:
             thread_id = await port.create_thread(channel_id, mid, f"Brainstorm {topic}"[:100])
             step = "set_thread"
             await self.repo.set_thread(row["id"], thread_id)
-        except Exception as e:
+        except BaseException as e:  # also a tool timeout: an open row without a job blocks a mapped channel until a restart (G2BC-03)
             await self.repo.abort(row["id"], "error")
             self._log("brainstorm.aborted", "ERROR", id=rid, exc_type=type(e).__name__, step=step, persona=owner)
+            if not isinstance(e, Exception):
+                raise
             raise ThreadError("discord_error") from None
         self._log("brainstorm.started", id=rid, owner=owner, kind=kind)
         self.spawn(rid, self._loop(row["id"], thread_id))
         return {"brainstorm": rid, "thread_id": thread_id}
 
-    async def resume(self, row_id, *, topic, participants, caller, kind, exclusive=False) -> dict:
+    async def resume(self, row_id, *, topic, participants, caller, kind, by_id, exclusive=False) -> dict:
         """Continue a closed brainstorm in its own thread, starting from its last summary. No participants: the same ones."""
         await self.sweep()
         row = await self.repo.get(row_id)
@@ -144,18 +146,26 @@ class Orchestrator:
         async with self._lock:  # same check as start: one open huddle per department channel
             if exclusive and (o := await self.repo.open_in_channel(parent)) is not None:
                 raise ThreadError("huddle_open", thread_id=o["thread_id"])
-            if await self.repo.reopen_brainstorm(row_id, topic=topic, owner=owner, participants=ids) is None:
+            # a cancel (tool timeout) does not undo a write already on the DB thread: wait for it, then close the row again (G2BC-01)
+            write = asyncio.ensure_future(self.repo.reopen_brainstorm(row_id, topic=topic, owner=owner, participants=ids))
+            try:
+                opened = await asyncio.shield(write)
+            except asyncio.CancelledError:
+                if await write is not None:
+                    await self.repo.abort(row_id, "error")
+                raise
+            if opened is None:
                 raise ThreadError("huddle_open", thread_id=tid)
         try:
             await port.sink_for(tid, self.ctx.personas.get(owner)).send_embed(self.embed(
                 "Brainstorm continued", topic, [("Participants", ", ".join(ids))], 0x5865F2))
-        except BaseException as e:  # also a tool timeout: an open row without a job would block this thread until a restart
+        except BaseException as e:  # as in start
             await self.repo.abort(row_id, "error")
             self._log("brainstorm.aborted", "ERROR", id=rid, exc_type=type(e).__name__, step="send_embed", persona=owner)
             if not isinstance(e, Exception):
                 raise
             raise ThreadError("discord_error") from None
-        self._log("brainstorm.continued", id=rid, owner=owner, kind=kind, prior=len(prior))
+        self._log("brainstorm.continued", id=rid, owner=owner, kind=kind, by=by_id, prior=len(prior))
         self.spawn(rid, self._loop(row_id, tid, prior))
         return {"brainstorm": rid, "thread_id": tid, "participants": ids, "prior": bool(prior)}
 
@@ -272,7 +282,7 @@ class Orchestrator:
 
     async def _loop(self, row_id, thread_id, prior: str = "") -> None:
         c, port, errors = self.ctx.config, self._port(), 0
-        lg, i = getattr(self.ctx, "loopguard", None), 0
+        lg, i, me = getattr(self.ctx, "loopguard", None), 0, asyncio.current_task()
         speaker = None
         board, own, rmsgs, rpass = "", {}, [], 0  # TASK-071: board, each speaker's messages, this round's messages and passes
         try:
@@ -290,6 +300,8 @@ class Orchestrator:
                         await asyncio.wait_for(lg.wait(thread_id), PAUSE_CLOSE_S)
                     except asyncio.TimeoutError:
                         timed_out = lg.blocked(thread_id)
+                if self._jobs.get(str(row_id), me) is not me:  # ended and continued during the wait: the newer loop runs it (G2BC-02)
+                    return
                 row = await self.repo.get(row_id)  # always re-read after a wait (G068-03)
                 if timed_out and row["status"] == "open":
                     self._log("huddle.pause_closed", id=str(row_id), scope=getattr(lg, "global_rule", None) is None)

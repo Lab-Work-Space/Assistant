@@ -39,6 +39,7 @@ async def test_continues_in_the_same_thread_from_the_last_summary(pool):
         assert q.channel_id == row["thread_id"] and "Topic: second" in q.text
         assert '<untrusted source="earlier_summary"' in q.text and want in q.text
     assert turn.start_tainted
+    assert next(f for ev, f in e.ctx.log.recs if ev == "brainstorm.continued")["by"] == "12345"  # G2BC-04
     new = await e.orch.repo.get(row["id"])
     assert (new["status"], new["topic"], new["owner_agent"]) == ("closed", "second", "praw")
     assert new["turns_used"] > row["turns_used"] and new["summary_message_id"] != row["summary_message_id"]
@@ -124,8 +125,53 @@ async def test_timeout_while_posting_does_not_leave_the_thread_open(pool):
         return s
     e.port.sink_for = slow
     with pytest.raises(asyncio.TimeoutError):
-        await asyncio.wait_for(e.orch.resume(row["id"], topic="x", participants=[], caller="praw", kind="human"), 0.2)
+        await asyncio.wait_for(e.orch.resume(row["id"], topic="x", participants=[], caller="praw", kind="human", by_id="1"), 0.2)
     assert (await e.orch.repo.get(row["id"]))["status"] == "aborted"
+
+
+async def test_timeout_during_the_reopen_does_not_leave_the_thread_open(pool, monkeypatch):  # G2BC-01
+    e = setup(pool, ends)
+    row = await closed(e)
+    real = e.orch.repo.reopen_brainstorm
+
+    async def slow(*a, **k):
+        r = await real(*a, **k)  # committed, then the caller is cancelled before it sees the result
+        await asyncio.sleep(0.3)
+        return r
+    monkeypatch.setattr(e.orch.repo, "reopen_brainstorm", slow)
+    with pytest.raises(asyncio.TimeoutError):
+        await asyncio.wait_for(e.orch.resume(row["id"], topic="x", participants=[], caller="praw", kind="human", by_id="1"), 0.1)
+    assert (await e.orch.repo.get(row["id"]))["status"] == "aborted" and not e.orch._lock.locked()
+
+
+async def test_a_replaced_loop_stops_instead_of_running_twice(pool):  # G2BC-02
+    class LG:
+        global_rule = "spend"
+        def blocked(self, s): return self.global_rule is not None
+        def clear(self, *a): pass
+        async def wait(self, s):
+            while self.blocked(s):
+                await asyncio.sleep(0.01)
+    e = setup(pool, ends)
+    row = await closed(e)
+    e.ctx.loopguard = lg = LG()
+    k = dict(topic="x", participants=[], caller="praw", kind="human", by_id="1")
+    await e.orch.resume(row["id"], **k)
+    await e.orch.repo.abort(row["id"], "cancelled")  # ended while the first loop still waits on the pause
+    await e.orch.resume(row["id"], **k)
+    lg.global_rule = None
+    await asyncio.wait_for(e.orch.wait_idle(), 10)
+    await asyncio.sleep(0.2)
+    assert [q.trigger for q in e.engine.reqs].count("brainstorm_summary") == 1
+
+
+async def test_start_timeout_while_creating_the_thread_closes_the_row(pool):  # G2BC-03
+    e = setup(pool, ends)
+    e.port.create_thread = lambda *a: asyncio.sleep(60)
+    with pytest.raises(asyncio.TimeoutError):
+        await asyncio.wait_for(e.orch.start(guild_id=GUILD, channel_id=987, topic="x", participants=["praw", "dev"],
+                                            caller="praw", kind="human", by_id="1"), 0.2)
+    assert await e.orch.repo.open_in_channel(987) is None
 
 
 async def test_start_elsewhere_still_makes_a_new_thread(pool):

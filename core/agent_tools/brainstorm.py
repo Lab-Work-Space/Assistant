@@ -47,7 +47,7 @@ def make_tools(ctx_app, orch) -> list[ToolSpec]:
                 if mapped_code is not None and await st.head(mapped_code) != ctx.agent.id:
                     return ToolResult(ok=False, error="not_allowed_here")
                 if old is not None:
-                    r = await orch.resume(old["id"], topic=a["topic"], participants=extra, caller=ctx.agent.id, kind=kind,
+                    r = await orch.resume(old["id"], topic=a["topic"], participants=extra, caller=ctx.agent.id, kind=kind, by_id=by,
                                           exclusive=mapped_code is not None)
                     return ToolResult(ok=True, data=r, content=f"brainstorm continued in this thread with: {', '.join(r['participants'])}"
                                       + ("" if r["prior"] else "; no earlier summary was found, so only the latest messages are known"))
