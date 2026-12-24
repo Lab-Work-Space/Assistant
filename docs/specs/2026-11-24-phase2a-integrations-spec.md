@@ -164,6 +164,7 @@ A refusal returns `ToolResult(ok=False, error="mcp_refused:<token>")`. No server
 - Init: `session.initialize()` (timeout 30 s), `list_tools()` with pagination, then the startup comparison (R9). For each live tool:
   - `tool_sha256 = sha256(canonical({"name","description","inputSchema"}))`.
   - In the policy with a matching hash → active.
+  - In the policy with an empty hash (never pinned) → blocked, INFO `mcp.tool_unpinned`.
   - Hash differs → blocked, WARNING `mcp.tool_changed`.
   - Missing from the policy → blocked, WARNING `mcp.tool_unclassified`.
   - Registered name collision, a schema failing `check_schema`, or a schema over 16 KiB → blocked, WARNING `mcp.tool_invalid`.

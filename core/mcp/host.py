@@ -525,6 +525,8 @@ class McpHost:
                 status[t.name], ev = "invalid", "mcp.tool_invalid"
             elif tp is None:
                 status[t.name], ev = "unclassified", "mcp.tool_unclassified"
+            elif not tp.tool_sha256:  # policy entry never filled in: blocked, but nothing changed
+                status[t.name], ev = "unpinned", "mcp.tool_unpinned"
             elif self._tool_hash(d) != tp.tool_sha256:
                 status[t.name], ev = "changed", "mcp.tool_changed"
             elif tp.registered in seen_reg:
@@ -533,7 +535,7 @@ class McpHost:
                 seen_reg[tp.registered] = t.name
                 status[t.name], ev = "active", ""
             if ev:
-                self.log.write_log("mcp", ev, "WARNING", service=s.cfg.name, tool=tag)
+                self.log.write_log("mcp", ev, "INFO" if ev == "mcp.tool_unpinned" else "WARNING", service=s.cfg.name, tool=tag)
         for n in pol:
             if n not in live:
                 self.log.write_log("mcp", "mcp.tool_missing", "INFO", service=s.cfg.name, tool=_safe(n))
