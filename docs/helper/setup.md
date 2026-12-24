@@ -50,16 +50,16 @@ referenced_plan: "docs/plans/2026-11-23-phase1-plan.md"
   - 11.5 Known limits — L546
 - 12. Code tasks (Phase 3) — L552
   - 12.1 Pre-enable checklist — L556
-  - 12.2 Env names (names only) — L580
-  - 12.3 Settings and limits — L591
-  - 12.4 Usage: who starts a task, the pull request and merge — L604
-  - 12.5 Turn it off — L617
-  - 12.6 Accepted residuals — L623
-  - 12.7 Self-change prerequisites and probes (TASK-088) — L636
-- 13. Round 2-3 tools (Phase 3B) — L765
-  - 13.y Reminders and appointments (TASK-066) — L789
-  - 13.z Loop breaker (TASK-067) — L805
-- 14. Related documents — L841
+  - 12.2 Env names (names only) — L587
+  - 12.3 Settings and limits — L598
+  - 12.4 Usage: who starts a task, the pull request and merge — L611
+  - 12.5 Turn it off — L624
+  - 12.6 Accepted residuals — L630
+  - 12.7 Self-change prerequisites and probes (TASK-088) — L643
+- 13. Round 2-3 tools (Phase 3B) — L772
+  - 13.y Reminders and appointments (TASK-066) — L796
+  - 13.z Loop breaker (TASK-067) — L812
+- 14. Related documents — L848
 
 > Status (v0.2.0 release candidate): the owner pivoted to SQLite and a native systemd service on the Hostinger VPS (spec §11, `docs/specs/2026-11-23-phase1-spec-s11-sqlite-vps.md`). There is no Docker, Compose or Postgres. Deploy files live in `deploy/`. The Discord layer (one client per persona, System log bot, approvals routing) is built in code. It is not live on the VPS; the service is enabled only at B1-ENABLE.
 
@@ -559,21 +559,28 @@ Do not set `code.enabled` to `on` until every line is signed. Lines marked *requ
 
 | # | Check (owner signs each line) | How to verify | Sign-off |
 | :--- | :--- | :--- | :--- |
-| 1 | *Required.* Git is at or above the floor. | `git --version`. Accepted: 2.50.2, 2.51.3, 2.52.1, 2.53.1, 2.54.1, 2.55.1, 2.56.1, or a later series. Below 2.50 is refused (`not_configured`). Gate 2 saw 2.56.1 locally. | ____ / ____ |
-| 2 | *Required.* Worker venv installed. | Run `scripts/artifact-worker-install.sh` from the repo root (§11.1). Shared with 2B. Build and code tasks run on macOS and on Linux (bwrap sandbox, TASK-075); the Linux pin was added 2026-12-04 (TASK-084). | ____ / ____ |
-| 3 | *Required.* `CODE_COMMIT_EMAIL` set in `.env.local`. | Use the noreply address of the GitHub account that owns `MCP_GITHUB_TOKEN` (spec §0). It is not a secret. Empty gives `not_configured`. | ____ / ____ |
-| 4 | *Required.* `mcp/access.toml` scope set. | `github_default_owner = "Lab-Work-Space"` and `[scopes.DEV]` with `github_repos = []` (owner 2026-12-24: the `ai-sandbox` repo is gone, so the DEV head can write to no repo; the free plan has no rulesets on private repos, so add a repo only after line 5 holds for it). Praw is not limited by this scope. Check `/mcp status` shows GitHub running. | ____ / ____ |
-| 5 | *Required.* Org ruleset protects the default branch of every in-scope repo (OQ-9). | In the org rules settings, block direct pushes and deletion of the default branch for every repo that code tasks can reach. Until this exists, R-6 applies. | ____ / ____ |
-| 6 | *Required.* Org default `GITHUB_TOKEN` permission is read-only (G060-03). | Check the org Actions settings. | ____ / ____ |
-| 7 | *Required.* Per repo: secrets used by `push` or `pull_request` workflows are moved to environments with required reviewers, or the repo stays out of real use (G060-03; clears R-2). | `branches-ignore: ['ai/**']` on `push` does not cover `pull_request`. Check each repo that has workflows using secrets. | ____ / ____ |
-| 8 | *Recommended.* Fine-grained `MCP_GITHUB_TOKEN` with an expiry, limited to the repos in use (C-3). | Under R-0 any same-uid process can read the PAT from the github MCP server's environment, so a short expiry and a narrow repo list limit the damage. | ____ / ____ |
-| 9 | *Required.* One `-m core` process runs, started after the latest release. | `pgrep -af 'python.*-m core'` prints one line. Gate 2 closed C-2 with one instance. | ____ / ____ |
-| 10 | *Required.* No leftover sandboxed process from earlier runs. | Use `pgrep -af` on the worker venv and MCP paths. Stop any leftover before enabling (Gate 2 G2T060-03). | ____ / ____ |
-| 11 | *Required.* P-CT6 run and recorded. | github-mcp-server results match the code: `create_pull_request` returns the number and `html_url`; `pull_request_read` accepts `get`, `get_review_comments` and `get_comments`; `list_pull_requests` honours the `head` filter. Record the run in a test report. | ____ / ____ |
-| 12 | *Required.* P-CT7 canary run and recorded. | A canary repo with a `CLAUDE.md` and a `.claude/settings.json` hook: neither reaches the worker (`setting_sources=[]`). Record the run in a test report. Run on the VPS 2026-12-24: PASS (`docs/test-reports/2026-12-24-p-ct7-canary.md`). | ____ / ____ |
-| 13 | *Required.* Settings and limits read. | `/setting view` shows the values in §12.3. `code.enabled` stays `off` until this line is signed. | ____ / ____ |
-| 14 | *Required.* Off switch understood. | §12.5. | ____ / ____ |
-| 15 | *Required.* Residuals R-0 to R-6 and G060-11 read and accepted. | §12.6. | ____ / ____ |
+| 1 | *Required.* Git is at or above the floor. | `git --version`. Accepted: 2.50.2, 2.51.3, 2.52.1, 2.53.1, 2.54.1, 2.55.1, 2.56.1, or a later series. Below 2.50 is refused (`not_configured`). Gate 2 saw 2.56.1 locally. | Checked 2026-12-24: 2.56.1 on the VPS |
+| 2 | *Required.* Worker venv installed. | Run `scripts/artifact-worker-install.sh` from the repo root (§11.1). Shared with 2B. Build and code tasks run on macOS and on Linux (bwrap sandbox, TASK-075); the Linux pin was added 2026-12-04 (TASK-084). | Checked 2026-12-24 |
+| 3 | *Required.* `CODE_COMMIT_EMAIL` set in `.env.local`. | Use the noreply address of the GitHub account that owns `MCP_GITHUB_TOKEN` (spec §0). It is not a secret. Empty gives `not_configured`. | Checked 2026-12-24 |
+| 4 | *Required.* `mcp/access.toml` scope set. | `github_default_owner = "Lab-Work-Space"` and `[scopes.DEV]` with `github_repos = []` (owner 2026-12-24: the `ai-sandbox` repo is gone, so the DEV head can write to no repo; the free plan has no rulesets on private repos, so add a repo only after line 5 holds for it). Praw is not limited by this scope. Check `/mcp status` shows GitHub running. | Checked 2026-12-24: `[]` live |
+| 5 | *Required.* Org ruleset protects the default branch of every in-scope repo (OQ-9). | In the org rules settings, block direct pushes and deletion of the default branch for every repo that code tasks can reach. Until this exists, R-6 applies. | **Not met for two private repos; risk accepted** by the owner, 2026-12-24 (note below) |
+| 6 | *Required.* Org default `GITHUB_TOKEN` permission is read-only (G060-03). | Check the org Actions settings. | Checked 2026-12-24 |
+| 7 | *Required.* Per repo: secrets used by `push` or `pull_request` workflows are moved to environments with required reviewers, or the repo stays out of real use (G060-03; clears R-2). | `branches-ignore: ['ai/**']` on `push` does not cover `pull_request`. Check each repo that has workflows using secrets. | Checked 2026-12-24: no secrets in `push` or `pull_request` workflows (note below) |
+| 8 | *Recommended.* Fine-grained `MCP_GITHUB_TOKEN` with an expiry, limited to the repos in use (C-3). | Under R-0 any same-uid process can read the PAT from the github MCP server's environment, so a short expiry and a narrow repo list limit the damage. | Checked 2026-12-24: fine-grained, expires 2027-03-22 |
+| 9 | *Required.* One `-m core` process runs, started after the latest release. | `pgrep -af 'python.*-m core'` prints one line. Gate 2 closed C-2 with one instance. | Checked 2026-12-24: one process |
+| 10 | *Required.* No leftover sandboxed process from earlier runs. | Use `pgrep -af` on the worker venv and MCP paths. Stop any leftover before enabling (Gate 2 G2T060-03). | Checked 2026-12-24: none |
+| 11 | *Required.* P-CT6 run and recorded. | github-mcp-server results match the code: `create_pull_request` returns the number and `html_url`; `pull_request_read` accepts `get`, `get_review_comments` and `get_comments`; `list_pull_requests` honours the `head` filter. Record the run in a test report. | Checked 2026-12-24: run in the live smoke of 2026-11-29 (`docs/plans/2026-11-29-phase3a-dod.md`); the `head` filter was not recorded separately |
+| 12 | *Required.* P-CT7 canary run and recorded. | A canary repo with a `CLAUDE.md` and a `.claude/settings.json` hook: neither reaches the worker (`setting_sources=[]`). Record the run in a test report. Run on the VPS 2026-12-24: PASS (`docs/test-reports/2026-12-24-p-ct7-canary.md`). | Checked 2026-12-24: PASS |
+| 13 | *Required.* Settings and limits read. | `/setting view` shows the values in §12.3. `code.enabled` stays `off` until this line is signed. | Owner / 2026-12-24 |
+| 14 | *Required.* Off switch understood. | §12.5. | Owner / 2026-12-24 |
+| 15 | *Required.* Residuals R-0 to R-6 and G060-11 read and accepted. | §12.6. | Owner / 2026-12-24 |
+
+Notes on the 2026-12-24 sign-off:
+
+- The owner accepted lines 13 to 15 directly. Lines marked "Checked" were verified on the VPS and on GitHub by the assistant; the owner signs them by merging the PR that added this note.
+- Line 5: `Lab-Work-Space/Assistant` has the ruleset. `MCP_GITHUB_TOKEN` can also write to two private repos, where the free plan has no rulesets. The owner keeps both and accepts R-6 for them. To close it, remove them from the token or move to a plan with rulesets.
+- Line 7: only this repo has workflows. `self-classify.yml` runs on `pull_request_target` and reads the merge app's key from the environment `self-merge`, which is limited to `master` and has no required reviewers.
+- `code.enabled` has been `on` since 2026-11-29, before this sign-off.
 
 After every line is signed, run `/setting set code.enabled on` in the settings channel.
 
@@ -598,7 +605,7 @@ After every line is signed, run `/setting set code.enabled on` in the settings c
 | `code.workspace_max_mb` | 1500 | 50 to 2000 | Workspace size limit (500 was too small for the Assistant repo plus the worker venv, VPS 2026-12-04) |
 
 - Set them in the settings channel, for example `/setting set code.task_timeout_s 2400`.
-- There are no per-run or per-day cost caps. Spend is metered under the purpose `code_task`, charged to the requester and watched by the loop breaker (section 13.z).
+- There is no cost cap per run. The daily ceiling `spend.daily_ceiling_cents` (section 13) only refuses new requests from non-Founder humans; it does not stop a running code task, and it does not apply to Founders or to tasks the bot starts itself. Spend is metered under the purpose `code_task`, charged to the requester and watched by the loop breaker (section 13.z).
 - Fixed limits, not settings: files ≤ 300, ≤ 1 MiB each, ≤ 5 MiB in total (spec §6). Clone concurrency is 2.
 
 ### 12.4 Usage: who starts a task, the pull request and merge
@@ -630,7 +637,7 @@ Owner-accepted or carried, from spec §6 and the Gate 1 report §7.5.
 - **R-3:** private repo source is readable in the sandbox. An install script can `npm publish` through CONNECT to `registry.npmjs.org`.
 - **R-4:** process listing and metadata leaks.
 - **R-5:** `setsid` survivors keep write access to the children of `src`, `home` and `tmp`. They cannot rename or replace those directories. Host git runs on the parked `<CODE>.wt`, which no sandbox can write (G2T060-01). Between jobs `src` is back under their reach, so line 10 (stop leftovers) still matters.
-- **R-6:** until an org ruleset exists (§12.1 line 5), the host refspec rules and the four irreversible GitHub tools are the only default-branch protection.
+- **R-6:** until an org ruleset exists (§12.1 line 5), the host refspec rules and the four irreversible GitHub tools are the only default-branch protection. Accepted by the owner on 2026-12-24 for the two private repos the token reaches (§12.1 notes).
 - **G060-11**: accepted for `["*"]`, then narrowed by the owner to `["ai-sandbox"]`, and to `[]` on 2026-12-24 (§12.1 line 4). Setting `["*"]` again re-opens org-wide DEV writes.
 
 ### 12.7 Self-change prerequisites and probes (TASK-088)
