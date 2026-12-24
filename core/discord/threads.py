@@ -111,6 +111,16 @@ class DiscordThreadPort:
                 out.append((p.name if p else f"human:{m.author.display_name}", m.content))
         return out[::-1]
 
+    async def summary_text(self, thread_id: int, message_id: int) -> str:
+        """A posted summary: its first message and the parts right after it by the same author. "" when it was deleted."""
+        th, author, out = await self._channel(self._app(), thread_id), None, []
+        async for m in th.history(limit=5, after=discord.Object(id=message_id - 1), oldest_first=True):
+            if (author is None and m.id != message_id) or author not in (None, m.author.id) or not m.content:
+                break
+            author = m.author.id
+            out.append(m.content)
+        return "\n".join(out)
+
 
 async def on_task_click(app, interaction, action: str, uid: str) -> None:
     """emp:task:cancel:<uuid>: the task's human creator or a fresh-checked approver; closes the task and its thread record."""

@@ -65,6 +65,13 @@ class Repo:
                 task_id, guild_id, channel_id, topic, owner, json.dumps(list(participants)), LEGACY_TURN_LIMIT,
                 LEGACY_TOKEN_BUDGET, kind, by_id)
 
+    async def reopen_brainstorm(self, row_id, *, topic, owner, participants):
+        """closed/aborted -> open for another session in the same thread (atomic: one caller wins). Turns and tokens keep adding up."""
+        return await self.db.fetchrow(
+            "UPDATE brainstorm_threads SET status='open', topic=?2, owner_agent=?3, participants=?4, close_reason=NULL,"
+            " closed_at=NULL WHERE id=?1 AND kind='brainstorm' AND status IN ('closed','aborted') RETURNING *",
+            row_id, topic, owner, json.dumps(list(participants)))
+
     async def set_thread(self, row_id, thread_id):
         await self.db.execute("UPDATE brainstorm_threads SET thread_id=?2 WHERE id=?1", row_id, thread_id)
 
@@ -92,7 +99,7 @@ class Repo:
     async def close(self, row_id, summary_message_id=None):
         await self.db.execute(
             "UPDATE brainstorm_threads SET status='closed', closed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),"
-            " summary_message_id=?2 WHERE id=?1 AND status='summarising'", row_id, summary_message_id)
+            " summary_message_id=COALESCE(?2, summary_message_id) WHERE id=?1 AND status='summarising'", row_id, summary_message_id)
 
     async def abort(self, row_id, reason):
         return await self.db.fetchrow(

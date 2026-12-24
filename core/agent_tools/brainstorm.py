@@ -23,11 +23,16 @@ def make_tools(ctx_app, orch) -> list[ToolSpec]:
             return ToolResult(ok=False, error="tainted_run")
         c = ctx_app.config
         dept, extra = a.get("dept"), a.get("participants") or []
-        if dept is None and len(extra) < 2:
+        old = await orch.repo.by_thread(ctx.thread_id) if dept is None and ctx.thread_id is not None else None
+        if old is not None and old["kind"] != "brainstorm":  # a task thread: a new brainstorm in the tasks channel
+            old = None
+        if dept is None and old is None and len(extra) < 2:
             return ToolResult(ok=False, error="invalid_participants")
         kind, by = (("human", str(ctx.human_user_id)) if ctx.human_user_id and ctx.trigger == "human_message"
                     else ("agent", ctx.agent.id))
         channel = ctx.channel_id if ctx.guild_id is not None and ctx.thread_id is None else c.tasks_channel_id
+        if old is not None:
+            channel = old["parent_channel_id"]
         st = getattr(ctx_app, "settings", None)
         try:
             if dept is not None:  # the head of that department only, fresh check; its own mapped channel only
@@ -41,11 +46,17 @@ def make_tools(ctx_app, orch) -> list[ToolSpec]:
                 mapped_code = await st.dept_for_channel(channel) if st is not None else None
                 if mapped_code is not None and await st.head(mapped_code) != ctx.agent.id:
                     return ToolResult(ok=False, error="not_allowed_here")
+                if old is not None:
+                    r = await orch.resume(old["id"], topic=a["topic"], participants=extra, caller=ctx.agent.id, kind=kind,
+                                          exclusive=mapped_code is not None)
+                    return ToolResult(ok=True, data=r, content=f"brainstorm continued in this thread with: {', '.join(r['participants'])}"
+                                      + ("" if r["prior"] else "; no earlier summary was found, so only the latest messages are known"))
                 r = await orch.start(guild_id=ctx.guild_id or c.discord_guild_id, channel_id=channel, topic=a["topic"],
                                      participants=extra, caller=ctx.agent.id, kind=kind, by_id=by,
                                      exclusive=mapped_code is not None)  # G068-04
         except ThreadError as e:
-            return ToolResult(ok=False, error=e.code, data=e.data)
+            prev = e.data.get("previous")
+            return ToolResult(ok=False, error=e.code, data=e.data, content=f"previous participants: {', '.join(prev)}" if prev else "")
         return ToolResult(ok=True, content="brainstorm started", data=r)
 
     async def end(ctx: ToolContext, a: dict) -> ToolResult:
@@ -69,7 +80,9 @@ def make_tools(ctx_app, orch) -> list[ToolSpec]:
 
     return [ToolSpec("brainstorm_start", "Start a multi-agent brainstorm thread. As a department head, pass dept to start a huddle in your department channel "
                      "(participants then names extra cross-department agents). Call it before reading files, knowledge or the web in this run; "
-                     "after a read it returns tainted_run. Put sources to read in the topic.",
+                     "after a read it returns tainted_run. Put sources to read in the topic. "
+                     "Inside a closed brainstorm thread it continues there from the last summary: leave dept out, and leave "
+                     "participants out to keep the same ones, or give the full new list.",
                      START, start, 30.0),
             ToolSpec("brainstorm_end", "Owner only, inside an open brainstorm: end it and write the summary.",
                      END, end, 10.0),

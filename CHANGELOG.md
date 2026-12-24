@@ -19,6 +19,7 @@ All notable changes. Versions are git tags; full release notes are on the GitHub
 - [0.1.0](#010) — core engine
 
 ## Unreleased
+- **Brainstorms continue in the same thread.** `brainstorm_start` inside a closed brainstorm or huddle thread opens it again: the team starts from its last summary, and the participants can change. A new subject still gets a new thread when started from a channel.
 - **Ops watcher (TASK-091).** `employee-watch.timer` posts to the admin channel when the bot is down, hung or restarting, a backup fails or goes stale, or an auto-deploy fails; and when it recovers. It runs outside the bot (setup 8.5b).
 - **Weekly summary (TASK-091).** From Monday 09:00 the bot posts last week's spend, own tools shipped, new gaps, waiting gap groups and failed code tasks to `spend.report_channel`.
 - **Gap reports for hand work (TASK-091).** Personas also record a gap when they did by hand what a small tool should do exactly.
