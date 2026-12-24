@@ -233,6 +233,16 @@ def test_a_meeting_blocks_a_deploy_for_two_hours_at_most_but_a_job_always(w):
     assert w.tick() == 0 and "succeeded" in w.events() and w.d.st["busy_since"] is None
 
 
+def test_an_old_wait_does_not_count_against_a_new_meeting(w):  # G2T093-08
+    w.counts, start = (0, 0, 1), w.head
+    assert w.tick() == 0 and w.d.st["busy_since"]
+    w.head = B  # deployed by hand
+    assert w.tick() == 0 and w.d.st["busy_since"] is None
+    w.head = start
+    w.t += dt.timedelta(days=3)
+    assert w.tick() == 0 and not any("systemctl stop" in c for c in w.calls)
+
+
 @pytest.mark.parametrize("kind,status,age,want", [
     ("brainstorm", "open", "-1 minutes", 1), ("brainstorm", "summarising", "-1 minutes", 1),
     ("brainstorm", "open", "-11 minutes", 0),  # stuck or paused: must not block deploys for ever

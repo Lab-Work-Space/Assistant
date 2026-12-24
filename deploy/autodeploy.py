@@ -292,6 +292,7 @@ class Deployer:
             return 0
         t = m.group(1)
         if t == head:
+            self.st["busy_since"] = self.st["busy_long_logged"] = None  # also after a manual deploy (G2T093-08)
             return 0
         if t in self.st["bad_shas"]:
             self.emit("bad_sha", t)
@@ -457,6 +458,7 @@ class Deployer:
             built = True
         if self.busy(t):  # re-check right before the stop window
             return 0
+        self.st["busy_since"] = self.st["busy_long_logged"] = None  # the wait is over, whatever the outcome
         t0 = self.now()
         inflight = {"prev_sha": prev, "target": t, "venv_swapped": False, "t0": t0.isoformat()}
         self.write_inflight(inflight)
@@ -485,7 +487,7 @@ class Deployer:
             return self.rollback(inflight, reason)
         self.emit("succeeded", t, prev=prev, duration_s=int((self.now() - t0).total_seconds()))
         self.history("succeeded", sha=t, prev=prev, duration_s=int((self.now() - t0).total_seconds()))
-        self.st.update(last_ok=t, consecutive_rollbacks=0, busy_since=None, busy_long_logged=None)
+        self.st.update(last_ok=t, consecutive_rollbacks=0)
         os.unlink(self.p("inflight.json"))
         return 0
 
