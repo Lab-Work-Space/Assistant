@@ -52,6 +52,7 @@ class Orchestrator:
         self.ctx, self.repo, self.embed = ctx, repo or Repo(ctx.db), embed
         self._jobs: dict[str, asyncio.Task] = {}
         self._passed: set[str] = set()  # brainstorm ids whose current turn called brainstorm_pass
+        self._by_human: set[str] = set()  # ids closed by /huddle end: a normal close for the project report (spec 4.1)
         self._lock, self._sweep_lock, self._swept = asyncio.Lock(), asyncio.Lock(), False
 
     def _port(self):
@@ -130,6 +131,7 @@ class Orchestrator:
     async def resume(self, row_id, *, topic, participants, caller, kind, by_id, exclusive=False) -> dict:
         """Continue a closed brainstorm in its own thread, starting from its last summary. No participants: the same ones."""
         await self.sweep()
+        self._by_human.discard(str(row_id))
         row = await self.repo.get(row_id)
         ids = list(participants) or row["participants"]
         if not self._roster_ok(ids):
@@ -222,6 +224,22 @@ class Orchestrator:
             await asyncio.wait_for(sink.send_embed(self.embed("Brainstorm closed", r["topic"], [("Reason", "restart")])), SWEEP_POST_S)
         except Exception as e:
             self._log("brainstorm.restart_post_failed", "WARNING", id=str(r["id"]), exc_type=type(e).__name__)
+        await self._project_hook(r["id"], False)
+
+    async def _project_hook(self, row_id, normal: bool) -> None:
+        """Tell the project report that a meeting closed. Never raises into the closing path (spec 4.1)."""
+        rid = str(row_id)
+        px = getattr(self.ctx, "projects", None)
+        try:
+            if px is None:
+                return
+            row = await self.repo.get(row_id)
+            if row and row["kind"] == "brainstorm" and row["thread_id"]:
+                await px.report.meeting_closed(dict(row), normal)
+        except Exception as e:
+            self._log("brainstorm.project_hook_failed", "ERROR", id=rid, exc_type=type(e).__name__)
+        finally:
+            self._by_human.discard(rid)
 
     def _tools_for(self, persona, owner: bool) -> tuple[str, ...]:
         t = tuple(k for k in KNOWLEDGE_TOOLS if any(_allows(e, k) for e in persona.tools)) + ("brainstorm_pass",)
@@ -307,6 +325,7 @@ class Orchestrator:
                     self._log("huddle.pause_closed", id=str(row_id), scope=getattr(lg, "global_rule", None) is None)
                     if getattr(lg, "global_rule", None) is not None:
                         await self.repo.abort(row_id, "cancelled")
+                        await self._project_hook(row_id, False)
                         return
                     await self.repo.begin_summary(row_id, "cancelled")
                     row = await self.repo.get(row_id)
@@ -346,6 +365,7 @@ class Orchestrator:
                 if errors >= 2:
                     await self.repo.abort(row_id, "error")
                     self._log("brainstorm.aborted", "ERROR", id=str(row_id), reason="error")
+                    await self._project_hook(row_id, False)
                     return
                 if i % n == 0:  # a full round: passes count as turns
                     if rpass == n:  # nobody has anything new: close with the owner's summary at once
@@ -359,8 +379,12 @@ class Orchestrator:
             if row["status"] == "summarising":
                 if lg is not None and getattr(lg, "global_rule", None) is not None:  # no paid summary during a global pause (G068-03)
                     await self.repo.abort(row_id, "cancelled")
+                    await self._project_hook(row_id, False)
                     return
                 await self.summarise(row, board, prior)
+                row = await self.repo.get(row_id)
+                await self._project_hook(row_id, row["close_reason"] in ("owner_ended", "turn_limit", "token_budget")
+                                         or str(row_id) in self._by_human)
         except asyncio.CancelledError:
             try:
                 await self.repo.abort(row_id, "cancelled")
@@ -371,6 +395,7 @@ class Orchestrator:
             await self.repo.abort(row_id, "error")
             self._log("brainstorm.aborted", "ERROR", id=str(row_id), exc_type=type(e).__name__,
                       step="turn_post", persona=speaker)  # speaker: the last persona whose turn began (None before the first)
+            await self._project_hook(row_id, False)
 
     async def after_task_turn(self, thread_id, tokens) -> None:
         """After every agent run in a task thread (turn already taken via reserve_turn): adds tokens."""
@@ -428,6 +453,7 @@ class Orchestrator:
         """/huddle end: begin_summary is the atomic winner. A blocked loop sits in wait(), so cancel it and post the embed here."""
         if await self.repo.begin_summary(row["id"], "cancelled") is None:
             raise ThreadError("not_open")
+        self._by_human.add(str(row["id"]))
         self._log("huddle.ended", id=str(row["id"]), by=by)
         lg = getattr(self.ctx, "loopguard", None)
         if lg is not None and lg.blocked(row["thread_id"]):
@@ -449,5 +475,8 @@ class Orchestrator:
         t = self._jobs.get(str(row_id))
         if t:
             t.cancel()
+            if t is not asyncio.current_task():
+                await asyncio.wait([t])  # the loop's CancelledError handler writes the abort; the hook needs the closed row
         else:
             await self.repo.abort(row_id, "cancelled")
+        await self._project_hook(row_id, False)

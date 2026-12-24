@@ -55,7 +55,8 @@ class DiscordRoleApproverPolicy:
 def actor_from_interaction(app, interaction) -> Actor | None:
     """The only place a surface=discord Actor is built from an event (G2-07): a real component/command interaction from
     a non-bot guild user in the configured guild and an allowlisted channel. None means refuse."""
-    if getattr(interaction, "type", None) not in (discord.InteractionType.component, discord.InteractionType.application_command):
+    if getattr(interaction, "type", None) not in (discord.InteractionType.component, discord.InteractionType.application_command,
+                                                       discord.InteractionType.modal_submit):
         return None
     user = getattr(interaction, "user", None)
     uid = getattr(user, "id", None)

@@ -115,6 +115,11 @@ class LoopGuard:
             if spent >= cents * 10_000:
                 await self._trip(None, "spend", agent, spent // 10_000)
 
+    async def pressure(self) -> bool:
+        """Read-only: spend in the window is above half of the trip point (T94-05). Never trips."""
+        cents = await self._int("loop.spend_10min_cents")
+        return cents > 0 and self.ctx.budget.recent_micro(WINDOW_S) > cents * 5_000
+
     async def _trip(self, scope: int | None, rule: str, agent: str, value: int) -> None:
         if scope is None:
             if self.global_rule is not None:

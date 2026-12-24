@@ -18,7 +18,8 @@ from core.provider.registry import parse_model
 from core.tools_builtin.net import urls_in
 
 _SOURCE = {"task_assigned": "task", "brainstorm_turn": "brainstorm", "brainstorm_summary": "brainstorm",
-           "approval_decided": "approval", "voice_note": "voice", "approval_review": "approval", "self_grow": "self_grow"}
+           "approval_decided": "approval", "voice_note": "voice", "approval_review": "approval", "self_grow": "self_grow",
+           "project_report": "project", "project_task": "project"}
 _CUT = {"run_timeout", "provider_timeout", "provider_unavailable", "rate_limited", "auth", "model_not_found",
         "safety", "bad_request"}
 # G061-06 (D9): every tool result taints the run EXCEPT these. Default is tainted, so a new tool taints until listed here.
@@ -39,6 +40,7 @@ def untainted(name: str, args: dict | None = None) -> bool:
     return name in UNTAINTED or name.startswith(UNTAINTED_PREFIX)
 
 
+PROJECT_TRIGGERS = frozenset({"project_report", "project_task"})  # TASK-094
 RETRY_S = 2.0  # wait before the one retry of a model round that failed on a transient provider error
 CONTINUE = ("Your last message was cut off by a connection error. Continue exactly from where it stopped. "
             "Do not repeat any of it and do not mention the interruption.")
@@ -95,13 +97,16 @@ class Engine:
 
     async def run(self, req: AgentRequest) -> AgentResult:
         check_actor(req)
-        run_id = uuid.uuid4().hex
+        run_id = req.run_id or uuid.uuid4().hex
         persona = self.ctx.personas.get(req.agent_id)
         sink = req.sink or (self.ctx.sinks.null() if self.ctx.sinks else None)
         if persona is None or sink is None:
             return AgentResult(False, "", [], Usage(), [], run_id, "unknown_agent" if persona is None else "no_sink")
         if self._draining and req.trigger == "human_message":
             await sink.fail(strings.RESTARTING)
+            self._log("agent.refused", agent=persona.id, reason="restarting")
+            return AgentResult(False, "", [], Usage(), [], run_id, "restarting")
+        if self._draining and req.trigger in PROJECT_TRIGGERS:  # nothing is written: the host settles it as not started
             self._log("agent.refused", agent=persona.id, reason="restarting")
             return AgentResult(False, "", [], Usage(), [], run_id, "restarting")
         if self._draining and req.trigger in ("brainstorm_turn", "brainstorm_summary"):  # nothing new starts: the startup sweep closes the meeting as 'restart'
@@ -154,6 +159,10 @@ class Engine:
             res.ok, res.error = False, "loop_paused"
             self._log("loop.blocked", agent=persona.id, scope=req.thread_id or req.channel_id, trigger=req.trigger)
             return res
+        if req.trigger in PROJECT_TRIGGERS and lg is not None and lg.global_rule is not None:  # the thread rule is not checked
+            res.ok, res.error = False, "loop_paused"
+            self._log("loop.blocked", agent=persona.id, scope=req.thread_id or req.channel_id, trigger=req.trigger)
+            return res
         if req.trigger == "human_message" and await self._over_ceiling(req):  # RT-B-06
             res.ok, res.error = False, "spend_ceiling"
             await sink.fail(strings.SPEND_CEILING)
@@ -173,7 +182,8 @@ class Engine:
                            thread_record_id=req.thread_record_id, approval_id=req.approval_id,
                            attachments=req.attachments, previews=req.preview_refs, tainted=req.start_tainted or bool(req.link_previews))
         # G061-04 / G2T061-01: human-authored text only. Other triggers carry persona or MCP text (approval title, task, replay output)
-        tctx.urls = urls_in(req.text, *req.human_context) if req.trigger == "human_message" else set()
+        tctx.urls = (urls_in(req.text, *req.human_context) if req.trigger == "human_message"
+                     else urls_in(*req.human_context) if req.trigger == "project_task" else set())  # TASK-094 6.3
         tctx.mention_ids = (frozenset(int(x) for x in re.findall(r"<@!?([0-9]{17,20})>", req.text))
                             if req.trigger == "human_message" else frozenset())  # TASK-066: the human's own text only
         tctx.human_text = req.text if req.trigger == "human_message" else ""  # G1T076-01b: the human's own words only
@@ -234,7 +244,7 @@ class Engine:
             return res
         model_chars = 0
         try:
-            async with asyncio.timeout(c.agent_run_timeout_s):
+            async with asyncio.timeout(req.timeout_s or c.agent_run_timeout_s):
                 for rnd in range(c.agent_max_tool_rounds):
                     calls, text = await self._round(req, persona, model, system, msgs, allowed, sink,
                                                     res, run_id, rnd, stable_chars, stable_tools)

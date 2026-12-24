@@ -9,7 +9,7 @@ if TYPE_CHECKING:
 
 Effort = Literal["low", "medium", "high"]
 Trigger = Literal["human_message", "task_assigned", "brainstorm_turn", "brainstorm_summary",
-                  "approval_decided", "voice_note", "approval_review", "self_grow"]
+                  "approval_decided", "voice_note", "approval_review", "self_grow", "project_report", "project_task"]
 GateRule = Literal["dm", "mention", "reply_to_agent", "active_conversation", "name_tier1",
                    "name_tier2", "silent", "ignored"]
 
@@ -219,6 +219,8 @@ class AgentRequest:
     system_extra: str = ""
     approval_id: str | None = None
     voice: bool = False  # TASK-070: a transcribed voice turn, counted by the loop breaker like an agent turn
+    run_id: str | None = None  # TASK-094: host-set, the id of a project run row written first
+    timeout_s: float | None = None  # TASK-094: host-set run timeout instead of agent_run_timeout_s
 
 
 @dataclass
@@ -368,6 +370,7 @@ class AppContext:
     library: Any = None               # LibraryService, set by core.tools_builtin.ext (TASK-083)
     reminders: Any | None = None      # ReminderService, set by core.reminders.ext (TASK-066)
     selftools: Any | None = None      # SelfTools, set by core.selftools.offer (TASK-088)
+    projects: Any | None = None       # ProjectService, set by core.projects.ext (TASK-094)
     gaps: Any | None = None           # GapService, set by core.growth.selfgrow (TASK-089)
 
 

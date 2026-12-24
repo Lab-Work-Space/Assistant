@@ -10,6 +10,7 @@ import json
 import os
 import re
 import sys
+import time
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -93,6 +94,16 @@ class GrowStart:
     notify_ids: tuple = ()        # C-23
     skipped: tuple = ()           # C-15 offending gap ids
     tool_name: str | None = None  # gap_build tool groups only (C-09)
+
+
+@dataclasses.dataclass(frozen=True)
+class ProjectStart:
+    task_id: int
+    follow: bool   # True: CI follow-up of a waiting_owner task
+
+
+# G1T094-12: the only goal a CI follow-up may carry; it names no check and holds no text from CI
+CI_GOAL_RE = re.compile(r"The checks of pull request #[0-9]{1,9} fail\. Find the cause and fix it\. Do not weaken, skip or delete tests\.")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -215,7 +226,11 @@ class CodeService:
         """Host-only entry (never a ToolSpec handler, G1T089-02): a GrowCtx is read like a ToolCtx."""
         return await self._request(gctx, args, grow)
 
-    async def _request(self, ctx, args, grow: GrowStart | None = None) -> ToolResult:
+    async def start_project(self, gctx: GrowCtx, args: dict, project: ProjectStart) -> ToolResult:
+        """Host-only entry for a project code task (never a ToolSpec handler, G1T094-08): a GrowCtx is read like a ToolCtx."""
+        return await self._request(gctx, args, None, project)
+
+    async def _request(self, ctx, args, grow: GrowStart | None = None, project: ProjectStart | None = None) -> ToolResult:
         p, st, c = ctx.agent, self.ctx.settings, self.ctx.config
         a = args if isinstance(args, dict) else {}
 
@@ -258,6 +273,9 @@ class CodeService:
             return await refuse("not_configured")
         if not validate_args(args):
             return await refuse("invalid_args")
+        if project is not None and (selfy or p.id != "praw" or set(a) not in ({"repo", "goal"}, {"task", "goal"}) or not isinstance(a["goal"], str)
+                                    or (project.follow and ("task" not in a or not CI_GOAL_RE.fullmatch(a["goal"])))):
+            return await refuse("not_allowed")  # spec 8.1 rule 1
         trust_names = []
         if selfy:
             if grow is not None:  # host path only (start_grow)
@@ -290,8 +308,10 @@ class CodeService:
                 trust_names = sorted(set(TRUST_PATH_RE.findall(a.get("goal") or "")))[:10]
             owner = G.UPSTREAM[0]
         else:
-            if ctx.trigger == "self_grow":
-                return await refuse("not_allowed")  # a grow run never starts repo tasks
+            if ctx.trigger in ("self_grow", "project_task", "project_report") and project is None:
+                return await refuse("not_allowed")  # a grow or project run never starts repo tasks
+            if project is not None and (ctx.trigger != "project_task" or ctx.human_actor is not None):
+                return await refuse("not_allowed")
             if ctx.tainted:  # G2T089-03: owner rule, no writes after reading outside content (the push publishes the goal)
                 return await refuse("tainted_run")
             owner = access.github_default_owner
@@ -299,6 +319,8 @@ class CodeService:
         if not follow:
             repo = a["repo"] if not selfy else G.UPSTREAM[1]
             if not selfy and (owner.casefold(), repo.casefold()) == tuple(x.casefold() for x in G.UPSTREAM):
+                return await refuse("use_target_self")
+            if project is not None and repo.casefold().removesuffix(".git") == G.UPSTREAM[1].casefold():  # G1T094-06: any owner, any spelling
                 return await refuse("use_target_self")
             if not selfy:
                 ok = ID_KINDS["gh_repo"](repo) if p.id == "praw" else repo_in_scope(
@@ -364,6 +386,16 @@ class CodeService:
                         await self._trust(tx, code, trust_names, "founder_task", f"agent:{p.id}")
                     elif grow.origin == "gap_build" and grow.tool_name:
                         await self._trust(tx, code, [grow.tool_name], "gap_build", f"agent:{p.id}")
+                if project is not None:  # spec 8.1 rule 3: same transaction; an inactive project or a moved task starts nothing (G1T094-08)
+                    pid = await tx.fetchval(
+                        "UPDATE project_tasks SET status='running', code=?2, reason=NULL, ci_followups = ci_followups + ?3 WHERE id=?1 AND kind='code' "
+                        "AND status=?4 AND (?5 IS NULL OR code = ?5) AND repo = ?6 AND (SELECT p.status FROM projects p WHERE p.id = project_tasks.project_id) = 'active' "
+                        "RETURNING project_id", project.task_id, code, int(project.follow), "waiting_owner" if project.follow else "ready",
+                        a["task"] if follow else None, row["repo"])  # the approved repository; Try again may replace a cancelled code task
+                    if pid is None:
+                        raise _Refused("project_task_state")
+                    await tx.execute("INSERT INTO project_runs (ref, project_id, task_id, kind, status, finished_at) VALUES (?1, ?2, ?3, 'code', 'ok', "
+                                     + _NOW + ") ON CONFLICT (ref) DO NOTHING", code, pid, project.task_id)
                 await tx.execute("INSERT INTO audit_log (scope, ref, action, field, old_value, new_value, actor) "
                                  "VALUES ('code', ?1, 'request', ?4, NULL, ?2, ?3)", code, f"{row['owner']}/{row['repo']}", f"agent:{p.id}",
                                  "self" if selfy else "repo")
@@ -1221,6 +1253,36 @@ class CodeService:
         except ValueError:
             return False
         return isinstance(d, dict) and (d.get("merged") is True or d.get("state") == "closed")
+
+    async def pr_state(self, code, checks: bool = True) -> dict | None:
+        """Spec 8.4: {merged, closed, red} of a company PR, or None when it cannot be read (the caller waits). At most 2 calls;
+        the checks call is skipped when the PR is already merged or closed, or `checks` is False."""
+        row = await self._row(str(code))
+        persona = self.ctx.personas.get(row["last_requested_by"]) if row else None
+        if self._gw is None or persona is None or row["target"] != "repo" or not row["pr_number"]:
+            return None
+
+        async def read(method):
+            r = await self._gw.call_for(persona, "github", "pull_request_read", {"pullNumber": row["pr_number"], "method": method},
+                                        run_id=f"project:{code}:{int(time.time())}", repo=row["repo"])
+            try:
+                return json.loads(r.content.removeprefix(PREFIX.format("github")).strip()) if r.ok else None
+            except ValueError:
+                return None
+
+        d = await read("get")
+        if not isinstance(d, dict) or not isinstance(d.get("merged"), bool):
+            return None
+        out = {"merged": d["merged"], "closed": d["merged"] or d.get("state") == "closed", "red": False}
+        if out["closed"] or not checks:
+            return out
+        d = await read("get_check_runs")
+        runs = d.get("check_runs") if isinstance(d, dict) else None
+        if not isinstance(runs, list) or not all(isinstance(i, dict) for i in runs):
+            return None  # shape is assumed (live step L-11): unreadable means wait, never red
+        out["red"] = bool(runs) and all(i.get("status") == "completed" for i in runs) and any(
+            i.get("conclusion") in ("failure", "timed_out", "startup_failure") for i in runs)
+        return out
 
     # ---- restart (3.5)
     async def recover(self) -> None:
