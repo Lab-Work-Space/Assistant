@@ -72,6 +72,10 @@ async def run(args: dict, env) -> ToolResult:
     q = " ".join(str(args.get("query", "")).split())
     if len(q) < 2 or mask_secrets(q) != q:  # outbound model-written string: exfil channel
         raise ToolErr("query_refused")
+    if tctx.trigger == "project_task":  # G1T094-07: same rule as the MCP search (e-mail, phone, ID number, hidden characters)
+        from core.mcp.gateway import Gateway
+        if not Gateway._query_ok(q):
+            raise ToolErr("query_refused")
     _cap(tctx.agent.id, tctx.run_id)
     try:
         prov, mid = parse_model(app.config.default_cheap_model)
@@ -103,7 +107,7 @@ async def run(args: dict, env) -> ToolResult:
             continue
         seen.add(u)
         lines.append(f"{len(lines) + 1}. {one_line(r.get('title'), 200) or urlsplit(u).hostname}\n{u}")
-    if tctx.trigger == "human_message":
+    if tctx.trigger in ("human_message", "project_task"):
         tctx.urls.update(seen)  # redirect URIs and suggestion links never join
     sug = [one_line(x, 200) for x in queries]
     lines += [f"Google Search: {x}\nhttps://www.google.com/search?q={quote_plus(x)}" for x in sug[:5] if x]

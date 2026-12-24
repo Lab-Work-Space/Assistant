@@ -52,7 +52,7 @@ def test_sql_equals_spec():
 
 def test_two_tables_integrity_and_defaults(db):
     c, n13 = db
-    assert c.execute("SELECT count(*) FROM sqlite_master WHERE type='table'").fetchone()[0] == n13 + 7
+    assert c.execute("SELECT count(*) FROM sqlite_master WHERE type='table'").fetchone()[0] == n13 + 12
     assert c.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
     ins(c, "library_categories")
     ins(c, "library_files")

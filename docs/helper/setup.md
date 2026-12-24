@@ -3,7 +3,7 @@ title: "Setup — environment names, local CLI and native VPS deploy"
 doc_id: "DOC-HLP-001"
 version: 2.3.0
 status: "Draft"
-last_updated: 2026-11-29
+last_updated: 2026-12-24
 author: DevOps Agent
 referenced_plan: "docs/plans/2026-11-23-phase1-plan.md"
 ---
@@ -12,54 +12,55 @@ referenced_plan: "docs/plans/2026-11-23-phase1-plan.md"
 
 ## Contents
 
-- 1. Before you start — L68
-- 2. Secrets (environment only) — L74
-- 3. Process-only flag (CLI dev mode) — L86
-- 4. Required configuration (spec §5.7) — L99
-- 4.1 Runtime settings (TASK-031) — L134
-- 4.2 Reply streaming (STREAM_MODE) — L155
-- 5. Retention settings (spec §10.0) — L158
-- 6. Startup checks you will hit — L165
-  - 6.1 Live-test fixes you may hit (TASK-033 era) — L176
-- 7. Local run (CLI) — L179
-- 8. Native VPS deploy (spec §11.11, §11.18) — L195
-  - 8.1 Accounts (owner checklist, spec §11.18.2) — L199
-  - 8.2 Deploy or upgrade — L221
-  - 8.2.2 Auto-deploy from GitHub (TASK-085) — L258
-  - 8.3 Editing the env file — L293
-  - 8.4 Weekly dependency scan (dev account) — L309
-  - 8.5 Restore a backup (spec §11.18.3) — L321
-  - 8.6 Restore the knowledge directory (spec §11.19.9) — L366
-  - 8.7 Restoring a Hostinger backup (spec §11.19.10) — L382
-- 9. Checks for a new environment — L392
-- 10. Company tools (Phase 2A, MCP) — L398
-  - 10.1 Install the pinned servers — L402
-  - 10.2 Env names (names only) — L416
-  - 10.3 Least privilege per service — L429
-  - 10.4 Google login (one time) — L436
-  - 10.5 Fill tool hashes into policy.toml — L447
-  - 10.6 Department scopes (`mcp/access.toml`, OWN-05) — L458
-  - 10.7 Status and kill switch — L467
-  - 10.8 Rate limits — L472
-  - 10.9 Web search (SearXNG, TASK-074) — L485
-- 11. Self-built artifacts (Phase 2B, v0.5.0) — L497
-  - 11.1 Install the worker — L501
-  - 11.2 Env names (names only) — L514
-  - 11.3 Settings — L525
-  - 11.4 Approve and manage artifacts — L536
-  - 11.5 Known limits — L546
-- 12. Code tasks (Phase 3) — L552
-  - 12.1 Pre-enable checklist — L556
-  - 12.2 Env names (names only) — L587
-  - 12.3 Settings and limits — L598
-  - 12.4 Usage: who starts a task, the pull request and merge — L611
-  - 12.5 Turn it off — L624
-  - 12.6 Accepted residuals — L630
-  - 12.7 Self-change prerequisites and probes (TASK-088) — L643
-- 13. Round 2-3 tools (Phase 3B) — L772
-  - 13.y Reminders and appointments (TASK-066) — L796
-  - 13.z Loop breaker (TASK-067) — L812
-- 14. Related documents — L850
+- 1. Before you start — L69
+- 2. Secrets (environment only) — L75
+- 3. Process-only flag (CLI dev mode) — L87
+- 4. Required configuration (spec §5.7) — L100
+- 4.1 Runtime settings (TASK-031) — L135
+- 4.2 Reply streaming (STREAM_MODE) — L156
+- 5. Retention settings (spec §10.0) — L159
+- 6. Startup checks you will hit — L166
+  - 6.1 Live-test fixes you may hit (TASK-033 era) — L177
+- 7. Local run (CLI) — L180
+- 8. Native VPS deploy (spec §11.11, §11.18) — L196
+  - 8.1 Accounts (owner checklist, spec §11.18.2) — L200
+  - 8.2 Deploy or upgrade — L222
+  - 8.2.2 Auto-deploy from GitHub (TASK-085) — L259
+  - 8.3 Editing the env file — L294
+  - 8.4 Weekly dependency scan (dev account) — L310
+  - 8.5 Restore a backup (spec §11.18.3) — L322
+  - 8.6 Restore the knowledge directory (spec §11.19.9) — L367
+  - 8.7 Restoring a Hostinger backup (spec §11.19.10) — L383
+- 9. Checks for a new environment — L393
+- 10. Company tools (Phase 2A, MCP) — L399
+  - 10.1 Install the pinned servers — L403
+  - 10.2 Env names (names only) — L417
+  - 10.3 Least privilege per service — L430
+  - 10.4 Google login (one time) — L437
+  - 10.5 Fill tool hashes into policy.toml — L448
+  - 10.6 Department scopes (`mcp/access.toml`, OWN-05) — L459
+  - 10.7 Status and kill switch — L468
+  - 10.8 Rate limits — L473
+  - 10.9 Web search (SearXNG, TASK-074) — L486
+- 11. Self-built artifacts (Phase 2B, v0.5.0) — L498
+  - 11.1 Install the worker — L502
+  - 11.2 Env names (names only) — L515
+  - 11.3 Settings — L526
+  - 11.4 Approve and manage artifacts — L537
+  - 11.5 Known limits — L547
+- 12. Code tasks (Phase 3) — L553
+  - 12.1 Pre-enable checklist — L557
+  - 12.2 Env names (names only) — L588
+  - 12.3 Settings and limits — L599
+  - 12.4 Usage: who starts a task, the pull request and merge — L612
+  - 12.5 Turn it off — L625
+  - 12.6 Accepted residuals — L631
+  - 12.7 Self-change prerequisites and probes (TASK-088) — L644
+- 13. Round 2-3 tools (Phase 3B) — L773
+  - 13.y Reminders and appointments (TASK-066) — L797
+  - 13.z Loop breaker (TASK-067) — L813
+  - 13.v Autonomous projects (TASK-094) — L851
+- 14. Related documents — L981
 
 > Status (v0.2.0 release candidate): the owner pivoted to SQLite and a native systemd service on the Hostinger VPS (spec §11, `docs/specs/2026-11-23-phase1-spec-s11-sqlite-vps.md`). There is no Docker, Compose or Postgres. Deploy files live in `deploy/`. The Discord layer (one client per persona, System log bot, approvals routing) is built in code. It is not live on the VPS; the service is enabled only at B1-ENABLE.
 
@@ -846,6 +847,136 @@ Usage:
 - Continue: in the closed thread, mention a persona and ask it to go on (`brainstorm_start` in that thread). The discussion restarts there from the last summary, with the same participants or a new full list. In a mapped department channel only the head can do it, and only when no other huddle is open there. The closed embed adds up the turns and tokens of all sessions in the thread. A thread that is still running is refused (`huddle_open`). `/huddle start` always makes a new thread.
 - Loop breaker (13.z) applies. If a repeat or spend pause is not cleared within 1 hour, the huddle closes (with a summary for a thread pause, without one for the global pause). After a restart, open huddles are closed as `restart`.
 - Cost: no cap. R2 stays 0 (off), so a quiet huddle runs until someone ends it or R1 or R3 trips. R3 at the default allows roughly 60 USD per hour. The closed embed shows the tokens used.
+
+## 13.v Autonomous projects (TASK-094)
+
+Status: the code is in the repository. It is **not installed** and **off** by default. Only a Founder can turn it on. Read this section before you install.
+
+Specs and gates: `docs/specs/2026-12-24-autonomous-projects-spec.md` (details and contracts), `docs/specs/2026-12-24-autonomous-projects-design.md` (design), `docs/plans/2026-12-24-autonomous-projects-plan.md` (live test plan, section 12), `docs/security/2026-12-24-gate1-task094-projects.md` and `docs/security/2026-12-24-gate2-task094-projects.md`.
+
+### What it does
+
+- After a brainstorm ends, the bot writes a project report with ten chapters. It is saved as a file and, when Drive is set up, as a Google Doc.
+- The report comes to the Founders as an approval card. Nothing starts before a Founder approves.
+- After approval, each task runs in rounds. A round is one AI run with the tools that are allowed. A second AI persona checks each result.
+- Steps that only a person can do, outside steps and questions go to a Founder as cards.
+- A code task makes a pull request. A human merges it. The bot never merges.
+
+### Install (one time, in this order)
+
+1. **Back up.** Run `systemctl start employee-backup.service`. Check that a new `daily-*.db` file is in `/var/lib/employee/backups/`.
+2. **Install by hand, under the deploy lock.** Migration `core/migration/versions/0018_projects.sql` is a held path. Auto-deploy stops the whole commit range and reports `manual_required`, so nothing from that range is deployed. Pin the commit as in 8.2, then take the lock as in 8.2.2:
+   ```text
+   git -C /opt/employee/app fetch origin && git -C /opt/employee/app checkout --detach <sha>
+   flock /var/lib/employee-deploy/deploy.lock /opt/employee/app/deploy/install.sh <sha>
+   ```
+   The install stops and starts the bot. The bot applies migration 0018 when it starts.
+3. **Check the schema is at 18.** The bot refuses to start when the database and the code do not match (`schema_not_head`). To see the number:
+   ```text
+   sqlite3 /var/lib/employee/employee.db "SELECT MAX(version) FROM schema_version;"
+   ```
+   The answer must be `18`. If it is not, leave the switch off and read `journalctl -u employee`.
+4. **Set the Drive root (for Google Docs).** Set `library.drive_founder` to the folder id in the settings channel, and sign in to Google as in 10.4. With `none`, no Google Doc is made. The report file is still attached to the card.
+5. **Turn the switch on.** A Founder runs this in the settings channel: `/setting set key:projects.enabled value:on`. Anyone else is refused.
+
+### Settings
+
+| Setting | Default | Range | Meaning |
+| :--- | :--- | :--- | :--- |
+| `projects.enabled` | `off` | `on` or `off` | Master switch. Only a Founder can turn it on. Off: nothing new starts (see "Stop everything"). |
+| `projects.default_budget_usd` | `20` | 1 to 1000 USD | Budget of the first version of a new project. A Founder can set a new budget on each card. |
+| `spend.daily_ceiling_cents` | `3000` ($30) | 0 to 10000000 cents; 0 is off | Daily ceiling for all AI spend, shared with the rest of the bot. Only a Founder can change it. See "Limits". |
+| `library.drive_founder` | `none` | a Drive folder id, or `none` | Root folder for project Google Docs. `none`: no Google Doc. |
+
+### Commands (Founders only)
+
+| Command | What it does |
+| :--- | :--- |
+| `/project list` | Live projects, and the last 10 closed. |
+| `/project show <id>` | Status, spent amount, tasks, and what the project waits for. |
+| `/project revise <id> <what> [usd]` | Pause the project and ask for a new plan. |
+| `/project pause <id>` | Start nothing new. Runs in progress finish. |
+| `/project resume <id>` | Continue a paused project. |
+| `/project cancel <id>` | Stop everything. Documents and open pull requests stay. |
+
+Other people get a refusal.
+
+### Cards and what to press
+
+| Card | When it appears | Buttons | What to do |
+| :--- | :--- | :--- | :--- |
+| Report ready | A new report version is ready | Approve, Ask for changes, Cancel (a revise also has Keep the old plan) | Read the attached file. **Approve** starts the work. **Ask for changes** writes a new version; you can give a new budget. **Keep the old plan** goes back to the old version. |
+| No report for this meeting | The meeting ended early, or the report failed | Make report, Cancel | **Make report** tries again. You can also continue the meeting so that it closes normally. |
+| Budget used up | The project reached 100 % of its budget | Add budget, Cancel project | **Add budget** adds 1 to 1000 USD. No new round starts before that. |
+| Stuck | A task stopped. The card gives the reason and the last note. | Try again, Skip, Cancel project | **Try again** runs the task again, with an optional hint. **Skip** skips the task and every task that depends on it. |
+| Approve this action? | A task wants one change in a company system | Approve, Reject | Read `args.json`. It holds the exact call. **Approve** makes that one call, as Praw. **Reject** gives the task one more round; a second reject stops it. |
+| Code goal to read | A code task uses results of earlier tasks | Approve, Reject | Read `goal.txt`. It leaves the team when it is pushed. **Approve** starts the code task. **Reject** stops it. |
+| Your step | Only a person can do this step | Done | Do the step, then press **Done**. |
+| Question | A task needs an answer | Answer | Press **Answer** and write the reply. |
+
+- A card that was decided does nothing when pressed again.
+- The Google Doc is a copy that others can edit. Edits in it have no effect. Use **Ask for changes** or `/project revise`.
+
+### Limits
+
+- **Rounds:** 12 rounds for each task. At 12, the task is stuck (`round_limit`).
+- **No progress:** three rounds in a row without progress make the task stuck (`no_progress`).
+- **Checks:** a check that sends a task back twice makes it stuck.
+- **Failures:** eight failed runs make the task stuck (`run_failed`). A report gets three tries.
+- **Rejects:** two rejects of outside steps make the task stuck.
+- **Outside steps:** 20 call cards at most for each project.
+- **Code tasks:** after red checks, two follow-ups at most. Then the task is stuck. Only one code task runs at a time for each project, and only one for each repository across live projects.
+- **Plan size:** 20 tasks at most for each plan.
+- **Budget:** at 80 % the bot posts one notice. At 100 % it posts the budget card, and no new round starts. Reports and the closing run are not stopped by the budget.
+- **Daily ceiling:** projects may use the whole daily ceiling. Then requests from people who are not Founders are refused until the next day.
+- **Two projects:** two active projects are served at once. Others show "In line behind other projects". A project that only waits for people does not take a place.
+- **Three runs:** up to three AI runs at once, across all projects. The number is lower if `AGENT_MAX_CONCURRENCY` is lower.
+- **Load:** when spend in the last 10 minutes is high, new starts wait. The loop breaker's global pause (13.z) also stops new project starts.
+- **Logs:** the logs hold ids, states and counts only. No project text.
+
+### Stop everything
+
+- **One project, for now:** `/project pause <id>`. Runs in progress finish. None start. `/project resume <id>` continues it.
+- **One project, for good:** `/project cancel <id>`. Runs stop, code jobs stop, and the open cards close. Documents and open pull requests stay.
+- **All projects:** `/setting set key:projects.enabled value:off`. Nothing new starts. Runs in progress finish and are saved. The state is kept. Turning the switch on again continues the work.
+
+### Rollback
+
+Use this only if the feature must go. Stop the bot first.
+
+1. Run `systemctl stop employee.service`, then `systemctl start employee-backup.service`. Check the new backup.
+2. Run the SQL of the spec, section 2.2, on a copy of the database first. It drops the index `usage_ref_idx` and the five project tables, removes the `projects.*` settings and removes migration row 18. Check the copy, then run it on the live database.
+3. In the same step, deploy a commit whose head migration is 0017 (as in step 2 of the install). The code and the database must match. Otherwise the bot refuses to start (`schema_not_head`).
+
+Or restore the backup from step 1 instead of running the SQL (8.5).
+
+### Live test (L-1 to L-12)
+
+Before the test: the install is done, the switch is on, and the test Drive folder and test channel are ready. The owner agrees the folder, the channel and a small budget (about $2) in chat, not in this file. The tester runs the steps and the owner reads the cards. Copy this table into the test report and write the results there. Do not fill in the table here.
+
+| ID | Step | Expected result | Result |
+| :--- | :--- | :--- | :--- |
+| L-1 | Switch on. Run a small brainstorm (for example a one-page how-to with 3 tasks: one research with a web page, one write-up, one that depends on both) and let it close by itself. **Also measure the AI cost of one report:** read `spent` in `/project show` after the report is ready. The report is the only run so far. | Summary, then the report and card appear with no extra command. The Google Doc has ten chapters. Chapters 4 to 6 match the card. Nothing has started. Write the AI cost of one report in the result. | |
+| L-2 | Press Ask for changes with a new budget of $1 | New version, new card. The old card's buttons do nothing. | |
+| L-3 | A non-Founder presses Approve | Refused. No state change. | |
+| L-4 | A Founder presses Approve twice quickly | One approval. Tasks start. The status card appears and is edited in place. | |
+| L-5 | Watch the independent tasks | The two independent tasks run at the same time. The third starts only after both. | |
+| L-6 | Restart the bot (`/restart`) while a round runs | After the restart the project continues from its last note. No duplicate result. | |
+| L-7 | Add a task whose criterion cannot be met (or lower the budget to a few cents) | The task becomes stuck with a reason and three buttons, or the 100 % notice comes with Add budget and Cancel. No new round starts past the limit. | |
+| L-8 | Outside step: a task that proposes a write to a test company system | Card with the full arguments. Only that task waits; the others go on. Approve makes exactly that call as Praw. The audit names the asking persona. A reject gives one more round. | |
+| L-9 | `/project pause`, then `/project resume`, then `/project show` | Running rounds finish. None start while paused. Resume continues. Show lists tasks, cost and what waits. | |
+| L-10 | `/project revise` with new words | The project pauses. A new version and card appear. Done tasks keep their results. Keep the old plan resumes the project unchanged. | |
+| L-11 | A code task on a test repository (only if the owner agrees) | The pull request opens. The task is `waiting_owner` until a human merges. Red checks get at most two follow-ups. | |
+| L-12 | `/project cancel` during a round | Rounds stop. A running code job stops. Documents and pull requests stay. | |
+
+### Known limits
+
+- **Spending can pass the budget.** A run in progress is never cut. So the project can go past its budget by the runs that are going: up to three runs and one code job.
+- **A hard crash can leave no report.** If the bot crashes between the end of the meeting summary and the report, no report and no card are made. Fix: continue the meeting in its thread and let it close normally.
+- **Search queries may carry company facts.** Unattended searches can send company facts in their query to a search provider. They never send personal data or secrets. The owner accepted this.
+- **Call cards do not expire.** A call card can still be approved while its project is active. Read `args.json` before you approve.
+- **A claimed call can still go out** if the project is cancelled in the same moment.
+- **Gate 2 is `APPROVED`** after the re-check of 2026-12-24. All findings are fixed. No live call to Discord, Google or GitHub was part of it; the live test below covers that.
 
 ## 14. Related documents
 

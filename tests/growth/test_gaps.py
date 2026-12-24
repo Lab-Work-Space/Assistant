@@ -9,13 +9,13 @@ BASE = "Convert PDF invoices to CSV rows"
 def test_constants():
     assert (G.GROW_OPEN_MAX, G.GROW_DAY_MAX, G.GROW_SIGNAL_DAY_MAX, G.GROUP_ATTEMPTS_MAX, G.RETENTION_DAYS,
             G.GAP_PER_PERSON_DAY, G.GAP_ALL_DAY, G.CORROBORATE_MIN) == (2, 3, 1, 2, 90, 10, 200, 0.6)
-    assert G.TOOL_EXCLUDE == {"code_task", "gap_report", "gap_list", "gap_group"} and "ValueError" in G.TOOL_FAIL_CLASSES
+    assert G.TOOL_EXCLUDE == {"code_task", "gap_report", "gap_list", "gap_group", "project_plan", "project_step"} and "ValueError" in G.TOOL_FAIL_CLASSES
 
 
 def test_counted_events_not_excluded():
     for e in G.COUNTED_EVENTS:
         assert e not in G.EXCLUDED_EVENTS and not e.startswith(G.EXCLUDED_PREFIXES) and not e.endswith(G.EXCLUDED_SUFFIXES), e
-    assert not set(G.COUNTED_EVENTS) & set(G.EXCLUDED_SYSTEMS) and len(G.COUNTED_EVENTS) == 30
+    assert not set(G.COUNTED_EVENTS) & set(G.EXCLUDED_SYSTEMS) and len(G.COUNTED_EVENTS) == 34
 
 
 def test_no_stop_word_filter_short_tokens_kept():

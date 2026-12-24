@@ -16,6 +16,8 @@ HEAD = len(list(VERSIONS_DIR.glob("[0-9][0-9][0-9][0-9]_*.sql")))  # latest migr
 TABLES = {"code_counters", "settings", "audit_log", "tasks", "brainstorm_threads", "jobs", "approvals", "usage_events", "budgets", "budget_notices",
           "voice_optouts", "voice_sessions", "voice_notice_deliveries", "conversation_state", "schema_version"}
 
+HEAD_TABLES = {"projects", "project_versions", "project_tasks", "project_runs", "project_cards"}  # 0018; test_0013 stops at 13 so TABLES stays
+
 
 def mkpath(tmp_path) -> str:
     d = tmp_path / "data"
@@ -37,7 +39,7 @@ def test_fresh_and_idempotent(tmp_path):
     assert migrate(p) == HEAD
     c = connect(p)
     assert c.execute("SELECT max(version) FROM schema_version").fetchone()[0] == HEAD
-    assert {x[0] for x in c.execute("SELECT name FROM sqlite_master WHERE type='table'")} >= TABLES
+    assert {x[0] for x in c.execute("SELECT name FROM sqlite_master WHERE type='table'")} >= TABLES | HEAD_TABLES
     assert c.execute("PRAGMA foreign_key_check").fetchall() == []
     c.close()
     assert migrate(p) == HEAD

@@ -35,7 +35,7 @@ def near(a, b):
 
 TOOL_FAIL_CLASSES = frozenset({"TypeError", "KeyError", "AttributeError", "IndexError", "ValueError", "AssertionError",
                                "ZeroDivisionError", "NameError", "UnboundLocalError"})  # allowlist (C-13)
-TOOL_EXCLUDE = frozenset({"code_task", "gap_report", "gap_list", "gap_group"})
+TOOL_EXCLUDE = frozenset({"code_task", "gap_report", "gap_list", "gap_group", "project_plan", "project_step"})
 
 COUNTED_EVENTS = frozenset("""
 growth.overlay_failed approval.review_failed approval.handler_failed approval.sweep_failed
@@ -44,13 +44,14 @@ artifact.refresh_failed artifact.activate_failed budget.record_failed spend.tick
 button.handler_failed brainstorm.sweep_failed brainstorm.aborted brainstorm.summary_failed
 command.failed task.followup_failed task.failed task.run_failed persona.set_failed
 persona.reload_failed library.tick_failed library.index_failed reminder.initial_failed
-reminder.tick_failed reminder.row_failed tools.load_failed tools.initial_failed tools.audit_failed""".split())
+reminder.tick_failed reminder.row_failed tools.load_failed tools.initial_failed tools.audit_failed
+brainstorm.project_hook_failed project.init_failed project.state project.tick_failed""".split())
 
 # Outage, config, external, integrity alert or the pipeline itself; used by the inventory test (C-14a), never at runtime.
 EXCLUDED_SYSTEMS = frozenset({"discord", "voice", "provider", "mcp", "logforward", "code", "selftools", "gaps", "loop"})
 EXCLUDED_EVENTS = frozenset({"lib.log", "tool.error", "agent.run_failed", "mcp.server_down", "library.drive", "artifact.worker_pin_mismatch",
                              "artifact.changed", "artifact.disabled", "persona.refused", "persona.template_invalid",
-                             "tools.access_invalid", "mcp.config_invalid", "spend.ceiling_check_failed", "drain.failed",
+                             "tools.access_invalid", "mcp.config_invalid", "spend.ceiling_check_failed", "drain.failed", "project.call", "project.form_failed",
                              "spend.alert_cents"})  # last one: a setting key the scan meets on the line after spend.tick_failed, not an event
 EXCLUDED_PREFIXES = ("code.", "selfpr.", "self_tool.", "growth.self_grow.", "gap.", "provider.", "mcp.", "tts.", "stt.", "voice.",
                      "loop.", "log.", "startup.", "client.", "listener.")

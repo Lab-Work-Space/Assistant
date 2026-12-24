@@ -43,8 +43,9 @@ class Resp:
         self.said = []
         self.followup = types.SimpleNamespace(send=self._follow)
 
-    async def _follow(self, text, ephemeral=False):
+    async def _follow(self, text, ephemeral=False, suppress_embeds=False):
         self.said.append((text, ephemeral))
+        self.no_preview = suppress_embeds
 
     async def send_message(self, text, ephemeral=False):
         self.said.append((text, ephemeral))

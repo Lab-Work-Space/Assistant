@@ -1,0 +1,360 @@
+"""Discord side of the project cards (spec 9.12, 10.1 to 10.4): DiscordSurface, the `proj` button handler and its forms.
+Model text goes through esc_card; nothing here logs card text; only the approver role can be pinged."""
+import io
+import json
+from decimal import Decimal, InvalidOperation
+
+import discord
+
+from core.approvals.service import is_owner
+from core.discord import strings
+from core.discord.approver import actor_from_interaction
+from core.discord.buttons import build_view, make_custom_id
+from core.discord.commands import _deny_log
+from core.discord.embeds import build_embed
+from core.functions.logs.masking import mask_secrets
+from core.projects.render import GATE, IN_LINE, code_lines, esc_card, status_text, usd
+
+FORMS = frozenset({"changes", "retry", "reject", "budget", "answer"})
+NONE = discord.AllowedMentions.none()
+S, D, P = discord.ButtonStyle.success, discord.ButtonStyle.danger, discord.ButtonStyle.secondary
+KEEP = ("Keep the old plan / ใช้แผนเดิม", "keep", P)
+BTN = {"approve": [("Approve / อนุมัติ", "approve", S), ("Ask for changes / ขอแก้", "changes", P), ("Cancel / ยกเลิก", "cancel", D)],
+       "report": [("Make report / สร้างรายงาน", "make", S), ("Cancel / ยกเลิก", "cancel", D)],
+       "budget": [("Add budget / เพิ่มงบ", "budget", S), ("Cancel project / ยกเลิกโปรเจค", "cancel", D)],
+       "stuck": [("Try again / ลองใหม่", "retry", S), ("Skip / ข้าม", "skip", P), ("Cancel project / ยกเลิกโปรเจค", "cancel", D)],
+       "call": [("Approve / อนุมัติ", "approve", S), ("Reject / ไม่อนุมัติ", "reject", D)],
+       "goal": [("Approve / อนุมัติ", "approve", S), ("Reject / ไม่อนุมัติ", "reject", D)],
+       "owner": [("Done / เสร็จแล้ว", "done", S)], "question": [("Answer / ตอบ", "answer", S)]}
+TITLE = {"approve": "Report ready: {topic} (P-{id} v{n}) / รายงานพร้อมให้อ่าน",
+         "report": "No report for this meeting (P-{id}) / การประชุมนี้ยังไม่มีรายงาน",
+         "budget": "Budget used up (P-{id}) / งบหมดแล้ว", "stuck": "Stuck: T{num} {title} (P-{id}) / งานติดอยู่",
+         "call": "Approve this action? T{num} (P-{id}) / อนุมัติการทำรายการนี้ไหม",
+         "goal": "Code goal to read: T{num} (P-{id}) / โปรดอ่านเป้าหมายงานโค้ด",
+         "owner": "Your step: T{num} {title} (P-{id}) / ขั้นตอนของคุณ", "question": "Question: T{num} {title} (P-{id}) / มีคำถาม"}
+NO_WORK = "The meeting gave no work to do. / การประชุมนี้ไม่มีงานที่ต้องทำต่อ"
+CODE_TITLE = "Code tasks publish on approval / งานโค้ดจะเผยแพร่เมื่ออนุมัติ"
+CODE_TAIL = "งานโค้ดแต่ละงานจะ push branch และเผยแพร่ข้อความของงานใน pull request"
+STUCK = {"no_progress": ("Three rounds without progress", "สามรอบแล้วไม่คืบหน้า"), "round_limit": ("12 rounds used", "ใช้ครบ 12 รอบแล้ว"),
+         "returned_twice": ("The check returned it twice", "ถูกส่งกลับสองครั้ง"), "check_failed": ("The check gave no verdict", "ตรวจแล้วไม่ได้ผลตัดสิน"),
+         "run_failed": ("The model service failed 8 times", "บริการโมเดลล้มเหลว 8 ครั้ง"),
+         "rejected_twice": ("You rejected it twice", "คุณไม่อนุมัติสองครั้ง"),
+         "call_unknown": ("It is not known if the call went out; look in the service", "ไม่รู้ว่ารายการถูกส่งไปหรือไม่ โปรดตรวจในบริการ"),
+         "goal_rejected": ("The code goal was rejected", "เป้าหมายงานโค้ดไม่ผ่าน"),
+         "goal_too_long": ("The task text and your notes are over 4000 characters; ask for a revised plan",
+                           "ข้อความของงานรวมกับโน้ตของคุณยาวเกิน 4000 ตัวอักษร โปรดขอแก้แผน"),
+         "code_refused": ("The code task could not start", "เริ่มงานโค้ดไม่ได้"), "code_failed": ("The code task failed", "งานโค้ดล้มเหลว"),
+         "code_no_changes": ("The code task changed nothing", "งานโค้ดไม่ได้เปลี่ยนอะไร"),
+         "code_cancelled": ("The code task was cancelled", "งานโค้ดถูกยกเลิก"),
+         "code_missing": ("The code task record is gone", "ไม่พบข้อมูลงานโค้ด"),
+         "pr_closed": ("The pull request was closed without a merge", "pull request ถูกปิดโดยไม่ merge"),
+         "ci_red": ("Checks still fail after two fixes", "แก้สองครั้งแล้ว checks ยังไม่ผ่าน"),
+         "persona_unavailable": ("No persona can do this now", "ไม่มีผู้รับงานที่พร้อม")}
+T = {"ok": "Done. / เรียบร้อย", "not_owner": "Only founders can do this. / เฉพาะ Founder เท่านั้นที่ทำได้",
+     "old_card": "This card is old or already decided. / การ์ดนี้เก่าแล้วหรือถูกตัดสินไปแล้ว",
+     "unsent": "The service is not reachable. Nothing was sent; press again later. / ติดต่อบริการไม่ได้ ยังไม่ได้ส่งอะไร กดใหม่ภายหลัง",
+     "unknown": "It is not known if this went out. Look in the service before you try again. / ไม่รู้ว่ารายการถูกส่งไปหรือไม่ โปรดตรวจในบริการก่อนลองใหม่",
+     "plan_stale": "Finished tasks changed since this report. A new version is being written. / งานที่เสร็จเปลี่ยนไปหลังทำรายงาน กำลังเขียนเวอร์ชันใหม่",
+     "bad_usd": "Budget must be 1 to 1000 USD. / งบต้องอยู่ระหว่าง 1 ถึง 1000 USD", "not_found": "No such project. / ไม่พบโปรเจคนี้",
+     "revise_open": "A new version is open. Approve it or press Keep the old plan. / มีเวอร์ชันใหม่ค้างอยู่ ให้อนุมัติหรือกดใช้แผนเดิม",
+     "disabled": "Projects are not available. / ระบบโปรเจคยังไม่พร้อม"}
+T7 = "P-{id} is cancelled. Documents and open pull requests stay. / ยกเลิก P-{id} แล้ว เอกสารและ pull request ที่เปิดไว้ยังอยู่"
+# action -> (title, [(label, long, required, max)])
+FORM = {"changes": ("Ask for changes / ขอแก้", [("What to change / สิ่งที่ต้องแก้", True, True, 2000), ("Budget in USD / งบ (USD)", False, False, 12)]),
+        "retry": ("Try again / ลองใหม่", [("Hint (optional) / คำแนะนำ (ไม่บังคับ)", True, False, 1000)]),
+        "reject": ("Reject / ไม่อนุมัติ", [("Reason (optional) / เหตุผล (ไม่บังคับ)", True, False, 500)]),
+        "budget": ("Add budget / เพิ่มงบ", [("USD to add / จำนวนที่เพิ่ม (USD)", False, True, 12)]),
+        "answer": ("Answer / ตอบ", [("Your answer / คำตอบ", True, True, 2000)])}
+
+
+HINT_NOTE = "For a code task this can appear in the pull request / งานโค้ด: ข้อความนี้อาจแสดงใน pull request"
+
+
+def _usd(s: str | None) -> int | None:
+    """None when empty; -1 when not a number (the services answer bad_usd for anything outside 1 to 1000 USD)."""
+    s = (s or "").strip().lstrip("$")
+    if not s:
+        return None
+    try:
+        d = Decimal(s)
+    except InvalidOperation:
+        return -1
+    return int(d * 1_000_000) if d.is_finite() and 0 < d <= 1_000_000 else -1  # bounded first: 1e999999 is a number too
+
+
+# ---- surface ---------------------------------------------------------------------------------------------------
+class DiscordSurface:
+    def __init__(self, app):
+        self.app = app
+
+    @property
+    def px(self):
+        return self.app.ctx.projects
+
+    async def _chan(self, cid: int):
+        a = self.app
+        ch = a.intake.get_channel(int(cid)) or await a.intake.fetch_channel(int(cid))
+        if ch is None or not a.gate.channel_ok(ch):
+            raise RuntimeError("channel_not_allowed")
+        return ch
+
+    def _ping(self, text: str, mention: bool) -> dict:
+        rid = self.app.gate.approver_role_id
+        if not mention or rid is None:
+            return dict(content=mask_secrets(text)[:2000], allowed_mentions=NONE)
+        return dict(content=f"<@&{rid}> {mask_secrets(text)}"[:2000],
+                    allowed_mentions=discord.AllowedMentions(roles=[discord.Object(id=rid)], users=False, everyone=False, replied_user=False))
+
+    async def _build(self, c: dict, p: dict, t: dict | None):
+        """(embeds, [(label, action, style)], (name, bytes) | None). Any failure here means the card is not posted."""
+        px, k, pl = self.px, c["kind"], c.get("payload") or {}
+        num, tt = (t["num"], esc_card(t["title"], 180)) if t else (0, "")
+        revise = p["status"] == "paused" and p.get("pause_reason") in ("revise", "revise_held")
+        title = TITLE[k].format(topic=esc_card(p["topic"], 120), id=p["id"], n=c.get("version"), num=num, title=tt)
+        btns, file, embeds = list(BTN[k]), None, []
+        if k == "approve":
+            v = await px.repo.version(p["id"], c["version"])
+            tasks = json.loads(v["plan"])["tasks"]
+            outside = sum(1 for x in tasks if x.get("outside") or x.get("kind") == "code")
+            link = v.get("doc_link")
+            body = (f"{len(tasks)} tasks, budget {usd(v['budget_micro'])}. Outside steps: {outside}. Nothing starts before you approve. "
+                    f"The attached file is what runs. " + (f"The Drive document is a copy that others can edit: {link}. " if link else "")
+                    + f"Version {v['n']}, code {v['plan_sha256'][:12]}. / {len(tasks)} งาน งบ {usd(v['budget_micro'])} "
+                    f"ขั้นตอนที่ออกนอกทีม: {outside} จะยังไม่เริ่มงานจนกว่าคุณอนุมัติ ไฟล์ที่แนบคือสิ่งที่จะถูกทำจริง "
+                    + (f"เอกสารใน Drive เป็นสำเนาที่คนอื่นแก้ได้: {link} " if link else "") + f"เวอร์ชัน {v['n']} รหัส {v['plan_sha256'][:12]}")
+            if not tasks:
+                body, btns = NO_WORK, btns[1:]
+            lines = code_lines(tasks)
+            if lines:
+                embeds.append(build_embed(CODE_TITLE, "\n".join([*lines, CODE_TAIL])))
+            file = await px.report.file(p["id"], c["version"])
+        elif k == "report":
+            body = (f"The meeting ended early or the report could not be written ({esc_card(str(pl.get('token') or ''), 40)}). / "
+                    f"การประชุมจบก่อนเวลาหรือเขียนรายงานไม่สำเร็จ ({esc_card(str(pl.get('token') or ''), 40)})")
+        elif k == "budget":
+            s, b = usd(await px.cost.spent(p["id"])), usd(p["budget_micro"])
+            body = f"Spent {s} of {b}. No new round starts. / ใช้ไป {s} จาก {b} จะไม่เริ่มรอบใหม่"
+        elif k == "stuck":
+            en, th = STUCK.get(t.get("reason"), (esc_card(str(t.get("reason") or ""), 60),) * 2)
+            note = esc_card(t.get("note") or "", 1500)
+            body = f"{en}. Last note: {note}. / {th} บันทึกล่าสุด: {note}"
+        elif k == "call":
+            sv, tl, cl = esc_card(pl["service"], 60), esc_card(pl["tool"], 100), esc_card(pl["cls"], 30)
+            ak, sh = esc_card(pl["asker"], 60), str(pl["args_sha256"])[:12]
+            body = (f"{ak} asks for {sv}.{tl} ({cl}). Praw will make exactly the call in args.json. Code {sh}. This request was written "
+                    f"after reading outside content; check the arguments. / {ak} ขอเรียก {sv}.{tl} ({cl}) Praw จะเรียกตาม args.json "
+                    f"ทุกตัวอักษร รหัส {sh} คำขอนี้เขียนหลังอ่านข้อมูลภายนอก โปรดตรวจค่าที่ส่ง")
+            if not pl.get("planned", True):
+                body += "\nNot in the approved plan. / ไม่มีในแผนที่อนุมัติ"
+            body += f"\nReason written by the model, not checked / เหตุผลที่โมเดลเขียนเอง ยังไม่ได้ตรวจ: {esc_card(pl.get('why') or '', 2000)}"
+            file = ("args.json", json.dumps(pl["args"], indent=2, sort_keys=True, ensure_ascii=False).encode("utf-8"))
+        elif k == "goal":
+            rp = esc_card(t.get("repo") or "", 100)
+            body = (f"The goal includes results of earlier tasks and leaves the team when pushed to {rp}. Read goal.txt. / "
+                    f"เป้าหมายนี้มีผลงานก่อนหน้ารวมอยู่ และจะออกนอกทีมเมื่อส่งขึ้น {rp} โปรดอ่าน goal.txt")
+            file = ("goal.txt", pl["goal"].encode("utf-8"))
+        elif k == "owner":
+            st, link = esc_card(t.get("step_what") or "", 600), pl.get("link") or t.get("result_link") or ""
+            body = (f"{st}. Prepared: {esc_card(link, 400)}. Press Done when you have done it. / "
+                    f"{st} เตรียมไว้แล้ว: {esc_card(link, 400)} กดเสร็จแล้วเมื่อทำเรียบร้อย")
+        else:  # question
+            body = esc_card(str(pl.get("question") or ""), 3000)
+        if revise and k in ("approve", "report"):
+            btns.append(KEEP)
+        if file is not None and not file[1]:
+            raise ValueError("empty_file")
+        return [build_embed(title, body), *embeds], btns, file
+
+    async def post_card(self, card: dict) -> int:
+        px = self.px
+        p = await px.repo.get(card["project_id"])
+        t = await px.repo.task(card["task_id"]) if card.get("task_id") else None
+        ch = await self._chan(p["thread_id"])
+        embeds, btns, file = await self._build(card, p, t)
+        kw = self._ping("", True)
+        kw["content"] = kw["content"].strip() or None
+        if btns:
+            kw["view"] = build_view([(lb, make_custom_id("proj", act, card["id"]), None, st) for lb, act, st in btns])
+        if file:
+            kw["file"] = discord.File(io.BytesIO(file[1]), filename=file[0])
+        return (await ch.send(embeds=embeds, **kw)).id
+
+    async def close_card(self, card: dict) -> None:
+        """Best effort. The row given is from before the database closed it: read it again for the outcome."""
+        try:
+            c = await self.px.repo.card(card["id"]) or card
+            if not c.get("message_id"):
+                return
+            p = await self.px.repo.get(c["project_id"])
+            by = c.get("decided_by") or ""
+            who = f" by <@{by.split(':', 1)[1]}>" if by.startswith("discord:") else ""
+            m = (await self._chan(p["thread_id"])).get_partial_message(c["message_id"])
+            await m.edit(content=f"{c.get('outcome') or c['status']}{who}", view=None, allowed_mentions=NONE)
+        except Exception as e:  # noqa: BLE001
+            self.app.log.write_log("projects", "project.card_close_failed", "WARNING", card=card.get("id"), error=type(e).__name__)
+
+    async def status(self, project_id: int) -> None:
+        px = self.px
+        try:
+            p = await px.repo.get(project_id)
+            if not p:
+                return
+            tasks = await px.repo.tasks(project_id, p.get("version"))
+            gate = await px.cost.can_start(p, "round") if p["status"] == "active" else None
+            wait = GATE.get(gate, gate) if gate else (IN_LINE if p["status"] == "active" and any(x["status"] == "ready" for x in tasks)
+                                                      and not any(x["status"] == "running" for x in tasks) else None)
+            e = build_embed(f"P-{p['id']}", status_text(p, tasks, await px.cost.spent(project_id), wait))
+            ch = await self._chan(p["thread_id"])
+            if p.get("status_message_id"):
+                try:
+                    await ch.get_partial_message(p["status_message_id"]).edit(embed=e, allowed_mentions=NONE)
+                    return
+                except discord.NotFound:
+                    pass
+            m = await ch.send(embed=e, allowed_mentions=NONE)
+            await px.ctx.db.execute("UPDATE projects SET status_message_id=?2 WHERE id=?1", project_id, m.id)
+        except Exception as e:  # noqa: BLE001
+            self.app.log.write_log("projects", "project.status_failed", "WARNING", project=project_id, error=type(e).__name__)
+
+    async def say(self, thread_id: int, text: str, mention: bool = False) -> None:
+        try:
+            await (await self._chan(thread_id)).send(suppress_embeds=True, **self._ping(text, mention))  # G2T094-01: no link preview, the note is model text
+        except Exception as e:  # noqa: BLE001
+            self.app.log.write_log("projects", "project.say_failed", "WARNING", thread=thread_id, error=type(e).__name__)
+
+    async def say_file(self, thread_id: int, name: str, data: bytes, text: str) -> None:
+        try:
+            await (await self._chan(thread_id)).send(file=discord.File(io.BytesIO(data), filename=name), suppress_embeds=True,
+                                                      **self._ping(text, False))
+        except Exception as e:  # noqa: BLE001
+            self.app.log.write_log("projects", "project.say_failed", "WARNING", thread=thread_id, error=type(e).__name__)
+
+    async def task_thread(self, project: dict, task: dict) -> int:
+        """One thread per task, kept in project_tasks.thread_id; the project thread when it cannot be made."""
+        if task.get("thread_id"):
+            return task["thread_id"]
+        try:
+            parent = (await self._chan(project["thread_id"])).parent or await self._chan(project["channel_id"])
+            th = await parent.create_thread(name=mask_secrets(f"P-{project['id']} T{task['num']} {task['title']}")[:100],
+                                            type=discord.ChannelType.public_thread)
+            await self.px.ctx.db.execute("UPDATE project_tasks SET thread_id=?2 WHERE id=?1 AND thread_id IS NULL", task["id"], th.id)
+            return th.id
+        except Exception as e:  # noqa: BLE001
+            self.app.log.write_log("projects", "project.task_thread_failed", "WARNING", project=project["id"], error=type(e).__name__)
+            return project["thread_id"]
+
+
+# ---- clicks ----------------------------------------------------------------------------------------------------
+async def cancel_project(px, pid: int, by: str) -> list[str] | None:
+    """The one way to cancel (button and /project cancel): runs, code jobs and open cards end. None: not possible now;
+    else the pull requests that stay open."""
+    open_cards = await px.ctx.db.fetch("SELECT * FROM project_cards WHERE project_id=?1 AND status='open' AND message_id IS NOT NULL", pid)
+    codes = await px.repo.cancel(pid, by)
+    if codes is None:
+        return None
+    px.runner.stop_project(pid)
+    if codes:
+        await px.codewatch.cancel(codes)
+    if px.surface:
+        for oc in open_cards:
+            await px.surface.close_card(oc)
+        await px.surface.say((await px.repo.get(pid))["thread_id"], T7.format(id=pid))
+        await px.surface.status(pid)
+    px.wake()
+    return [f"T{t['num']} {t['pr_url']}" for t in await px.repo.tasks(pid) if t["pr_url"] and t["status"] != "done"]
+
+
+async def _cancel(px, c, by, *_):
+    return "bad_state" if await cancel_project(px, c["project_id"], by) is None else "ok"
+
+
+async def _approve(px, c, by, *_):
+    tok = (await px.repo.approve(c["id"], by))[0]
+    if tok == "ok" and (codes := await px.repo.orphan_code()):  # G2T094-02: code jobs of the version this one replaces
+        await px.codewatch.cancel(codes)
+    return tok
+
+
+async def _keep(px, c, by, *_):
+    return await px.report.keep(c["project_id"], by)
+
+
+_ACTIONS = {
+    ("approve", "approve"): _approve, ("approve", "cancel"): _cancel, ("approve", "keep"): _keep,
+    ("approve", "changes"): lambda px, c, by, w, u: px.report.change(c["id"], by, w or "", _usd(u)),
+    ("report", "make"): lambda px, c, by, *_: px.report.make(c["id"], by), ("report", "cancel"): _cancel, ("report", "keep"): _keep,
+    ("budget", "budget"): lambda px, c, by, u, *_: px.cost.add_budget(c["id"], by, _usd(u) if _usd(u) is not None else -1),
+    ("budget", "cancel"): _cancel,
+    ("stuck", "retry"): lambda px, c, by, h, *_: px.repo.retry(c["id"], by, h or ""),
+    ("stuck", "skip"): lambda px, c, by, *_: px.repo.skip(c["id"], by), ("stuck", "cancel"): _cancel,
+    ("call", "approve"): lambda px, c, by, *_: px.outside.approve(c["id"], by),
+    ("call", "reject"): lambda px, c, by, r, *_: px.outside.reject(c["id"], by, r or ""),
+    ("goal", "approve"): lambda px, c, by, *_: px.codewatch.goal_decide(c["id"], by, True),
+    ("goal", "reject"): lambda px, c, by, r, *_: px.codewatch.goal_decide(c["id"], by, False, r or ""),
+    ("owner", "done"): lambda px, c, by, *_: px.outside.owner_done(c["id"], by),
+    ("question", "answer"): lambda px, c, by, a, *_: px.rounds.answer(c["id"], by, a or ""),
+}
+
+
+async def _text(px, tok: str, c: dict) -> str:
+    if tok == "bad_state":
+        p = await px.repo.get(c["project_id"])
+        return f"Not possible while P-{c['project_id']} is {p['status'] if p else '?'}. / ทำไม่ได้ในสถานะ {p['status'] if p else '?'}"
+    return T.get(tok) or strings.INTERNAL_ERROR
+
+
+async def _run(app, interaction, action: str, cid: str, f1=None, f2=None) -> None:
+    """Every click and every form submit passes here: actor, then is_owner now, then the service. Answers ephemerally."""
+    async def say(text):
+        await interaction.followup.send(text, ephemeral=True, allowed_mentions=NONE)
+    actor = actor_from_interaction(app, interaction)
+    if actor is None or not await is_owner(app.cfg, app.ctx.approver_policy, actor):
+        _deny_log(app, f"project_{action}", actor, "origin" if actor is None else "not_owner")
+        return await say(T["not_owner"])
+    px = getattr(app.ctx, "projects", None)
+    if px is None:
+        return await say(T["disabled"])
+    c = await px.repo.card(cid)
+    fn = _ACTIONS.get((c["kind"], action)) if c and c["status"] == "open" else None  # G2T094-05: a decided card does nothing
+    if fn is None:
+        return await say(T["old_card"])
+    tok = await fn(px, c, actor.ref, f1, f2)
+    if tok in ("ok", "unknown"):  # both decided the card
+        px.wake()
+        if px.surface and action != "cancel":
+            await px.surface.close_card(c)
+            await px.surface.status(c["project_id"])
+    elif tok not in T and tok != "bad_state":
+        app.log.write_log("projects", "project.unknown_token", "WARNING", kind=c["kind"], action=action)
+    await say(await _text(px, tok, c))
+
+
+class _Form(discord.ui.Modal):
+    """The hint of a code task becomes part of its goal, which the pull request shows (G2T094-07)."""
+    def __init__(self, app, action: str, cid: str):
+        title, fields = FORM[action]
+        super().__init__(title=title[:45])
+        self.app, self.action, self.cid = app, action, cid
+        for label, long, req, mx in fields:
+            self.add_item(discord.ui.InputText(label=label[:45], style=discord.InputTextStyle.paragraph if long else discord.InputTextStyle.short,
+                                               required=req, max_length=mx, placeholder=HINT_NOTE if action == "retry" else None))
+
+    async def callback(self, interaction):
+        await interaction.response.defer(ephemeral=True)
+        try:
+            await _run(self.app, interaction, self.action, self.cid, *[ch.value or "" for ch in self.children])
+        except Exception as e:  # noqa: BLE001
+            self.app.log.write_log("projects", "project.form_failed", "ERROR", action=self.action, error=type(e).__name__)
+            try:
+                await interaction.followup.send(strings.INTERNAL_ERROR, ephemeral=True)
+            except Exception:  # noqa: BLE001
+                pass
+
+
+def make_project_handler(app):
+    async def handler(interaction, action: str, cid: str) -> None:
+        if action in FORMS:  # not deferred (spec X6); the submit is the check that counts
+            await interaction.response.send_modal(_Form(app, action, cid))
+        else:
+            await _run(app, interaction, action, cid)
+    return handler

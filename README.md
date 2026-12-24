@@ -171,6 +171,7 @@ Approvals   APR-FIN-0007          APR-HQ-0001
 | `/artifact list` · `show` · `enable` · `disable` · `delete` · `narrow` | Self-built skills, tools, MCP servers and plugins (Phase 2B). Approvers, in ⚙️ setting. `narrow` only tightens a pending card |
 | `/code list` · `show` · `cancel` | Code tasks (Phase 3A): pull requests made by the Dev team. Approvers, in ⚙️ setting |
 | `/gap list` · `build` · `ungroup` · `dismiss` | Self-grow (TASK-089, off): list capability gaps. `build`, `ungroup` and `dismiss` are Founder only. Owner setup: [setup.md §12.8](docs/helper/setup.md#128-self-change-and-self-grow-task-088-task-089-unreleased-switches-off) |
+| `/project list` · `show` · `revise` · `pause` · `resume` · `cancel` | Autonomous projects (TASK-094, off): a brainstorm becomes a report that a Founder approves, then the team works in rounds. Founders only. Owner setup: [setup.md §13.v](docs/helper/setup.md#13v-autonomous-projects-task-094) |
 | `/voice …` | Voice features. Off by default |
 
 > 💡 `.env.local` holds the fixed values. `/setting` holds the values you tune from Discord.

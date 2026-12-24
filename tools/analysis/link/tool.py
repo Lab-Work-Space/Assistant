@@ -90,7 +90,8 @@ async def run(args: dict, env) -> ToolResult:
             links.append(n)
         if len(links) >= 50:
             break
-    tctx.urls.update(links)
+    if getattr(tctx, "trigger", None) != "project_task":  # X4: a project round never follows links found inside pages
+        tctx.urls.update(links)
     text = str(out.get("text", ""))
     where = f"url: {r.get('final_url', '')}" if src[0] == "url" else f"attachment: {src[1]}"
     head = f"title: {str(meta.get('title', ''))[:300]}\n{where}\ncontent_type: {ct}\n---\n"

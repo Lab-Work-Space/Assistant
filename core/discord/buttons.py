@@ -5,7 +5,7 @@ import discord
 
 from core.discord import strings
 
-CUSTOM_ID = re.compile(r"^emp:(task|appr|rec):[a-z]{2,10}:[0-9a-f-]{36}$")
+CUSTOM_ID = re.compile(r"^emp:(task|appr|rec|proj):[a-z]{2,10}:[0-9a-f-]{36}$")
 
 
 def make_custom_id(kind: str, action: str, uid: str) -> str:
@@ -31,27 +31,28 @@ def build_view(buttons) -> discord.ui.View:
 
 _RECORD = {"appr": "SELECT message_id AS m FROM approvals WHERE id=?1",
            "task": "SELECT embed_message_id AS m FROM tasks WHERE id=?1",
-           "rec": "SELECT notice_message_id AS m FROM voice_sessions WHERE id=?1"}
+           "rec": "SELECT notice_message_id AS m FROM voice_sessions WHERE id=?1",
+           "proj": "SELECT message_id AS m FROM project_cards WHERE id=?1"}
 
 
 class Router:
     def __init__(self, log, db=None, intake_user_id=lambda: None):
-        self.log, self.db, self.intake_user_id, self._h = log, db, intake_user_id, {}
+        self.log, self.db, self.intake_user_id, self._h, self._forms = log, db, intake_user_id, {}, {}
 
     async def _bound(self, interaction, kind: str, uid: str) -> bool:
         """S1210-02: the click belongs to the stored message, posted by the client that received it."""
         msg, me = getattr(interaction, "message", None), getattr(getattr(interaction, "client", None), "user", None)
         if msg is None or me is None or getattr(msg.author, "id", None) != me.id:
             return False
-        if kind == "appr" and me.id != self.intake_user_id():  # only the intake client posts approval cards
+        if kind in ("appr", "proj") and me.id != self.intake_user_id():  # only the intake client posts approval cards
             return False
         if kind not in _RECORD or self.db is None:
             return False
         row = await self.db.fetchrow(_RECORD[kind], uid)
         return row is not None and row["m"] == msg.id
 
-    def register(self, kind: str, handler) -> None:
-        self._h[kind] = handler
+    def register(self, kind: str, handler, forms=frozenset()) -> None:
+        self._h[kind], self._forms[kind] = handler, forms
 
     async def dispatch(self, interaction) -> None:
         """Gated listener body. Component clicks only; slash commands are handled by py-cord."""
@@ -64,12 +65,14 @@ class Router:
             await interaction.response.send_message(strings.BUTTON_INACTIVE, ephemeral=True)
             return
         _, kind, action, uid = cid.split(":", 3)
-        await interaction.response.defer(ephemeral=True)  # within 3 s; handlers answer through interaction.followup
+        form = action in self._forms.get(kind, ())  # a deferred click cannot open a form (spec X6): the handler answers itself
+        if not form:
+            await interaction.response.defer(ephemeral=True)  # within 3 s; handlers answer through interaction.followup
         try:
             await h(interaction, action, uid)
         except Exception as e:
             self.log.write_log("buttons", "button.handler_failed", "ERROR", kind=kind, error=type(e).__name__)
             try:
-                await interaction.followup.send(strings.INTERNAL_ERROR, ephemeral=True)
+                await (interaction.response.send_message if form else interaction.followup.send)(strings.INTERNAL_ERROR, ephemeral=True)
             except Exception:
                 pass
