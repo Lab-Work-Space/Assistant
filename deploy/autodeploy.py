@@ -348,24 +348,27 @@ class Deployer:
     # ---- busy check (G1T085-04: the DB is employee-writable, so employee opens it) --------------------------------------
     def counts(self):
         q = ("SELECT (SELECT count(*) FROM jobs WHERE status IN ('running','queued')) || ' ' || "
-             "(SELECT count(*) FROM code_tasks WHERE status IN ('cloning','running','shipping'))")
+             "(SELECT count(*) FROM code_tasks WHERE status IN ('cloning','running','shipping')) || ' ' || "
+             # a live meeting spends tokens every turn (180 s run cap); an open row with no spend is stuck or paused: not busy
+             "(SELECT count(*) FROM brainstorm_threads WHERE kind='brainstorm' AND status IN ('open','summarising') AND EXISTS "
+             "(SELECT 1 FROM usage_events WHERE created_at > strftime('%Y-%m-%dT%H:%M:%fZ','now','-10 minutes')))")
         rc, out = self.emp(["sqlite3", "-init", "/dev/null", "-readonly", self.db, q], timeout=30)
-        m = re.fullmatch(r"(\d+) (\d+)", out.decode("ascii", "replace").strip()) if rc == 0 else None
-        return (int(m.group(1)), int(m.group(2))) if m else None
+        m = re.fullmatch(r"(\d+) (\d+) (\d+)", out.decode("ascii", "replace").strip()) if rc == 0 else None
+        return tuple(int(x) for x in m.groups()) if m else None
 
     def busy(self, t) -> bool:
         c = self.counts()
-        if c is not None and c == (0, 0):
+        if c is not None and c == (0, 0, 0):
             self.st["busy_since"] = self.st["busy_long_logged"] = None
             return False
-        jobs, code = ("unknown", "unknown") if c is None else c  # fail closed
-        self.emit("deferred", t, jobs=jobs, code=code)
+        jobs, code, meetings = ("unknown",) * 3 if c is None else c  # fail closed
+        self.emit("deferred", t, jobs=jobs, code=code, meetings=meetings)
         now = self.now()
         if not self.st.get("busy_since"):
             self.st["busy_since"], self.st["busy_long_logged"] = now.isoformat(), False
         elif not self.st.get("busy_long_logged") and now - dt.datetime.fromisoformat(self.st["busy_since"]) >= dt.timedelta(minutes=60):
             self.st["busy_long_logged"] = True
-            self.emit("busy_long", t, track=False, jobs=jobs, code=code)
+            self.emit("busy_long", t, track=False, jobs=jobs, code=code, meetings=meetings)
         return True
 
     # ---- venv (G1T085-01: pip and venv build as employee; root verifies, chowns, then swaps) ----------------------------

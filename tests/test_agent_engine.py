@@ -198,8 +198,92 @@ async def test_needs_human_and_timeout():
     assert (await ctx.tools.invoke(tc, ToolCall("1", "hum", {}), al)).error == "needs_human"
 
 
+@pytest.fixture(autouse=True)
+def _no_retry_wait(monkeypatch):
+    monkeypatch.setattr("core.agents.engine.RETRY_S", 0)
+
+
+async def test_transient_error_is_retried_once_and_text_continues():
+    eng, ctx, ad, log = make([[T("Hel"), ProviderError("unavailable", FREE, retryable=True)], [T("lo"), U()]])
+    s = Sink()
+    r = await eng.run(req(s))
+    assert r.ok and s.out == r.text == "Hello" and not s.failed and FREE not in repr(log.recs)
+    m = ad.calls[1]["messages"]
+    assert [x.role for x in m] == ["user", "assistant", "user"] and m[1].content == "Hel" and "Continue exactly" in m[2].content
+    assert len(log.ev("agent.retry")) == 1 and log.ev("agent.retry")[0]["sent"] == 3
+
+
+async def test_retry_before_any_text_sends_the_same_request():
+    eng, ctx, ad, log = make([[ProviderError("rate_limited", retryable=True)], [T("ok"), U()]])
+    r = await eng.run(req(Sink()))
+    assert r.ok and r.text == "ok" and ad.calls[0]["messages"] == ad.calls[1]["messages"]
+
+
+async def test_retry_is_once_and_never_for_permanent_errors():
+    eng, ctx, ad, log = make([[ProviderError("unavailable", retryable=True)]] * 3)
+    s = Sink()
+    r = await eng.run(req(s))
+    assert r.error == "provider_unavailable" and len(ad.calls) == 2 and s.failed
+    assert log.ev("agent.run_failed")[0]["ms"] >= 0
+    eng, ctx, ad, log = make([[ProviderError("auth")]] * 2)
+    r = await eng.run(req(Sink()))
+    assert r.error == "auth" and len(ad.calls) == 1
+
+
+async def test_tool_calls_of_a_failed_round_do_not_run():
+    ran = []
+
+    async def h(ctx, a):
+        ran.append(a["n"])
+        return {}
+    eng, ctx, ad, log = make([[C("count", {"n": 1}), ProviderError("timeout", retryable=True)],
+                              [C("count", {"n": 2}), U()], [T("done"), U()]], tools=[tool("count", h)])
+    r = await eng.run(req(Sink()))
+    assert r.ok and ran == [2]
+
+
+async def test_run_done_logs_duration_and_wait():
+    async def slow():
+        await asyncio.sleep(0.05)
+    eng, ctx, ad, log = make([[slow, T("a"), U()], [T("b"), U()]], cfg_over={"agent_max_concurrency": 1})
+    await asyncio.gather(eng.run(req(Sink())), eng.run(req(Sink())))
+    a, b = log.ev("agent.run_done")
+    assert a["ms"] >= 45 and a["wait_ms"] < 45 and b["wait_ms"] >= 45 and b["ms"] >= b["wait_ms"]
+
+
+async def test_drain_lets_a_reply_finish_and_refuses_new_questions():
+    go = asyncio.Event()
+    eng, ctx, ad, log = make([[T("a"), go.wait, T("b"), U()]])
+    s, s2 = Sink(), Sink()
+    run = asyncio.create_task(eng.run(req(s)))
+    await asyncio.sleep(0.01)
+    d = asyncio.create_task(eng.drain(5))
+    await asyncio.sleep(0.01)
+    r2 = await eng.run(req(s2))
+    assert r2.error == "restarting" and s2.failed == [strings.RESTARTING] and not s2.started and not d.done()
+    go.set()
+    await d
+    assert run.done() and (await run).ok and s.out == "ab"
+
+
+async def test_drain_gives_up_after_the_limit_and_holds_meeting_turns():
+    eng, ctx, ad, log = make([[asyncio.Event().wait]])
+    await asyncio.wait_for(eng.drain(5), 0.5)  # nothing running: returns at once
+    eng._draining = False
+    run = asyncio.create_task(eng.run(req(Sink())))
+    await asyncio.sleep(0.01)
+    await eng.drain(0.02)
+    assert log.ev("agent.drain_timeout")[0]["active"] == 1
+    turn = asyncio.create_task(eng.run(req(Sink(), trigger="brainstorm_turn", human_user_id=None, human_actor=None)))
+    await asyncio.sleep(0.02)
+    assert not turn.done() and len(ad.calls) == 1
+    for t in (run, turn):
+        t.cancel()
+    await asyncio.gather(run, turn, return_exceptions=True)
+
+
 async def test_chat_errors_have_no_free_text():
-    eng, ctx, ad, log = make([[T("par"), ProviderError("unavailable", FREE + SECRET)]])
+    eng, ctx, ad, log = make([[T("par"), ProviderError("unavailable", FREE + SECRET)]] * 2)
     s = Sink()
     r = await eng.run(req(s))
     assert r.error == "provider_unavailable" and "par" in s.out and FREE not in s.out + repr(log.recs + [r.error])
@@ -259,11 +343,11 @@ async def test_aborted_stream_records_estimate():
     b = Budget()
     async def hang():
         await asyncio.sleep(10)
-    eng, ctx, ad, log = make([[T("a"), T("b"), T("c"), hang]], budget=b, cfg_over={"provider_idle_timeout_s": 0.05})
+    eng, ctx, ad, log = make([[T("a"), T("b"), T("c"), hang]] * 2, budget=b, cfg_over={"provider_idle_timeout_s": 0.05})
     r = await eng.run(req(Sink()))
     assert r.error == "provider_timeout"
     recs = [x for x in b.rec if x[3].endswith(":est")]
-    assert len(recs) == 1 and recs[0][1].output_tokens == 3 and recs[0][1].input_tokens > 0
+    assert len(recs) == 2 and recs[0][1].output_tokens == 3 and recs[0][1].input_tokens > 0  # first try + retry
 
 
 async def test_cancelled_stream_records_estimate():
@@ -373,3 +457,21 @@ async def test_respond_dm_rate_limit():
     dm = {"type": "chat", "content": "hi", "target": {"kind": "dm", "id": "12345678901234567"}}
     assert (await _respond(ctx, True, dm))[1].ok
     assert (await _respond(ctx, True, dm))[1].error == "rate_limited"
+
+
+# ---- shutdown order: replies finish before the Discord clients close
+async def test_shutdown_drains_before_the_clients_close():
+    from core.discord.client import DRAIN_S, RESTART_DEADLINE_S, DiscordApp
+    order = []
+
+    async def drain(t):
+        order.append(("drain", t))
+        raise RuntimeError("must not stop the shutdown")
+
+    async def close():
+        order.append("close")
+    app = SimpleNamespace(ctx=SimpleNamespace(engine=SimpleNamespace(drain=drain)), log=Log(), _fwd_task=None, system=None,
+                          bots={"praw": SimpleNamespace(close=close)})
+    await DiscordApp.shutdown(app)
+    assert order == [("drain", DRAIN_S), "close"] and app._closing and app.log.ev("drain.failed")
+    assert DRAIN_S + 15 <= RESTART_DEADLINE_S

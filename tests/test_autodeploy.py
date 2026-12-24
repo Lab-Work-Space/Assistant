@@ -38,7 +38,7 @@ class World:
     def __init__(self, tmp):
         self.t, self.head, self.remote, self.fetched = T0, A, B, None
         self.calls, self.http_calls, self.diff, self.status = [], [], [], ""
-        self.counts, self.lock, self.fail, self.refuse_n, self.noready = (0, 0), LOCK, set(), 0, False
+        self.counts, self.lock, self.fail, self.refuse_n, self.noready = (0, 0, 0), LOCK, set(), 0, False
         self.ahead = self.diverged = False
         self.api = body(run_json(B))
         self.svc = {"ActiveState": "active", "NRestarts": "0", "MainPID": "100"}
@@ -77,7 +77,7 @@ class World:
             sub = argv[argv.index("-C") + 2:]
             return self.git(sub)
         if argv[0] == "systemd-run" and "sqlite3" in cmd:
-            return (0, b"%d %d\n" % self.counts) if self.counts else (1, b"")
+            return (0, b"%d %d %d\n" % self.counts) if self.counts else (1, b"")
         if argv[:2] == ["systemctl", "show"]:
             return 0, "".join(f"{k}={v}\n" for k, v in self.svc.items()).encode()
         if argv[:2] == ["systemctl", "stop"]:
@@ -206,12 +206,41 @@ def test_at6_tick_holds_and_diff_flags(w):
 
 
 def test_at7_deferred_then_busy_long_once(w):
-    w.counts = (1, 0)
+    w.counts = (1, 0, 0)
     assert w.tick() == 0
     w.t += dt.timedelta(minutes=61)
     assert w.tick() == 0 and w.tick() == 0
     assert w.events().count("busy_long") == 1 and w.events().count("deferred") <= 2
     assert not any("systemctl stop" in c for c in w.calls)
+
+
+def test_active_meeting_defers_the_deploy(w):
+    w.counts = (0, 0, 1)
+    assert w.tick() == 0 and w.events() == ["deferred"] and not any("systemctl stop" in c for c in w.calls)
+    w.counts = (0, 0, 0)
+    assert w.tick() == 0 and "succeeded" in w.events()
+
+
+@pytest.mark.parametrize("kind,status,age,want", [
+    ("brainstorm", "open", "-1 minutes", 1), ("brainstorm", "summarising", "-1 minutes", 1),
+    ("brainstorm", "open", "-11 minutes", 0),  # stuck or paused: must not block deploys for ever
+    ("brainstorm", "closed", "-1 minutes", 0), ("task", "open", "-1 minutes", 0)])
+def test_meeting_query_on_the_real_schema(w, tmp_path, kind, status, age, want):
+    import sqlite3
+    db = sqlite3.connect(tmp_path / "e.db", isolation_level=None)
+    for f in sorted((ROOT / "core/migration/versions").glob("*.sql")):
+        db.executescript(f.read_text(encoding="utf-8"))
+    db.execute("PRAGMA foreign_keys=OFF")
+    db.execute("PRAGMA ignore_check_constraints=ON")
+    db.execute("INSERT INTO brainstorm_threads (kind, guild_id, parent_channel_id, topic, owner_agent, participants, token_budget, status,"
+               " initiated_by_kind, initiated_by_id) VALUES (?,1,1,'t','praw','[\"praw\",\"tek\"]',1,?,'human','1')", (kind, status))
+    db.execute("INSERT INTO usage_events (agent_id, day, provider, model, purpose, cost_micro_usd, created_at) VALUES"
+               " ('praw', date('now'), 'anthropic', 'm', 'chat', 1, strftime('%Y-%m-%dT%H:%M:%fZ','now',?))", (age,))
+    w.d.emp = lambda argv, **k: (0, (db.execute(argv[-1]).fetchone()[0] + "\n").encode())
+    try:
+        assert w.d.counts() == (0, 0, want)
+    finally:
+        db.close()
 
 
 def test_at7_unreadable_db_fails_closed(w):

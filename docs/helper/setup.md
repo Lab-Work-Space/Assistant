@@ -287,7 +287,7 @@ VPS 2026-12-04 results: ruleset `master-protection` (no deletion, no force push,
 - **Kill switch:** `touch /var/lib/employee-deploy/PAUSE` pauses; `rm` it to resume. Hard stop: `systemctl disable --now employee-autodeploy.timer`. Two rollbacks in a row, or a failed rollback, write `PAUSE` itself.
 - **Manual deploy while the timer runs:** take the same lock: `flock /var/lib/employee-deploy/deploy.lock <your install.sh command>`. The lock is in the root-only state directory (not `/run/lock`).
 - **Logs:** `journalctl -u employee-autodeploy`, `/var/log/employee-deploy/deploy.jsonl`, `/var/lib/employee-deploy/history.jsonl` (one line per start, success, rollback). `systemctl --failed` shows the unit after a refusal or rollback. A venv step that fails (for example PyPI down) marks that commit bad; to retry, remove its SHA from `bad_shas` in `/var/lib/employee-deploy/state.json`.
-- **Not auto-deployed:** the deployer itself (re-run the `install` line above after a change to `deploy/autodeploy.py`; the log says `deployer_stale`), units, env file, Node, git, MCP installs, migrations. It waits while any job or code task runs and never forces a restart.
+- **Not auto-deployed:** the deployer itself (re-run the `install` line above after a change to `deploy/autodeploy.py`; the log says `deployer_stale`), units, env file, Node, git, MCP installs, migrations. It waits while any job or code task runs, or while a meeting (brainstorm) is active: open, with model spend in the last 10 minutes. It never forces a restart. When the bot stops, it first refuses new questions with a "restarting" message and lets replies in progress finish for up to 40 s.
 - **Rollback test (P-AD2):** `/usr/local/sbin/employee-autodeploy --once --fail-health` with a newer green commit; it must roll back and report `rolled_back reason=forced`. The test marks the target SHA bad and adds 1 to `consecutive_rollbacks`; afterwards remove that SHA from `bad_shas` in `state.json` and reset the counter (or the next rollback pauses the deployer).
 
 ### 8.3 Editing the env file
@@ -347,7 +347,7 @@ systemctl start employee.service employee-backup.timer
 
 #### 8.5b Ops watcher (TASK-091)
 
-`employee-watch.timer` (every 5 min) runs `deploy/watch.py` with the system Python, outside the bot, and posts to `ADMIN_NOTIFY_CHANNEL_ID` as the System bot. No new secret.
+`employee-watch.timer` (every 5 min) runs `deploy/watch.py` with the system Python, outside the bot, and posts to `ADMIN_NOTIFY_CHANNEL_ID` as the System bot. No new secret, except the optional `WATCH_PING_URL` below.
 
 | Alert | Condition |
 | :--- | :--- |
@@ -361,7 +361,7 @@ systemctl start employee.service employee-backup.timer
 - One post per change, plus one when it recovers. State: `/var/lib/employee-watch/state.json`. A failed post is retried on the next tick.
 - Test the channel: `systemd-run --wait --pipe -p User=employee /usr/bin/python3.13 -I -S /opt/employee/app/deploy/watch.py --test`.
 - Before planned work: `systemctl stop employee-watch.timer`; start it again afterwards.
-- Limit: it runs on the same VPS, so it cannot report a dead host or network. That needs an outside monitor.
+- Limit: it runs on the same VPS, so it cannot report a dead host or network. For that, create a check at an outside "heartbeat" monitor (period 5 min, grace 10 min) and add its address to `/etc/employee/employee.env`: `WATCH_PING_URL=https://...`. Each tick then sends one GET to it, and the monitor alerts when the GETs stop. Treat the address as a secret. Check: `journalctl -u employee-watch -n 5` shows no `watch_ping_failed`.
 
 ### 8.6 Restore the knowledge directory (spec §11.19.9)
 

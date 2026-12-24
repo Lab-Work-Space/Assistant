@@ -170,9 +170,24 @@ def test_post_request_shape_and_refusals(monkeypatch):
     assert W._NoRedirect().redirect_request() is None
 
 
-def test_read_env_takes_only_two_keys(tmp_path):
-    (tmp_path / "e").write_text('# c\nANTHROPIC_API_KEY=zzz\nexport DISCORD_BOT_TOKEN_SYSTEM="a=b"\nADMIN_NOTIFY_CHANNEL_ID=123\n')
-    assert W.read_env(tmp_path / "e") == {"DISCORD_BOT_TOKEN_SYSTEM": "a=b", "ADMIN_NOTIFY_CHANNEL_ID": "123"}
+def test_ping_is_https_only_quiet_and_never_raises(monkeypatch, capsys):
+    seen = []
+
+    class Op:
+        def open(self, req, timeout):
+            seen.append(req.full_url)
+            raise OSError("https://mon.example/SECRET")
+    monkeypatch.setattr(W.urllib.request, "build_opener", lambda *h: Op() if h == (W._NoRedirect,) else None)
+    for u in (None, "", "http://mon.example/SECRET", "file:///etc/passwd", "https://mon.example/SECRET"):
+        W.ping(u)
+    assert seen == ["https://mon.example/SECRET"]
+    err = capsys.readouterr().err
+    assert err.count("watch_ping_failed") == 3 and "SECRET" not in err and "passwd" not in err
+
+
+def test_read_env_takes_only_the_listed_keys(tmp_path):
+    (tmp_path / "e").write_text('# c\nANTHROPIC_API_KEY=zzz\nexport DISCORD_BOT_TOKEN_SYSTEM="a=b"\nADMIN_NOTIFY_CHANNEL_ID=123\nWATCH_PING_URL=https://m/x\n')
+    assert W.read_env(tmp_path / "e") == {"DISCORD_BOT_TOKEN_SYSTEM": "a=b", "ADMIN_NOTIFY_CHANNEL_ID": "123", "WATCH_PING_URL": "https://m/x"}
 
 
 def test_units_and_installer():

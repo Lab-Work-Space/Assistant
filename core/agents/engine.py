@@ -4,6 +4,7 @@ import asyncio
 import json
 import math
 import re
+import time
 import uuid
 
 from core.agents import messages as strings
@@ -38,6 +39,9 @@ def untainted(name: str, args: dict | None = None) -> bool:
     return name in UNTAINTED or name.startswith(UNTAINTED_PREFIX)
 
 
+RETRY_S = 2.0  # wait before the one retry of a model round that failed on a transient provider error
+CONTINUE = ("Your last message was cut off by a connection error. Continue exactly from where it stopped. "
+            "Do not repeat any of it and do not mention the interruption.")
 _ERR = {"timeout": "provider_timeout", "unavailable": "provider_unavailable"}
 # owner 2026-12-01: voice replies were 8-14 s; spoken turns use the persona's cheap model and short answers
 VOICE_MAX_TOKENS = 150
@@ -47,13 +51,19 @@ VOICE_NOTE = ("## Voice\nYou are speaking aloud in a voice channel. Answer in on
 
 
 class _CountingSink:
-    """Delegates to the real sink and counts streamed characters (model text and respond-here chat)."""
+    """Delegates to the real sink and counts streamed characters (model text and respond-here chat).
+    round: the text of the current model round. t0/wait_ms: when the run was asked for and its wait for a free slot."""
 
     def __init__(self, sink):
-        self._s, self.chars = sink, 0
+        self._s, self.chars, self.round = sink, 0, ""
+        self.t0, self.wait_ms = time.monotonic(), 0
+
+    def ms(self) -> int:
+        return int((time.monotonic() - self.t0) * 1000)
 
     async def write(self, delta: str) -> None:
         self.chars += len(delta)
+        self.round += delta
         await self._s.write(delta)
 
     def __getattr__(self, n):
@@ -77,6 +87,8 @@ class Engine:
         self.ctx = ctx
         self._sem = asyncio.Semaphore(ctx.config.agent_max_concurrency)
         self._warned_lg = False
+        self._active, self._draining = 0, False
+        self._idle = asyncio.Event()
 
     def _log(self, event: str, level: str = "INFO", **f) -> None:
         self.ctx.log.write_log("agents", event, level, **f)
@@ -88,8 +100,34 @@ class Engine:
         sink = req.sink or (self.ctx.sinks.null() if self.ctx.sinks else None)
         if persona is None or sink is None:
             return AgentResult(False, "", [], Usage(), [], run_id, "unknown_agent" if persona is None else "no_sink")
-        async with self._sem:
-            return await self._run(req, persona, _CountingSink(sink), run_id)
+        if self._draining and req.trigger == "human_message":
+            await sink.fail(strings.RESTARTING)
+            self._log("agent.refused", agent=persona.id, reason="restarting")
+            return AgentResult(False, "", [], Usage(), [], run_id, "restarting")
+        if self._draining and req.trigger == "brainstorm_turn":  # no new turn: the startup sweep closes the meeting as 'restart'
+            await asyncio.Event().wait()  # until the process exits; an error here would abort the meeting as 'error'
+        sink = _CountingSink(sink)
+        self._active += 1
+        try:
+            async with self._sem:
+                sink.wait_ms = sink.ms()
+                return await self._run(req, persona, sink, run_id)
+        finally:
+            self._active -= 1
+            if not self._active:
+                self._idle.set()
+
+    async def drain(self, timeout_s: float) -> None:
+        """Process shutdown: refuse new questions and let the runs in progress finish, for at most timeout_s."""
+        self._draining = True
+        if not self._active:
+            return
+        self._idle.clear()
+        self._log("agent.draining", active=self._active)
+        try:
+            await asyncio.wait_for(self._idle.wait(), timeout_s)
+        except TimeoutError:
+            self._log("agent.drain_timeout", "WARNING", active=self._active)
 
     async def _over_ceiling(self, req) -> bool:
         """Daily spend ceiling reached and the human is not a Founder. Fails open: a broken check must not stop the bot."""
@@ -198,8 +236,8 @@ class Engine:
         try:
             async with asyncio.timeout(c.agent_run_timeout_s):
                 for rnd in range(c.agent_max_tool_rounds):
-                    calls, text = await self._provider_round(req, persona, model, system, msgs, allowed, sink,
-                                                             res, run_id, rnd, stable_chars, stable_tools)
+                    calls, text = await self._round(req, persona, model, system, msgs, allowed, sink,
+                                                    res, run_id, rnd, stable_chars, stable_tools)
                     model_chars += len(text)
                     res.text += text
                     if not calls:
@@ -217,8 +255,8 @@ class Engine:
                 else:
                     res.ok, res.error = False, "max_tool_rounds"
                     # one last round without tools: the user still gets an answer
-                    _, text = await self._provider_round(req, persona, model, system, msgs, [], sink, res, run_id,
-                                                         c.agent_max_tool_rounds, stable_chars, 0)
+                    _, text = await self._round(req, persona, model, system, msgs, [], sink, res, run_id,
+                                                c.agent_max_tool_rounds, stable_chars, 0)
                     model_chars += len(text)
                     res.text += text
                     if not text.strip():  # model returned nothing: never leave the user without a reply
@@ -233,13 +271,14 @@ class Engine:
                 await sink.write(strings.CUT_OFF)
             else:
                 await sink.fail(strings.PROVIDER_FAILED)
-                self._log("agent.run_failed", "ERROR", agent=persona.id, run=run_id, error=res.error)
+                self._log("agent.run_failed", "ERROR", agent=persona.id, run=run_id, error=res.error,
+                          ms=sink.ms(), wait_ms=sink.wait_ms)
                 return res
         res.message_ids = await sink.finish()  # empty text: the sink deletes the placeholder (TASK-008 contract)
         if model_chars:
             self._log("tool.respond", agent=persona.id, run=run_id, type="chat", implicit=True,
                       msgs=len(res.message_ids))
-        self._log("agent.run_done", agent=persona.id, run=run_id, ok=res.ok, error=res.error,
+        self._log("agent.run_done", agent=persona.id, run=run_id, ok=res.ok, error=res.error, ms=sink.ms(), wait_ms=sink.wait_ms,
                   input_tokens=res.usage.input_tokens, output_tokens=res.usage.output_tokens,
                   cache_read_tokens=res.usage.cache_read_tokens, cache_write_tokens=res.usage.cache_write_tokens)
         if lg is not None and agent_turn:
@@ -248,6 +287,25 @@ class Engine:
             except Exception as e:  # the breaker must never fail a finished run
                 self._log("loop.check_failed", "ERROR", agent=persona.id, run=run_id, error=type(e).__name__)
         return res
+
+    async def _round(self, req, persona, model, system, msgs, allowed, sink, res, run_id, rnd, stable_chars, stable_tools):
+        """One model round. A transient provider failure is tried once more; text already sent stays and the model continues it.
+        No tool has run at this point (calls run after the round), so nothing is done twice."""
+        sink.round = ""
+        try:
+            return await self._provider_round(req, persona, model, system, msgs, allowed, sink, res, run_id, rnd,
+                                              stable_chars, stable_tools)
+        except ProviderError as e:
+            if not e.retryable:
+                raise
+            sent = sink.round
+            self._log("agent.retry", "WARNING", agent=persona.id, run=run_id, error=_ERR.get(e.code, e.code), sent=len(sent))
+        await asyncio.sleep(RETRY_S)
+        if sent.strip():
+            msgs = [*msgs, ChatMessage("assistant", sent), ChatMessage("user", CONTINUE)]
+        calls, text = await self._provider_round(req, persona, model, system, msgs, allowed, sink, res, run_id, rnd,
+                                                 stable_chars, stable_tools)
+        return calls, sent + text
 
     async def _provider_round(self, req, persona, model, system, msgs, allowed, sink, res, run_id, rnd, stable_chars=0,
                               stable_tools=0):

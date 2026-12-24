@@ -1,14 +1,14 @@
 """TASK-082 T-1..T-10, T-14: daily spend summary and alert (fake clock, real migrated SQLite, fake sinks)."""
 import asyncio
 import types
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import discord
 import pytest
 import pytest_asyncio
 
 from core.budget import repo
-from core.budget.report import SpendReport
+from core.budget.report import SpendReport, token_lines
 from core.db.sqlite import open_database
 from core.settings.service import SettingsService
 from tests.conftest import make_db_path
@@ -424,3 +424,40 @@ async def test_heartbeat_only_under_systemd_and_when_ready(env, tmp_path, monkey
     assert (tmp_path / "heartbeat").exists()
     monkeypatch.setenv("RUNTIME_DIRECTORY", str(tmp_path / "gone"))
     env.svc._beat()  # never raises
+
+
+# ---- GitHub token expiry
+def _gh(status, exp, seen=None):
+    def op(method, url, headers, data, timeout):
+        if seen is not None:
+            seen.append((method, url))
+        if status is None:
+            raise OSError("down")
+        return status, {"github-authentication-token-expiration": exp} if exp else {}, b"{}"
+    return op
+
+
+def _in(days):
+    return (datetime.now(timezone.utc) + timedelta(days=days, hours=1)).strftime("%Y-%m-%d %H:%M:%S UTC")
+
+
+def test_token_lines_warn_only_when_close_or_refused():
+    e, seen = {"MCP_GITHUB_TOKEN": "ghp_CANARY"}, []
+    assert token_lines(e, _gh(200, _in(15), seen)) == [] == token_lines(e, _gh(200, None)) == token_lines(e, _gh(None, None))
+    assert seen == [("GET", "https://api.github.com/rate_limit")]
+    assert "MCP_GITHUB_TOKEN: expires in 14 days" in token_lines(e, _gh(200, _in(14)))[0]
+    assert "refused" in token_lines(e, _gh(401, None))[0]
+    assert "CANARY" not in repr(token_lines(e, _gh(200, _in(1)))) and token_lines({}, _gh(401, None)) == []
+
+
+async def test_token_warning_is_posted_once_a_day_after_nine(env, monkeypatch):
+    monkeypatch.setenv("MCP_GITHUB_TOKEN", "ghp_CANARY")
+    calls = []
+    monkeypatch.setattr("core.budget.report.token_lines", lambda e: calls.append(1) or ["- MCP_GITHUB_TOKEN: expires in 3 days"])
+    early = NOW - timedelta(hours=1)  # 08:30 Bangkok
+    await env.svc.tick(early)
+    assert not calls
+    await env.svc.tick(NOW)
+    await env.svc.tick(NOW)
+    posted = [t for t in env.admin if "tokens to renew" in t] + [o[1] for o in env.out if "tokens to renew" in o[1]]
+    assert len(calls) == 1 and len(posted) == 1 and "expires in 3 days" in posted[0]
