@@ -18,6 +18,7 @@ from core.reminders.service import error_token
 
 TICK_S, SUMMARY_HOUR, SEND_TIMEOUT_S, DELIVER_TIMEOUT_S = 60, 9, 15, 60
 SETTLE_WAIT_S = 130  # a little over client.SETTLE_TIMEOUT_S (120)
+GITHUB_TOKENS = ("MCP_GITHUB_TOKEN", "SELF_FORK_TOKEN", "SELF_PR_TOKEN")
 SUMMARY_LEVEL, ALERT_LEVEL = "summary", "alert"
 
 
@@ -76,6 +77,27 @@ async def weekly_text(db, monday, tz) -> str:
         f"New gaps / สิ่งที่ยังทำไม่ได้ (ใหม่): {gaps}",
         f"Waiting / รอจัดการ: {some(stuck, lambda r: f'GG-{r['id']} {clean(r['slug'])} ({r['s']})')}",
         f"Failed code tasks / งานโค้ดที่ล้มเหลว: {some(failed, lambda r: clean(r['code']))}"])
+
+
+def token_lines(environ, opener=None) -> list[str]:
+    """Blocking. One line per GitHub token that expires within 14 days or is refused. Names and days only, never a value.
+    /rate_limit costs no quota. A network error says nothing about the token, so it gives no line."""
+    from core.code import selfpr as SP  # lazy: the budget package must not pull in the code package at import
+    out = []
+    for name in GITHUB_TOKENS:
+        if not environ.get(name):
+            continue
+        try:
+            status, headers, _ = (opener or SP.urllib_opener)(
+                "GET", SP.API + "/rate_limit", {"Authorization": "Bearer " + environ[name], "User-Agent": "employee"}, None, 15)
+        except Exception:
+            continue
+        days = SP.expiry_days(headers, datetime.now(timezone.utc))
+        if status == 401:
+            out.append(f"- {name}: refused by GitHub, expired or revoked / GitHub ปฏิเสธแล้ว (หมดอายุหรือถูกยกเลิก)")
+        elif days is not None and days <= SP.EXPIRY_DAYS:
+            out.append(f"- {name}: expires in {max(days, 0)} days / จะหมดอายุใน {max(days, 0)} วัน")
+    return out
 
 
 class SpendReport:
@@ -141,6 +163,13 @@ class SpendReport:
                         text, total = await self.summary(d)
                         if tgt := await self.deliver(text):
                             self._log("spend.summary_sent", day=d.isoformat(), total_micro=total, target=tgt)
+                except Exception as e:
+                    self._log("spend.tick_failed", "ERROR", error=type(e).__name__)
+            if any(os.environ.get(n) for n in GITHUB_TOKENS) and await repo.claim(self.ctx.db, "_tokens", today, SUMMARY_LEVEL):
+                try:  # the self-change check sees two of the tokens, and only while a self PR is open
+                    if lines := await asyncio.to_thread(token_lines, os.environ):
+                        await self.deliver("\n".join(["**GitHub tokens to renew / token GitHub ที่ต้องต่ออายุ**", *lines]))
+                        self._log("tokens.expiring", "WARNING", count=len(lines))
                 except Exception as e:
                     self._log("spend.tick_failed", "ERROR", error=type(e).__name__)
         monday = today - timedelta(days=today.weekday())

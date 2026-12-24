@@ -1,6 +1,7 @@
 """Ops watcher (TASK-091): one check per timer tick, posts to the Discord admin channel when something breaks or recovers.
 Runs outside the bot (stdlib only, system Python, no app import) so it still reports when the bot or its venv is broken.
-It cannot report a dead host or a dead network. Fixed text and tokens only: no log line, message or secret is ever posted.
+It cannot report a dead host or a dead network itself: set WATCH_PING_URL to an outside monitor that alerts when the
+pings stop. Fixed text and tokens only: no log line, message or secret is ever posted.
 Exit 0 ok, 1 refusal/send failure (type or code on stderr); unsent changes are retried on the next tick."""
 import calendar
 import glob
@@ -38,7 +39,7 @@ def read_env(path=ENV_FILE):
     with open(path) as f:
         for ln in f:
             k, eq, v = ln.strip().removeprefix("export ").partition("=")
-            if eq and k.strip() in ("DISCORD_BOT_TOKEN_SYSTEM", "ADMIN_NOTIFY_CHANNEL_ID"):
+            if eq and k.strip() in ("DISCORD_BOT_TOKEN_SYSTEM", "ADMIN_NOTIFY_CHANNEL_ID", "WATCH_PING_URL"):
                 out[k.strip()] = v.strip().strip("'\"")
     return out
 
@@ -151,6 +152,19 @@ def post(env, text):
         pass
 
 
+def ping(url):
+    """One GET to the outside monitor: "this host and its network are up". The URL is a secret and is never printed."""
+    if not url:
+        return
+    try:
+        if not url.startswith("https://"):
+            raise ValueError
+        with urllib.request.build_opener(_NoRedirect).open(urllib.request.Request(url, headers={"User-Agent": "employee-watch"}), timeout=10):
+            pass
+    except Exception as e:  # never stops the local checks
+        print(f"watch_ping_failed:{type(e).__name__}:{getattr(e, 'code', '')}", file=sys.stderr)
+
+
 def load(path):
     try:
         with open(path) as f:
@@ -181,4 +195,6 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["--test"]:
         post(read_env(), f"**Ops watch** · {socket.gethostname()}\n🟢 test message / ข้อความทดสอบ")
     else:
-        sys.exit(main(os.environ["STATE_DIRECTORY"]))
+        rc = main(os.environ["STATE_DIRECTORY"])
+        ping(read_env().get("WATCH_PING_URL"))  # last: a slow monitor or a bad env file must not stop the checks (G2T093-04)
+        sys.exit(rc)

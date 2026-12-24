@@ -153,9 +153,12 @@ def body_with_marker(text, code, run, tainted, head, cap=BODY_CAP):
 
 def expiry_days(headers, now):
     """Whole days until the token expires from the response header, or None."""
-    try:
-        exp = dt.datetime.strptime(headers[EXPIRY_HEADER], "%Y-%m-%d %H:%M:%S UTC").replace(tzinfo=dt.timezone.utc)
-    except (KeyError, ValueError, TypeError):
+    try:  # GitHub sends "... UTC" or a numeric offset, depending on the token (G2T093-01)
+        exp = dt.datetime.strptime(headers[EXPIRY_HEADER].replace("UTC", "+0000"), "%Y-%m-%d %H:%M:%S %z")
+    except KeyError:
+        return None
+    except (AttributeError, ValueError, TypeError):
+        log.warning("token expiry header not understood")
         return None
     return (exp - now).days
 

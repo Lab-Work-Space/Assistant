@@ -1274,6 +1274,17 @@ Folder index: [security/_index.md](security/_index.md)
   - [3. Findings](security/2026-12-24-gate2-task092-mcp-unpinned.md#3-findings)
   - [4. What was run](security/2026-12-24-gate2-task092-mcp-unpinned.md#4-what-was-run)
   - [5. Not checked, missing context, audited files](security/2026-12-24-gate2-task092-mcp-unpinned.md#5-not-checked-missing-context-audited-files)
+- [Security Gate 2 — TASK-093 smooth running: drain, retry, meeting check, token expiry, outside ping (fix/smooth-deploy-retry)](security/2026-12-24-gate2-task093-smooth-running.md) — 1. Verdict and condition
+  - [1. Verdict and condition](security/2026-12-24-gate2-task093-smooth-running.md#1-verdict-and-condition)
+  - [2. Questions settled](security/2026-12-24-gate2-task093-smooth-running.md#2-questions-settled)
+    - [Q1. Can a shutdown hang? No.](security/2026-12-24-gate2-task093-smooth-running.md#q1-can-a-shutdown-hang-no)
+    - [Q2. Can a deploy be blocked for ever? Not by the meeting alone, but it can be held for a long time without notice.](security/2026-12-24-gate2-task093-smooth-running.md#q2-can-a-deploy-be-blocked-for-ever-not-by-the-meeting-alone-but-it-can-be-held-for-a-long-time-without-notice)
+    - [Q3. Can the retry run a tool twice or bypass a control? No.](security/2026-12-24-gate2-task093-smooth-running.md#q3-can-the-retry-run-a-tool-twice-or-bypass-a-control-no)
+    - [Q4. Can a token or the ping URL leak? No path found.](security/2026-12-24-gate2-task093-smooth-running.md#q4-can-a-token-or-the-ping-url-leak-no-path-found)
+    - [Q5. Can the watcher now fail where it worked before? Yes, in a minor way.](security/2026-12-24-gate2-task093-smooth-running.md#q5-can-the-watcher-now-fail-where-it-worked-before-yes-in-a-minor-way)
+  - [3. Findings](security/2026-12-24-gate2-task093-smooth-running.md#3-findings)
+  - [4. What was run](security/2026-12-24-gate2-task093-smooth-running.md#4-what-was-run)
+  - [5. Not checked, missing context, audited files](security/2026-12-24-gate2-task093-smooth-running.md#5-not-checked-missing-context-audited-files)
 
 ## specs
 

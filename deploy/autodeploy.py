@@ -292,6 +292,7 @@ class Deployer:
             return 0
         t = m.group(1)
         if t == head:
+            self.st["busy_since"] = self.st["busy_long_logged"] = None  # also after a manual deploy (G2T093-08)
             return 0
         if t in self.st["bad_shas"]:
             self.emit("bad_sha", t)
@@ -348,24 +349,30 @@ class Deployer:
     # ---- busy check (G1T085-04: the DB is employee-writable, so employee opens it) --------------------------------------
     def counts(self):
         q = ("SELECT (SELECT count(*) FROM jobs WHERE status IN ('running','queued')) || ' ' || "
-             "(SELECT count(*) FROM code_tasks WHERE status IN ('cloning','running','shipping'))")
+             "(SELECT count(*) FROM code_tasks WHERE status IN ('cloning','running','shipping')) || ' ' || "
+             # a live meeting spends tokens every turn (180 s run cap); an open row with no spend is stuck or paused: not busy
+             "(SELECT count(*) FROM brainstorm_threads WHERE kind='brainstorm' AND status IN ('open','summarising') AND EXISTS "
+             "(SELECT 1 FROM usage_events WHERE created_at > strftime('%Y-%m-%dT%H:%M:%fZ','now','-10 minutes')))")
         rc, out = self.emp(["sqlite3", "-init", "/dev/null", "-readonly", self.db, q], timeout=30)
-        m = re.fullmatch(r"(\d+) (\d+)", out.decode("ascii", "replace").strip()) if rc == 0 else None
-        return (int(m.group(1)), int(m.group(2))) if m else None
+        m = re.fullmatch(r"(\d+) (\d+) (\d+)", out.decode("ascii", "replace").strip()) if rc == 0 else None
+        return tuple(int(x) for x in m.groups()) if m else None
 
     def busy(self, t) -> bool:
         c = self.counts()
-        if c is not None and c == (0, 0):
+        if c is not None and c == (0, 0, 0):
             self.st["busy_since"] = self.st["busy_long_logged"] = None
             return False
-        jobs, code = ("unknown", "unknown") if c is None else c  # fail closed
-        self.emit("deferred", t, jobs=jobs, code=code)
+        jobs, code, meetings = ("unknown",) * 3 if c is None else c  # fail closed
+        self.emit("deferred", t, jobs=jobs, code=code, meetings=meetings)
         now = self.now()
+        if c is not None and c[:2] == (0, 0) and self.st.get("busy_since") \
+                and now - dt.datetime.fromisoformat(self.st["busy_since"]) >= dt.timedelta(hours=2):
+            return False  # only a meeting is left: any chat spend keeps a stuck one "active", so it blocks for 2 h at most (G2T093-02)
         if not self.st.get("busy_since"):
             self.st["busy_since"], self.st["busy_long_logged"] = now.isoformat(), False
         elif not self.st.get("busy_long_logged") and now - dt.datetime.fromisoformat(self.st["busy_since"]) >= dt.timedelta(minutes=60):
             self.st["busy_long_logged"] = True
-            self.emit("busy_long", t, track=False, jobs=jobs, code=code)
+            self.emit("busy_long", t, track=False, jobs=jobs, code=code, meetings=meetings)
         return True
 
     # ---- venv (G1T085-01: pip and venv build as employee; root verifies, chowns, then swaps) ----------------------------
@@ -451,6 +458,7 @@ class Deployer:
             built = True
         if self.busy(t):  # re-check right before the stop window
             return 0
+        self.st["busy_since"] = self.st["busy_long_logged"] = None  # the wait is over, whatever the outcome
         t0 = self.now()
         inflight = {"prev_sha": prev, "target": t, "venv_swapped": False, "t0": t0.isoformat()}
         self.write_inflight(inflight)

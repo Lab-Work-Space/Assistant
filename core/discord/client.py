@@ -24,6 +24,7 @@ from core.functions.logs.masking import mask_secrets
 from core.interfaces import Actor, AgentRequest
 
 STAGGER_S = 0.5
+DRAIN_S = 40  # replies in progress may finish before the clients close; stays under RESTART_DEADLINE_S and systemd's 90 s stop limit
 RESTART_EXIT, RESTART_COOLDOWN_S, RESTART_DEADLINE_S = 75, 300, 60  # EX_TEMPFAIL: supervisors relaunch; cooldown stays under systemd StartLimit
 SETTLE_TIMEOUT_S = 120
 UNGATED = {"on_ready", "on_application_command_error", "on_guild_role_create", "on_guild_role_update", "on_guild_role_delete"}  # no channel in the event; everything else goes through listen()
@@ -293,6 +294,12 @@ class DiscordApp:
 
     async def shutdown(self) -> None:
         self._closing = True  # start() ends with an exception when we close it: expected, not a login failure
+        drain = getattr(self.ctx.engine, "drain", None)
+        if drain is not None:
+            try:
+                await drain(DRAIN_S)
+            except Exception as e:  # never block the shutdown
+                self.log.write_log("discord", "drain.failed", "ERROR", error=type(e).__name__)
         self.log.tap = None
         if self._fwd_task is not None:
             self._fwd_task.cancel()
