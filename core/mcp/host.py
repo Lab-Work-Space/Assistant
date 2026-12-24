@@ -327,7 +327,7 @@ class _Svc:
     cfg: ServerConfig
     state: str = "starting"
     live: dict[str, dict] = field(default_factory=dict)
-    status: dict[str, str] = field(default_factory=dict)   # tool -> active | changed | unclassified | invalid
+    status: dict[str, str] = field(default_factory=dict)   # tool -> active | unpinned | changed | unclassified | invalid
     session: ClientSession | None = None
     sem: asyncio.Semaphore | None = None
     excl: asyncio.Lock = field(default_factory=asyncio.Lock)
