@@ -220,7 +220,7 @@ async def test_brainstorm_round_robin_until_owner_ends_with_summary(pool):
     sp = [q.agent_id for q in turns]
     assert sp[:4] == ["praw", "dev", "praw", "dev"] and all(a != b2 for a, b2 in zip(sp, sp[1:]))  # no self-reply
     assert e.engine.reqs[-1].trigger == "brainstorm_summary" and e.engine.reqs[-1].tools_override == ()
-    assert "Brainstorm summary" in e.engine.reqs[-1].system_extra and e.engine.reqs[-1].max_output_tokens == 1024
+    assert "Brainstorm summary" in e.engine.reqs[-1].system_extra and e.engine.reqs[-1].max_output_tokens == 8192
     owner_tools, other = turns[0].tools_override, turns[1].tools_override
     assert "brainstorm_end" in owner_tools and "brainstorm_end" not in other
     assert set(other) == {"knowledge_read_index", "knowledge_read", "knowledge_search", "brainstorm_pass"}
