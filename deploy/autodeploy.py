@@ -364,6 +364,9 @@ class Deployer:
         jobs, code, meetings = ("unknown",) * 3 if c is None else c  # fail closed
         self.emit("deferred", t, jobs=jobs, code=code, meetings=meetings)
         now = self.now()
+        if c is not None and c[:2] == (0, 0) and self.st.get("busy_since") \
+                and now - dt.datetime.fromisoformat(self.st["busy_since"]) >= dt.timedelta(hours=2):
+            return False  # only a meeting is left: any chat spend keeps a stuck one "active", so it blocks for 2 h at most (G2T093-02)
         if not self.st.get("busy_since"):
             self.st["busy_since"], self.st["busy_long_logged"] = now.isoformat(), False
         elif not self.st.get("busy_long_logged") and now - dt.datetime.fromisoformat(self.st["busy_since"]) >= dt.timedelta(minutes=60):
@@ -482,7 +485,7 @@ class Deployer:
             return self.rollback(inflight, reason)
         self.emit("succeeded", t, prev=prev, duration_s=int((self.now() - t0).total_seconds()))
         self.history("succeeded", sha=t, prev=prev, duration_s=int((self.now() - t0).total_seconds()))
-        self.st.update(last_ok=t, consecutive_rollbacks=0)
+        self.st.update(last_ok=t, consecutive_rollbacks=0, busy_since=None, busy_long_logged=None)
         os.unlink(self.p("inflight.json"))
         return 0
 

@@ -104,7 +104,7 @@ class Engine:
             await sink.fail(strings.RESTARTING)
             self._log("agent.refused", agent=persona.id, reason="restarting")
             return AgentResult(False, "", [], Usage(), [], run_id, "restarting")
-        if self._draining and req.trigger == "brainstorm_turn":  # no new turn: the startup sweep closes the meeting as 'restart'
+        if self._draining and req.trigger in ("brainstorm_turn", "brainstorm_summary"):  # nothing new starts: the startup sweep closes the meeting as 'restart'
             await asyncio.Event().wait()  # until the process exits; an error here would abort the meeting as 'error'
         sink = _CountingSink(sink)
         self._active += 1

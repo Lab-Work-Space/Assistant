@@ -446,6 +446,7 @@ def test_token_lines_warn_only_when_close_or_refused():
     assert token_lines(e, _gh(200, _in(15), seen)) == [] == token_lines(e, _gh(200, None)) == token_lines(e, _gh(None, None))
     assert seen == [("GET", "https://api.github.com/rate_limit")]
     assert "MCP_GITHUB_TOKEN: expires in 14 days" in token_lines(e, _gh(200, _in(14)))[0]
+    assert "expires in 3 days" in token_lines(e, _gh(200, _in(3).replace("UTC", "+0000")))[0]  # G2T093-01
     assert "refused" in token_lines(e, _gh(401, None))[0]
     assert "CANARY" not in repr(token_lines(e, _gh(200, _in(1)))) and token_lines({}, _gh(401, None)) == []
 

@@ -265,6 +265,7 @@ def test_token_expiry_parse():
     H = "github-authentication-token-expiration"
     assert S.expiry_days({H: "2027-01-03 00:00:00 UTC"}, now) == 14
     assert S.expiry_days({H: "2026-12-19 00:00:00 UTC"}, now) == -1
+    assert S.expiry_days({H: "2027-01-03 00:00:00 +0000"}, now) == 14 and S.expiry_days({H: "2027-01-03 06:00:00 +0700"}, now) == 13
     for bad in ({}, {H: "soon"}, {H: ""}):
         assert S.expiry_days(bad, now) is None
     c, f = mk((200, {H: "2026-12-30 00:00:00 UTC"}, pr()))

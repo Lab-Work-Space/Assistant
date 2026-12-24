@@ -274,12 +274,13 @@ async def test_drain_gives_up_after_the_limit_and_holds_meeting_turns():
     await asyncio.sleep(0.01)
     await eng.drain(0.02)
     assert log.ev("agent.drain_timeout")[0]["active"] == 1
-    turn = asyncio.create_task(eng.run(req(Sink(), trigger="brainstorm_turn", human_user_id=None, human_actor=None)))
+    held = [asyncio.create_task(eng.run(req(Sink(), trigger=t, human_user_id=None, human_actor=None)))
+            for t in ("brainstorm_turn", "brainstorm_summary")]
     await asyncio.sleep(0.02)
-    assert not turn.done() and len(ad.calls) == 1
-    for t in (run, turn):
+    assert not any(t.done() for t in held) and len(ad.calls) == 1
+    for t in (run, *held):
         t.cancel()
-    await asyncio.gather(run, turn, return_exceptions=True)
+    await asyncio.gather(run, *held, return_exceptions=True)
 
 
 async def test_chat_errors_have_no_free_text():

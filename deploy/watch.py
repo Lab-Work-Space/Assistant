@@ -195,5 +195,6 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["--test"]:
         post(read_env(), f"**Ops watch** · {socket.gethostname()}\n🟢 test message / ข้อความทดสอบ")
     else:
-        ping(read_env().get("WATCH_PING_URL"))
-        sys.exit(main(os.environ["STATE_DIRECTORY"]))
+        rc = main(os.environ["STATE_DIRECTORY"])
+        ping(read_env().get("WATCH_PING_URL"))  # last: a slow monitor or a bad env file must not stop the checks (G2T093-04)
+        sys.exit(rc)
