@@ -151,3 +151,18 @@ async def test_memory_and_board_input_are_masked(pool):  # G2T071-01: raw model 
     turns, _ = await go(e)
     assert key not in turns[3].text and "***" in turns[3].text.split("What you already said")[1]
     assert key not in e.ad.calls[0]["prompt"] and '<untrusted source="topic"' in e.ad.calls[0]["prompt"]
+
+
+async def test_output_caps_leave_room_for_thinking():
+    """Live-found 2026-12-24: thinking counts toward the cap, so 800/1024/600 cut posts, the summary and every board."""
+    from core.config import _SPEC
+    from core.tasks import brainstorm as B
+    assert _SPEC["BRAINSTORM_TURN_MAX_OUTPUT_TOKENS"][1] >= 8192
+    assert B.SUMMARY_TOKENS >= 8192 and B.BOARD_TOKENS >= 4096
+
+
+async def test_turn_text_bounds_the_post_length():
+    from core.tasks import brainstorm as B
+    row = {"topic": "t"}
+    t = B.Orchestrator._turn_text(row, types.SimpleNamespace(name="P"), 1, False, "", [])
+    assert "at most 1200 characters" in t

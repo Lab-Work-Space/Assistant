@@ -15,8 +15,9 @@ from core.tasks.ports import default_embed
 from core.tasks.repo import Repo
 
 KNOWLEDGE_TOOLS = ("knowledge_read_index", "knowledge_read", "knowledge_search")
-SUMMARY_TOKENS, HISTORY, SUMMARY_HISTORY = 1024, 20, 50
-BOARD_CAP, OWN_CAP, MSG_CAP, BOARD_TOKENS, BOARD_TIMEOUT_S, NUDGE_EVERY = 1500, 3000, 1500, 600, 30, 2  # TASK-071
+# *_TOKENS include the model's thinking, so they sit far above the text length the prompts ask for
+SUMMARY_TOKENS, HISTORY, SUMMARY_HISTORY = 8192, 20, 50
+BOARD_CAP, OWN_CAP, MSG_CAP, BOARD_TOKENS, BOARD_TIMEOUT_S, NUDGE_EVERY = 1500, 3000, 1500, 4096, 60, 2  # TASK-071
 PAUSE_CLOSE_S, SWEEP_POST_S, MAX_ROSTER = 3600, 15, 6  # TASK-068: close after a loop-breaker pause (not a turn cap)
 
 
@@ -222,7 +223,7 @@ class Orchestrator:
         if mine:
             t += f"\n\nWhat you already said (newest last):\n{wrap_untrusted(mine, 'own_messages')}"
         t += ("\n\nContribute your next message only if you have something new to add. If not, call brainstorm_pass "
-              "and write nothing.")
+              "and write nothing. Write at most 1200 characters and finish your last sentence.")
         if owner and rnd % NUDGE_EVERY == 0:
             t += (f"\n\nThis is round {rnd}. Check the board: if the topic is covered, call brainstorm_end to close with the summary.")
         return t

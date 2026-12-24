@@ -40,7 +40,7 @@ _SPEC: dict[str, tuple[type, object]] = {
     "STREAM_EDIT_INTERVAL_S": (float, 1.0), "STREAM_MAX_MESSAGES": (int, 6), "STREAM_MODE": (str, "typing"),
     "AGENT_MAX_TOOL_ROUNDS": (int, 8), "AGENT_MAX_OUTPUT_TOKENS": (int, 2048), "AGENT_MAX_CONCURRENCY": (int, 4),
     "AGENT_RUN_TIMEOUT_S": (float, 180), "PROVIDER_IDLE_TIMEOUT_S": (float, 30),
-    "BRAINSTORM_TURN_MAX_OUTPUT_TOKENS": (int, 800),
+    "BRAINSTORM_TURN_MAX_OUTPUT_TOKENS": (int, 8192),  # includes the model's thinking; the turn prompt bounds the post
     "JOB_MAX_CONCURRENCY": (int, 1), "JOB_DEFAULT_TIMEOUT_S": (int, 300), "JOB_OUTPUT_CAP_BYTES": (int, 1048576),
     "JOB_POLL_INTERVAL_S": (float, 2), "JOB_MEMORY_LIMIT_MB": (int, 1024), "JOBS_ENABLE_SELFTEST": (bool, False),
     "VOICE_TMP_DIR": (str, "/tmp/employee-voice"), "VOICE_NOTICE_DELAY_S": (int, 10), "VOICE_CHUNK_S": (int, 30),
