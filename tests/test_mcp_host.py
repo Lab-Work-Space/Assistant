@@ -159,6 +159,26 @@ async def test_description_change_alone_blocks(tmp_path, hashes):
         await h.stop()
 
 
+async def test_never_pinned_tool_stays_blocked_without_a_change_warning(tmp_path, hashes):
+    log = Log()
+    write_cfg(tmp_path / "mcp_root")
+    pol = policy(hashes)
+    pol["fake"]["read_echo"].tool_sha256 = ""
+    h = host(tmp_path, pol, log=log)
+    await h.start()
+    await h.wait_state("fake")
+    try:
+        assert "read_echo" not in h.active("fake") and "write_note" in h.active("fake")
+        assert not log.ev("mcp.tool_changed")
+        ev = log.ev("mcp.tool_unpinned")
+        assert len(ev) == 1 and ev[0][1] == "INFO" and ev[0][2] == {"service": "fake", "tool": "read_echo"}
+        with pytest.raises(H.HostError) as e:
+            await h.call("fake", "read_echo", {})
+        assert e.value.code == "service_error" and calls(tmp_path / "mcp_root") == []
+    finally:
+        await h.stop()
+
+
 async def test_env_only_own_allowed_keys_and_secret_masked(tmp_path, hashes):
     h = await up(tmp_path, hashes)
     try:

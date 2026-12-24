@@ -1254,6 +1254,15 @@ Folder index: [security/_index.md](security/_index.md)
     - [Results (VPS, release `245d812`, 2026-12-23, +07)](security/2026-12-23-gate2-task091-ops-watch.md#results-vps-release-245d812-2026-12-23-07)
   - [5. Tests, missing context, audited files](security/2026-12-23-gate2-task091-ops-watch.md#5-tests-missing-context-audited-files)
   - [Closure after the audit (2026-12-23)](security/2026-12-23-gate2-task091-ops-watch.md#closure-after-the-audit-2026-12-23)
+- [Security Gate 2 — TASK-092 never-pinned MCP tools logged at INFO (fix/mcp-unpinned-log)](security/2026-12-24-gate2-task092-mcp-unpinned.md) — 1. Verdict
+  - [1. Verdict](security/2026-12-24-gate2-task092-mcp-unpinned.md#1-verdict)
+  - [2. Questions settled](security/2026-12-24-gate2-task092-mcp-unpinned.md#2-questions-settled)
+    - [Q1. Can a tool with an empty, whitespace or malformed hash become callable? No.](security/2026-12-24-gate2-task092-mcp-unpinned.md#q1-can-a-tool-with-an-empty-whitespace-or-malformed-hash-become-callable-no)
+    - [Q2. Does INFO hide something an operator needs? Not in a way that blocks the merge.](security/2026-12-24-gate2-task092-mcp-unpinned.md#q2-does-info-hide-something-an-operator-needs-not-in-a-way-that-blocks-the-merge)
+    - [Q3. Does any consumer rely on the old status value or event name? No.](security/2026-12-24-gate2-task092-mcp-unpinned.md#q3-does-any-consumer-rely-on-the-old-status-value-or-event-name-no)
+  - [3. Findings](security/2026-12-24-gate2-task092-mcp-unpinned.md#3-findings)
+  - [4. What was run](security/2026-12-24-gate2-task092-mcp-unpinned.md#4-what-was-run)
+  - [5. Not checked, missing context, audited files](security/2026-12-24-gate2-task092-mcp-unpinned.md#5-not-checked-missing-context-audited-files)
 
 ## specs
 

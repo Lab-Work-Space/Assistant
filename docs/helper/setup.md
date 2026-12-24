@@ -453,7 +453,7 @@ Each `mcp/<svc>/policy.toml` gives every tool a class and a `tool_sha256`. An em
 3. Restart the bot. Policies load at startup.
 4. Check the result with `/mcp status`.
 
-A tool whose schema or description changes after a server update becomes `changed` and stays blocked until its hash is updated again. The host logs `mcp.tool_changed` and `mcp.tool_unclassified`, and System forwards them to `#bot-log`.
+A tool whose schema or description changes after a server update becomes `changed` and stays blocked until its hash is updated again. The host logs `mcp.tool_changed` and `mcp.tool_unclassified`, and System forwards them to `#bot-log`. A tool whose hash was never filled in is also blocked, and is logged at INFO as `mcp.tool_unpinned`.
 
 ### 10.6 Department scopes (`mcp/access.toml`, OWN-05)
 
