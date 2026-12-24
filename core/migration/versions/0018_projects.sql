@@ -1,0 +1,138 @@
+CREATE TABLE projects (
+  id                INTEGER PRIMARY KEY,
+  guild_id          INTEGER NOT NULL CHECK (guild_id >= 1),
+  channel_id        INTEGER NOT NULL CHECK (channel_id >= 1),
+  thread_id         INTEGER NOT NULL CHECK (thread_id >= 1),
+  owner_agent       TEXT NOT NULL CHECK (length(owner_agent) BETWEEN 2 AND 32 AND owner_agent NOT GLOB '*[^a-z0-9_-]*'),
+  topic             TEXT NOT NULL CHECK (length(topic) BETWEEN 1 AND 200),
+  lang              TEXT NOT NULL CHECK (lang IN ('th','en')),
+  status            TEXT NOT NULL CHECK (status IN ('reporting','awaiting_approval','active','paused','finished','cancelled','report_failed')),
+  pause_reason      TEXT CHECK (pause_reason IS NULL OR pause_reason IN ('command','revise','revise_held')),
+  version           INTEGER CHECK (version IS NULL OR version >= 1),
+  budget_micro      INTEGER NOT NULL DEFAULT 0 CHECK (budget_micro BETWEEN 0 AND 100000000000),
+  notice            INTEGER NOT NULL DEFAULT 0 CHECK (notice IN (0,80,100)),
+  fails             INTEGER NOT NULL DEFAULT 0 CHECK (fails BETWEEN 0 AND 8),
+  next_at           TEXT CHECK (next_at IS NULL OR next_at = strftime('%Y-%m-%dT%H:%M:%fZ', next_at)),
+  drive_root        TEXT CHECK (drive_root IS NULL OR length(drive_root) BETWEEN 10 AND 128),
+  drive_folder_id   TEXT CHECK (drive_folder_id IS NULL OR length(drive_folder_id) BETWEEN 10 AND 128),
+  status_message_id INTEGER CHECK (status_message_id IS NULL OR status_message_id >= 1),
+  result_link       TEXT CHECK (result_link IS NULL OR length(result_link) <= 400),
+  needed_at         TEXT CHECK (needed_at IS NULL OR needed_at = strftime('%Y-%m-%dT%H:%M:%fZ', needed_at)),
+  approved_at       TEXT CHECK (approved_at IS NULL OR approved_at = strftime('%Y-%m-%dT%H:%M:%fZ', approved_at)),
+  created_at        TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')) CHECK (created_at = strftime('%Y-%m-%dT%H:%M:%fZ', created_at)),
+  updated_at        TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')) CHECK (updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', updated_at)),
+  CHECK ((status = 'paused') = (pause_reason IS NOT NULL)),
+  CHECK (status NOT IN ('active','paused','finished') OR (version IS NOT NULL AND approved_at IS NOT NULL)),
+  CHECK ((drive_folder_id IS NULL) = (drive_root IS NULL))
+) STRICT;
+CREATE UNIQUE INDEX projects_thread_live ON projects (thread_id) WHERE status NOT IN ('finished','cancelled');
+CREATE INDEX projects_status_idx ON projects (status, approved_at);
+CREATE TABLE project_versions (
+  project_id     INTEGER NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
+  n              INTEGER NOT NULL CHECK (n BETWEEN 1 AND 1000),
+  status         TEXT NOT NULL DEFAULT 'drafting' CHECK (status IN ('drafting','waiting','approved','replaced','failed')),
+  change_request TEXT CHECK (change_request IS NULL OR length(change_request) BETWEEN 1 AND 2000),
+  budget_micro   INTEGER NOT NULL CHECK (budget_micro BETWEEN 1000000 AND 1000000000),
+  plan           TEXT CHECK (plan IS NULL OR (length(plan) <= 200000 AND json_valid(plan) AND json_type(plan, '$.tasks') = 'array' AND json_array_length(plan, '$.tasks') BETWEEN 0 AND 20)),
+  plan_sha256    TEXT CHECK (plan_sha256 IS NULL OR (length(plan_sha256) = 64 AND plan_sha256 NOT GLOB '*[^0-9a-f]*')),
+  tries          INTEGER NOT NULL DEFAULT 0 CHECK (tries BETWEEN 0 AND 3),
+  error          TEXT CHECK (error IS NULL OR length(error) <= 500),
+  doc_link       TEXT CHECK (doc_link IS NULL OR length(doc_link) <= 400),
+  approved_by    TEXT CHECK (approved_by IS NULL OR approved_by GLOB 'discord:*'),
+  approved_at    TEXT CHECK (approved_at IS NULL OR approved_at = strftime('%Y-%m-%dT%H:%M:%fZ', approved_at)),
+  created_at     TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')) CHECK (created_at = strftime('%Y-%m-%dT%H:%M:%fZ', created_at)),
+  PRIMARY KEY (project_id, n),
+  CHECK ((plan IS NULL) = (plan_sha256 IS NULL)),
+  CHECK (status NOT IN ('waiting','approved') OR plan IS NOT NULL),
+  CHECK (status <> 'approved' OR (approved_by IS NOT NULL AND approved_at IS NOT NULL))
+) STRICT;
+CREATE UNIQUE INDEX project_versions_approved ON project_versions (project_id) WHERE status = 'approved';
+CREATE UNIQUE INDEX project_versions_open ON project_versions (project_id) WHERE status IN ('drafting','waiting');
+CREATE TABLE project_tasks (
+  id           INTEGER PRIMARY KEY,
+  project_id   INTEGER NOT NULL,
+  version      INTEGER NOT NULL,
+  num          INTEGER NOT NULL CHECK (num BETWEEN 1 AND 20),
+  kind         TEXT NOT NULL CHECK (kind IN ('work','code')),
+  title        TEXT NOT NULL CHECK (length(title) BETWEEN 3 AND 120),
+  what         TEXT NOT NULL CHECK (length(what) BETWEEN 10 AND 4000),
+  done_when    TEXT NOT NULL CHECK (length(done_when) BETWEEN 5 AND 1000),
+  maker        TEXT NOT NULL CHECK (length(maker) BETWEEN 2 AND 32 AND maker NOT GLOB '*[^a-z0-9_-]*'),
+  checker      TEXT CHECK (checker IS NULL OR (length(checker) BETWEEN 2 AND 32 AND checker NOT GLOB '*[^a-z0-9_-]*')),
+  deps         TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(deps) AND json_type(deps) = 'array' AND json_array_length(deps) BETWEEN 0 AND 19),
+  repo         TEXT CHECK (repo IS NULL OR length(repo) BETWEEN 1 AND 100),
+  use_results  INTEGER NOT NULL DEFAULT 0 CHECK (use_results IN (0,1)),
+  step_kind    TEXT CHECK (step_kind IS NULL OR step_kind IN ('call','owner')),
+  step_what    TEXT CHECK (step_what IS NULL OR length(step_what) BETWEEN 5 AND 300),
+  status       TEXT NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting','ready','running','reviewing','waiting_owner','done','skipped','stuck','cancelled')),
+  reason       TEXT CHECK (reason IS NULL OR (length(reason) BETWEEN 1 AND 40 AND reason NOT GLOB '*[^a-z_]*')),
+  note         TEXT CHECK (note IS NULL OR length(note) <= 4000),
+  owner_words  TEXT CHECK (owner_words IS NULL OR length(owner_words) <= 4000),
+  feedback     TEXT CHECK (feedback IS NULL OR length(feedback) <= 4000),
+  goal         TEXT CHECK (goal IS NULL OR length(goal) BETWEEN 10 AND 4000),
+  result_title TEXT CHECK (result_title IS NULL OR length(result_title) BETWEEN 1 AND 200),
+  result_text  TEXT CHECK (result_text IS NULL OR length(result_text) <= 20000),
+  result_link  TEXT CHECK (result_link IS NULL OR length(result_link) <= 400),
+  rounds       INTEGER NOT NULL DEFAULT 0 CHECK (rounds BETWEEN 0 AND 12),
+  stale        INTEGER NOT NULL DEFAULT 0 CHECK (stale BETWEEN 0 AND 3),
+  returns      INTEGER NOT NULL DEFAULT 0 CHECK (returns BETWEEN 0 AND 2),
+  rejects      INTEGER NOT NULL DEFAULT 0 CHECK (rejects BETWEEN 0 AND 2),
+  ci_followups INTEGER NOT NULL DEFAULT 0 CHECK (ci_followups BETWEEN 0 AND 2),
+  fails        INTEGER NOT NULL DEFAULT 0 CHECK (fails BETWEEN 0 AND 8),
+  next_at      TEXT CHECK (next_at IS NULL OR next_at = strftime('%Y-%m-%dT%H:%M:%fZ', next_at)),
+  code         TEXT CHECK (code IS NULL OR (code GLOB 'CT-*-[0-9][0-9][0-9][0-9]*' AND length(code) <= 24)),
+  thread_id    INTEGER CHECK (thread_id IS NULL OR thread_id >= 1),
+  created_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')) CHECK (created_at = strftime('%Y-%m-%dT%H:%M:%fZ', created_at)),
+  updated_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')) CHECK (updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', updated_at)),
+  done_at      TEXT CHECK (done_at IS NULL OR done_at = strftime('%Y-%m-%dT%H:%M:%fZ', done_at)),
+  UNIQUE (project_id, version, num),
+  FOREIGN KEY (project_id, version) REFERENCES project_versions (project_id, n) ON DELETE CASCADE,
+  CHECK ((kind = 'code') = (repo IS NOT NULL)),
+  CHECK ((kind = 'work') = (checker IS NOT NULL)),
+  CHECK (checker IS NULL OR checker <> maker),
+  CHECK (kind = 'code' OR (use_results = 0 AND code IS NULL AND goal IS NULL)),
+  CHECK ((step_kind IS NULL) = (step_what IS NULL)),
+  CHECK (step_kind IS NULL OR kind = 'work'),
+  CHECK (status <> 'stuck' OR reason IS NOT NULL),
+  CHECK ((status = 'done') = (done_at IS NOT NULL)),
+  CHECK (status <> 'done' OR result_title IS NOT NULL)
+) STRICT;
+CREATE INDEX project_tasks_status_idx ON project_tasks (status, project_id);
+CREATE TABLE project_runs (
+  ref         TEXT NOT NULL PRIMARY KEY CHECK ((length(ref) = 32 AND ref NOT GLOB '*[^0-9a-f]*') OR (ref GLOB 'CT-*-[0-9][0-9][0-9][0-9]*' AND length(ref) <= 24)),
+  project_id  INTEGER NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
+  task_id     INTEGER REFERENCES project_tasks (id) ON DELETE CASCADE,
+  kind        TEXT NOT NULL CHECK (kind IN ('report','round','check','code','closing')),
+  status      TEXT NOT NULL DEFAULT 'running' CHECK (status IN ('running','ok','failed','cut')),
+  step        TEXT CHECK (step IS NULL OR (length(step) <= 60000 AND json_valid(step))),
+  started_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')) CHECK (started_at = strftime('%Y-%m-%dT%H:%M:%fZ', started_at)),
+  finished_at TEXT CHECK (finished_at IS NULL OR finished_at = strftime('%Y-%m-%dT%H:%M:%fZ', finished_at)),
+  CHECK ((kind = 'code') = (ref GLOB 'CT-*')),
+  CHECK ((kind IN ('report','closing')) = (task_id IS NULL)),
+  CHECK ((status = 'running') = (finished_at IS NULL))
+) STRICT;
+CREATE INDEX project_runs_project_idx ON project_runs (project_id, kind);
+CREATE INDEX project_runs_task_idx ON project_runs (task_id);
+CREATE TABLE project_cards (
+  id          TEXT NOT NULL PRIMARY KEY DEFAULT (lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))), 2) || '-' || substr('89ab', 1 + (random() & 3), 1) || substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6)))) CHECK (length(id) = 36),
+  project_id  INTEGER NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
+  version     INTEGER CHECK (version IS NULL OR version >= 1),
+  task_id     INTEGER REFERENCES project_tasks (id) ON DELETE CASCADE,
+  kind        TEXT NOT NULL CHECK (kind IN ('approve','report','budget','stuck','call','goal','owner','question')),
+  status      TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','claimed','done','closed')),
+  payload     TEXT NOT NULL DEFAULT '{}' CHECK (length(payload) <= 65536 AND json_valid(payload) AND json_type(payload) = 'object'),
+  outcome     TEXT CHECK (outcome IS NULL OR length(outcome) <= 80),
+  message_id  INTEGER CHECK (message_id IS NULL OR message_id >= 1),
+  decided_by  TEXT CHECK (decided_by IS NULL OR decided_by GLOB 'discord:*'),
+  decided_at  TEXT CHECK (decided_at IS NULL OR decided_at = strftime('%Y-%m-%dT%H:%M:%fZ', decided_at)),
+  reminded_at TEXT CHECK (reminded_at IS NULL OR reminded_at = strftime('%Y-%m-%dT%H:%M:%fZ', reminded_at)),
+  created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')) CHECK (created_at = strftime('%Y-%m-%dT%H:%M:%fZ', created_at)),
+  CHECK ((kind IN ('approve','report','budget')) = (task_id IS NULL)),
+  CHECK (kind <> 'approve' OR version IS NOT NULL),
+  CHECK (status <> 'claimed' OR kind = 'call'),
+  CHECK (status NOT IN ('claimed','done') OR decided_by IS NOT NULL)
+) STRICT;
+CREATE UNIQUE INDEX project_cards_task_open ON project_cards (task_id) WHERE task_id IS NOT NULL AND status IN ('open','claimed');
+CREATE UNIQUE INDEX project_cards_project_open ON project_cards (project_id, kind) WHERE task_id IS NULL AND status = 'open';
+CREATE INDEX project_cards_status_idx ON project_cards (status, message_id);
+CREATE INDEX usage_ref_idx ON usage_events (ref);
