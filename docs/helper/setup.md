@@ -59,7 +59,7 @@ referenced_plan: "docs/plans/2026-11-23-phase1-plan.md"
 - 13. Round 2-3 tools (Phase 3B) — L772
   - 13.y Reminders and appointments (TASK-066) — L796
   - 13.z Loop breaker (TASK-067) — L812
-- 14. Related documents — L848
+- 14. Related documents — L849
 
 > Status (v0.2.0 release candidate): the owner pivoted to SQLite and a native systemd service on the Hostinger VPS (spec §11, `docs/specs/2026-11-23-phase1-spec-s11-sqlite-vps.md`). There is no Docker, Compose or Postgres. Deploy files live in `deploy/`. The Discord layer (one client per persona, System log bot, approvals routing) is built in code. It is not live on the VPS; the service is enabled only at B1-ENABLE.
 
@@ -842,6 +842,7 @@ Usage:
 - A department head persona can start one with `brainstorm_start` and `dept` (its own department, from an untainted run only). `participants` then names the extra agents.
 - Humans can write in the thread. Their text is read by the personas on their next turn and does not start a reply by itself. Mention a persona (or reply to its message) to get a direct answer.
 - Stop: the head persona calls `brainstorm_end` (summary follows), or anyone runs `/huddle end` in the thread. Two errors in a row abort it. `/huddle end` also ends an ordinary brainstorm thread, never a task thread.
+- Continue: in the closed thread, mention a persona and ask it to go on (`brainstorm_start` in that thread). The discussion restarts there from the last summary, with the same participants or a new full list. In a mapped department channel only the head can do it, and only when no other huddle is open there. The closed embed adds up the turns and tokens of all sessions in the thread. A thread that is still running is refused (`huddle_open`). `/huddle start` always makes a new thread.
 - Loop breaker (13.z) applies. If a repeat or spend pause is not cleared within 1 hour, the huddle closes (with a summary for a thread pause, without one for the global pause). After a restart, open huddles are closed as `restart`.
 - Cost: no cap. R2 stays 0 (off), so a quiet huddle runs until someone ends it or R1 or R3 trips. R3 at the default allows roughly 60 USD per hour. The closed embed shows the tokens used.
 

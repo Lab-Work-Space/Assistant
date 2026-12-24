@@ -199,6 +199,32 @@ async def test_one_open_huddle_per_channel(db):
     await e.orch.wait_idle()
 
 
+async def test_closed_huddle_continues_for_its_head_only_and_one_open_per_channel(db):
+    e = hw(db)
+    await mapped(e)
+    plain = e.engine.run
+    end_after(e, 1)
+    k = dict(guild_id=GUILD, code="HR", topic="t", extras=["mali"], kind="human", by_id="1")
+    first = await e.orch.start_huddle(**k)
+    await e.orch.wait_idle()
+
+    def at(agent):
+        return dataclasses.replace(tc(e, agent, ch=first["thread_id"]), thread_id=first["thread_id"])
+    assert (await call(e, at("mali"), "brainstorm_start", {"topic": "x"})).error == "not_allowed_here"
+    e.engine.run = plain
+    other = await e.orch.start_huddle(**k)  # another huddle is open in the channel
+    r = await call(e, at("fahsai"), "brainstorm_start", {"topic": "x"})
+    assert r.error == "huddle_open" and r.data["thread_id"] == other["thread_id"]
+    await e.orch.cancel(other["brainstorm"])
+    await e.orch.wait_idle()
+    end_after(e, 1)
+    r = await call(e, at("fahsai"), "brainstorm_start", {"topic": "x"})
+    assert r.ok, r.error
+    await e.orch.wait_idle()
+    row = await row_of(e, r.data)
+    assert (row["topic"], row["thread_id"], row["status"]) == ("x", first["thread_id"], "closed")
+
+
 # ---- pause, end (G068-03) -------------------------------------------------------------------------------------------
 class LG:
     def __init__(self): self.global_rule, self.scope = None, False

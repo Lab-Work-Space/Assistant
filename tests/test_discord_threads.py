@@ -282,6 +282,24 @@ async def test_history_labels_humans_by_marker_not_persona_name(w):
     assert ("Tek", "real") in out
 
 
+async def test_summary_text_reads_only_the_stored_summary(w):
+    tid = (await delegate(w))["thread_id"]
+    th = await w.ctx.threads._channel(w.app, tid)
+    bot, me = types.SimpleNamespace(id=901), types.SimpleNamespace(id=HUMAN)
+    msgs = [(50, "part 1", bot), (51, "part 2", bot), (52, "", bot), (53, "later turn", bot)]  # 52: the closed embed
+
+    async def hist(limit, after, oldest_first):
+        assert oldest_first
+        for i, c, a in [m for m in msgs if m[0] > after.id][:limit]:
+            yield types.SimpleNamespace(id=i, content=c, author=a)
+    th.history = hist
+    assert await w.ctx.threads.summary_text(tid, 50) == "part 1\npart 2"
+    msgs[1] = (51, "human text", me)  # a human right after the summary is not part of it
+    assert await w.ctx.threads.summary_text(tid, 50) == "part 1"
+    del msgs[0]  # the summary was deleted
+    assert await w.ctx.threads.summary_text(tid, 50) == ""
+
+
 def test_fakes_match_pycord_thread_api():
     """Live bug 2026-11-24: fakes gave PartialMessage a create_thread that py-cord 2.8 does not have."""
     import discord
