@@ -22,6 +22,7 @@ def _init(ctx) -> None:
     from core.projects.rounds import Rounds
     from core.projects.runner import Runner
     from core.projects.service import Projects
+    from core.projects.toolbuild import ToolBuild
 
     if ctx.projects is not None or any(getattr(ctx, n) is None for n in ("tools", "settings", "db", "engine", "threads", "approvals")):
         return  # second init: hooks already installed
@@ -29,6 +30,7 @@ def _init(ctx) -> None:
     px.repo = ProjectRepo(ctx.db, ctx.config.tasks_retention_days)
     px.cost, px.docs, px.report, px.rounds, px.outside = Cost(px), Docs(px), Report(px), Rounds(px), Outside(px)
     px.codewatch, px.closing, px.runner = CodeWatch(px), Closing(px), Runner(px)
+    px.toolbuild = ToolBuild(px)
     for s in make_project_tools(ctx):
         ctx.tools.register(s)
     if hasattr(ctx.jobs, "add_sweep"):

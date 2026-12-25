@@ -12,15 +12,16 @@ from core.tools_builtin.service import clean_text
 
 READ_BUILTIN = ("web_search", "analysis_link", "analysis_pdf", "analysis_docs", "analysis_image", "data_analyze", "calc")
 _ROUND = {"continue": ("note",), "done": ("result",), "need_owner": ("question",),
-          "propose": ("service", "tool", "args_json", "why")}
+          "propose": ("service", "tool", "args_json", "why"), "need_tool": ("need", "note")}
 _CHECK = {"accept": (), "return": ("note",)}
-_TEXT = ("note", "title", "result", "question", "service", "tool", "why")
+_TEXT = ("note", "title", "result", "question", "service", "tool", "why", "need")
 _STEP = {"type": "object", "additionalProperties": False, "required": ["action"], "properties": {
     "action": {"type": "string", "enum": [*_ROUND, *_CHECK]},
     "note": {"type": "string", "maxLength": 4000}, "title": {"type": "string", "maxLength": 200},
     "result": {"type": "string", "maxLength": 20000}, "question": {"type": "string", "maxLength": 1500},
     "service": {"type": "string", "maxLength": 16}, "tool": {"type": "string", "maxLength": 64},
-    "args_json": {"type": "string", "maxLength": 20000}, "why": {"type": "string", "maxLength": 1000}}}
+    "args_json": {"type": "string", "maxLength": 20000}, "why": {"type": "string", "maxLength": 1000},
+    "need": {"type": "string", "maxLength": 200}}}
 _STR = {"type": "string", "maxLength": 8000}
 _PLAN = {"type": "object", "additionalProperties": False,
          "required": ["about", "structure", "decisions", "tasks", "risks", "unknowns", "finished", "sources"], "properties": {
@@ -96,17 +97,21 @@ def make_project_tools(ctx) -> list[ToolSpec]:
         return ToolResult(ok=True, content="Plan accepted. Stop now.")
 
     return [ToolSpec("project_step", "End your turn on a project task with exactly one call: continue, done, need_owner, "
-                     "propose (a company-tool call for a Founder to approve), or, in a check, accept or return.",
+                     "propose (a company-tool call for a Founder to approve), need_tool (a small calculation or conversion tool is missing), "
+                     "or, in a check, accept or return.",
                      _STEP, step, timeout_s=10, override_only=True),
             ToolSpec("project_plan", "Hand in the project plan. Call it once with the whole plan; fix refusals and call again.",
                      _PLAN, plan, timeout_s=10, override_only=True)]
 
 
 async def round_tools(ctx, persona, text) -> tuple[str, ...]:
-    """6.2: reading, search, knowledge and calculation tools, company tools of class read, and project_step. Never a writer."""
+    """6.2: reading, search, knowledge and calculation tools, company tools of class read, the self-made tools
+    (sandboxed, read-only, no network), and project_step. Never a writer."""
     out = [k for k in KNOWLEDGE_TOOLS if any(_allows(e, k) for e in persona.tools)]
     if ctx.tools_builtin:
         out += [t.name for t in await ctx.tools_builtin.initial(persona, text) if t.name in READ_BUILTIN]
+    if getattr(ctx, "selftools", None):
+        out += [s.name for s in await ctx.selftools.for_project(persona)]
     if ctx.mcp:
         got = {t.name for t in await ctx.mcp.initial(persona, text)}
         for svc in SERVICES:

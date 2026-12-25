@@ -128,6 +128,8 @@ class Runner:
 
     async def _poll(self, act) -> None:
         await self.px.codewatch.poll()
+        if self.px.toolbuild:
+            await self.px.toolbuild.poll()
 
     def _moves(self, p: dict, tasks: list) -> bool:
         """Something runs or can start without a person. A code task behind another one's open pull request cannot, nor can

@@ -735,3 +735,26 @@ async def test_g2t089_02_stale_snapshot_refused_at_ship_for_gap_build(s):
     await s.job(writer("tools/self/pdfx/manifest.toml", "x"))
     row = await s.row("CT-HQ-0001")
     assert (row["status"], row["error"], row["pushed_sha"], row["pr_number"]) == ("failed", "protected_path", None, None)
+
+
+# ---------------------------------------------------------------- TASK-096: a project round's tool, with the real request path
+async def test_project_tool_goes_through_the_real_request_path_and_its_caps(s):
+    from types import SimpleNamespace as NS
+    from core.projects.repo import ProjectRepo
+    from core.projects.toolbuild import ToolBuild
+    from tests.code.test_project_code import mk
+    await growing(s, None)
+    pid, tid = await mk(s)
+    s.ctx.code, s.ctx.personas = s.svc, NS(get=lambda i: founder().agent)
+    tb = ToolBuild(NS(ctx=s.ctx, repo=ProjectRepo(s.db, 30), log=lambda *a, **k: None, wake=lambda: None))
+    need = {"need": "Turn an amount of money into words in Thai, satang included.", "note": "n"}
+    got = []
+    for i in range(3):  # the per-task cap is lifted here to reach the shared one
+        await s.db.execute("UPDATE gap_groups SET slug='old-' || id")
+        got.append(await tb.ask({"id": tid, "rounds": i, "project_id": pid, "maker": "mali"}, need))
+        await s.settle()
+    row = await s.db.fetchrow("SELECT * FROM code_tasks ORDER BY rowid LIMIT 1")
+    assert got[0][0] and (row["target"], row["tainted"], row["human_user_id"]) == ("self", 0, None)
+    assert "tools/self/prj1/" in row["goal"] and need["need"] in row["goal"]
+    assert await s.db.fetchval("SELECT origin FROM gap_tasks WHERE code=?1", row["code"]) == "self_grow"  # its path checks and follow-up apply
+    assert got[2][0] is None and "grow_limit" in got[2][1]  # two open builds, shared with the daily run
