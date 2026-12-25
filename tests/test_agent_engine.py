@@ -187,6 +187,16 @@ async def test_invalid_arguments_log_path_validator_only():
     assert "validator=additionalProperties" in res.error
 
 
+async def test_cut_off_input_never_runs():
+    ran = []
+    async def h(ctx, a): ran.append(a); return ToolResult(True)
+    eng, ctx, ad, log = make([], tools=[tool("t", h)])
+    p = persona()
+    tc = ToolContext(p, "r", 1, 1, None, "human_message", 1, Sink(), "cli")
+    res = await ctx.tools.invoke(tc, ToolCall("1", "t", {}, cut=True), ctx.tools.for_agent(p))
+    assert not res.ok and res.error.startswith("input_cut_off") and not ran
+
+
 async def test_needs_human_and_timeout():
     async def slow(ctx, a): await asyncio.sleep(1)
     async def h(ctx, a): return ToolResult(True)
