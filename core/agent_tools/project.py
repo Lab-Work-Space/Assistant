@@ -11,7 +11,7 @@ from core.tasks.brainstorm import KNOWLEDGE_TOOLS
 from core.tools_builtin.service import clean_text
 
 READ_BUILTIN = ("web_search", "analysis_link", "analysis_pdf", "analysis_docs", "analysis_image", "data_analyze", "calc")
-_ROUND = {"continue": ("note",), "done": ("title", "result"), "need_owner": ("question",),
+_ROUND = {"continue": ("note",), "done": ("result",), "need_owner": ("question",),
           "propose": ("service", "tool", "args_json", "why")}
 _CHECK = {"accept": (), "return": ("note",)}
 _TEXT = ("note", "title", "result", "question", "service", "tool", "why")

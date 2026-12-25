@@ -254,7 +254,7 @@ class Stack:
     def __init__(self, w: World):
         self.w, db = w, w.db
         self.log = Log(w)
-        cfg = NS(tasks_retention_days=30, agent_max_concurrency=4, prompts_dir="prompts", discord_guild_id=GUILD, owner_discord_user_id=None)
+        cfg = NS(tasks_retention_days=30, agent_max_concurrency=4, agent_max_tool_rounds=8, prompts_dir="prompts", discord_guild_id=GUILD, owner_discord_user_id=None)
         pol = NS(surface="discord", is_founder=self._is_founder)
         ctx = AppContext(config=cfg, log=self.log, db=db, personas=NS(get=self._persona, all=lambda: w.persona_rows), surface="discord",
                          approver_policy=pol)
@@ -1053,7 +1053,10 @@ async def test_6_finished_tasks_changed_while_the_new_plan_waited_gives_a_new_ve
 async def cancel_world(w, s, code=False):
     w.cancelled = []
 
+    entered = []
+
     async def slow(x):
+        entered.append(x.t["num"])
         try:
             await asyncio.Event().wait()
         except asyncio.CancelledError:
@@ -1067,9 +1070,9 @@ async def cancel_world(w, s, code=False):
         w.hooks["round"] = slow
     pid = await approved(w, s)
     if code:
-        await until(lambda: w.code.starts, what="code job running")
+        await until(lambda: w.code.starts and entered, what="code job and round running")
     else:
-        await until(lambda: len(s.px.runner.flight) == 2, what="two rounds in flight")
+        await until(lambda: len(entered) == 2, what="two rounds in the engine")
     return pid
 
 

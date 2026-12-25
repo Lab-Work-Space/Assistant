@@ -129,7 +129,7 @@ The owner gives a goal once. The team discusses it, writes a report the owner ca
 ### D-10. Discord
 - One status card per project, edited in place: each task with its state, the cost so far and what waits for the owner. New messages only for: approval needed, owner needed, stuck, budget, finished.
 - `/project list`, `/project show`, `/project revise`, `/project pause`, `/project resume`, `/project cancel` (Founder only). Pause lets running rounds end and starts no new ones. Cancel also stops a running code job; documents and open PRs stay.
-- Each task works in its own thread, so the project thread stays readable.
+- Everything of a project is posted in its one thread, with the task number in front (owner, 2026-12-25; before that each task had its own thread).
 
 ### D-11. Switches
 - `projects.enabled` is seeded **off**. Only a Founder turns it on. Off means no reports after brainstorms and no new rounds; state is kept.

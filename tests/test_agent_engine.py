@@ -151,6 +151,19 @@ async def test_max_tool_rounds_still_answers():  # every round calls a tool: one
     assert len(ad.calls) == 4 and ad.calls[3]["tools"] == []
 
 
+async def test_last_tool_still_runs_when_the_tool_rounds_are_used_up():  # live 2026-12-25: nine project rounds were lost
+    async def h(ctx, a): return ToolResult(True, "x")
+    got = []
+    async def hand_in(ctx, a): got.append(a); return ToolResult(True, "ok")
+    loop = [[C("knowledge_read", {}, id=f"c{i}"), U()] for i in range(3)]
+    eng, ctx, ad, log = make([*loop, [C("project_step", {}, id="z"), U()]], tools=[tool("knowledge_read", h), tool("project_step", hand_in)])
+    q = req(Sink())
+    q.last_tool = "project_step"
+    r = await eng.run(q)
+    assert got == [{}] and r.tool_calls[-1] == "project_step" and r.error == "max_tool_rounds"
+    assert [t.name for t in ad.calls[3]["tools"]] == ["project_step"] and "project_step" in ad.calls[3]["messages"][-1].content
+
+
 @pytest.mark.parametrize("last", [[U()], [C("knowledge_read", {}, id="x"), U()], [T("  "), U()]])
 async def test_max_tool_rounds_empty_final_round_posts_fallback(last):  # S2: empty/tool-only final round must not leave silence
     async def h(ctx, a): return ToolResult(True, "x")

@@ -160,7 +160,7 @@ class Report:
             agent_id=owner, trigger="project_report", guild_id=p["guild_id"], channel_id=p["thread_id"], thread_id=p["thread_id"],
             human_user_id=None, text="\n".join(lines), origin=ctx.surface, human_actor=None,
             context=await ctx.threads.history(p["thread_id"], 50), sink=ctx.sinks.null(), tools_override=("project_plan",),
-            system_extra=prompt, start_tainted=True, max_output_tokens=16000, run_id=run_id, timeout_s=420)
+            system_extra=prompt, start_tainted=True, max_output_tokens=32000, run_id=run_id, timeout_s=420)
 
     async def file(self, pid: int, n: int) -> tuple[str, bytes]:
         """The report of version n, rendered from the stored plan now (G1T094-01); the card always carries it."""

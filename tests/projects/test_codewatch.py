@@ -66,9 +66,6 @@ class Surface:
     async def status(self, pid):
         self.statuses.append(pid)
 
-    async def task_thread(self, project, task):
-        return 555
-
 
 @pytest.fixture
 def env(db):
@@ -136,7 +133,7 @@ async def test_open_first_seen_waits_for_owner_and_says_t8(env):
     await env.codewatch.poll()
     t = await task(env, pid)
     assert (t["status"], t["fails"]) == ("waiting_owner", 0)
-    assert env.surface.said == [(555, f"T1: pull request ready for review: {URL} / T1: pull request พร้อมให้รีวิว: {URL}")]
+    assert env.surface.said == [((await env.repo.get(pid))["thread_id"], f"T1: pull request ready for review: {URL} / T1: pull request พร้อมให้รีวิว: {URL}")]
     assert env.ctx.code.state_calls == []  # the GitHub part comes later
 
 
@@ -231,7 +228,7 @@ async def test_red_ci_followed_up_twice_then_stuck_ci_red(env):
         gctx, args, proj = env.ctx.code.starts[-1]
         assert args == {"task": "CT-HQ-0001", "goal": CI_GOAL.format(7)} and CI_GOAL_RE.fullmatch(args["goal"])
         assert proj.follow and proj.task_id == (await task(env, pid))["id"]
-        assert (gctx.trigger, gctx.agent.id, gctx.tainted, gctx.channel_id, gctx.thread_id) == ("project_task", "praw", False, 2, 555)
+        assert (gctx.trigger, gctx.agent.id, gctx.tainted, gctx.channel_id, gctx.thread_id) == ("project_task", "praw", False, 2, (await env.repo.get(pid))["thread_id"])
         t = await task(env, pid)
         assert (t["status"], t["ci_followups"]) == ("running", n)
         await env.codewatch.poll()  # the code task is running again: nothing to do
