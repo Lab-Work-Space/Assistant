@@ -1,6 +1,7 @@
 """Anthropic adapter (spec 3.2). Uses ANTHROPIC_API_KEY passed in by agents.ext. Thinking blocks are never surfaced."""
 import asyncio
 import base64
+import json
 
 import anthropic
 
@@ -74,6 +75,16 @@ def _cached_kwargs(kw: dict, system: str, tools: list[ToolSpec], stable_chars: i
             last["content"][-1]["cache_control"] = dict(_EPH)
 
 
+def _whole(raw: str, stop_reason: str | None) -> bool:
+    """Eager input is not validated by the API and the SDK parses a cut-off one without an error, so check it here."""
+    if not raw:  # a tool without input, unless the answer stopped before the input began
+        return stop_reason not in ("max_tokens", "refusal")
+    try:
+        return isinstance(json.loads(raw), dict)
+    except ValueError:
+        return False
+
+
 class AnthropicAdapter:
     name = "anthropic"
 
@@ -86,11 +97,13 @@ class AnthropicAdapter:
         kw = dict(model=model, system=system, messages=to_api_messages(messages), max_tokens=max_output_tokens,
                   output_config={"effort": EFFORT[effort]}, timeout=timeout_s)
         if tools:
-            kw["tools"] = [{"name": t.name, "description": t.description, "input_schema": t.parameters}
-                           for t in tools]
+            # eager: without it the API holds back each large input value until it is complete; a project report was
+            # silent for 40 s and hit the idle timeout
+            kw["tools"] = [{"name": t.name, "description": t.description, "input_schema": t.parameters,
+                            "eager_input_streaming": True} for t in tools]
         _cached_kwargs(kw, system, tools, stable_chars, stable_tools)
         kw["timeout"] = max(timeout_s, FIRST_EVENT_S)  # httpx read timeout must outlast a silent think
-        loop = asyncio.get_running_loop()
+        loop, raw = asyncio.get_running_loop(), {}  # raw: content block index -> tool input text
         try:
             async with self._c.messages.stream(**kw) as s:
                 it, nxt, seen, last = s.__aiter__(), None, False, loop.time()
@@ -108,9 +121,13 @@ class AnthropicAdapter:
                             ev = nxt.result()
                         except StopAsyncIteration:
                             break
+                        except ValueError:  # the SDK could not parse a tool input; its text holds model output
+                            raise ProviderError("unavailable", retryable=True) from None
                         finally:
                             nxt = None
                         seen, last = True, loop.time()
+                        if ev.type == "content_block_delta" and ev.delta.type == "input_json_delta":
+                            raw[ev.index] = raw.get(ev.index, "") + ev.delta.partial_json
                         if ev.type == "text":
                             yield StreamEvent("text", text=ev.text)
                         else:  # thinking, tool input json, block starts: progress, not output
@@ -119,9 +136,10 @@ class AnthropicAdapter:
                     if nxt is not None:
                         nxt.cancel()
                 final = await s.get_final_message()
-            for b in final.content:
+            for i, b in enumerate(final.content):
                 if b.type == "tool_use":
-                    yield StreamEvent("tool_call", tool_call=ToolCall(b.id, b.name, dict(b.input or {})))
+                    ok = _whole(raw.get(i, ""), final.stop_reason)
+                    yield StreamEvent("tool_call", tool_call=ToolCall(b.id, b.name, dict(b.input or {}) if ok else {}, cut=not ok))
             fu = final.usage
             u = Usage(fu.input_tokens or 0, fu.output_tokens or 0, getattr(fu, "cache_read_input_tokens", None) or 0,
                       getattr(fu, "cache_creation_input_tokens", None) or 0)

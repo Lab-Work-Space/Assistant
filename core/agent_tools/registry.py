@@ -94,6 +94,8 @@ class Registry:
             return ToolResult(ok=False, error="tool_denied")
         if spec is None or self._tools.get(spec.name) is not spec:
             return ToolResult(ok=False, error="tool_not_allowed")
+        if call.cut:
+            return ToolResult(ok=False, error="input_cut_off: the tool input was incomplete and nothing ran. Call again with a shorter input.")
         err = best_match(self._validators[spec.name].iter_errors(call.arguments))
         if err is not None:
             path = "/".join(map(str, err.absolute_path)) or "$"

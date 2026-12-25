@@ -72,6 +72,7 @@ class ToolCall:
     name: str
     arguments: dict[str, Any]
     signature: bytes | None = None  # Gemini 3 thought_signature: must be echoed back on the next turn or the API 400s
+    cut: bool = False  # the input arrived incomplete: never run it
 
 
 @dataclass

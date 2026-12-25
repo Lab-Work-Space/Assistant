@@ -4,7 +4,7 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from core.interfaces import ChatMessage, ProviderError
+from core.interfaces import ChatMessage, ProviderError, ToolSpec
 from core.provider.anthropic import adapter as A
 
 
@@ -63,3 +63,56 @@ async def test_stall_after_first_event_uses_idle_timeout(monkeypatch):
     with pytest.raises(ProviderError) as e:
         await _run([(0, NS(type="text", text="a")), (0.8, None)], monkeypatch)  # 0.8 s > idle 0.3 s
     assert e.value.code == "timeout"
+
+
+# ---- eager tool input (live: a project report timed out twice because its tool input came in one late burst) ----
+
+def _delta(i, text):
+    return (0, NS(type="content_block_delta", index=i, delta=NS(type="input_json_delta", partial_json=text)))
+
+
+async def _tool_run(script, stop, block_input, monkeypatch):
+    seen = {}
+
+    class S(_S):
+        async def get_final_message(self):
+            return NS(content=[NS(type="text", text="x"), NS(type="tool_use", id="t1", name="plan", input=block_input)],
+                      usage=NS(input_tokens=1, output_tokens=1), stop_reason=stop)
+
+    class M:
+        def stream(self, **kw):
+            seen.update(kw)
+            return S(script)
+    ad = A.AnthropicAdapter(client=NS(messages=M()))
+    spec = ToolSpec("plan", "d", {"type": "object"}, None)
+    out = [e async for e in ad.stream(model="m", system="s", messages=[ChatMessage("user", "x")], tools=[spec],
+                                      max_output_tokens=5, effort="high", timeout_s=1)]
+    return next(e.tool_call for e in out if e.kind == "tool_call"), seen
+
+
+async def test_tools_stream_eagerly_and_whole_input_passes(monkeypatch):
+    call, seen = await _tool_run([_delta(1, '{"a": '), _delta(1, '"b"}'), (0, None)], "tool_use", {"a": "b"}, monkeypatch)
+    assert seen["tools"][0]["eager_input_streaming"] is True
+    assert call.arguments == {"a": "b"} and not call.cut
+
+
+@pytest.mark.parametrize("parts,stop", [(['{"a": "half'], "max_tokens"), ([], "max_tokens"), (['{"a": "half'], "tool_use")])
+async def test_cut_off_input_is_marked_and_dropped(parts, stop, monkeypatch):
+    call, _ = await _tool_run([*(_delta(1, p) for p in parts), (0, None)], stop, {"a": "half"}, monkeypatch)
+    assert call.cut and call.arguments == {}
+
+
+async def test_tool_without_input_is_whole(monkeypatch):
+    call, _ = await _tool_run([(0, None)], "tool_use", {}, monkeypatch)
+    assert not call.cut and call.arguments == {}
+
+
+async def test_unparseable_input_is_retried_without_its_text(monkeypatch):
+    class Bad(_S):
+        async def __anext__(self):
+            raise ValueError("Unable to parse tool parameter JSON: secret text")
+    ad = A.AnthropicAdapter(client=NS(messages=NS(stream=lambda **kw: Bad([]))))
+    with pytest.raises(ProviderError) as e:
+        [x async for x in ad.stream(model="m", system="s", messages=[ChatMessage("user", "x")], tools=[], max_output_tokens=5,
+                                    effort="high", timeout_s=1)]
+    assert e.value.retryable and "secret" not in str(e.value)

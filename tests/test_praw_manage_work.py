@@ -6,7 +6,7 @@ import pytest
 
 from core.agent_tools.registry import Registry
 from core.agents.engine import Engine
-from core.interfaces import AppContext, ToolResult, ToolSpec
+from core.interfaces import AppContext, ToolCall, ToolResult, ToolSpec
 from tests.discord_fakes import ALLOWED, HUMAN, Channel
 from tests.test_agent_engine import Adapter, C, Sink, StreamEvent, T, U
 from tests.test_reply_gate import PRAW_BOT, TEK_BOT
@@ -71,7 +71,7 @@ async def test_voice_turn_reaches_the_tool(tmp_path, db):  # OQ-1, G1T076-04 (4)
 
 async def test_followup_in_task_thread_with_praw_assignee_is_refused(tmp_path, db):  # G1T076-04 (1)
     e, g, app = await rig(tmp_path, db, [])
-    r = await e.ctx.tools.invoke(tctx(e, agent="dev", human=HUMAN), types.SimpleNamespace(id="1", name="task_create", arguments={
+    r = await e.ctx.tools.invoke(tctx(e, agent="dev", human=HUMAN), ToolCall(id="1", name="task_create", arguments={
         "assignee_agent_id": "praw", "title": "T", **task_card()}), e.ctx.tools.for_agent(e.ps["dev"]))
     await e.orch.wait_idle()
     code, tid = r.data["task"], r.data["thread_id"]
@@ -83,7 +83,7 @@ async def test_followup_in_task_thread_with_praw_assignee_is_refused(tmp_path, d
 
 async def test_mention_praw_in_task_thread_owned_by_other_persona_reaches_the_tool(tmp_path, db):  # G1T076-04 (2)
     e, g, app = await rig(tmp_path, db, [])
-    r = await e.ctx.tools.invoke(tctx(e, agent="praw", human=HUMAN), types.SimpleNamespace(id="1", name="task_create", arguments={
+    r = await e.ctx.tools.invoke(tctx(e, agent="praw", human=HUMAN), ToolCall(id="1", name="task_create", arguments={
         "assignee_agent_id": "dev", "title": "T", **task_card()}), e.ctx.tools.for_agent(e.ps["praw"]))
     await e.orch.wait_idle()
     code, tid = r.data["task"], r.data["thread_id"]
