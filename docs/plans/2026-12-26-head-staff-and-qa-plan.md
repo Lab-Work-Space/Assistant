@@ -10,6 +10,8 @@ branch: feat/head-hires-staff (spec and PR 1), feat/task098-staff (PR 2)
 
 # TASK-098 Plan
 
+> **Changed by the spec:** section 1.2 of `docs/specs/2026-12-26-head-staff-and-qa-spec.md` lists the file and scope changes per task. Where it differs from the tables below, the spec wins.
+
 ## Contents
 - 1 Goal, order and release
 - 2 Global constraints
