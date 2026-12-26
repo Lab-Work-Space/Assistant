@@ -177,7 +177,7 @@ async def test_request_fields(env):
     await px.report.run(p["id"])
     q = px.ctx.engine.reqs[0]
     assert (q.agent_id, q.trigger, q.tools_override, q.start_tainted, q.max_output_tokens, q.timeout_s) == \
-        ("praw", "project_report", ("project_plan",), True, 16000, 420)
+        ("praw", "project_report", ("project_plan",), True, 32000, 420)
     assert q.human_user_id is None and q.human_actor is None and q.thread_id == q.channel_id == p["thread_id"]
     assert q.sink == "null" and q.context == [("Mali", "hello")] and "project_plan" in q.system_extra
     assert f"Topic: {SECRET_TOPIC}" in q.text and "Language: English" in q.text and "mali | Mali | writer | mkt" in q.text

@@ -222,6 +222,7 @@ class AgentRequest:
     voice: bool = False  # TASK-070: a transcribed voice turn, counted by the loop breaker like an agent turn
     run_id: str | None = None  # TASK-094: host-set, the id of a project run row written first
     timeout_s: float | None = None  # TASK-094: host-set run timeout instead of agent_run_timeout_s
+    last_tool: str | None = None  # host-set: the one tool still offered in the round after the tool rounds are used up
 
 
 @dataclass

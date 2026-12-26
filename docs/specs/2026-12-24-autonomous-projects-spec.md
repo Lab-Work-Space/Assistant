@@ -432,7 +432,7 @@ Exact request:
 | `tools_override` | `("project_plan",)` |
 | `system_extra` | `project-report.md` |
 | `start_tainted` | True |
-| `max_output_tokens` | 16000 |
+| `max_output_tokens` | 32000 (16000 cut the first live report) |
 | `timeout_s` | 420 (assumed enough for 20 tasks; live step L-1 checks it) |
 
 `text` holds, in order: topic; `Language: Thai` or `English`; the local date; the roster, one line per enabled persona `id | name | role | department`; for a later version the previous plan JSON and `Change requested by the founder:` with `change_request`; for a revise, the finished tasks (`number, title, link`) with "These numbers are taken; do not repeat them"; the stored `error` if any. The engine wraps all of it as untrusted.
@@ -592,7 +592,7 @@ The engine has one FIFO semaphore of `AGENT_MAX_CONCURRENCY` (4). Projects take 
 ## 6 Round and check (T94-13, T94-15)
 
 ### 6.1 Requests
-`T` is the task thread, or the project thread when it could not be made.
+`T` is the project thread: one thread per project (owner, 2026-12-25).
 
 | Field | Round | Check |
 | :--- | :--- | :--- |
@@ -609,8 +609,9 @@ The engine has one FIFO semaphore of `AGENT_MAX_CONCURRENCY` (4). Projects take 
 | `tools_override` | 6.2 | `("project_step",)` |
 | `system_extra` | `project-round.md` + approved block | `project-check.md` + approved block |
 | `start_tainted` | True | True |
-| `max_output_tokens` | 12000 | 4096 |
-| `timeout_s` | None (`AGENT_RUN_TIMEOUT_S`, 180) | None |
+| `max_output_tokens` | 24000 | 4096 |
+| `timeout_s` | 420 | 420 |
+| `last_tool` | `project_step` | `project_step` |
 
 - **Approved block** (only Founder-approved or Founder-written text; a persona's question is neither, G1T094-02): `## Approved task`, title, what, done when, planned outside step; for a round also `## Words of the founder` with `owner_words`.
 - `text` of a round: topic; `Round k of 12`; the last note; the latest feedback; its own last result when it was returned; then each dependency `T<num> <title> (<link>)` with its result. Each piece is wrapped with `wrap_untrusted`. Caps: 12000 characters per dependency, 40000 for all, newest numbers cut first, with `[cut]`.
@@ -619,7 +620,7 @@ The engine has one FIFO semaphore of `AGENT_MAX_CONCURRENCY` (4). Projects take 
 
 After a round the host posts one line in T: `R<k>: <note, 500 characters>` (masked, through `esc_card`: it is model text, G1T094-04). A failed post is logged and changes nothing.
 
-**Task thread:** made at the first run of a task: the intake client posts an embed (`P-<id> T<num> <title>`) in the meeting's parent channel and `ThreadPort.create_thread` opens the thread on it, so the audience equals the meeting's. The poster is the maker when `visible_to(parent, maker)`, else Praw. If it cannot be made, posts go to the project thread.
+**Thread:** every post of a project goes to its one thread, with the task number in front (`T1 R2: ...`). A round that ends without a note posts nothing. `project_tasks.thread_id` is no longer written.
 
 ### 6.2 Offered tools: an allowlist
 `round_tools(ctx, persona, text) -> tuple[str, ...]`, computed for every round:
@@ -688,7 +689,7 @@ A stored step wins over any run error. Without a step:
 | :--- | :--- | :--- |
 | not started | `loop_paused`, `restarting` | run `cut`; no counter changes |
 | transient | `provider_timeout`, `provider_unavailable`, `rate_limited`, `auth`, `model_not_found`, `no_sink`, `unknown_agent`, any exception | run `failed`; `fails + 1`; `next_at = now + min(60 * 2^(fails-1), 900)` s; the eighth in a row: `stuck` `run_failed` |
-| ended without the call | none, `run_timeout`, `max_tool_rounds`, `safety`, `bad_request`, others | counts as `continue` with the run's text (`clean_text`, first 2000 characters) as note |
+| ended without the call | none, `run_timeout`, `max_tool_rounds`, `safety`, `bad_request`, others | counts as `continue` with the run's text (`clean_text`, first 2000 characters) as note. After the tool rounds are used up, one more round offers only `project_step` (`last_tool`) |
 
 | Step | Effect |
 | :--- | :--- |
@@ -780,7 +781,7 @@ class ProjectStart:
 
 async def start_project(self, gctx: GrowCtx, args: dict, project: ProjectStart) -> ToolResult
 ```
-It calls `_request(ctx, args, grow=None, project=project)`. `GrowCtx(praw, "project_task", None, "discord", None, <parent channel>, <task thread>, tainted=False)`.
+It calls `_request(ctx, args, grow=None, project=project)`. `GrowCtx(praw, "project_task", None, "discord", None, <parent channel>, <project thread>, tainted=False)`.
 
 Changes in `_request`:
 1. After `validate_args`: with `project`, refuse `not_allowed` when the task is a self task (`selfy`) or `set(args)` is not `{"repo","goal"}` or `{"task","goal"}`.
@@ -840,7 +841,6 @@ class Surface(Protocol):
     async def status(self, project_id: int) -> None: ...
     async def say(self, thread_id: int, text: str, mention: bool = False) -> None: ...
     async def say_file(self, thread_id: int, name: str, data: bytes, text: str) -> None: ...
-    async def task_thread(self, project: dict, task: dict) -> int: ...   # falls back to the project thread
 
 class Projects:                       # ctx.projects; ext.py fills the parts
     def __init__(self, ctx): ...      # repo, cost, docs, report, rounds, outside, codewatch, closing, runner, surface
@@ -1008,7 +1008,7 @@ class Runner:
 `id` is an integer option.
 
 ## 10 Texts
-House style "English. / Thai". Project text in a post goes through `mask_secrets`. On cards, on the status card, in the task thread embed and in T5, every string a model or the meeting wrote (topic, titles, step text, `why`, note, question) goes through `esc_card` instead (4.5, G1T094-04): cap 180 in an embed title and on a status line, 1500 for a note, 3000 for a question, 2000 for `why`, 600 for a step. All posts use `AllowedMentions.none()`, except cards, T2, T3 and T4, which may ping only the approver role (as `make_notifier`).
+House style "English. / Thai". Project text in a post goes through `mask_secrets`. On cards, on the status card, and in T5, every string a model or the meeting wrote (topic, titles, step text, `why`, note, question) goes through `esc_card` instead (4.5, G1T094-04): cap 180 in an embed title and on a status line, 1500 for a note, 3000 for a question, 2000 for `why`, 600 for a step. All posts use `AllowedMentions.none()`, except cards, T2, T3 and T4, which may ping only the approver role (as `make_notifier`).
 
 ### 10.1 Cards
 | Kind | Title | Buttons (action) |
@@ -1047,7 +1047,7 @@ A decided card is edited: buttons removed, footer `{outcome} by <@id>`.
 | T2 | `Reminder: the report of P-{id} waits for your approval. / เตือน: รายงาน P-{id} รอคุณอนุมัติ` |
 | T3 | `P-{id} waits for you: {list}. Nothing else can move. / P-{id} รอคุณอยู่: {list} งานอื่นไปต่อไม่ได้` |
 | T4 | `P-{id} used 80% of its budget ({spent} of {budget}). / P-{id} ใช้งบไปแล้ว 80% ({spent} จาก {budget})` |
-| T5 | `T{num} done: {title} {link} / T{num} เสร็จแล้ว: {title} {link}` (task thread) |
+| T5 | `T{num} done: {title} {link} / T{num} เสร็จแล้ว: {title} {link}` |
 | T6 | `P-{id} is finished. Result report: {link} / P-{id} เสร็จแล้ว รายงานผล: {link}` |
 | T7 | `P-{id} is cancelled. Documents and open pull requests stay. / ยกเลิก P-{id} แล้ว เอกสารและ pull request ที่เปิดไว้ยังอยู่` |
 | T8 | `T{num}: pull request ready for review: {url} / T{num}: pull request พร้อมให้รีวิว: {url}` |
@@ -1125,8 +1125,9 @@ Work with the tools you are given. You can read, search and calculate. You canno
 End the round with exactly one call of project_step, then stop:
 - done: the result is complete and meets "Done when". Put the whole result in "result", tables included; it is saved as a document.
 - continue: you need another round. In "note", write what is finished, what you found with its sources, and the next step. The note is all you will remember.
-- need_owner: only the owner can answer. Ask one clear question.
+- need_owner: only the owner can answer. Ask one clear question. Use it too when "Done when" needs something only the owner has (a name, an account, a decision): never hand in "done" with that part missing.
 - propose: the task needs a change in a company system. Give service, tool, args_json and why. The owner sees every argument before anything is sent.
+The message says how many tool turns this round has. Call project_step before they run out: what you found and did not write in the note is lost. If the knowledge base has nothing after two searches, search the web or go on without it.
 Give a source for every fact from outside. Never invent a figure. If you cannot find something, say so in the result.
 If nothing changed since your last note, do not repeat it: finish, ask or propose.
 ```

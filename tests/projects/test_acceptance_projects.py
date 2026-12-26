@@ -254,7 +254,7 @@ class Stack:
     def __init__(self, w: World):
         self.w, db = w, w.db
         self.log = Log(w)
-        cfg = NS(tasks_retention_days=30, agent_max_concurrency=4, prompts_dir="prompts", discord_guild_id=GUILD, owner_discord_user_id=None)
+        cfg = NS(tasks_retention_days=30, agent_max_concurrency=4, agent_max_tool_rounds=8, prompts_dir="prompts", discord_guild_id=GUILD, owner_discord_user_id=None)
         pol = NS(surface="discord", is_founder=self._is_founder)
         ctx = AppContext(config=cfg, log=self.log, db=db, personas=NS(get=self._persona, all=lambda: w.persona_rows), surface="discord",
                          approver_policy=pol)
@@ -789,7 +789,7 @@ async def test_4_cancelled_project_with_a_live_code_job_is_stopped_on_start(w):
     w.plan = lambda x: mk_plan(wt(1, "code", repo="site"))
     s = await w.boot()
     pid = await approved(w, s)
-    await until(lambda: w.code.starts, what="code started")
+    await until(lambda: _eq(tasks(s, pid), 1, "running"), what="code task saved")
     await w.kill(s)  # the process dies between the database cancel and the job cancel
     assert await s.px.repo.cancel(pid, "discord:1") == ["CT-HQ-0001"]
     assert w.code.cancels == []
@@ -1053,7 +1053,10 @@ async def test_6_finished_tasks_changed_while_the_new_plan_waited_gives_a_new_ve
 async def cancel_world(w, s, code=False):
     w.cancelled = []
 
+    entered = []
+
     async def slow(x):
+        entered.append(x.t["num"])
         try:
             await asyncio.Event().wait()
         except asyncio.CancelledError:
@@ -1067,9 +1070,9 @@ async def cancel_world(w, s, code=False):
         w.hooks["round"] = slow
     pid = await approved(w, s)
     if code:
-        await until(lambda: w.code.starts, what="code job running")
+        await until(lambda: w.code.starts and entered, what="code job and round running")
     else:
-        await until(lambda: len(s.px.runner.flight) == 2, what="two rounds in flight")
+        await until(lambda: len(entered) == 2, what="two rounds in the engine")
     return pid
 
 

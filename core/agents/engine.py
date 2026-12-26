@@ -42,6 +42,8 @@ def untainted(name: str, args: dict | None = None) -> bool:
 
 PROJECT_TRIGGERS = frozenset({"project_report", "project_task"})  # TASK-094
 RETRY_S = 2.0  # wait before the one retry of a model round that failed on a transient provider error
+LAST_TOOL = ("Your tool turns are used up. Call {} now, with everything you found so far and its sources. "
+             "No other tool works any more.")
 CONTINUE = ("Your last message was cut off by a connection error. Continue exactly from where it stopped. "
             "Do not repeat any of it and do not mention the interruption.")
 _ERR = {"timeout": "provider_timeout", "unavailable": "provider_unavailable"}
@@ -264,9 +266,15 @@ class Engine:
                                                 tool_call_id=call.id, name=name))
                 else:
                     res.ok, res.error = False, "max_tool_rounds"
-                    # one last round without tools: the user still gets an answer
-                    _, text = await self._round(req, persona, model, system, msgs, [], sink, res, run_id,
-                                                c.agent_max_tool_rounds, stable_chars, 0)
+                    # one last round without tools: the user still gets an answer; a run with last_tool hands in its work
+                    last = [t for t in allowed if t.name == req.last_tool]
+                    if last:
+                        msgs.append(ChatMessage("user", LAST_TOOL.format(req.last_tool)))
+                    calls, text = await self._round(req, persona, model, system, msgs, last, sink, res, run_id,
+                                                    c.agent_max_tool_rounds, stable_chars, 0)
+                    for call in calls if last else ():
+                        await self.ctx.tools.invoke(tctx, call, last)
+                        res.tool_calls.append(call.name)
                     model_chars += len(text)
                     res.text += text
                     if not text.strip():  # model returned nothing: never leave the user without a reply

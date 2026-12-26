@@ -91,11 +91,7 @@ class Rounds:
         return None
 
     async def _request(self, p: dict, t: dict, kind: str, who: str, run_id: str) -> AgentRequest:
-        px, ctx = self.px, self.px.ctx
-        try:
-            thread = await px.surface.task_thread(p, t)
-        except Exception:
-            thread = p["thread_id"]
+        ctx, thread = self.px.ctx, p["thread_id"]
         root = Path(ctx.config.prompts_dir)
         prompt = ((root if root.is_absolute() else PROJECT_ROOT / root) / "_system"
                   / ("project-round.md" if kind == "round" else "project-check.md")).read_text(encoding="utf-8")
@@ -115,7 +111,7 @@ class Rounds:
             agent_id=who, trigger="project_task", guild_id=p["guild_id"], channel_id=thread, thread_id=thread,
             human_user_id=None, text=text, origin=ctx.surface, human_actor=None, context=[], sink=ctx.sinks.null(),
             human_context=human, tools_override=tools, system_extra=f"{prompt}\n\n{block}", start_tainted=True,
-            max_output_tokens=12000 if kind == "round" else 4096, run_id=run_id, timeout_s=None)
+            max_output_tokens=24000 if kind == "round" else 4096, run_id=run_id, timeout_s=420, last_tool="project_step")
 
     async def _round_text(self, p: dict, t: dict) -> str:
         pieces = [f"Topic: {p['topic']}"]
@@ -129,7 +125,7 @@ class Rounds:
             take = body[:min(EACH, max(left, 0))]
             left -= len(take)
             pieces.append(f"T{d['num']} {d['title']} ({d['result_link'] or '-'})\n{take}{chr(10) + '[cut]' if len(take) < len(body) else ''}")
-        return f"Round {t['rounds'] + 1} of {ROUNDS_MAX}\n\n" + "\n\n".join(wrap_untrusted(x, "project") for x in pieces)
+        return f"Round {t['rounds'] + 1} of {ROUNDS_MAX}. Tool turns in this round: {self.px.ctx.config.agent_max_tool_rounds}\n\n" + "\n\n".join(wrap_untrusted(x, "project") for x in pieces)
 
     # ---- 6.6: settle ------------------------------------------------------------------------------------------
     async def settle(self, run_id: str, error: str | None, text: str) -> None:
@@ -165,8 +161,8 @@ class Rounds:
             tag = await self._apply(tx, t, kind, step, error, extra) if t and t["status"] == want else None
         if tag:
             px.log("project.state", project=p["id"], task=t["id"], effect=tag)
-        if tag == "note":
-            await self._say(p, t, f"R{t['rounds'] + 1}: {esc_card(_txt(step.get('note') or step.get('why'), 500), 1500)}")
+        if tag == "note" and (note := _txt(step.get("note") or step.get("why"), 500)):
+            await self._say(p, t, f"T{t['num']} R{t['rounds'] + 1}: {esc_card(note, 1500)}")
         elif tag == "done":
             name, md, link = extra
             words = f"T{t['num']} done: {esc_card(t['title'], 180)} {link or name} / T{t['num']} เสร็จแล้ว: {esc_card(t['title'], 180)} {link or name}"
@@ -224,7 +220,7 @@ class Rounds:
             return "returned" if await repo.move(tx, tid, frm, "ready", **c) else None
         c.update(rounds=rounds, feedback=None)
         if a == "done":
-            return "reviewing" if await repo.move(tx, tid, frm, "reviewing", stale=0, result_title=_txt(step["title"], 200) or "Result",
+            return "reviewing" if await repo.move(tx, tid, frm, "reviewing", stale=0, result_title=_txt(step.get("title"), 200) or t["title"],
                                                   result_text=_txt(step["result"], 20000) or "-", **c) else None
         if a == "need_owner":
             if not await repo.move(tx, tid, frm, "waiting_owner", stale=0, **c):
@@ -257,11 +253,10 @@ class Rounds:
     async def _say(self, p: dict, t: dict, text: str, file: tuple | None = None) -> None:
         s = self.px.surface
         try:
-            thread = await s.task_thread(p, t)
             if file:
-                await s.say_file(thread, file[0], file[1].encode("utf-8"), text)
+                await s.say_file(p["thread_id"], file[0], file[1].encode("utf-8"), text)
             else:
-                await s.say(thread, mask_secrets(text))
+                await s.say(p["thread_id"], mask_secrets(text))
         except Exception as e:
             self.px.log("project.post_failed", "WARNING", project=p["id"], error=type(e).__name__)
 

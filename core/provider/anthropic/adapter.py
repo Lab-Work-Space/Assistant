@@ -11,7 +11,8 @@ from core.interfaces import ChatMessage, Effort, ProviderError, StreamEvent, Too
 # output_config.effort and no thinking param is sent.
 EFFORT = {"low": "low", "medium": "medium", "high": "high"}
 # Adaptive thinking runs before the first visible event and the SDK drops SSE pings, so a long think looks idle.
-# The adapter waits up to FIRST_EVENT_S for the first event (timeout_s after it) and yields "alive" every BEAT_S
+# The adapter waits timeout_s only while text or tool input is being written; before that, and in a thinking block (its
+# text is not sent: 46 s of silence measured), it waits up to FIRST_EVENT_S. It yields "alive" every BEAT_S
 # so the engine's idle timer keeps measuring real stalls, not thinking time.
 FIRST_EVENT_S, BEAT_S = 150.0, 10.0
 _STOP = {"end_turn": "end", "stop_sequence": "end", "tool_use": "tool_use", "max_tokens": "max_tokens",
@@ -106,14 +107,14 @@ class AnthropicAdapter:
         loop, raw = asyncio.get_running_loop(), {}  # raw: content block index -> tool input text
         try:
             async with self._c.messages.stream(**kw) as s:
-                it, nxt, seen, last = s.__aiter__(), None, False, loop.time()
+                it, nxt, writing, last = s.__aiter__(), None, False, loop.time()
                 try:
                     while True:
                         if nxt is None:
                             nxt = asyncio.ensure_future(it.__anext__())
                         done, _ = await asyncio.wait({nxt}, timeout=BEAT_S)
                         if not done:
-                            if loop.time() - last > (timeout_s if seen else FIRST_EVENT_S):
+                            if loop.time() - last > (timeout_s if writing else FIRST_EVENT_S):
                                 raise ProviderError("timeout", retryable=True)
                             yield StreamEvent("alive")
                             continue
@@ -125,7 +126,7 @@ class AnthropicAdapter:
                             raise ProviderError("unavailable", retryable=True) from None
                         finally:
                             nxt = None
-                        seen, last = True, loop.time()
+                        writing, last = ev.type in ("text", "input_json"), loop.time()
                         if ev.type == "content_block_delta" and ev.delta.type == "input_json_delta":
                             raw[ev.index] = raw.get(ev.index, "") + ev.delta.partial_json
                         if ev.type == "text":

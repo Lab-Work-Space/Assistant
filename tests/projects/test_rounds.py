@@ -60,9 +60,6 @@ class Surface:
     def __init__(self):
         self.said, self.files = [], []
 
-    async def task_thread(self, p, t):
-        return 777
-
     async def say(self, tid, text, mention=False):
         self.said.append((tid, text))
 
@@ -99,7 +96,7 @@ def step(**s):
 @pytest.fixture
 def env(db):
     ctx = NS(db=db, settings=Settings(), personas=Personas(), sinks=NS(null=lambda: "null"), surface="discord", mcp=None,
-             tools_builtin=None, config=NS(prompts_dir="prompts"), log=Log(), budget=NS(over_ceiling=lambda: _no()), loopguard=None)
+             tools_builtin=None, config=NS(prompts_dir="prompts", agent_max_tool_rounds=8), log=Log(), budget=NS(over_ceiling=lambda: _no()), loopguard=None)
     px = Projects(ctx)
     px.repo, px.surface, px.cost, px.outside = ProjectRepo(db, 30), Surface(), Cost(px), Outside()
     px.docs, px.rounds = Docs(px), Rounds(px)
@@ -156,12 +153,12 @@ async def test_round_request_fields_row_first_and_trust(env):
         return (None, {"action": "continue", "note": "next"})
     await go(px, pid, num=2, script=peek)
     q = px.ctx.engine.reqs[0]
-    assert (q.agent_id, q.trigger, q.tools_override, q.start_tainted, q.max_output_tokens, q.timeout_s) == \
-        ("mali", "project_task", ("project_step",), True, 12000, None)
-    assert q.human_user_id is None and q.human_actor is None and q.context == [] and q.sink == "null" and q.channel_id == 777
+    assert (q.agent_id, q.trigger, q.tools_override, q.start_tainted, q.max_output_tokens, q.timeout_s, q.last_tool) == \
+        ("mali", "project_task", ("project_step",), True, 24000, 420, "project_step")
+    assert q.human_user_id is None and q.human_actor is None and q.context == [] and q.sink == "null" and q.channel_id == q.thread_id == (await px.repo.get(pid))["thread_id"]
     assert q.human_context == ("Task 2", "Do the work properly", "it is done", "Founder hint")
     assert "## Words of the founder\nFounder hint" in q.system_extra and "## Approved task\nTask 2" in q.system_extra
-    assert "Round 4 of 12" in q.text and "NOTE-X" in q.text and "FEEDBACK-X" in q.text
+    assert "Round 4 of 12. Tool turns in this round: 8" in q.text and "NOTE-X" in q.text and "FEEDBACK-X" in q.text
     assert "T1 Task 1 (https://x.test/1)" in q.text and q.text.count("</untrusted>") == q.text.count("<untrusted ")
     assert "FEEDBACK-X" not in q.system_extra and "NOTE-X" not in q.system_extra
     row = await px.repo.run(seen["run"])
@@ -204,12 +201,24 @@ async def test_check_request_and_checker_is_never_the_maker(env):
 
 
 # ---- settle --------------------------------------------------------------------------------------------------
+async def test_round_without_a_step_posts_nothing(env):  # live 2026-12-25: three "R2:" lines with no text
+    pid = await active(env)
+    t = await go(env, pid, script=lambda req: ("max_tool_rounds", " "))
+    assert (t["status"], t["rounds"]) == ("ready", 1) and env.surface.said == []
+
+
+async def test_done_without_a_title_uses_the_task_title(env):  # live: the whole result was written again for a missing title
+    pid = await active(env)
+    t = await go(env, pid, script=step(action="done", result="Body"))
+    assert (t["status"], t["result_title"], t["result_text"]) == ("reviewing", t["title"], "Body")
+
+
 async def test_continue_reads_the_row_not_the_reply_and_posts_one_line(env):
     px = env
     pid = await active(px)
     t = await go(px, pid, script=step(action="continue", note=f"found {SECRET}-n and more"))
     assert (t["status"], t["rounds"], t["stale"], t["fails"]) == ("ready", 1, 1, 0) and t["note"].startswith("found")
-    assert px.surface.said == [(777, "R1: " + t["note"])]
+    assert px.surface.said == [((await px.repo.get(pid))["thread_id"], "T1 R1: " + t["note"])]  # one thread per project
     r = await px.ctx.db.fetchrow("SELECT status FROM project_runs WHERE task_id=?1", t["id"])
     assert r["status"] == "ok"
 

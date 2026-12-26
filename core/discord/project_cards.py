@@ -229,20 +229,6 @@ class DiscordSurface:
         except Exception as e:  # noqa: BLE001
             self.app.log.write_log("projects", "project.say_failed", "WARNING", thread=thread_id, error=type(e).__name__)
 
-    async def task_thread(self, project: dict, task: dict) -> int:
-        """One thread per task, kept in project_tasks.thread_id; the project thread when it cannot be made."""
-        if task.get("thread_id"):
-            return task["thread_id"]
-        try:
-            parent = (await self._chan(project["thread_id"])).parent or await self._chan(project["channel_id"])
-            th = await parent.create_thread(name=mask_secrets(f"P-{project['id']} T{task['num']} {task['title']}")[:100],
-                                            type=discord.ChannelType.public_thread)
-            await self.px.ctx.db.execute("UPDATE project_tasks SET thread_id=?2 WHERE id=?1 AND thread_id IS NULL", task["id"], th.id)
-            return th.id
-        except Exception as e:  # noqa: BLE001
-            self.app.log.write_log("projects", "project.task_thread_failed", "WARNING", project=project["id"], error=type(e).__name__)
-            return project["thread_id"]
-
 
 # ---- clicks ----------------------------------------------------------------------------------------------------
 async def cancel_project(px, pid: int, by: str) -> list[str] | None:

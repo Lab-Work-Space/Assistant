@@ -59,6 +59,13 @@ async def test_first_event_deadline(monkeypatch):
     assert e.value.code == "timeout"
 
 
+async def test_silent_thinking_after_the_stream_started_is_not_a_stall(monkeypatch):  # live 2026-12-25: 46 s
+    think = NS(type="content_block_start", index=0, content_block=NS(type="thinking"))
+    out, _ = await _run([(0, NS(type="message_start")), (0, think), (0.6, NS(type="text", text="a")), (0, think),
+                         (0.6, NS(type="text", text="b")), (0, None)], monkeypatch)  # 0.6 s > idle 0.3 s
+    assert "".join(e.text for e in out if e.kind == "text") == "ab"
+
+
 async def test_stall_after_first_event_uses_idle_timeout(monkeypatch):
     with pytest.raises(ProviderError) as e:
         await _run([(0, NS(type="text", text="a")), (0.8, None)], monkeypatch)  # 0.8 s > idle 0.3 s

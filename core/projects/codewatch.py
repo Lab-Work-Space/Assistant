@@ -84,8 +84,8 @@ class CodeWatch:
         elif st in ("open", "swept", "closed") and row["pr_number"]:
             if s == "running":  # first seen
                 said = f"T{t['num']}: pull request ready for review: {row['pr_url']} / T{t['num']}: pull request พร้อมให้รีวิว: {row['pr_url']}"
-                if await self._move(t, "waiting_owner", "pr_open", ("running",), text=said if st == "open" else None, fails=0):
-                    self.seen[t["id"]] = self.clock()
+                self.seen[t["id"]] = self.clock()  # before the move: whoever sees the new status may already count from here
+                await self._move(t, "waiting_owner", "pr_open", ("running",), text=said if st == "open" else None, fails=0)
             else:
                 await self._github(t, row)
 
@@ -162,12 +162,8 @@ class CodeWatch:
 
     async def _launch(self, t: dict, p: dict, args: dict, follow: bool) -> str | None:
         px = self.px
-        try:
-            thread = await px.surface.task_thread(p, t)
-        except Exception:
-            thread = p["thread_id"]
         r = await px.ctx.code.start_project(
-            GrowCtx(px.ctx.personas.get("praw"), "project_task", None, "discord", None, p["channel_id"], thread, False), args,
+            GrowCtx(px.ctx.personas.get("praw"), "project_task", None, "discord", None, p["channel_id"], p["thread_id"], False), args,
             ProjectStart(t["id"], follow))
         if r.ok:
             self.seen[t["id"]] = self.clock()
@@ -241,7 +237,7 @@ class CodeWatch:
         try:
             p = await px.repo.get(t["project_id"])
             if text:
-                await px.surface.say(await px.surface.task_thread(p, t), mask_secrets(text))
+                await px.surface.say(p["thread_id"], mask_secrets(text))
             await px.cost.notices(t["project_id"])
             await px.surface.status(t["project_id"])
         except Exception as e:
