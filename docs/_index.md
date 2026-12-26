@@ -2430,6 +2430,7 @@ Folder index: [specs/_index.md](specs/_index.md)
     - [S-9. Switches](specs/2026-12-26-head-staff-and-qa-design.md#s-9-switches)
   - [Constraints](specs/2026-12-26-head-staff-and-qa-design.md#constraints)
   - [Left to the sa spec](specs/2026-12-26-head-staff-and-qa-design.md#left-to-the-sa-spec)
+  - [Builder check (2026-12-26)](specs/2026-12-26-head-staff-and-qa-design.md#builder-check-2026-12-26)
 
 ## spikes
 
