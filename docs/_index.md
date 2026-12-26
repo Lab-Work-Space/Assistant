@@ -1384,6 +1384,18 @@ Folder index: [security/_index.md](security/_index.md)
   - [11. Checked, no finding](security/2026-12-26-gate1-task098-staff-qa.md#11-checked-no-finding)
   - [12. Residuals](security/2026-12-26-gate1-task098-staff-qa.md#12-residuals)
   - [13. What was run, what was not checked](security/2026-12-26-gate1-task098-staff-qa.md#13-what-was-run-what-was-not-checked)
+- [Security Gate 2 — TASK-098 Part B, QA lenses, and the hq_reason fix](security/2026-12-26-gate2-task098-qa-lenses.md) — **PASSED.** The three Part B conditions of Gate 1 hold, and each has a test that fails without the protection. No Critical, High or Medium f
+  - [1. Verdict](security/2026-12-26-gate2-task098-qa-lenses.md#1-verdict)
+  - [2. Gate 1 conditions](security/2026-12-26-gate2-task098-qa-lenses.md#2-gate-1-conditions)
+  - [3. Findings](security/2026-12-26-gate2-task098-qa-lenses.md#3-findings)
+  - [4. Fixed in this audit](security/2026-12-26-gate2-task098-qa-lenses.md#4-fixed-in-this-audit)
+  - [5. M-1: what a lens can read or write](security/2026-12-26-gate2-task098-qa-lenses.md#5-m-1-what-a-lens-can-read-or-write)
+  - [6. Addresses](security/2026-12-26-gate2-task098-qa-lenses.md#6-addresses)
+  - [7. Buttons and races](security/2026-12-26-gate2-task098-qa-lenses.md#7-buttons-and-races)
+  - [8. Migration 0019](security/2026-12-26-gate2-task098-qa-lenses.md#8-migration-0019)
+  - [9. The hq_reason fix](security/2026-12-26-gate2-task098-qa-lenses.md#9-the-hq_reason-fix)
+  - [10. Checked, residuals, not checked](security/2026-12-26-gate2-task098-qa-lenses.md#10-checked-residuals-not-checked)
+  - [11. Audited files](security/2026-12-26-gate2-task098-qa-lenses.md#11-audited-files)
 
 ## specs
 
