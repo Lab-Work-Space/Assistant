@@ -438,3 +438,13 @@ async def test_engine_exception_is_a_failed_run_not_a_crash(env):
     await px.report.run(p["id"])
     assert (await px.repo.get(p["id"]))["fails"] == 1
     assert SECRET_TOPIC not in json.dumps(px.ctx.log.lines, default=str)
+
+
+async def test_a_key_in_the_meeting_topic_is_stored_masked_and_not_in_the_folder_name(env):
+    """TASK-098 Gate 2 G2T098-01."""
+    key = "ghp_" + "a1B2" * 9
+    await env.report.meeting_closed(row(topic=f"Rotate {key}"), True)
+    p = await env.repo.get(1)
+    assert p["topic"] == "Rotate ***"
+    await env.docs.save(p, "x.md", "text")
+    assert env.ctx.mcp.calls[0][1]["folder_name"] == "P-1 Rotate ***"

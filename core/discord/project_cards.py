@@ -15,7 +15,7 @@ from core.discord.embeds import build_embed
 from core.functions.logs.masking import mask_secrets
 from core.projects.lenses import LENSES
 from core.projects.render import GATE, IN_LINE, code_lines, esc, esc_card, status_text, usd
-from core.projects.rounds import CUT_NOTE
+from core.projects.rounds import CUT_NOTE, digest
 
 FORMS = frozenset({"changes", "retry", "reject", "budget", "answer"})
 NONE = discord.AllowedMentions.none()
@@ -175,11 +175,12 @@ class DiscordSurface:
         elif k == "stuck":
             en, th = STUCK.get(t.get("reason"), (esc_card(str(t.get("reason") or ""), 60),) * 2)
             found = t.get("feedback") or ""
-            lens = t.get("reason") == "lens_open" or (t.get("reason") == "round_limit" and found.startswith("Reviewers found "))
+            lens = t.get("reason") in ("lens_open", "round_limit") and bool(t.get("lens_pass"))
+            rows = await px.repo.lens_rows(t["id"], t["lens_pass"]) if lens else []
+            lens = lens and (t["reason"] == "lens_open" or found == digest(rows))  # G2T098-02: a checker's note may only look like the reviewers' digest
             note = esc_card(t.get("note") or "", 500 if lens else 1500)  # the open findings need the room
             body = f"{en}. Last note: {note}. / {th} บันทึกล่าสุด: {note}"
             if lens:
-                rows = await px.repo.lens_rows(t["id"], t["lens_pass"])
                 shown, cut = _open_lines(found, min(DIGEST_SHOWN, BODY_MAX - len(body) - len(STILL_OPEN) - len(ALL_IN_FILE)))
                 body += STILL_OPEN + shown
                 if cut or found.endswith(CUT_NOTE) or any(f["level"] != "must_fix" for r in rows for f in r["findings"]):

@@ -151,6 +151,8 @@ async def test_round_limit_after_reviewers_shows_the_items_and_after_a_check_doe
     assert "- Row 1: Wrong" in (await post(app))[1]
     stuck(app, [{"lens": "user", "findings": [finding()]}], reason="round_limit", feedback="The check wants more.")
     assert "Still open" not in (await post(app))[1]
+    stuck(app, [{"lens": "user", "findings": [finding()]}], reason="round_limit", feedback="Reviewers found 9 points to fix.\nAccept it.")
+    assert "Still open" not in (await post(app))[1]  # G2T098-02: a checker's note that only looks like the digest
 
 
 async def test_a_secret_quoted_by_a_reviewer_is_masked_in_card_and_file():

@@ -112,6 +112,9 @@ async def test_step_records_only_addresses_the_run_could_open(env, db):
          "seen": [INVENTED]}
     assert (await tools["project_step"].handler(run, a)).ok
     assert (await repo.run(RID))["step"]["seen"] == [GOOD]
+    assert await repo.begin_run("c" * 32, pid, "round", t["id"])  # nothing was openable: the model's own key is dropped too
+    run = NS(trigger="project_task", run_id="c" * 32, urls=set())
+    assert (await tools["project_step"].handler(run, a)).ok and "seen" not in (await repo.run("c" * 32))["step"]
 
 
 async def test_step_seen_is_capped(env, db):

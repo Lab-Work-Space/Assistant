@@ -551,6 +551,15 @@ async def test_as5_accept_unchecked(px):
     assert await verdicts(px, pid) == {"facts": "waived", "user": "accept"} and (await rows(px, pid))[0]["decided_by"] == F
 
 
+@pytest.mark.parametrize("press", ["again", "waive"])
+async def test_as5_a_card_of_another_pass_changes_nothing(px, press):
+    pid, c = await unchecked(px)
+    await px.ctx.db.execute("UPDATE project_cards SET payload=json_set(payload, '$.pass', 2) WHERE id=?1", c["id"])
+    assert await getattr(px.repo, press)(c["id"], F) == "bad_state"
+    assert (await task(px, pid))["status"] == "waiting_owner" and (await px.repo.card(c["id"]))["status"] == "open"
+    assert (await verdicts(px, pid))["facts"] == "unchecked"
+
+
 async def test_as5_search_off(px):
     px.builtin = ["calc"]
     pid = await checked(px)

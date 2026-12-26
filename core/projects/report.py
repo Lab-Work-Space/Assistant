@@ -5,6 +5,7 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
+from core.functions.logs.masking import mask_secrets
 from core.interfaces import AgentRequest
 from core.projects.render import report_md
 from core.tasks.brainstorm import PROJECT_ROOT
@@ -31,7 +32,7 @@ class Report:
             return
         p = await px.repo.live_by_thread(row["thread_id"])
         if p is None:
-            topic = row["topic"][:200]
+            topic = mask_secrets(row["topic"])[:200]  # stored masked: the Drive folder name and the prompts use it as it is
             p = await px.repo.create(
                 guild_id=row["guild_id"], channel_id=row["parent_channel_id"], thread_id=row["thread_id"],
                 owner_agent=row["owner_agent"], topic=topic, lang="th" if any("\u0e00" <= c <= "\u0e7f" for c in topic) else "en",

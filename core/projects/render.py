@@ -49,13 +49,13 @@ _CARD = re.compile(r"([\\`*_~|\[\]#><])")
 
 
 def esc(s: str) -> str:
-    """Plan fields: no HTML, every Markdown mark is plain text."""
-    return _BODY.sub(r"\\\1", s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
+    """Plan fields: no HTML, every Markdown mark is plain text. Masked first: a backslash inside a key would hide it from the mask."""
+    return _BODY.sub(r"\\\1", mask_secrets(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
 
 
 def esc_model(s: str) -> str:
     """Model text: no HTML, no link with friendly words (the URL stays visible), no heading that could pass as a host chapter."""
-    s = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    s = mask_secrets(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
     return _HEAD.sub(r"\1\\\2", s.replace("\\", "\\\\").replace("[", "\\["))
 
 
