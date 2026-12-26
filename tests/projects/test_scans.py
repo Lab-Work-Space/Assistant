@@ -146,7 +146,7 @@ def test_round_allowlist_constants_are_pinned():
     assert PT.KNOWLEDGE_TOOLS == ("knowledge_read_index", "knowledge_read", "knowledge_search")
     assert set(PT._ROUND) == {"continue", "done", "need_owner", "propose", "need_tool"} and set(PT._CHECK) == {"accept", "return"}
     src = (ROOT / "core/agent_tools/project.py").read_text()
-    assert 'tp.cls == "read" and not tp.dispatch' in src and 'override_only=True' in src and src.count("override_only=True") == 2
+    assert 'tp.cls == "read" and not tp.dispatch' in src and 'override_only=True' in src and src.count("override_only=True") == 3
 
 
 async def _tools(persona, builtin, mcp):
@@ -203,7 +203,7 @@ def test_projects_switch_is_not_written_by_project_code_or_a_tool():
                         and isinstance(n.args[0], ast.Constant) and str(n.args[0].value).startswith("projects."):
                     pytest.fail(f"{rel}:{n.lineno} writes a projects.* setting")
     src = (ROOT / "core/discord/commands.py").read_text()
-    assert '"projects.enabled")  # RT-B-01' in src  # only a Founder turns it on: listed in OWNER_ON
+    assert '"projects.enabled", "qa.lenses")  # RT-B-01' in src  # only a Founder turns it on: listed in OWNER_ON
 
 
 def test_settings_scan_negative_control():

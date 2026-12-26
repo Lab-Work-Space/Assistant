@@ -36,7 +36,7 @@ _SETTING_ERR = {"wrong_channel": "Use the settings channel. / ใช้ห้อ
                 "invalid_value": "Invalid value. / ค่าไม่ถูกต้อง"}
 OWNER_ONLY = ("spend.daily_ceiling_cents",)  # G2T090-08: any change, set or reset
 OWNER_ONLY_DENIED = "Only founders can change {key}. / เฉพาะ Founder เท่านั้นที่เปลี่ยน {key} ได้"
-OWNER_ON = ("growth.self_grow.enabled", "code.self_enabled", "tools.self.enabled", "projects.enabled")  # RT-B-01: only a Founder turns these on
+OWNER_ON = ("growth.self_grow.enabled", "code.self_enabled", "tools.self.enabled", "projects.enabled", "qa.lenses")  # RT-B-01: only a Founder turns these on
 GROW_ON_DENIED = "Only founders can turn on growth.self_grow.enabled. / เฉพาะ Founder เท่านั้นที่เปิด growth.self_grow.enabled ได้"  # G17
 RESTART_OK = "Restarting now; back in about a minute. / กำลังรีสตาร์ท จะกลับมาในราว 1 นาที"
 RESTART_DENIED = "Only founders can restart the bot. / เฉพาะ Founder เท่านั้นที่รีสตาร์ทบอทได้"
