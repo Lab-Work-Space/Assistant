@@ -659,7 +659,7 @@ A URL found inside a page, an earlier result, a note or a company tool answer st
 `override_only=True`, timeout 10 s.
 ```json
 {"type": "object", "additionalProperties": false, "required": ["action"], "properties": {
-  "action": {"type": "string", "enum": ["continue", "done", "need_owner", "propose", "accept", "return"]},
+  "action": {"type": "string", "enum": ["continue", "done", "need_owner", "propose", "need_tool", "accept", "return"]},
   "note": {"type": "string", "maxLength": 4000},
   "title": {"type": "string", "maxLength": 200},
   "result": {"type": "string", "maxLength": 20000},
@@ -674,6 +674,7 @@ A URL found inside a page, an earlier result, a note or a company tool answer st
 | `continue` | round | `note` |
 | `done` | round | `title`, `result` |
 | `need_owner` | round | `question` |
+| `need_tool` | round | `need`, `note` |
 | `propose` | round | `service`, `tool`, `args_json`, `why` |
 | `accept` | check | none |
 | `return` | check | `note` (reasons) |
@@ -696,6 +697,7 @@ A stored step wins over any run error. Without a step:
 | `continue` | `rounds+1`, `fails=0`, note saved, 6.7 |
 | `done` | `rounds+1`, `stale=0`, result saved, `reviewing` |
 | `need_owner` | `rounds+1`, `stale=0`, `question` card, `waiting_owner` |
+| `need_tool` | build started: `rounds+1`, `stale=0`, `ready` with `reason=tool` and `next_at` in 6 h; refused: counts as `continue` with the reason as feedback (6.10) |
 | `propose` | `rounds+1`; check of 7.2; good: `call` card, `waiting_owner`, `stale=0`; bad: feedback is the refusal, `why` is the note, 6.7 |
 | `accept` | save the document (4.7), then `done` and promote dependents; or, with `step_kind='owner'`, `owner` card and `waiting_owner` |
 | `return` | `returns+1`, reasons to `feedback`; the second: `stuck` `returned_twice`; else `ready` |
@@ -719,6 +721,16 @@ Relation to the loop guard: same measure, own counter. The guard compares any tw
 When an `active` project has every task `done` or `skipped`: one run as the owner persona with `trigger="project_report"`, `tools_override=()`, `system_extra=project-closing.md`, `max_output_tokens=8192`, `timeout_s=420`, null sink, `start_tainted=True`, text = topic, chapter 9, and every task with its state, criterion and result (12000 each, 60000 for all, wrapped).
 
 The document: host part (tasks with links and state, skipped ones with the reason, planned against actual cost, open PRs) and the model text (`esc_model`): what was made, which criteria were met, what is left for a person. Saved as `P-<id> result.md`. Then one conditional update `active` to `finished` with `result_link`; only the winner posts T6. A failed run uses `projects.fails`; after the third the document is made from the host part alone, so a project always ends.
+
+### 6.10 A missing tool (TASK-096)
+Owner, 2026-12-25: a project does not stop for a missing tool, and no click is needed. `core/projects/toolbuild.py`:
+
+1. `need_tool` carries `need`: one plain ASCII line of 10 to 200 characters. A line that masking would change, or that names a protected part, is refused. Nothing else of the round leaves the project; the line is public, because the pull request is.
+2. The host writes a `gaps` row (`tainted=1`, `run_trigger=project_task`) and a group `prj-<task id>-<round>`, then calls `CodeService.start_grow` with origin `self_grow`. The path checks, the one follow-up and the caps of the self-grow loop apply (2 open builds, 3 a day, shared with the daily run). At most 2 tools per task. The cost counts in the project's budget.
+3. The task waits as `ready` with `reason=tool`. `ToolBuild.poll` wakes it when the group is `live` and `self_prj<group id>` is loaded, or when the build failed. After 6 h it goes on without the tool. A build never makes a task stuck.
+4. A round is offered every self tool (sandboxed, class read, no network, no secrets), whatever the persona lists; `deny` and a disabled persona still count. The tools built for projects are listed with their need line, as untrusted text.
+
+This lifts one rule for one path: a report from a run that read outside text may start a build. `gaps.tainted` stays 1, so the daily run and `/gap` treat the row as before.
 
 ## 7 Outside steps (T94-16)
 

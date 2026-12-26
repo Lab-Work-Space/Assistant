@@ -110,6 +110,7 @@ The owner gives a goal once. The team discusses it, writes a report the owner ca
 - This narrows RT-B-02 for projects only: today a run that has read outside content may not write **at all**, not even with a card. Here it still may not write, but it may **ask**, because a Founder sees the full arguments first. `settings`, `payment` and `blocked` calls stay refused, and the card says when the request comes from a run that read outside content.
 - Steps no tool can do (send to a customer, pay, sign) are written in the plan as owner steps. The bot prepares the text or file and posts it with a **Done** button.
 - `need_owner` questions work the same way: one post, one answer in the thread, the task goes on.
+- A missing small tool is built by the bot itself (`need_tool`, owner 2026-12-25): other tasks go on meanwhile, and this task goes on when the tool is live or after 6 hours without it.
 
 ### D-7. Code tasks
 - A plan task may be of type `code` and names one repository. When it is ready, the host starts the existing code task itself (a new host-only entry next to `start_grow`, run as Praw), with the frozen text as its goal.
