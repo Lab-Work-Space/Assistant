@@ -140,3 +140,10 @@ async def test_project_rounds_get_every_self_tool_but_a_block_and_a_disabled_per
     assert await st.for_project(no) == [] and (await st.specs[0].handler(run(no, "project_task"), {})).error == "tool_not_allowed"
     off = mkst(Settings(disabled={"mali"}))
     assert await off.for_project(p) == [] and (await off.specs[0].handler(run(p, "project_task"), {})).error == "tool_not_allowed"
+
+
+async def test_a_tool_built_for_a_project_is_not_offered_in_chats():  # G2T096-03
+    st = mkst(names=("self_prj7",))
+    assert await names(st, pers("praw")) == [] and await names(st, pers("mali", ("self_*",))) == []
+    assert await names(st, pers("mali", ("self_prj7",))) == ["self_prj7"]
+    assert [s.name for s in await st.for_project(pers("mali", ("respond",)))] == ["self_prj7"]

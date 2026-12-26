@@ -1337,6 +1337,14 @@ Folder index: [security/_index.md](security/_index.md)
   - [7. What was run, not checked, audited files](security/2026-12-24-gate2-task094-projects.md#7-what-was-run-not-checked-audited-files)
   - [8. Re-check of the fixes](security/2026-12-24-gate2-task094-projects.md#8-re-check-of-the-fixes)
   - [Main thread note (after the re-check)](security/2026-12-24-gate2-task094-projects.md#main-thread-note-after-the-re-check)
+- [Security Gate 2 — TASK-096 a project round gets a missing tool built](security/2026-12-25-gate2-task096-project-tools.md) — **CONDITIONAL_APPROVE.** Fix 01 to 04 (Medium) before the pull request leaves draft. 05 to 09 (Low) are small; 05 and 06 belong in the same 
+  - [1. Verdict](security/2026-12-25-gate2-task096-project-tools.md#1-verdict)
+  - [2. Answers to the five questions](security/2026-12-25-gate2-task096-project-tools.md#2-answers-to-the-five-questions)
+  - [3. Findings](security/2026-12-25-gate2-task096-project-tools.md#3-findings)
+  - [4. Checked, no finding](security/2026-12-25-gate2-task096-project-tools.md#4-checked-no-finding)
+  - [5. Residuals](security/2026-12-25-gate2-task096-project-tools.md#5-residuals)
+  - [6. What was run, not checked, audited files](security/2026-12-25-gate2-task096-project-tools.md#6-what-was-run-not-checked-audited-files)
+  - [7. Fixes after the review](security/2026-12-25-gate2-task096-project-tools.md#7-fixes-after-the-review)
 
 ## specs
 

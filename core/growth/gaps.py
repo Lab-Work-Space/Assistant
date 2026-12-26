@@ -269,7 +269,7 @@ class GapService:
         if ctx.trigger != "self_grow":
             return _refused("not_allowed")
         slug, ids = a["slug"], sorted(set(a["ids"]))
-        if slug.startswith(("sig-", "gap-")):
+        if slug.startswith(("sig-", "gap-", "prj-")):
             return _refused("slug_reserved")
         async with self.ctx.db.transaction() as tx:
             rows = await tx.fetch(f"SELECT * FROM gaps WHERE id IN ({','.join('?' * len(ids))})", *ids)

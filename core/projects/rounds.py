@@ -120,8 +120,8 @@ class Rounds:
                          ("Your last result, returned by the check", t["result_text"] if t["returns"] else None)):
             if v:
                 pieces.append(f"{label}:\n{v}")
-        if self.px.toolbuild and (tools := await self.px.toolbuild.known()):
-            pieces.append(f"Tools built for projects:\n{tools}")
+        if self.px.toolbuild and (tools := await self.px.toolbuild.known(p["thread_id"])):
+            pieces.append(f"Tools built for this project:\n{tools}")
         left, needs = ALL, set(json.loads(t["deps"]))
         for d in (x for x in await self.px.repo.tasks(p["id"]) if x["num"] in needs):  # ordered by num: the newest are cut first
             body = d["result_text"] or ""

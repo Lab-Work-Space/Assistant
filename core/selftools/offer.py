@@ -19,6 +19,8 @@ class SelfTools:
         self.specs = [dataclasses.replace(s, handler=self._guard(s.name, s.handler)) for s in self._specs]
 
     def _wants(self, persona, name: str) -> bool:
+        if name.startswith("self_prj"):  # G2T096-03: its argument names were steered by web text; outside a project only by exact name
+            return name in persona.tools
         return persona.id == "praw" or name in persona.tools or "self_*" in persona.tools  # bare "*" never counts
 
     def _allowed(self, persona, name: str) -> bool:
@@ -36,7 +38,7 @@ class SelfTools:
 
     async def for_project(self, persona) -> list:
         """Every self tool for a project round, whatever the persona lists; a block (`deny`) still counts."""
-        everyone = dataclasses.replace(persona, tools=("self_*",)) if dataclasses.is_dataclass(persona) else persona
+        everyone = dataclasses.replace(persona, tools=tuple(s.name for s in self.specs)) if dataclasses.is_dataclass(persona) else persona
         return await self.initial(everyone, "")
 
     def _guard(self, name, handler):
