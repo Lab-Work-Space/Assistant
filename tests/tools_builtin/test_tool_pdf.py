@@ -1,9 +1,11 @@
 """TASK-061 wave 4: analysis_pdf (child.py with vendored pypdf, tool.py host side)."""
 import importlib.util
+import itertools
 import os
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace as NS
 
 import pytest
 
@@ -118,3 +120,33 @@ async def test_tool_truncation_marker(tmp_path):
     assert "truncated" not in res.content
     res = await tool.run({"url": "https://example.com/a.pdf", "offset": 90}, env(s))
     assert "B" * 10 in res.content
+
+
+async def test_a_lens_run_reads_a_pdf_by_url_only(tmp_path):
+    """M-1: the host's run row decides, not anything the model sends."""
+    class Repo:
+        async def run(self, run_id):
+            return {"kind": kind}
+
+    sources = ({"library": "F00001"}, {"attachment": "a1"}, {"workspace": "CT-AB-0001", "path": "a.pdf"})
+    pdf = make_pdf(["Hello lens"])
+    wt = str(ws(tmp_path, pdf))
+
+    def made(args):
+        e = env(Svc(tmp_path, data=pdf, ws=wt))
+        e.app, e.tctx = NS(projects=NS(repo=Repo())), NS(run_id="r")
+        return e
+
+    kind = "lens"
+    for args, ocr in itertools.product(sources, (False, True)):
+        with pytest.raises(ToolErr) as x:
+            await tool.run({**args, "ocr": ocr}, made(args))
+        assert x.value.token == "invalid_source", (args, ocr)
+    kind = "round"  # rounds and checks read them as before
+    for args in sources:
+        assert "Hello lens" in (await tool.run(args, made(args))).content, args
+    kind = "lens"
+    s = Svc(tmp_path, data=make_pdf(["Hello lens"]))
+    e = env(s)
+    e.app, e.tctx = NS(projects=NS(repo=Repo())), NS(run_id="r")
+    assert "Hello lens" in (await tool.run({"url": "https://example.com/a.pdf"}, e)).content

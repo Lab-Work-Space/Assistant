@@ -223,6 +223,8 @@ class AgentRequest:
     run_id: str | None = None  # TASK-094: host-set, the id of a project run row written first
     timeout_s: float | None = None  # TASK-094: host-set run timeout instead of agent_run_timeout_s
     last_tool: str | None = None  # host-set: the one tool still offered in the round after the tool rounds are used up
+    model: str | None = None  # TASK-098 host-set: replaces the persona's model; such a run gets no learned lessons
+    open_urls: tuple = ()  # TASK-098 host-set (G1T098-01): extra addresses the run may open
 
 
 @dataclass

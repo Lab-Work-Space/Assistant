@@ -5,6 +5,7 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
+from core.functions.logs.masking import mask_secrets
 from core.interfaces import AgentRequest
 from core.projects.render import report_md
 from core.tasks.brainstorm import PROJECT_ROOT
@@ -31,7 +32,7 @@ class Report:
             return
         p = await px.repo.live_by_thread(row["thread_id"])
         if p is None:
-            topic = row["topic"][:200]
+            topic = mask_secrets(row["topic"])[:200]  # stored masked: the Drive folder name and the prompts use it as it is
             p = await px.repo.create(
                 guild_id=row["guild_id"], channel_id=row["parent_channel_id"], thread_id=row["thread_id"],
                 owner_agent=row["owner_agent"], topic=topic, lang="th" if any("\u0e00" <= c <= "\u0e7f" for c in topic) else "en",
@@ -167,7 +168,8 @@ class Report:
         px = self.px
         p, v = await px.repo.get(pid), await px.repo.version(pid, n)
         plan = json.loads(v["plan"])
-        md = report_md(p, v, plan, plan.get("carried") or [], await px.cost.estimate(plan["tasks"]), await px.cost.spent(pid))
+        md = report_md(p, v, plan, plan.get("carried") or [], await px.cost.estimate(plan["tasks"]), await px.cost.spent(pid),
+                       await px.cost.review_text(plan["tasks"], p["lang"]))
         return f"P-{pid}-v{n}.md", md.encode("utf-8")
 
     # ---- 4.8: owner actions, each returns a token of 10.4 -----------------------------------------------------

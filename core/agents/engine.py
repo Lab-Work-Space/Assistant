@@ -151,7 +151,7 @@ class Engine:
     async def _run(self, req, persona, sink, run_id) -> AgentResult:
         c = self.ctx.config
         res = AgentResult(True, "", [], Usage(), [], run_id)
-        model = persona.cheap_model if req.voice and persona.cheap_model else persona.model  # voice: speed over depth
+        model = req.model or (persona.cheap_model if req.voice and persona.cheap_model else persona.model)  # voice: speed over depth
         lg = self.ctx.loopguard
         agent_turn = req.trigger in AGENT_TRIGGERS or req.voice
         if lg is None and agent_turn and not self._warned_lg:
@@ -172,7 +172,7 @@ class Engine:
             return res
         await sink.start()
         overlay = ""
-        if self.ctx.growth is not None and req.trigger != "approval_review":
+        if self.ctx.growth is not None and req.trigger != "approval_review" and not req.model:  # a reviewer is not shaped by lessons
             try:
                 overlay = await self.ctx.growth.overlays.prompt_block(persona) or ""
             except Exception as e:
@@ -186,6 +186,7 @@ class Engine:
         # G061-04 / G2T061-01: human-authored text only. Other triggers carry persona or MCP text (approval title, task, replay output)
         tctx.urls = (urls_in(req.text, *req.human_context) if req.trigger == "human_message"
                      else urls_in(*req.human_context) if req.trigger == "project_task" else set())  # TASK-094 6.3
+        tctx.urls.update(req.open_urls)  # TASK-098 G1T098-01: filled by host code only
         tctx.mention_ids = (frozenset(int(x) for x in re.findall(r"<@!?([0-9]{17,20})>", req.text))
                             if req.trigger == "human_message" else frozenset())  # TASK-066: the human's own text only
         tctx.human_text = req.text if req.trigger == "human_message" else ""  # G1T076-01b: the human's own words only
