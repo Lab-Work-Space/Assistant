@@ -211,6 +211,30 @@ async def test_persona_posts_with_own_client_and_disabled_routes_via_intake(tmp_
     assert len(w.ch["allowed"].sent) == 1                                   # one final message, no edits
 
 
+@pytest.mark.parametrize("cached", [False, True])
+async def test_room_closed_to_the_persona_bot_goes_through_praw_but_never_for_a_chosen_target(tmp_path, cached):
+    """Live 2026-12-26: a project task's persona had no access to the meeting room, so its notice was lost."""
+    w = world(tmp_path)
+    tek_ch = Channel(ALLOWED)
+    tek_ch.denied.add(tek_ch.guild.me.id)           # in the bot's cache, but it may not post there
+    tek = Bot(901, 12, w.g)
+    tek.guild = Guild(channels=[tek_ch] if cached else [])
+    w.app.bots["tek"] = tek
+    f = DiscordSinkFactory(w.app)
+    s = f.for_channel(w.ch["allowed"], persona("tek", "Tek"))
+    await s.start()
+    await s.write("the tool is ready ")
+    await s.finish()
+    assert [m.content.strip() for m in w.ch["allowed"].sent] == ["**Tek:** the tool is ready"] and not tek_ch.sent
+    s = await f.for_target("thread", ALLOWED, persona("tek", "Tek"), types.SimpleNamespace(human_user_id=HUMAN))
+    if cached:                                      # sent as itself: Discord refuses it, Praw does not step in
+        await s.start()
+    else:
+        with pytest.raises(TargetError):
+            await s.start()
+    assert len(w.ch["allowed"].sent) == 1
+
+
 async def test_embed_masked_and_file_name_sanitised(tmp_path):
     from core.discord.embeds import build_embed
     w = world(tmp_path)
@@ -270,7 +294,9 @@ async def test_non_intake_failure_disables_persona_and_summary_names_it(tmp_path
     w.app.bots["tek"] = tek
     await ready(w)
     await ready(w, "tek")
-    await asyncio.sleep(0.05)
+    async with asyncio.timeout(5):                # the lines come from background tasks: wait for them, not for a fixed time
+        while len(w.log.events("admin.line")) < 2:
+            await asyncio.sleep(0.01)
     assert "tek" in w.app.disabled and w.app.exit_code == 0 and tek.closed and not w.bot.closed
     assert not w.ch["admin"].sent
     sent = [f["text"] for f in w.log.events("admin.line")]

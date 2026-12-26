@@ -731,5 +731,13 @@ async def test_sweep_retention_fk_integrity_trust_kept(db):  # #46
     assert await db.fetchval("SELECT count(*) FROM gap_tasks WHERE group_id NOT IN (SELECT id FROM gap_groups)") == 0
 
 
+async def test_sweep_keeps_the_newest_group_so_its_id_and_tool_name_are_not_given_again(db):
+    ids = [await mk(db, f"live-{n}", status="dismissed") for n in (1, 2)]
+    await db.execute("UPDATE gap_groups SET updated_at='2020-01-01T00:00:00.000Z'")
+    await svc(db).sweep()
+    assert [r["id"] for r in await db.fetch("SELECT id FROM gap_groups")] == ids[1:]
+    assert await mk(db, "next-one") > ids[1]
+
+
 def test_a_project_group_gets_a_plain_tool_name():  # G2T096-12
     assert GG.tool_name("prj-1565652686341152778-12-1", 7) == "gg7"

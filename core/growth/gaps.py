@@ -548,7 +548,9 @@ class GapService:
 
     async def sweep(self) -> None:
         cut = f"strftime('%Y-%m-%dT%H:%M:%fZ','now','-{RETENTION_DAYS} days')"
-        x = f"(SELECT id FROM gap_groups WHERE status IN ('dismissed','live','parked') AND updated_at < {cut})"
+        # the newest group stays: SQLite would give its id, and so its tool name, to the next one
+        x = (f"(SELECT id FROM gap_groups WHERE status IN ('dismissed','live','parked') AND updated_at < {cut}"
+             " AND id < (SELECT max(id) FROM gap_groups))")
         async with self.ctx.db.transaction() as tx:
             await tx.execute(f"DELETE FROM gap_tasks WHERE group_id IN {x}")
             await tx.execute(f"DELETE FROM gaps WHERE group_id IN {x}")

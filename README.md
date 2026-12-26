@@ -163,7 +163,7 @@ Approvals   APR-FIN-0007          APR-HQ-0001
 | `/task show` · `edit` · `cancel` | Look up or change a task by its code |
 | `/approval show` · `cancel` | Look up or withdraw an approval request |
 | `/setting view` · `set` · `reset` | Tune live settings, such as the threshold. AI-Admin only, in ⚙️ setting |
-| `/budget view` · `set` | Daily budget per persona |
+| `/budget view` · `month` | AI spend today and this month. Approver role |
 | `/lesson list [target]` · `show` · `delete` | Growth: review learned lessons (`code`, optional `reason`). AI-Admin only, in ⚙️ setting |
 | `/overlay history` · `rollback` | Growth: list prompt-overlay versions, or activate an older one (`version` 0 = empty). AI-Admin only, in ⚙️ setting |
 | `/hire` · `/fire` · `/move` · `/dept add` | Growth: hire or disable a persona, move it (`head:true` makes it head), add a department. AI-Admin only, in ⚙️ setting |

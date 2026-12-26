@@ -17,6 +17,15 @@ NONE = discord.AllowedMentions.none()
 _FILE = re.compile(r"[^A-Za-z0-9._-]")
 
 
+def _can_post(ch) -> bool:
+    """A bot's cache also holds rooms it may not open, so finding the channel is not enough."""
+    try:
+        p = ch.permissions_for(ch.guild.me)
+    except discord.ClientException:  # a thread whose parent is not in the cache: let the send decide
+        return True
+    return bool(p.view_channel and (p.send_messages_in_threads if getattr(ch, "parent_id", None) else p.send_messages))
+
+
 class _Bot:
     def __init__(self, channel):
         self.channel = channel
@@ -142,14 +151,21 @@ class DiscordSinkFactory:
                 raise TargetError("discord_not_found") from None
         return ch
 
-    def _open_channel(self, channel_id: int, persona: Persona):
+    def _open_channel(self, channel_id: int, persona: Persona, strict: bool = False):
+        """strict: a channel the model chose; the persona's own access decides, so Praw never posts there for it."""
         async def open_():
             app = self.app
             client = app.client_for(persona.id)
             if client is not None:
-                ch = await self._channel_for(client, channel_id)
-                return _Bot(ch), ch, ""
-            # S1210-07: disabled persona (no token / login failed) is routed through Praw's client, name shown in text
+                try:
+                    ch = await self._channel_for(client, channel_id)
+                    if strict or client is app.intake or _can_post(ch):
+                        return _Bot(ch), ch, ""
+                except TargetError:
+                    if strict or client is app.intake:
+                        raise
+            # S1210-07: a disabled persona (no token / login failed), or one whose bot has no access to this room,
+            # is routed through Praw's client, name shown in text
             ch = await self._channel_for(app.intake, channel_id)
             return _Bot(ch), ch, f"**{persona.name}:** "
         return open_
@@ -169,12 +185,12 @@ class DiscordSinkFactory:
         return open_
 
     # -- SinkFactory -------------------------------------------------------------------------------------
-    def for_channel(self, channel, persona: Persona) -> DiscordReplySink:
+    def for_channel(self, channel, persona: Persona, strict: bool = False) -> DiscordReplySink:
         cid = channel if isinstance(channel, int) else channel.id
         obj = self.app.intake.get_channel(cid) if isinstance(channel, int) else channel
         if obj is None or not self.app.gate.channel_ok(obj):  # S12-01
             raise TargetError("target_not_allowed")
-        return DiscordReplySink(self._open_channel(cid, persona), self.app.cfg, self.app.log, channel_id=cid)
+        return DiscordReplySink(self._open_channel(cid, persona, strict), self.app.cfg, self.app.log, channel_id=cid)
 
     def for_dm(self, user, persona: Persona) -> DiscordReplySink:
         uid = user if isinstance(user, int) else user.id
@@ -209,4 +225,4 @@ class DiscordSinkFactory:
         need = perms.send_messages_in_threads if getattr(ch, "parent_id", None) else perms.send_messages
         if not (perms.view_channel and need):
             raise TargetError("target_not_allowed")
-        return self.for_channel(ch, persona)
+        return self.for_channel(ch, persona, strict=True)

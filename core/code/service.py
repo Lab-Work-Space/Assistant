@@ -745,7 +745,7 @@ class CodeService:
                 " WHERE code=?1 AND status='shipping' RETURNING *", code, pr, url)
             if row is None:
                 return
-            self._log("code.pr_opened", "WARNING", code=code, status="open", by=row["last_requested_by"])
+            self._log("code.pr_opened", "INFO", code=code, status="open", by=row["last_requested_by"])
             r = res or {}
             await self._post(row, prompts.thread_text(code, pr, url, row["branch"], r.get("summary") or {}, r.get("test_tail", ""),
                                                       r.get("flags") or []))
