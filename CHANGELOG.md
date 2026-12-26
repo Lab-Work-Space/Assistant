@@ -19,6 +19,7 @@ All notable changes. Versions are git tags; full release notes are on the GitHub
 - [0.1.0](#010) — core engine
 
 ## Unreleased
+- **QA lenses (TASK-098 Part B; switch `qa.lenses`, off by default).** After the check, a work task goes through reviews of facts and sources, figures and money, security, privacy and law, and the user's view. All findings go back to the maker together, at most 2 times, then the task is stuck. Reviews use the project budget. The facts review needs `tools.search.enabled`. Migration 0019 (with the staff tables) is a held path, applied by hand. Owner guide: `docs/helper/setup.md` 13.u.
 - **Autonomous projects (TASK-094; switch `projects.enabled`, off by default).** After a brainstorm the bot writes a report with ten chapters and sends a card. After a Founder approves, the team works in rounds until the project ends: several tasks at once, a check by a second persona, cards for outside steps, questions and budget. One Discord thread for each project. Owner guide: `docs/helper/setup.md` 13.v.
 - **A project builds the tool it misses (TASK-096).** A round can ask for a missing tool. The bot writes it, tests it, merges it when it is exactly one tool under `tools/self/`, and the task goes on by itself. Limits: 2 open builds, 3 a day, 2 for each task.
 - **Notices are not lost in rooms a persona cannot open (TASK-097).** Code, gap, approval and company-tool messages to their own origin room go out through Praw with the persona's name. Rooms that a person or the model chooses still need the persona's own access.
