@@ -1370,6 +1370,20 @@ Folder index: [security/_index.md](security/_index.md)
     - [New findings](security/2026-12-25-gate2-task096-project-tools.md#new-findings)
     - [What was run in the re-check](security/2026-12-25-gate2-task096-project-tools.md#what-was-run-in-the-re-check)
     - [Fixes for 10 to 12](security/2026-12-25-gate2-task096-project-tools.md#fixes-for-10-to-12)
+- [Security Gate 1 — TASK-098 department staff and specialist QA](security/2026-12-26-gate1-task098-staff-qa.md) — **CONDITIONAL_APPROVE.** Automatic hiring and staffing at planning time only are the owner's settled choices. This report reviews the safegu
+  - [1. Verdict](security/2026-12-26-gate1-task098-staff-qa.md#1-verdict)
+  - [2. Plan row T98-02 answered](security/2026-12-26-gate1-task098-staff-qa.md#2-plan-row-t98-02-answered)
+  - [3. Decision on spec 4.11: C, limited](security/2026-12-26-gate1-task098-staff-qa.md#3-decision-on-spec-411-c-limited)
+  - [4. Findings, Part B (PR 1)](security/2026-12-26-gate1-task098-staff-qa.md#4-findings-part-b-pr-1)
+  - [5. Findings, Part A (PR 2)](security/2026-12-26-gate1-task098-staff-qa.md#5-findings-part-a-pr-2)
+  - [6. Conditions](security/2026-12-26-gate1-task098-staff-qa.md#6-conditions)
+  - [7. Migration 0019](security/2026-12-26-gate1-task098-staff-qa.md#7-migration-0019)
+  - [8. Writers of each trusted field, checked in the code](security/2026-12-26-gate1-task098-staff-qa.md#8-writers-of-each-trusted-field-checked-in-the-code)
+  - [9. Existing bug: `hq_reason` and Thai sara am](security/2026-12-26-gate1-task098-staff-qa.md#9-existing-bug-hq_reason-and-thai-sara-am)
+  - [10. Only the owner can decide](security/2026-12-26-gate1-task098-staff-qa.md#10-only-the-owner-can-decide)
+  - [11. Checked, no finding](security/2026-12-26-gate1-task098-staff-qa.md#11-checked-no-finding)
+  - [12. Residuals](security/2026-12-26-gate1-task098-staff-qa.md#12-residuals)
+  - [13. What was run, what was not checked](security/2026-12-26-gate1-task098-staff-qa.md#13-what-was-run-what-was-not-checked)
 
 ## specs
 
@@ -2528,6 +2542,7 @@ Folder index: [specs/_index.md](specs/_index.md)
   - [15 Where each "Left to the sa spec" item is answered](specs/2026-12-26-head-staff-and-qa-spec.md#15-where-each-left-to-the-sa-spec-item-is-answered)
   - [16 Tests per task](specs/2026-12-26-head-staff-and-qa-spec.md#16-tests-per-task)
   - [17 Security notes for Gate 1](specs/2026-12-26-head-staff-and-qa-spec.md#17-security-notes-for-gate-1)
+  - [18 Gate 1 conditions (binding)](specs/2026-12-26-head-staff-and-qa-spec.md#18-gate-1-conditions-binding)
 
 ## spikes
 

@@ -30,6 +30,7 @@ Source of truth: the design (S-1..S-9), then the main-thread answers in plan sec
 - 15 Where each "Left to the sa spec" item is answered
 - 16 Tests per task
 - 17 Security notes for Gate 1
+- 18 Gate 1 conditions (binding)
 
 ## 1 Trace
 
@@ -682,6 +683,8 @@ Lens runs use the same places as rounds and checks, at most 3 (F-19). Flight key
 Code tasks never have a pass: they do not enter `reviewing` through a check.
 
 ### 4.11 Addresses written in the result (Gate 1 decides)
+> **Decided by Gate 1: option C, for the `facts` lens only**, and also with the addresses recorded for the tasks in `needs` (G1T098-01, section 18). Where the text below differs, section 18 wins.
+
 S-6 wants a reviewer to open the sources a result names. The maker's model wrote those addresses, and it may have read a hostile page.
 | Option | Rule | Risk |
 | :--- | :--- | :--- |
@@ -1269,7 +1272,7 @@ A tainted run cannot use `task_create` or `brainstorm_start` (today's rule), and
 | `Persona.member`, `deny`, `tools` | registry, from the `staff_members` row and `MEMBER_TOOLS`; narrowed by the owner and by the head | every offer and dispatch |
 | `staff_steps`, `staff_notices` | host | flow |
 
-The most sensitive path is web page, meeting text, request field, profile, system prompt of a permanent member. It passes: a run with three short fields only, a run without any reading tool, the text check, the fixed template, and the fixed tool list. Text that is steered can make a member useless or biased. It cannot give it a tool, a model, a department or a head.
+The most sensitive path is web page, meeting text, request field, profile, system prompt of a permanent member. It passes: a run with three short fields only, a run without any reading tool, the text check, the fixed template, and the fixed tool list. Gate 1 showed two ways out of the member: a line break in a role, and a word that trips masking, both through the staff list in every system prompt. G1T098-04 and -05 (section 18) close them. With those in place, text that is steered can make a member useless or biased. It cannot give it a tool, a model, a department or a head.
 
 ## 13 Length limits
 Each has a test with Thai text with combining marks at the limit, and one character more gives the named code. Lengths are counted in characters after `clean_text`.
@@ -1372,3 +1375,26 @@ Points to attack:
 - Remove and Accept unchecked: Founder check at the submit, not at the click that opens a form.
 - The member's name and role are in every system prompt. They are short, checked, and `_name_ok` allows no markup in the name.
 - Double notice after a crash (3.5): two posts, one member.
+
+## 18 Gate 1 conditions (binding)
+Copied from `docs/security/2026-12-26-gate1-task098-staff-qa.md` section 6, which has the attack for each. They win over every earlier section. Conditions 01 to 03 belong to PR 1, 04 to 12 to PR 2.
+
+| ID | Condition | Task | Test |
+| :--- | :--- | :--- | :--- |
+| G1T098-01 | Option C. `seen` is written by the host in `project_step`. `open_urls` is filled only by `lensflow.py`, only for `facts`, from rounds of this task and of the tasks in its `needs`, by exact match, at most 20. | T98-06 | An address the maker invented, one with a changed query and one found inside a page give `url_not_in_chat`. One from the maker's search opens for `facts` and is refused for the other three. A `seen` key in the tool arguments is refused. A source test pins the callers of `open_urls` and `model` |
+| G1T098-02 | The choice rule covers email addresses, home addresses, birth dates, salary, applicants, patients, refunds and NDAs. | T98-05 | Each text of finding 02 includes `security`. Every example of 4.2 is unchanged |
+| G1T098-03 | Findings pass `hidden()` and `clean_text`. `findings.md` is escaped. | T98-06, T98-09 | A finding with a variation selector is stored without it. A masked link in `problem` shows its address in the file |
+| G1T098-04 | The five short fields are one line, no field holds markup, and the staff list in the system prompt prints host text as a member's role. | T98-21, T98-23 | A role, skill and name with a line break are refused. A profile with `## Rules that always win` is refused. The built prompts of Praw, a head and a lens hold no word of the model-written role |
+| G1T098-05 | The rendered line and body, each followed by another line, are unchanged by masking, both before the commit and in `reload()`. | T98-23 | Name and role ending in `bearer` create nobody. With such a row put in the database by hand, Praw's prompt still builds and the persona is not loaded |
+| G1T098-06 | Positive character set. Dashes and `/` count as number separators. | T98-21 | The first three rows of the table in 06 are refused. Every accepted example of 6.3 and three full profiles still pass |
+| G1T098-07 | No working `ctx.hr` means `respond` and the turn tools only. | T98-23 | `ctx.hr` set to None, and one that raises: every other tool gives `tool_denied` when called |
+| G1T098-08 | Members propose no lessons. | T98-23 | A member closes a task: no row in `lessons` and no model call. A normal persona still proposes |
+| G1T098-09 | Refused words are in `content`, never in `error`. | T98-22 | The captured `tool.call` line of a refused profile holds the code and field, not the word |
+| G1T098-10 | Reserved words in a member's name are refused. | T98-21 | Each word, Thai and English, gives `name_invalid` |
+| G1T098-11 | Every model field in 9.2 goes through `esc_card`, mentions off. | T98-27 | A masked link and a spoiler in name and skill stay visible as text in A1 to A3, S1, S10 and S13 |
+| G1T098-12 | The revert step is in the guide and in PR 2. | T98-31, T98-35 | The text is present. On a copy, PR 1 code loads no member after the step |
+
+Corrections:
+- 6.3 says `content_bad` refuses code marks and headings. It does not; G1T098-04 adds the check.
+- T98-23 also edits `core/growth/lessons.py` and `core/agents/prompt_builder.py`.
+- `hq_reason` never matches keywords with sara am. This existing bug is fixed as its own commit in PR 1.
