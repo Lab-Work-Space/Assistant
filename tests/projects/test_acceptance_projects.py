@@ -789,7 +789,7 @@ async def test_4_cancelled_project_with_a_live_code_job_is_stopped_on_start(w):
     w.plan = lambda x: mk_plan(wt(1, "code", repo="site"))
     s = await w.boot()
     pid = await approved(w, s)
-    await until(lambda: w.code.starts, what="code started")
+    await until(lambda: _eq(tasks(s, pid), 1, "running"), what="code task saved")
     await w.kill(s)  # the process dies between the database cancel and the job cancel
     assert await s.px.repo.cancel(pid, "discord:1") == ["CT-HQ-0001"]
     assert w.code.cancels == []
