@@ -555,7 +555,7 @@ def live_svc(db, tools=("self_pdfcsv",), boom=None, missing=()):
         return list(tools)
     s.ctx.code = types.SimpleNamespace(merged_tools=merged)
     s.ctx.bot = types.SimpleNamespace(get_channel=lambda c: None if c in missing else c)
-    s.ctx.sinks = types.SimpleNamespace(for_channel=lambda ch, p: FakeSink(out, ch, boom))
+    s.ctx.sinks = types.SimpleNamespace(for_channel=lambda ch, p, **k: FakeSink(out, ch, boom))
     s.ctx.personas = types.SimpleNamespace(get=lambda i: i)
     return s, out
 

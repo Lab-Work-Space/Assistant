@@ -36,7 +36,7 @@ async def rig(tmp_path, db, script):
     actx.tools.register(ToolSpec("knowledge_read", "d", {"type": "object", "additionalProperties": False}, knowledge_read))
     e.ps.update({p.id: p for p in ps})
     gctx.personas, gctx.engine, gctx.task_service = reg, Engine(actx), e.svc
-    gctx.sinks = types.SimpleNamespace(for_channel=lambda ch, p: Sink())
+    gctx.sinks = types.SimpleNamespace(for_channel=lambda ch, p, **k: Sink())
     app.ctx, app.log, app.intake = gctx, e.ctx.log, types.SimpleNamespace(user=types.SimpleNamespace(id=PRAW_BOT))
     app.client_for = lambda pid: types.SimpleNamespace(user=types.SimpleNamespace(id={"praw": PRAW_BOT, "tek": TEK_BOT}[pid]))
     return e, g, app

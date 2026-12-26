@@ -132,7 +132,7 @@ class CliSinkFactory:
     def __init__(self, out: Out, threads=None):
         self.out, self.threads = out, threads
 
-    def for_channel(self, channel, persona: Persona) -> CliReplySink:
+    def for_channel(self, channel, persona: Persona, fallback: bool = False) -> CliReplySink:
         if self.threads is not None and isinstance(channel, int):
             return self.threads.sink_for(channel, persona)
         return CliReplySink(self.out, f"[{persona.id}] ")

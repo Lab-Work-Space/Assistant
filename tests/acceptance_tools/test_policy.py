@@ -273,6 +273,7 @@ async def test_suppress_embeds_all_persona_send_paths():
     # allowlist over source: every .send( / .edit( that carries content=/positional text in sinks.py passes suppress_embeds
     lines = inspect.getsource(sinks).splitlines()
     for i, ln in enumerate(lines):
+        ln = ln.replace("content=self._prefix.strip() or None, embed=", "embed=")  # only the persona's configured name; suppressing would hide the embed itself
         if re.search(r"\.(send|edit)\(", ln) and "content" in ln.split("#")[0]:
             assert "suppress_embeds=True" in " ".join(lines[i:i + 2]), ln
     print("streaming module classes:", [n for n, o in vars(streaming).items() if inspect.isclass(o)])

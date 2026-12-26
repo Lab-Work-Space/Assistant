@@ -1,6 +1,6 @@
 ---
 title: "TASK-094 plan: autonomous projects (report and approval after every brainstorm, host-side runner)"
-status: Built, waits for merge and install
+status: Merged and installed 2026-12-25; short live rehearsal passed 2026-12-26 (long run and L-2, L-3, L-6 to L-12 not run live)
 date: 2026-12-24
 task: TASK-094
 design: docs/specs/2026-12-24-autonomous-projects-design.md

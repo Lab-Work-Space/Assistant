@@ -18,14 +18,6 @@ from tests.conftest import base_env, make_db_path
 SMOKE = str(Path(__file__).parent / "fixtures" / "cli_smoke.txt")
 
 
-class _Embed:
-    def __init__(self, title="", description="", colour=0):
-        self.title, self.description, self.fields = title, description, []
-
-    def add_field(self, name, value, inline=True):
-        self.fields.append(types.SimpleNamespace(name=name, value=value))
-
-
 class FakeProv:
     """Deterministic provider: no network."""
     name = "fake"
@@ -97,7 +89,6 @@ async def test_admin_without_dev_gate_exits_2(tmp_path, monkeypatch, flag, token
 
 @pytest.mark.asyncio
 async def test_scripted_end_to_end(tmp_path, monkeypatch, capsys):
-    monkeypatch.setitem(sys.modules, "discord", types.SimpleNamespace(Embed=_Embed))
     monkeypatch.setenv("EMP_CLI_DEV", "1")
     monkeypatch.delenv("DISCORD_BOT_TOKEN", raising=False)
     monkeypatch.chdir(tmp_path)
@@ -110,7 +101,6 @@ async def test_scripted_end_to_end(tmp_path, monkeypatch, capsys):
 
 @pytest.mark.asyncio
 async def test_failed_expectation_exits_1(tmp_path, monkeypatch):
-    monkeypatch.setitem(sys.modules, "discord", types.SimpleNamespace(Embed=_Embed))
     monkeypatch.setenv("EMP_CLI_DEV", "1")
     monkeypatch.delenv("DISCORD_BOT_TOKEN", raising=False)
     monkeypatch.chdir(tmp_path)
@@ -128,7 +118,7 @@ async def test_approval_wake_uses_origin_channel_sink():
     class Eng:
         async def run(self, req): seen["sink"] = req.sink
 
-    sinks = types.SimpleNamespace(for_channel=lambda ch, p: ("sink", ch, p))
+    sinks = types.SimpleNamespace(for_channel=lambda ch, p, **k: ("sink", ch, p))
     ctx = types.SimpleNamespace(engine=Eng(), config=types.SimpleNamespace(discord_guild_id=1), sinks=sinks,
                                 personas=types.SimpleNamespace(get=lambda i: "P"), bot=None)
     await make_generic_handler(ctx)({"requested_by": "praw", "status": "approved", "origin": "cli", "origin_channel_id": 1001,
@@ -138,7 +128,6 @@ async def test_approval_wake_uses_origin_channel_sink():
 
 @pytest.mark.asyncio
 async def test_fake_mode_no_keys(tmp_path, monkeypatch, capsys):
-    monkeypatch.setitem(sys.modules, "discord", types.SimpleNamespace(Embed=_Embed))
     monkeypatch.setenv("EMP_CLI_DEV", "1")
     for k in ("DISCORD_BOT_TOKEN", "ANTHROPIC_API_KEY", "GOOGLE_API_TOKEN"):
         monkeypatch.delenv(k, raising=False)

@@ -75,7 +75,7 @@ class Sinks:
     def __init__(self):
         self.msgs = []
 
-    def for_channel(self, chan, persona):
+    def for_channel(self, chan, persona, fallback=False):
         outer = self
 
         class S:

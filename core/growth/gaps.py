@@ -498,7 +498,7 @@ class GapService:
             chan = ctx.bot.get_channel(cid) if getattr(ctx, "bot", None) else None
             if persona is None or chan is None:
                 return
-            sink = ctx.sinks.for_channel(chan, persona)
+            sink = ctx.sinks.for_channel(chan, persona, fallback=True)
             await sink.start()
             await sink.write(text)
             await sink.finish()

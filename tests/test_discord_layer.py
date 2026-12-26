@@ -221,18 +221,33 @@ async def test_room_closed_to_the_persona_bot_goes_through_praw_but_never_for_a_
     tek.guild = Guild(channels=[tek_ch] if cached else [])
     w.app.bots["tek"] = tek
     f = DiscordSinkFactory(w.app)
-    s = f.for_channel(w.ch["allowed"], persona("tek", "Tek"))
+    s = f.for_channel(w.ch["allowed"], persona("tek", "Tek"), fallback=True)
     await s.start()
     await s.write("the tool is ready ")
     await s.finish()
     assert [m.content.strip() for m in w.ch["allowed"].sent] == ["**Tek:** the tool is ready"] and not tek_ch.sent
-    s = await f.for_target("thread", ALLOWED, persona("tek", "Tek"), types.SimpleNamespace(human_user_id=HUMAN))
-    if cached:                                      # sent as itself: Discord refuses it, Praw does not step in
-        await s.start()
-    else:
-        with pytest.raises(TargetError):
+    s = f.for_channel(w.ch["allowed"], persona("tek", "Tek"), fallback=True)
+    await s.send_file("a.txt", b"x")
+    assert w.ch["allowed"].sent[-1].content == "**Tek:** "      # never looks like Praw's own
+    for s in (await f.for_target("thread", ALLOWED, persona("tek", "Tek"), types.SimpleNamespace(human_user_id=HUMAN)),
+              f.for_channel(w.ch["allowed"], persona("tek", "Tek"))):
+        if cached:                                  # sent as itself: Discord refuses it, Praw does not step in
             await s.start()
-    assert len(w.ch["allowed"].sent) == 1
+        else:
+            with pytest.raises(TargetError):
+                await s.start()
+    assert len(w.ch["allowed"].sent) == 2
+
+
+async def test_fallback_keeps_the_own_bot_when_its_guild_is_not_cached_yet(tmp_path):
+    w = world(tmp_path)
+    tek_ch = Channel(ALLOWED)
+    tek_ch.guild = types.SimpleNamespace(id=G)      # py-cord gives a bare Object right after a start: no `me`
+    tek = Bot(901, 12, w.g)
+    tek.guild = Guild(channels=[tek_ch])
+    w.app.bots["tek"] = tek
+    await DiscordSinkFactory(w.app).for_channel(w.ch["allowed"], persona("tek", "Tek"), fallback=True).send_file("a.txt", b"x")
+    assert len(tek_ch.sent) == 1 and not w.ch["allowed"].sent
 
 
 async def test_embed_masked_and_file_name_sanitised(tmp_path):
