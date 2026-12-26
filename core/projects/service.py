@@ -17,7 +17,7 @@ class Projects:                       # ctx.projects; ext.py fills the parts
     def __init__(self, ctx):
         self.ctx, self.event = ctx, asyncio.Event()  # the runner waits on `event`; any state change sets it
         self.repo = self.cost = self.docs = self.report = self.rounds = self.outside = None
-        self.codewatch = self.closing = self.runner = self.surface = None
+        self.codewatch = self.closing = self.runner = self.surface = self.toolbuild = None
 
     async def enabled(self) -> bool:
         return await self.ctx.settings.get("projects.enabled") == "on"

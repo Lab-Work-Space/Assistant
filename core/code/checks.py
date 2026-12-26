@@ -20,6 +20,7 @@ CONVENTIONS = ("AGENTS.md", "CLAUDE.md", "CONTRIBUTING.md", ".github/copilot-ins
 PROTECTED = (
     "core/growth/selfgrow", "core/growth/gaps", "core/discord/gap_commands", "prompts/",
     "core/migration/", "core/settings/", "core/code/", "core/jobs/kinds/code_task.py",
+    "core/projects/", "core/agent_tools/project.py",  # G2T096-09: starts builds without a person
     "core/selftools/", "core/sandbox/", "core/agents/", "core/agent_tools/registry.py", "core/functions/logs/",
     "core/config", "core/approvals/", "core/interfaces.py", "core/extensions.py",
     "core/gate/", "core/discord/client.py", "core/discord/threads.py", "core/discord/commands.py", "core/budget/",

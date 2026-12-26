@@ -144,7 +144,7 @@ def test_no_toolspec_module_names_a_host_entry_and_none_is_called_so():
 def test_round_allowlist_constants_are_pinned():
     assert PT.READ_BUILTIN == ("web_search", "analysis_link", "analysis_pdf", "analysis_docs", "analysis_image", "data_analyze", "calc")
     assert PT.KNOWLEDGE_TOOLS == ("knowledge_read_index", "knowledge_read", "knowledge_search")
-    assert set(PT._ROUND) == {"continue", "done", "need_owner", "propose"} and set(PT._CHECK) == {"accept", "return"}
+    assert set(PT._ROUND) == {"continue", "done", "need_owner", "propose", "need_tool"} and set(PT._CHECK) == {"accept", "return"}
     src = (ROOT / "core/agent_tools/project.py").read_text()
     assert 'tp.cls == "read" and not tp.dispatch' in src and 'override_only=True' in src and src.count("override_only=True") == 2
 

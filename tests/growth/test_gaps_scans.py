@@ -95,12 +95,12 @@ def test_source_pins():
     src = core_sources()
     assert where(TRIG, src) == ["core/growth/selfgrow.py"]
     assert window(src, "AgentRequest(", TRIG) == ["core/growth/selfgrow.py"]
-    assert window([x for x in src if "class GrowCtx" not in x[1]] + [x for x in src if "class GrowCtx" in x[1]], "GrowCtx(", r"""["']self_grow["']""", 160) == ["core/growth/gaps.py"]
+    assert window([x for x in src if "class GrowCtx" not in x[1]] + [x for x in src if "class GrowCtx" in x[1]], "GrowCtx(", r"""["']self_grow["']""", 160) == ["core/growth/gaps.py", "core/projects/toolbuild.py"]  # TASK-096
     assert window(src, "GrowCtx(", r"""["']human_message["']""", 160) == ["core/discord/gap_commands.py"]
-    assert where(r"\.start_grow\(", src) == ["core/discord/gap_commands.py", "core/growth/gaps.py"]
-    assert where(r"start_grow", src) == ["core/code/service.py", "core/discord/gap_commands.py", "core/growth/gaps.py"]  # no getattr/string route
+    assert where(r"\.start_grow\(", src) == ["core/discord/gap_commands.py", "core/growth/gaps.py", "core/projects/toolbuild.py"]
+    assert where(r"start_grow", src) == ["core/code/service.py", "core/discord/gap_commands.py", "core/growth/gaps.py", "core/projects/toolbuild.py"]  # no getattr/string route
     assert window(src, "tools_override=", r"""["']gap_(list|group)["']""", 200) == ["core/growth/selfgrow.py"]
-    assert where(BARE, src) == ["core/agents/engine.py", "core/code/service.py", "core/growth/gaps.py", "core/growth/selfgrow.py", "core/interfaces.py"]
+    assert where(BARE, src) == ["core/agents/engine.py", "core/code/service.py", "core/growth/gaps.py", "core/growth/selfgrow.py", "core/interfaces.py", "core/projects/toolbuild.py"]
 
 
 def test_source_pins_catch_planted_violations():  # negative controls: each pin fires on a planted site

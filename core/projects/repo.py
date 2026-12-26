@@ -107,7 +107,8 @@ class ProjectRepo:
             rows = await tx.fetch(
                 "SELECT t.code FROM project_tasks t JOIN code_tasks c ON c.code=t.code WHERE t.project_id=?1"
                 " AND t.status='cancelled' AND c.status IN ('cloning','running')", pid)
-            return [r["code"] for r in rows]
+            codes = [r["code"] for r in rows]
+        return codes + [r["code"] for r in await self.orphan_tools(pid)]
 
     # ---- versions -------------------------------------------------------------------------------------------
     async def _close_plan_cards(self, tx, pid, outcome):
@@ -430,7 +431,15 @@ class ProjectRepo:
         """Code tasks still cloning or running whose project task is cancelled (3.6, G1T094-10)."""
         return [r["code"] for r in await self.db.fetch(
             "SELECT t.code FROM project_tasks t JOIN code_tasks c ON c.code=t.code WHERE t.status='cancelled'"
-            " AND c.status IN ('cloning','running')")]
+            " AND c.status IN ('cloning','running')")] + [r["code"] for r in await self.orphan_tools()]
+
+    async def orphan_tools(self, pid=None) -> list[dict]:
+        """Tool builds (TASK-096) of cancelled tasks and projects that could still merge by themselves: open pull requests too, unlike a repo task's."""
+        return await self.db.fetch(
+            "SELECT c.code, c.status FROM projects p JOIN project_tasks t ON t.project_id=p.id"
+            " JOIN gap_groups g ON g.slug GLOB 'prj-' || p.thread_id || '-' || t.id || '-*' JOIN code_tasks c ON c.code=g.code"
+            " WHERE (t.status='cancelled' OR p.status='cancelled') AND (?1 IS NULL OR p.id=?1)"
+            " AND (c.status IN ('cloning','running','shipping','open') OR (c.status IN ('failed','swept') AND c.pr_number IS NOT NULL))", pid)
 
     async def sweep(self) -> None:
         """2.3: only finished, cancelled and report_failed projects older than the retention days; children cascade."""

@@ -116,7 +116,7 @@ def _gs(*a, **k):
 
 
 def tool_name(slug, gid):
-    n = re.sub(r"[^a-z0-9]", "", slug)[:16]
+    n = "" if slug.startswith("prj-") else re.sub(r"[^a-z0-9]", "", slug)[:16]  # a project's slug is only ids
     return n if re.fullmatch(r"[a-z][a-z0-9]{1,15}", n) else f"gg{gid}"[:16]
 
 
@@ -269,7 +269,7 @@ class GapService:
         if ctx.trigger != "self_grow":
             return _refused("not_allowed")
         slug, ids = a["slug"], sorted(set(a["ids"]))
-        if slug.startswith(("sig-", "gap-")):
+        if slug.startswith(("sig-", "gap-", "prj-")):
             return _refused("slug_reserved")
         async with self.ctx.db.transaction() as tx:
             rows = await tx.fetch(f"SELECT * FROM gaps WHERE id IN ({','.join('?' * len(ids))})", *ids)

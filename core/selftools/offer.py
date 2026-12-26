@@ -19,6 +19,8 @@ class SelfTools:
         self.specs = [dataclasses.replace(s, handler=self._guard(s.name, s.handler)) for s in self._specs]
 
     def _wants(self, persona, name: str) -> bool:
+        if name.startswith("self_prj"):  # G2T096-03: its argument names were steered by web text; outside a project only by exact name
+            return name in persona.tools
         return persona.id == "praw" or name in persona.tools or "self_*" in persona.tools  # bare "*" never counts
 
     def _allowed(self, persona, name: str) -> bool:
@@ -34,6 +36,11 @@ class SelfTools:
             log.warning("selftools.offer_failed %s", type(e).__name__)
         return []
 
+    async def for_project(self, persona) -> list:
+        """Every self tool for a project round, whatever the persona lists; a block (`deny`) still counts."""
+        everyone = dataclasses.replace(persona, tools=tuple(s.name for s in self.specs)) if dataclasses.is_dataclass(persona) else persona
+        return await self.initial(everyone, "")
+
     def _guard(self, name, handler):
         async def run(ctx, args):
             try:
@@ -41,7 +48,8 @@ class SelfTools:
                     return ToolResult(ok=False, error="tool_disabled")
                 if sys.platform == "darwin" or self.get_backend() is None:
                     return ToolResult(ok=False, error="sandbox_unavailable")
-                if not self._allowed(ctx.agent, name):
+                if not (self._allowed(ctx.agent, name) or (ctx.trigger == "project_task" and not self.settings.is_disabled(ctx.agent.id)
+                                                           and name not in getattr(ctx.agent, "deny", ()))):
                     return ToolResult(ok=False, error="tool_not_allowed")
             except Exception:
                 return ToolResult(ok=False, error="tool_disabled")

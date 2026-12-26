@@ -693,12 +693,17 @@ class CodeService:
         grow = bool(await self.ctx.db.fetchval("SELECT 1 FROM gap_tasks WHERE code=?1 AND origin='self_grow'", code))
         if not grow and not await self._is_gap_build(code):
             return False
-        names = await self._locked(code)
-        if not names:
+        names, own = await self._locked(code), await self._project_tool(code)
+        if not names and not own:
             return False
         out = await G._local(code, ["log", "--name-only", "--no-renames", "-z", "--format=", row["head_sha"], "--not", "--remotes"], cap=8 << 20)
         paths = out.decode(errors="replace").split("\0")
-        return any(K.path_rule(p, True, grow, names) for p in paths if p)
+        return any(K.path_rule(p, True, grow, names) or (own and not p.startswith(own)) for p in paths if p)
+
+    async def _project_tool(self, code):
+        """G2T096-02: the one folder a build asked for by a project round may touch, else None (a Founder's `/gap build` is not bound to it)."""
+        gid = await self.ctx.db.fetchval("SELECT g.id FROM gap_tasks t JOIN gap_groups g ON g.id=t.group_id WHERE t.code=?1 AND t.origin='self_grow' AND g.slug GLOB 'prj-*'", code)
+        return f"tools/self/prj{gid}/" if gid else None
 
     async def _ship(self, code, res):
         try:
@@ -1117,7 +1122,7 @@ class CodeService:
             spec.loader.exec_module(self._ad)
         return self._ad.ci_verdict(json.dumps(body).encode(), sha)
 
-    def _s3(self, row, reasons, files):
+    def _s3(self, row, reasons, files, web=False):
         from core.tasks.ports import default_embed
         lines, n = [], 0
         for f in files:
@@ -1129,7 +1134,7 @@ class CodeService:
         if len(files) > len(lines):
             lines.append("+%d more" % (len(files) - len(lines)))
         e = default_embed("Self-change needs review / งานแก้โค้ดตัวเองรอรีวิว", "", [
-            ("Task", row["code"]), ("PR", row["pr_url"] or ""), ("Reasons", reasons), ("Taint", "tainted" if row["tainted"] else "clean"),
+            ("Task", row["code"]), ("PR", row["pr_url"] or ""), ("Reasons", reasons), ("Taint", "project round (read web text)" if web else "tainted" if row["tainted"] else "clean"),
             ("Changed paths", "\n".join(lines) or "-")])
         e.set_footer(text=S3_FOOT)
         return e
@@ -1158,7 +1163,7 @@ class CodeService:
                             await self._hq(r, S1.format(code=code, n=n) + "\n" + "\n".join(lines))
                     else:
                         await self._post(r, S2.format(code=code, n=n, reasons=reasons))
-                        await self._hq_embed(r, self._s3(r, reasons, files))
+                        await self._hq_embed(r, self._s3(r, reasons, files, bool(await self._project_tool(code))))
         if tier is None and self._age(row) > 1800 and not await self._seen(code, "escalate", "classifier", sha):
             if "s10:" + sha not in self._hq_fail:  # the thread message goes out once, not on every tick HQ keeps failing
                 await self._post(row, S10.format(code=code, n=n))

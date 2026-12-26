@@ -14,6 +14,7 @@ from core.projects.plan import hidden
 from core.projects.render import esc, esc_card, esc_model
 from core.projects.repo import NOW, _Abort
 from core.projects.report import NOT_STARTED, TRANSIENT
+from core.projects.toolbuild import LATE
 from core.projects.service import FAILS_MAX, ROUNDS_MAX, RETURNS_MAX, STALE_MAX
 from core.tasks.brainstorm import PROJECT_ROOT
 from core.tools_builtin.service import clean_text
@@ -119,6 +120,8 @@ class Rounds:
                          ("Your last result, returned by the check", t["result_text"] if t["returns"] else None)):
             if v:
                 pieces.append(f"{label}:\n{v}")
+        if self.px.toolbuild and (tools := await self.px.toolbuild.known(p["thread_id"])):
+            pieces.append(f"Tools built for this project:\n{tools}")
         left, needs = ALL, set(json.loads(t["deps"]))
         for d in (x for x in await self.px.repo.tasks(p["id"]) if x["num"] in needs):  # ordered by num: the newest are cut first
             body = d["result_text"] or ""
@@ -149,6 +152,12 @@ class Rounds:
             except Exception as e:
                 px.log("project.state", "ERROR", project=p["id"], task=t["id"], error=type(e).__name__)
                 extra = (None, "propose_failed")
+        elif t["status"] == want and a == "need_tool":
+            try:
+                extra = await px.toolbuild.ask(t, step)
+            except Exception as e:
+                px.log("project.state", "ERROR", project=p["id"], task=t["id"], error=type(e).__name__)
+                extra = (None, "it cannot be built now")
         elif t["status"] == want and a == "accept":
             name = f"P-{p['id']} T{t['num']} {t['title']}.md"
             md = mask_secrets(f"# {esc(t['result_title'] or t['title'])}\n\n{esc_model(t['result_text'] or '')}\n")
@@ -163,6 +172,9 @@ class Rounds:
             px.log("project.state", project=p["id"], task=t["id"], effect=tag)
         if tag == "note" and (note := _txt(step.get("note") or step.get("why"), 500)):
             await self._say(p, t, f"T{t['num']} R{t['rounds'] + 1}: {esc_card(note, 1500)}")
+        elif tag == "tool":
+            await self._say(p, t, f"T{t['num']}: a tool is missing; I build it now and go on when it is ready. / "
+                                  f"T{t['num']}: ขาดเครื่องมือ กำลังสร้างเอง เสร็จแล้วจะทำงานนี้ต่อ")
         elif tag == "done":
             name, md, link = extra
             words = f"T{t['num']} done: {esc_card(t['title'], 180)} {link or name} / T{t['num']} เสร็จแล้ว: {esc_card(t['title'], 180)} {link or name}"
@@ -233,6 +245,11 @@ class Rounds:
                 return None
             await repo.add_card(tx, t["project_id"], "call", tid=tid, version=t["version"], payload=extra[0])
             return "called"
+        if a == "need_tool" and extra[0] and rounds < ROUNDS_MAX:
+            c.update(note=_txt(step["note"], 4000), stale=0, next_at=extra[0], reason="tool", feedback=LATE)
+            return "tool" if await repo.move(tx, tid, frm, "ready", **c) else None
+        if a == "need_tool":
+            c["feedback"] = _txt(f"No tool: {extra[1] or 'no round is left'}. {LATE}", 4000)
         if a == "propose":
             c["feedback"] = _txt(extra[1], 4000)  # the refusal; `why` is the note (6.6)
         note = _txt(step.get("note") or step.get("why"), 4000)
