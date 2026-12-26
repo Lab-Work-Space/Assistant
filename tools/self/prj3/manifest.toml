@@ -1,0 +1,6 @@
+name = "prj3"
+description = "Split a total in whole satang into N installments (1..1000). Any remainder goes 1 satang each to the first installments. Returns a JSON list of satang amounts. Rejects invalid inputs."
+language = "python"
+class = "read"
+timeout_s = 5
+input_schema = {"type" = "object", "additionalProperties" = false, "required" = ["total_satang", "installments"], "properties" = {"total_satang" = {"type" = "integer"}, "installments" = {"type" = "integer"}}}
