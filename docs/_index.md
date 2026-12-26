@@ -1345,6 +1345,10 @@ Folder index: [security/_index.md](security/_index.md)
   - [5. Residuals](security/2026-12-25-gate2-task096-project-tools.md#5-residuals)
   - [6. What was run, not checked, audited files](security/2026-12-25-gate2-task096-project-tools.md#6-what-was-run-not-checked-audited-files)
   - [7. Fixes after the review](security/2026-12-25-gate2-task096-project-tools.md#7-fixes-after-the-review)
+    - [Re-check result](security/2026-12-25-gate2-task096-project-tools.md#re-check-result)
+    - [New findings](security/2026-12-25-gate2-task096-project-tools.md#new-findings)
+    - [What was run in the re-check](security/2026-12-25-gate2-task096-project-tools.md#what-was-run-in-the-re-check)
+    - [Fixes for 10 to 12](security/2026-12-25-gate2-task096-project-tools.md#fixes-for-10-to-12)
 
 ## specs
 

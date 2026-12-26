@@ -729,3 +729,7 @@ async def test_sweep_retention_fk_integrity_trust_kept(db):  # #46
     assert await db.fetchval("SELECT count(*) FROM audit_log WHERE ref='GG-3'") == 1 
     assert await db.fetchval("SELECT count(*) FROM gaps WHERE group_id NOT IN (SELECT id FROM gap_groups)") == 0  # no orphans (the app handle blocks PRAGMA)
     assert await db.fetchval("SELECT count(*) FROM gap_tasks WHERE group_id NOT IN (SELECT id FROM gap_groups)") == 0
+
+
+def test_a_project_group_gets_a_plain_tool_name():  # G2T096-12
+    assert GG.tool_name("prj-1565652686341152778-12-1", 7) == "gg7"

@@ -2,7 +2,7 @@
 Owner decision 2026-12-25: no click, although a round reads web text (the general rule keeps such reports out of builds).
 What limits it: one masked ASCII line is all that leaves the round, the path check of a self-grow row, a pull request that
 merges by itself only when it is exactly one tool under tools/self/, the sandbox, and the shared caps (2 open, 3 a day).
-The link task -> build is the group slug `prj-<task id>-<round>`; a waiting task is `ready` with reason `tool` and next_at.
+The link task -> build is the group slug `prj-<thread id>-<task id>-<round>` (task ids are used again after a delete); a waiting task is `ready` with reason `tool` and next_at.
 Nothing here logs project text."""
 import re
 from datetime import datetime, timedelta, timezone
@@ -13,8 +13,8 @@ from core.projects.repo import NOW
 from core.projects.service import ROUNDS_MAX
 
 WAIT_S, ASKS_MAX, LIST_MAX = 6 * 3600, 2, 20
-# G2T096-01: the line becomes public. No digits, no capitals inside, no long token: figures, names and encoded text stay out.
-# shortcut: names in lower case and numbers written as words still pass; upgrade to a second model's check if one ever leaks.
+# G2T096-01: the line becomes public. No digits, no capitals inside, no long word: figures and normally written names stay out.
+# shortcut: names in lower case, numbers written as words and text encoded in short words still pass; upgrade to a second model's check if one ever leaks.
 NEED_RE = re.compile(r"[A-Za-z][a-z ,.()/%-]{9,159}")
 LATE = "The tool you asked for is not ready. Go on without it: do the work by hand with sources, or ask the owner."
 NO = {"invalid": "the need must be one plain English line of 10 to 160 lower-case letters: no digits, no names, no company data",
@@ -41,8 +41,10 @@ class ToolBuild:
         code, praw = getattr(ctx, "code", None), ctx.personas.get("praw")
         if code is None or praw is None:
             return None, "no tool can be built here"
-        slug, at = f"prj-{tid}-{t['rounds'] + 1}", (datetime.now(timezone.utc) + timedelta(seconds=WAIT_S)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        at = (datetime.now(timezone.utc) + timedelta(seconds=WAIT_S)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
         p = await self.px.repo.get(t["project_id"])
+        key = f"prj-{p['thread_id']}-{tid}-"
+        slug = f"{key}{t['rounds'] + 1}"
         hold = p["status"] != "active" or t["rounds"] + 1 >= ROUNDS_MAX or await self.px.cost.can_start(p, "round")  # G2T096-05
         async with ctx.db.transaction() as tx:
             old = await tx.fetchrow("SELECT status, code FROM gap_groups WHERE slug=?1", slug)
@@ -52,7 +54,7 @@ class ToolBuild:
                 return (at, None) if old["status"] in ("building", "shipped", "live") else (None, "it could not be built")
             if hold:
                 return None, "it cannot be built now"
-            if await tx.fetchval("SELECT count(*) FROM gap_groups WHERE slug GLOB ?1", f"prj-{tid}-*") >= ASKS_MAX:
+            if await tx.fetchval("SELECT count(*) FROM gap_groups WHERE slug GLOB ?1", key + "*") >= ASKS_MAX:
                 return None, NO["limit"]
             gid = await tx.fetchval("INSERT INTO gap_groups (slug, kind) VALUES (?1,'tool') RETURNING id", slug)
             n = await tx.fetchval("INSERT INTO gaps (group_id, kind, source, need, persona, channel_id, thread_id, run_trigger, tainted)"
@@ -88,9 +90,10 @@ class ToolBuild:
             if (r["code"], r["status"]) not in self.asked:
                 self.asked.add((r["code"], r["status"]))
                 await px.codewatch.cancel([r["code"]])
-        for t in await db.fetch("SELECT id, project_id FROM project_tasks WHERE status='ready' AND reason='tool' AND next_at IS NOT NULL"):
+        for t in await db.fetch("SELECT t.id, t.project_id, p.thread_id FROM project_tasks t JOIN projects p ON p.id=t.project_id"
+                                " WHERE t.status='ready' AND t.reason='tool' AND t.next_at IS NOT NULL"):
             g = await db.fetchrow("SELECT g.id, g.status, a.need FROM gap_groups g JOIN gaps a ON a.group_id=g.id"
-                                  " WHERE g.slug GLOB ?1 ORDER BY g.id DESC LIMIT 1", f"prj-{t['id']}-*")
+                                  " WHERE g.slug GLOB ?1 ORDER BY g.id DESC LIMIT 1", f"prj-{t['thread_id']}-{t['id']}-*")
             if g and g["status"] in ("building", "shipped"):
                 continue
             ready = bool(g) and g["status"] == "live" and self._there(g["id"])

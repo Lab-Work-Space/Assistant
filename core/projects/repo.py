@@ -434,10 +434,11 @@ class ProjectRepo:
             " AND c.status IN ('cloning','running')")] + [r["code"] for r in await self.orphan_tools()]
 
     async def orphan_tools(self, pid=None) -> list[dict]:
-        """Tool builds (TASK-096) of cancelled tasks that could still merge by themselves: open pull requests too, unlike a repo task's."""
+        """Tool builds (TASK-096) of cancelled tasks and projects that could still merge by themselves: open pull requests too, unlike a repo task's."""
         return await self.db.fetch(
-            "SELECT c.code, c.status FROM project_runs r JOIN project_tasks t ON t.id=r.task_id JOIN code_tasks c ON c.code=r.ref"
-            " WHERE r.kind='code' AND c.target='self' AND t.status='cancelled' AND (?1 IS NULL OR r.project_id=?1)"
+            "SELECT c.code, c.status FROM projects p JOIN project_tasks t ON t.project_id=p.id"
+            " JOIN gap_groups g ON g.slug GLOB 'prj-' || p.thread_id || '-' || t.id || '-*' JOIN code_tasks c ON c.code=g.code"
+            " WHERE (t.status='cancelled' OR p.status='cancelled') AND (?1 IS NULL OR p.id=?1)"
             " AND (c.status IN ('cloning','running','shipping','open') OR (c.status IN ('failed','swept') AND c.pr_number IS NOT NULL))", pid)
 
     async def sweep(self) -> None:

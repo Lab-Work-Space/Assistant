@@ -178,3 +178,25 @@ async def test_cancelling_the_project_finds_its_build(tb, status, found):
     await tb.toolbuild.poll()
     await tb.toolbuild.poll()
     assert seen == (["CT-HQ-0001"] if found else [])  # asked once per state, not every tick
+
+
+async def test_a_new_project_with_the_same_row_ids_gets_its_own_build(tb):  # G2T096-10
+    db = tb.ctx.db
+    pid, old = await asked(tb)
+    thread = await db.fetchval("SELECT thread_id FROM projects WHERE id=?1", pid)
+    await db.execute("DELETE FROM projects WHERE id=?1", pid)
+    pid2, new = await asked(tb)
+    assert new["id"] == old["id"] and await db.fetchval("SELECT thread_id FROM projects WHERE id=?1", pid2) != thread
+    assert len(tb.ctx.code.calls) == 2
+    assert await db.fetchval("SELECT ref FROM project_runs WHERE project_id=?1 AND kind='code'", pid2) == "CT-HQ-0002"
+
+
+async def test_cancel_finds_the_build_of_a_finished_task_without_a_cost_link(tb):  # G2T096-11
+    db = tb.ctx.db
+    pid, t = await asked(tb)
+    await db.execute("INSERT INTO code_tasks (code, dept, requested_by, last_requested_by, owner, repo, base, branch, goal, origin, target, fork_owner, status,"
+                     " origin_channel_id) VALUES ('CT-HQ-0001','HQ','praw','praw','o','r','master','ai/ct-hq-0001-x','goal text here','discord','self','f','open',2)")
+    await db.execute("DELETE FROM project_runs WHERE ref='CT-HQ-0001'")
+    await db.execute("UPDATE project_tasks SET status='done', done_at='2026-12-26T00:00:00.000Z', result_title='Prices', reason=NULL, next_at=NULL WHERE id=?1", t["id"])
+    assert await tb.repo.orphan_code() == []
+    assert await tb.repo.cancel(pid, "discord:1") == ["CT-HQ-0001"]

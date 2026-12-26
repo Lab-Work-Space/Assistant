@@ -1,8 +1,8 @@
 ---
 title: "Security Gate 2 — TASK-096 a project round gets a missing tool built"
 date: 2026-12-26
-status: fixed
-verdict: CONDITIONAL_APPROVE (01 to 09 fixed afterwards, see section 7)
+status: approved
+verdict: APPROVED (after re-check, section 7; three new Low findings 10 to 12)
 spec: docs/specs/2026-12-24-autonomous-projects-spec.md (section 6.10)
 tree: commit 5ee5b0a, branch feat/project-tools (md5 list in section 6)
 ---
@@ -19,7 +19,9 @@ tree: commit 5ee5b0a, branch feat/project-tools (md5 list in section 6)
 - [7. Fixes after the review](#7-fixes-after-the-review)
 
 ## 1. Verdict
-**CONDITIONAL_APPROVE.** Fix 01 to 04 (Medium) before the pull request leaves draft. 05 to 09 (Low) are small; 05 and 06 belong in the same change.
+**APPROVED after the re-check of commit 4dc7c70 (section 7).** 01 to 03 and 05 to 09 are closed; 04 is closed for its main case, the rest is 11. Three new Low findings (10 to 12) do not hold the pull request. One condition: fix 10 before any project is deleted from the database, which includes the practice project and the retention sweep.
+
+The first verdict, for the code as it was then, was CONDITIONAL_APPROVE: fix 01 to 04 (Medium) before the pull request leaves draft. 05 to 09 (Low) are small; 05 and 06 belong in the same change.
 
 The owner accepted that web text steers **what** tool is built inside a project, without a click. Four things go further than that: the build can replace a different tool, its result reaches Praw outside projects, company data can go into a public repository, and a cancel does not stop it.
 
@@ -130,7 +132,7 @@ No path was found to an automatic merge of anything outside `tools/self/`, to a 
 | 5bd79092d0c210b15c60b8f54ee75f26 | prompts/_system/project-round.md |
 
 ## 7. Fixes after the review
-Written by the main thread, not by the reviewer; the fixes themselves had no second review.
+The table was written by the main thread. The reviewer checked commit 4dc7c70 on 2026-12-26 (branch head 6419145); the result is below the table.
 
 | Finding | Fix | Test |
 | :--- | :--- | :--- |
@@ -143,3 +145,64 @@ Written by the main thread, not by the reviewer; the fixes themselves had no sec
 | 07 | goal line and Founder card say that the run read web text | none for the card |
 | 08 | `known(thread_id)` | `test_another_project_does_not_see_the_line` |
 | 09 | `PROTECTED` and the reserved slug prefix | existing path tests |
+
+### Re-check result
+| Finding | Result | Reason |
+| :--- | :--- | :--- |
+| 01 | closed | The three first lines, and one with a second line, start nothing. Accepted: names and numbers in lower-case words. Encoded text cut into lower-case pieces of up to 20 letters also passes, so the code comment "encoded text stay out" says too much |
+| 02 | closed | Every path outside the build's own folder is refused before the push. Real git output checked: a rename lists both sides, a delete is listed, two commits give clean paths. A follow-up keeps its group, so it has the same check. Paths already pushed were checked at their own push |
+| 03 | closed | `self_prj*` is offered in chats by exact name only. `for_project` names all tools; `deny` and a disabled persona still win at the offer and at the call |
+| 04 | main case closed | `running`, `shipping` and `open` builds of a cancelled task are found, `busy` is asked again when the state changes, and a build of another live project is not hit. Left over: 10, 11 |
+| 05 | closed | Pause during the round, money gates and the last round start nothing. The gate is asked as `round`, not `code`; this gives the same money, ceiling and switch checks, and the shared cap limits parallel builds |
+| 06 | closed | The restart branch makes the link again |
+| 07 | closed, from reading | The card reads the group; the goal has the extra line. The older line "reported by staff or system signals" is still above it |
+| 08 | closed | The line of project 1 is not in the round of project 2 |
+| 09 | closed | `core/projects/` gives `protected_path`; `prj-` is reserved |
+
+### New findings
+**G2T096-10 [Low; fix before a project is deleted] A new project can take over the build of a deleted one (`core/projects/toolbuild.py` `ask`, `slug`; `_link`).**
+- SQLite gives the ids of deleted `project_tasks` rows out again. The group `prj-<task id>-<round>` stays after its project is gone.
+- Proof: project deleted, new project made, its task got id 1 again. Its request for a word counter started no build. The old build was linked to the new project, so its cost would count there. Cancelling the new project returned the old build's code. When the old tool was live, the task was told: "The tool you asked for is ready: self_prj1 (Turn a list of prices ...). Use it now."
+- The slug is older than the fixes; `_link` in the restart branch and `orphan_tools` add the wrong cost and the wrong cancel. No attacker is needed: the planned practice project, deleted afterwards, is enough.
+- Smallest fix: put the thread in the slug, `prj-<task id>-<thread id>-<round>` (at most 40 characters, which fits), and use the same prefix in the count in `ask` and in the lookup in `poll`. Discord does not give out a thread id twice.
+- Test: the proof above, with a second build started and no link to the old code.
+
+**G2T096-11 [Low] Two builds still survive a cancel (`core/projects/repo.py` `orphan_tools`).**
+- (a) The query needs `t.status='cancelled'`. A task that went on without its tool (after 6 hours) and is `done` keeps that state when the project is cancelled. Proof: build `open`, task `done`, project cancelled: `cancel()` and `orphan_code()` both returned nothing. The pull request can still merge.
+- (b) `cancel_project` stops the running round. When that hits the moment between the commit of `start_grow` and `_link`, no link exists and `ask` never runs again. Proof: interrupted there, then cancelled and settled: nothing found, also after a restart. The window is very short.
+- Smallest fix: join `projects p` and accept `p.status='cancelled' OR t.status='cancelled'`; find the code through `gap_groups` (`g.code`, slug prefix of the task) instead of `project_runs`. The second half needs the slug of 10.
+- Test: both proofs, with the code returned; a build of a finished project is not.
+
+**G2T096-12 [Low, availability] A Founder can no longer build a failed project tool with `/gap build` (`core/code/service.py` `_project_tool`; `core/growth/gaps.py` `tool_name`).**
+- For group 7 with slug `prj-12-1`, `/gap build` names the tool `prj121`, but `_project_tool` allows only `tools/self/prj7/`. Proof: `_hits_trusted` returns True for the tool's own file, so the job ends in `protected_path` after the money is spent.
+- The name `prj121` is also stored as trusted and can later be the name of group 121, whose build would then be refused.
+- Smallest fix: add `AND t.origin='self_grow'` for the path check (the card may keep the wider test), and let `tool_name` return `gg<group id>` for slugs that start with `prj-`.
+- Test: a `gap_build` row on a `prj-` group ships its own folder.
+
+### What was run in the re-check
+- `tests/projects/test_toolbuild.py`, `tests/selftools/test_offer.py`, `tests/growth/test_gaps_scans.py`, `tests/code/test_grow_request.py`: 106 passed.
+- The first proofs again: 10 of 12 now fail, as they should. The other two show that `path_rule` and the classifier alone still allow `gap2`; the new check runs separately, right before the push.
+- 13 new proofs outside the repository passed: the closed findings and 10 to 12.
+- Not checked: the full suite (run by the main thread), a real worker run, the Linux sandbox, GitHub, the live server and its settings. 07 has no test.
+
+| md5 | File (at 6419145) |
+| :--- | :--- |
+| e301a9aa1d96b9c92cfc640abe722446 | core/projects/toolbuild.py |
+| 11584a708ef06aeb5ede7517026ad2af | core/projects/rounds.py |
+| 5a267bd9e5fecfcdb5eff9dd411aabd3 | core/projects/repo.py |
+| 990d17fc79a0186ec6539aaabb68e91e | core/selftools/offer.py |
+| a625224fce1193d8c0aa250fbf52fad6 | core/growth/gaps.py |
+| 40eff6447244a949f9460249191244fd | core/code/service.py |
+| a58d90a1d228655af469d30f6dc2176a | core/code/checks.py |
+| 1ab7c59be7343da79a067e2ac7dcf05a | prompts/_system/project-round.md |
+
+### Fixes for 10 to 12
+Written by the main thread after the re-check; not reviewed again.
+
+| Finding | Fix | Test |
+| :--- | :--- | :--- |
+| 10 | slug `prj-<thread id>-<task id>-<round>`, same prefix in the count and in `poll` | `test_a_new_project_with_the_same_row_ids_gets_its_own_build` |
+| 11 | `orphan_tools` also takes cancelled projects and finds the code through `gap_groups` | `test_cancel_finds_the_build_of_a_finished_task_without_a_cost_link` |
+| 12 | folder check only for `origin='self_grow'`; `tool_name` gives `gg<group id>` for `prj-` slugs | `test_a_project_group_gets_a_plain_tool_name` and the request path test |
+
+The code comment on `NEED_RE` now says that text encoded in short words can pass.

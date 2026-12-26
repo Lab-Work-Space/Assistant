@@ -760,7 +760,7 @@ async def test_project_tool_goes_through_the_real_request_path_and_its_caps(s, m
     assert got[0][0] and (row["target"], row["tainted"], row["human_user_id"]) == ("self", 0, None)
     assert "tools/self/prj1/" in row["goal"] and need["need"] in row["goal"]
     assert await s.db.fetchval("SELECT origin FROM gap_tasks WHERE code=?1", row["code"]) == "self_grow"  # its path checks and follow-up apply
-    await s.db.execute("UPDATE gap_groups SET slug='prj-9-1' WHERE id=1")
+    await s.db.execute("UPDATE gap_groups SET slug='prj-4242-9-1' WHERE id=1")
     assert await s.svc._project_tool(row["code"]) == "tools/self/prj1/"
     for path, bad in (("tools/self/prj1/tool.py", False), ("tools/self/gap2/tool.py", True), ("docs/x.md", True)):  # G2T096-02
 
@@ -768,4 +768,6 @@ async def test_project_tool_goes_through_the_real_request_path_and_its_caps(s, m
             return (path + "\0").encode()
         monkeypatch.setattr("core.code.git._local", log)
         assert await s.svc._hits_trusted({**row, "head_sha": "a" * 40}) is bad
+    await s.db.execute("UPDATE gap_tasks SET origin='gap_build' WHERE code=?1", row["code"])
+    assert await s.svc._project_tool(row["code"]) is None  # G2T096-12: a Founder's build may name the tool anew
     assert got[2][0] is None and "grow_limit" in got[2][1]  # two open builds, shared with the daily run

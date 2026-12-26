@@ -701,8 +701,8 @@ class CodeService:
         return any(K.path_rule(p, True, grow, names) or (own and not p.startswith(own)) for p in paths if p)
 
     async def _project_tool(self, code):
-        """G2T096-02: the one folder a build asked for by a project round may touch, else None."""
-        gid = await self.ctx.db.fetchval("SELECT g.id FROM gap_tasks t JOIN gap_groups g ON g.id=t.group_id WHERE t.code=?1 AND g.slug GLOB 'prj-*'", code)
+        """G2T096-02: the one folder a build asked for by a project round may touch, else None (a Founder's `/gap build` is not bound to it)."""
+        gid = await self.ctx.db.fetchval("SELECT g.id FROM gap_tasks t JOIN gap_groups g ON g.id=t.group_id WHERE t.code=?1 AND t.origin='self_grow' AND g.slug GLOB 'prj-*'", code)
         return f"tools/self/prj{gid}/" if gid else None
 
     async def _ship(self, code, res):
