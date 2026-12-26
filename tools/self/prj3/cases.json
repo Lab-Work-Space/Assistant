@@ -1,0 +1,16 @@
+{"cases": [
+  {"args": {"total_satang": 10000, "installments": 3}, "expect": {"ok": true, "content": "[3334, 3333, 3333]"}},
+  {"args": {"total_satang": 10, "installments": 4}, "expect": {"ok": true, "content": "[3, 3, 2, 2]"}},
+  {"args": {"total_satang": 12000, "installments": 4}, "expect": {"ok": true, "content": "[3000, 3000, 3000, 3000]"}},
+  {"args": {"total_satang": 99999, "installments": 1}, "expect": {"ok": true, "content": "[99999]"}},
+  {"args": {"total_satang": 5, "installments": 5}, "expect": {"ok": true, "content": "[1, 1, 1, 1, 1]"}},
+  {"args": {"total_satang": 100001, "installments": 10}, "expect": {"ok": true, "content": "[10001, 10000, 10000, 10000, 10000, 10000, 10000, 10000, 10000, 10000]"}},
+  {"args": {"total_satang": 99999999999999999, "installments": 2}, "expect": {"ok": true, "content": "[50000000000000000, 49999999999999999]"}},
+  {"args": {"total_satang": 0, "installments": 3}, "expect": {"ok": false, "error": "invalid_total"}},
+  {"args": {"total_satang": -500, "installments": 2}, "expect": {"ok": false, "error": "invalid_total"}},
+  {"args": {"total_satang": 100000000000000000, "installments": 2}, "expect": {"ok": false, "error": "total_too_large"}},
+  {"args": {"total_satang": 1000, "installments": 0}, "expect": {"ok": false, "error": "invalid_installments"}},
+  {"args": {"total_satang": 1000, "installments": -3}, "expect": {"ok": false, "error": "invalid_installments"}},
+  {"args": {"total_satang": 100000, "installments": 1001}, "expect": {"ok": false, "error": "too_many_installments"}},
+  {"args": {"total_satang": 3, "installments": 4}, "expect": {"ok": false, "error": "total_too_small"}}
+]}
