@@ -14,7 +14,7 @@ LOG_FILES = [*sorted((ROOT / "core/projects").glob("*.py")), ROOT / "core/discor
 LOG_NAMES = {"log", "write_log", "_log", "_deny_log"}
 # keyword names a log call of the projects code may carry: ids, states, counters, tokens
 OK_KEYS = {"project", "task", "version", "n", "status", "step", "error", "reason", "effect", "state", "doc", "text", "card", "kind", "action",
-           "thread", "agent", "run", "service", "tool", "ms"}
+           "thread", "agent", "run", "service", "tool", "ms", "lens"}
 # columns and names that hold project text (titles, results, notes, questions, arguments, topics)
 TEXT_KEYS = {"title", "what", "done_when", "topic", "note", "result_text", "result_title", "feedback", "goal", "owner_words", "question", "payload",
              "plan", "change_request", "args", "why", "step_what", "result", "args_json", "summary"}

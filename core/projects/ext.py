@@ -16,6 +16,7 @@ def _init(ctx) -> None:
     from core.projects.codewatch import CodeWatch
     from core.projects.cost import Cost
     from core.projects.docs import Docs
+    from core.projects.lensflow import LensFlow
     from core.projects.outside import Outside
     from core.projects.repo import ProjectRepo
     from core.projects.report import Report
@@ -30,7 +31,7 @@ def _init(ctx) -> None:
     px.repo = ProjectRepo(ctx.db, ctx.config.tasks_retention_days)
     px.cost, px.docs, px.report, px.rounds, px.outside = Cost(px), Docs(px), Report(px), Rounds(px), Outside(px)
     px.codewatch, px.closing, px.runner = CodeWatch(px), Closing(px), Runner(px)
-    px.toolbuild = ToolBuild(px)
+    px.toolbuild, px.lensflow = ToolBuild(px), LensFlow(px)
     for s in make_project_tools(ctx):
         ctx.tools.register(s)
     if hasattr(ctx.jobs, "add_sweep"):

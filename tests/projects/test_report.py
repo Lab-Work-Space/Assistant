@@ -36,7 +36,8 @@ def wt(num=1, kind="work", **kw):
 
 class Settings:
     def __init__(self):
-        self.v = {"projects.enabled": "on", "projects.default_budget_usd": "20", "library.drive_founder": "r" * 12}
+        self.v = {"projects.enabled": "on", "projects.default_budget_usd": "20", "library.drive_founder": "r" * 12,
+                  "qa.lenses": "off"}
 
     async def get(self, key):
         return self.v[key]

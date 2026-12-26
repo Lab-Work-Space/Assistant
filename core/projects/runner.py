@@ -101,12 +101,15 @@ class Runner:
                 for pid in {p for p, _ in self.flight.values()}:
                     if (p := await px.repo.get(pid)) and p["status"] == "cancelled":
                         self.stop_project(pid)
+                for key, (_, run) in list(self.flight.items()):  # a new approved version does not call stop_project
+                    if key[0] == "lens" and (not (t := await px.repo.task(key[1])) or t["status"] == "cancelled"):
+                        run.cancel()
                 act = [(p, await px.repo.tasks(p["id"])) for p in await px.ctx.db.fetch(
                     "SELECT * FROM projects WHERE status IN ('active','paused') ORDER BY approved_at, id")]
             except Exception as e:
                 px.log("project.tick_failed", "ERROR", step="load", error=type(e).__name__)
                 act = []
-            for step in (self._limits, self._lost, self._post_cards, self._poll, self._remind, self._needed, self._reports, self._start, self._status):
+            for step in (self._limits, self._lost, self._post_cards, self._poll, self._remind, self._needed, self._reports, self._close_passes, self._start, self._status):
                 try:
                     await step(act)
                 except asyncio.CancelledError:
@@ -122,9 +125,22 @@ class Runner:
     async def _lost(self, act) -> None:
         """A round whose settling failed (a database error) leaves its row `running` with nobody working on it: settle it now,
         or the task would stand still until the next restart."""
-        for r in await self.px.ctx.db.fetch("SELECT ref, task_id FROM project_runs WHERE status='running' AND kind IN ('round','check')"):
-            if ("task", r["task_id"]) not in self.flight:
-                await self.px.rounds.settle(r["ref"], "exception", "")
+        for r in await self.px.ctx.db.fetch("SELECT ref, task_id, kind, lens FROM project_runs WHERE status='running'"
+                                            " AND kind IN ('round','check','lens')"):
+            key = ("lens", r["task_id"], r["lens"]) if r["kind"] == "lens" else ("task", r["task_id"])
+            if key not in self.flight:
+                try:
+                    await self.px.rounds.settle(r["ref"], "exception", "")
+                except Exception as e:  # one run that cannot be settled (unreadable switch) must not hold back the rest
+                    self.px.log("project.tick_failed", "ERROR", step="lost", error=type(e).__name__)
+
+    async def _close_passes(self, act) -> None:
+        """4.6: a pass with every verdict set that no lens run is going to close (restart, Accept unchecked)."""
+        for _, tasks in act:
+            for t in tasks:
+                if t["status"] == "reviewing" and t["lens_open"] and all(
+                        r["verdict"] for r in await self.px.repo.lens_rows(t["id"], t["lens_pass"])):
+                    await self.px.lensflow.close(t["id"])
 
     async def _poll(self, act) -> None:
         await self.px.codewatch.poll()
@@ -218,17 +234,25 @@ class Runner:
             self._launch(key, pid, fn(arg))
             free -= 1
         served = self._served(act)  # (3) checks and rounds
-        q = {p["id"]: [("check", t["id"]) for t in ts if t["kind"] == "work" and t["status"] == "reviewing" and self._due(t, now, ("task", t["id"]))]
-                      + [("round", t["id"]) for t in ts if t["kind"] == "work" and t["status"] == "ready" and self._due(t, now, ("task", t["id"]))]
-             for p, ts in served}
+        q = {}  # per project: lenses, then checks, then rounds; (kind, task id, lens)
+        for p, ts in served:
+            q[p["id"]] = [("lens", t["id"], r["lens"]) for t in ts if t["status"] == "reviewing" and t["lens_open"]
+                          for r in await px.repo.lens_rows(t["id"], t["lens_pass"])
+                          if r["verdict"] is None and self._due(r, now, ("lens", t["id"], r["lens"]))]
+            q[p["id"]] += [(kind, t["id"], None) for kind, status in (("check", "reviewing"), ("round", "ready")) for t in ts
+                           if t["kind"] == "work" and t["status"] == status and not (kind == "check" and t["lens_open"])
+                           and self._due(t, now, ("task", t["id"]))]
         while free > 0 and (ps := [p for p, _ in served if q[p["id"]]]):
             p = min(ps, key=lambda x: self.live(x["id"]))  # fewest runs in flight, then approved_at (stable)
-            kind, tid = q[p["id"]].pop(0)
-            if reason := await px.cost.can_start(p, kind):
+            kind, tid, lens = q[p["id"]].pop(0)
+            if reason := await px.cost.can_start(p, "check" if lens else kind):  # a lens is a check for the gate
                 if reason != "budget":
                     break  # a global gate stops everything; the next tick looks again
                 continue
-            self._launch(("task", tid), p["id"], px.rounds.run(tid, kind))
+            if lens:
+                self._launch(("lens", tid, lens), p["id"], px.lensflow.run(tid, lens))
+            else:
+                self._launch(("task", tid), p["id"], px.rounds.run(tid, kind))
             free -= 1
         for p, ts in served:  # a code task holds no slot
             for t in ts:

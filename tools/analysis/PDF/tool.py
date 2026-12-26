@@ -40,6 +40,10 @@ SPEC = {
 async def run(args: dict, env) -> ToolResult:
     svc, tctx = env.svc, env.tctx
     kind, v = svc.pick_source(args)
+    # TASK-098 M-1: a lens run reads a PDF by url only; the host's run row says what a run is, nothing the model sends
+    px = getattr(env.app, "projects", None)
+    if kind != "url" and px is not None and (r := await px.repo.run(tctx.run_id)) and r["kind"] == "lens":
+        raise ToolErr("invalid_source")
     off, cap = args.get("offset", 0), args.get("max_chars", 12000)
     a = args.get("page_start", 1)
     b = args.get("page_end", a + 49)
