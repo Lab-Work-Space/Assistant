@@ -35,7 +35,7 @@ class WSinks:
     def __init__(self):
         self.msgs, self.embeds = [], []
 
-    def for_channel(self, chan, persona):
+    def for_channel(self, chan, persona, fallback=False):
         return WSink(self, chan)
 
 
@@ -707,7 +707,7 @@ async def test_post_to_missing_hq_channel_is_a_failure_g2t088_07(w):
 
 async def test_post_returns_false_on_send_error_g2t088_07(w):
     row = await mkrow(w)
-    w.sinks.for_channel = lambda *a: (_ for _ in ()).throw(RuntimeError("down"))
+    w.sinks.for_channel = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("down"))
     assert await w.svc._post(row, "x") is False
 
 

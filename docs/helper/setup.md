@@ -60,7 +60,7 @@ referenced_plan: "docs/plans/2026-11-23-phase1-plan.md"
   - 13.y Reminders and appointments (TASK-066) — L797
   - 13.z Loop breaker (TASK-067) — L813
   - 13.v Autonomous projects (TASK-094) — L851
-- 14. Related documents — L981
+- 14. Related documents — L982
 
 > Status (v0.2.0 release candidate): the owner pivoted to SQLite and a native systemd service on the Hostinger VPS (spec §11, `docs/specs/2026-11-23-phase1-spec-s11-sqlite-vps.md`). There is no Docker, Compose or Postgres. Deploy files live in `deploy/`. The Discord layer (one client per persona, System log bot, approvals routing) is built in code. It is not live on the VPS; the service is enabled only at B1-ENABLE.
 
@@ -850,7 +850,7 @@ Usage:
 
 ## 13.v Autonomous projects (TASK-094)
 
-Status: the code is in the repository. It is **not installed** and **off** by default. Only a Founder can turn it on. Read this section before you install.
+Status: installed on the VPS on 2026-12-25 and switched on by the owner. In a new install it is **off** by default, and only a Founder can turn it on. Read this section before you install. This section is the owner guide; there is no separate `projects.md`.
 
 Specs and gates: `docs/specs/2026-12-24-autonomous-projects-spec.md` (details and contracts), `docs/specs/2026-12-24-autonomous-projects-design.md` (design), `docs/plans/2026-12-24-autonomous-projects-plan.md` (live test plan, section 12), `docs/security/2026-12-24-gate1-task094-projects.md` and `docs/security/2026-12-24-gate2-task094-projects.md`.
 
@@ -860,7 +860,8 @@ Specs and gates: `docs/specs/2026-12-24-autonomous-projects-spec.md` (details an
 - The report comes to the Founders as an approval card. Nothing starts before a Founder approves.
 - After approval, each task runs in rounds. A round is one AI run with the tools that are allowed. A second AI persona checks each result.
 - Steps that only a person can do, outside steps and questions go to a Founder as cards.
-- A code task makes a pull request. A human merges it. The bot never merges.
+- A code task makes a pull request. A human merges it. The bot never merges, except for its own small tools (next point).
+- When a task misses a tool, the bot builds it without a click (owner decision 2026-12-25). It opens a code task, tests the tool and makes a pull request. The app merges it only when it changes exactly one folder under `tools/self/`. After the deploy the task goes on by itself. In the rehearsal of 2026-12-26 this took 31 minutes. The tool runs in the sandbox, without network and secrets. Limits: 2 open builds, 3 a day, 2 for each task. After 6 hours the task goes on without the tool.
 
 ### Install (one time, in this order)
 

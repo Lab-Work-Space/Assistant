@@ -17,6 +17,15 @@ NONE = discord.AllowedMentions.none()
 _FILE = re.compile(r"[^A-Za-z0-9._-]")
 
 
+def _can_post(ch) -> bool:
+    """A bot's cache also holds rooms it may not open, so finding the channel is not enough."""
+    try:
+        p = ch.permissions_for(ch.guild.me)
+    except (discord.ClientException, AttributeError):  # parent or guild not in the cache yet: let the send decide
+        return True
+    return bool(p.view_channel and (p.send_messages_in_threads if getattr(ch, "parent_id", None) else p.send_messages))
+
+
 class _Bot:
     def __init__(self, channel):
         self.channel = channel
@@ -41,7 +50,7 @@ class DiscordReplySink:
         self._log = log
         self._cid = channel_id  # G1T083-04b: the channel this sink posts to (None for DMs)
         self._open, self.cfg, self._t, self._w = open_, cfg, None, None
-        self._typing = None
+        self._typing, self._prefix = None, ""
 
     @property
     def channel_id(self) -> int | None:
@@ -91,7 +100,7 @@ class DiscordReplySink:
             await self.start()
         self._stop_typing()
         await self._w.finish()
-        text = mask_secrets(user_text)[:2000]
+        text = (self._prefix + mask_secrets(user_text))[:2000]
         if self._w.msgs and not self._w.text.strip():
             await self._t.edit(self._w.msgs[0], text)
         else:
@@ -99,13 +108,13 @@ class DiscordReplySink:
 
     async def send_embed(self, embed, view=None) -> int:
         await self._ensure()
-        m = await self._chan.send(embed=mask_embed(embed), view=view, allowed_mentions=NONE)  # suppress_embeds would hide this very embed; it carries no model-written content text; components: bot account only
+        m = await self._chan.send(content=self._prefix.strip() or None, embed=mask_embed(embed), view=view, allowed_mentions=NONE)  # suppress_embeds would hide this very embed; it carries no model-written content text; components: bot account only
         return m.id
 
     async def send_file(self, filename: str, data: bytes, content: str = "") -> int:
         await self._ensure()
         name = _FILE.sub("_", os.path.basename(filename))[:100] or "file.bin"
-        m = await self._chan.send(content=mask_secrets(content)[:2000], file=discord.File(io.BytesIO(data), filename=name),
+        m = await self._chan.send(content=(self._prefix + mask_secrets(content))[:2000], file=discord.File(io.BytesIO(data), filename=name),
                                   allowed_mentions=NONE, suppress_embeds=True)
         return m.id
 
@@ -142,14 +151,23 @@ class DiscordSinkFactory:
                 raise TargetError("discord_not_found") from None
         return ch
 
-    def _open_channel(self, channel_id: int, persona: Persona):
+    def _open_channel(self, channel_id: int, persona: Persona, fallback: bool = False):
+        """fallback: Praw posts, with the name shown, when the persona's own bot has no access to the room. Only for a message the
+        system sends back to its stored origin or HQ; never for a room that a person or the model just chose.
+        A persona without a bot of its own always posts through Praw (S1210-07)."""
         async def open_():
             app = self.app
             client = app.client_for(persona.id)
             if client is not None:
-                ch = await self._channel_for(client, channel_id)
-                return _Bot(ch), ch, ""
-            # S1210-07: disabled persona (no token / login failed) is routed through Praw's client, name shown in text
+                try:
+                    ch = await self._channel_for(client, channel_id)
+                    if not fallback or client is app.intake or _can_post(ch):
+                        return _Bot(ch), ch, ""
+                except TargetError:
+                    if not fallback or client is app.intake:
+                        raise
+            # S1210-07: a disabled persona (no token / login failed), or one whose bot has no access to this room,
+            # is routed through Praw's client, name shown in text
             ch = await self._channel_for(app.intake, channel_id)
             return _Bot(ch), ch, f"**{persona.name}:** "
         return open_
@@ -169,12 +187,12 @@ class DiscordSinkFactory:
         return open_
 
     # -- SinkFactory -------------------------------------------------------------------------------------
-    def for_channel(self, channel, persona: Persona) -> DiscordReplySink:
+    def for_channel(self, channel, persona: Persona, fallback: bool = False) -> DiscordReplySink:
         cid = channel if isinstance(channel, int) else channel.id
         obj = self.app.intake.get_channel(cid) if isinstance(channel, int) else channel
         if obj is None or not self.app.gate.channel_ok(obj):  # S12-01
             raise TargetError("target_not_allowed")
-        return DiscordReplySink(self._open_channel(cid, persona), self.app.cfg, self.app.log, channel_id=cid)
+        return DiscordReplySink(self._open_channel(cid, persona, fallback), self.app.cfg, self.app.log, channel_id=cid)
 
     def for_dm(self, user, persona: Persona) -> DiscordReplySink:
         uid = user if isinstance(user, int) else user.id

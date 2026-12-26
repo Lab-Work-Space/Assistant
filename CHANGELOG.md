@@ -19,6 +19,10 @@ All notable changes. Versions are git tags; full release notes are on the GitHub
 - [0.1.0](#010) — core engine
 
 ## Unreleased
+- **Autonomous projects (TASK-094; switch `projects.enabled`, off by default).** After a brainstorm the bot writes a report with ten chapters and sends a card. After a Founder approves, the team works in rounds until the project ends: several tasks at once, a check by a second persona, cards for outside steps, questions and budget. One Discord thread for each project. Owner guide: `docs/helper/setup.md` 13.v.
+- **A project builds the tool it misses (TASK-096).** A round can ask for a missing tool. The bot writes it, tests it, merges it when it is exactly one tool under `tools/self/`, and the task goes on by itself. Limits: 2 open builds, 3 a day, 2 for each task.
+- **Notices are not lost in rooms a persona cannot open (TASK-097).** Code, gap, approval and company-tool messages to their own origin room go out through Praw with the persona's name. Rooms that a person or the model chooses still need the persona's own access.
+- **Tool names are not given twice (TASK-097).** Retention keeps the newest gap group. `code.pr_opened` is logged as INFO.
 - **Brainstorms continue in the same thread.** `brainstorm_start` inside a closed brainstorm or huddle thread opens it again: the team starts from its last summary, and the participants can change. A new subject still gets a new thread when started from a channel.
 - **Ops watcher (TASK-091).** `employee-watch.timer` posts to the admin channel when the bot is down, hung or restarting, a backup fails or goes stale, or an auto-deploy fails; and when it recovers. It runs outside the bot (setup 8.5b).
 - **Weekly summary (TASK-091).** From Monday 09:00 the bot posts last week's spend, own tools shipped, new gaps, waiting gap groups and failed code tasks to `spend.report_channel`.

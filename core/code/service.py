@@ -745,7 +745,7 @@ class CodeService:
                 " WHERE code=?1 AND status='shipping' RETURNING *", code, pr, url)
             if row is None:
                 return
-            self._log("code.pr_opened", "WARNING", code=code, status="open", by=row["last_requested_by"])
+            self._log("code.pr_opened", "INFO", code=code, status="open", by=row["last_requested_by"])
             r = res or {}
             await self._post(row, prompts.thread_text(code, pr, url, row["branch"], r.get("summary") or {}, r.get("test_tail", ""),
                                                       r.get("flags") or []))
@@ -811,7 +811,7 @@ class CodeService:
             chan = ctx.bot.get_channel(cid) if getattr(ctx, "bot", None) else cid
             if chan is None:
                 return not hq  # G2T088-07: a cold HQ cache is retried; a gone thread is not
-            sink = sinks.for_channel(chan, persona)
+            sink = sinks.for_channel(chan, persona, fallback=True)
             await sink.start()
             await sink.write(text[:1900])
             await sink.finish()
@@ -855,7 +855,7 @@ class CodeService:
             persona, sinks, cid = self.ctx.personas.get(row["last_requested_by"]), getattr(self.ctx, "sinks", None), getattr(self.ctx.config, "approval_channel_id", None)
             chan = (self.ctx.bot.get_channel(cid) if getattr(self.ctx, "bot", None) else cid) if cid else None
             if persona is not None and sinks is not None and chan is not None:
-                await sinks.for_channel(chan, persona).send_embed(embed)
+                await sinks.for_channel(chan, persona, fallback=True).send_embed(embed)
         except Exception as e:
             self._log("code.post_failed", "WARNING", code=row["code"], error=type(e).__name__)
 

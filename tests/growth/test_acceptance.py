@@ -71,7 +71,7 @@ async def test_a1_two_people_group_clean_row_live_notice_once_per_thread(s):
         return ["self_pdfcsv"]
     s.ctx.code = types.SimpleNamespace(merged_tools=merged)
     s.ctx.bot = types.SimpleNamespace(get_channel=lambda c: c)
-    s.ctx.sinks = types.SimpleNamespace(for_channel=lambda ch, p: Sink(out, ch))
+    s.ctx.sinks = types.SimpleNamespace(for_channel=lambda ch, p, **k: Sink(out, ch))
     await gs.reconcile()
     assert (await s.db.fetchrow("SELECT status FROM gap_groups"))["status"] == "live"
     assert sorted(c for c, _ in out) == [50, 60] and all("self_pdfcsv" in t and r.data["code"] in t for _, t in out)

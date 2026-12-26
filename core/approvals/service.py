@@ -451,7 +451,7 @@ def make_generic_handler(ctx):
         sinks, sink, cid = getattr(ctx, "sinks", None), None, row["origin_thread_id"] or row["origin_channel_id"]
         if sinks is not None and persona is not None:
             chan = ctx.bot.get_channel(cid) if getattr(ctx, "bot", None) else cid  # CLI has no bot: sink takes the id
-            sink = sinks.for_channel(chan, persona) if chan is not None else None
+            sink = sinks.for_channel(chan, persona, fallback=True) if chan is not None else None
         await ctx.engine.run(AgentRequest(
             agent_id=row["requested_by"], trigger="approval_decided",
             guild_id=ctx.config.discord_guild_id if row["origin"] == "discord" else None,

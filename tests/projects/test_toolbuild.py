@@ -25,6 +25,7 @@ class Code:
         self.n += 1
         code = f"CT-HQ-{self.n:04d}"
         await self.db.execute("UPDATE gap_groups SET status='building', code=?2 WHERE id=?1", grow.group_id, code)
+        await self.db.execute("INSERT INTO gap_tasks (code, group_id, origin, day, gap_ids) VALUES (?1,?2,'self_grow',date('now'),'[1]')", code, grow.group_id)
         return ToolResult(ok=True, content="", data={"code": code})
 
 
@@ -189,6 +190,19 @@ async def test_a_new_project_with_the_same_row_ids_gets_its_own_build(tb):  # G2
     assert new["id"] == old["id"] and await db.fetchval("SELECT thread_id FROM projects WHERE id=?1", pid2) != thread
     assert len(tb.ctx.code.calls) == 2
     assert await db.fetchval("SELECT ref FROM project_runs WHERE project_id=?1 AND kind='code'", pid2) == "CT-HQ-0002"
+
+
+async def test_cancel_takes_the_projects_own_build_not_the_founders_later_one(tb):  # G2T096-13
+    db = tb.ctx.db
+    pid, _ = await asked(tb)
+    for code, status in (("CT-HQ-0001", "open"), ("CT-HQ-0009", "running")):
+        await db.execute("INSERT INTO code_tasks (code, dept, requested_by, last_requested_by, owner, repo, base, branch, goal, origin, target, fork_owner, status,"
+                         " origin_channel_id) VALUES (?1,'HQ','praw','praw','o','r','master','ai/' || lower(?1) || '-x','goal text here','discord','self','f',?2,2)", code, status)
+    gid = await db.fetchval("SELECT group_id FROM gap_tasks WHERE code='CT-HQ-0001'")
+    await db.execute("INSERT INTO gap_tasks (code, group_id, origin, day, gap_ids) VALUES ('CT-HQ-0009',?1,'gap_build',date('now'),'[1]')", gid)
+    await db.execute("UPDATE gap_groups SET code='CT-HQ-0009' WHERE id=?1", gid)
+    assert await tb.repo.cancel(pid, "discord:1") == ["CT-HQ-0001"]
+    assert [r["code"] for r in await tb.repo.orphan_tools()] == ["CT-HQ-0001"]
 
 
 async def test_cancel_finds_the_build_of_a_finished_task_without_a_cost_link(tb):  # G2T096-11

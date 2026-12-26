@@ -618,7 +618,7 @@ The engine has one FIFO semaphore of `AGENT_MAX_CONCURRENCY` (4). Projects take 
 - `text` of a check: the result title and text (at most 20000), wrapped, and the links.
 - If neither the persona nor Praw is available: `stuck` `persona_unavailable`.
 
-After a round the host posts one line in T: `R<k>: <note, 500 characters>` (masked, through `esc_card`: it is model text, G1T094-04). A failed post is logged and changes nothing.
+After a round the host posts one line in T: `R<k>: <note, 1500 characters>` (masked, through `esc_card`: it is model text, G1T094-04). A failed post is logged and changes nothing.
 
 **Thread:** every post of a project goes to its one thread, with the task number in front (`T1 R2: ...`). A round that ends without a note posts nothing. `project_tasks.thread_id` is no longer written.
 
@@ -667,7 +667,8 @@ A URL found inside a page, an earlier result, a note or a company tool answer st
   "service": {"type": "string", "maxLength": 16},
   "tool": {"type": "string", "maxLength": 64},
   "args_json": {"type": "string", "maxLength": 20000},
-  "why": {"type": "string", "maxLength": 1000}}}
+  "why": {"type": "string", "maxLength": 1000},
+  "need": {"type": "string", "maxLength": 200}}}
 ```
 | Action | Run | Required, not blank |
 | :--- | :--- | :--- |

@@ -434,10 +434,12 @@ class ProjectRepo:
             " AND c.status IN ('cloning','running')")] + [r["code"] for r in await self.orphan_tools()]
 
     async def orphan_tools(self, pid=None) -> list[dict]:
-        """Tool builds (TASK-096) of cancelled tasks and projects that could still merge by themselves: open pull requests too, unlike a repo task's."""
+        """Tool builds (TASK-096) of cancelled tasks and projects that could still merge by themselves: open pull requests too, unlike a repo task's.
+        Found through gap_tasks, not gap_groups.code: a Founder's later `/gap build` replaces that code, and is not ours to cancel (TASK-097)."""
         return await self.db.fetch(
             "SELECT c.code, c.status FROM projects p JOIN project_tasks t ON t.project_id=p.id"
-            " JOIN gap_groups g ON g.slug GLOB 'prj-' || p.thread_id || '-' || t.id || '-*' JOIN code_tasks c ON c.code=g.code"
+            " JOIN gap_groups g ON g.slug GLOB 'prj-' || p.thread_id || '-' || t.id || '-*'"
+            " JOIN gap_tasks x ON x.group_id=g.id AND x.origin='self_grow' JOIN code_tasks c ON c.code=x.code"
             " WHERE (t.status='cancelled' OR p.status='cancelled') AND (?1 IS NULL OR p.id=?1)"
             " AND (c.status IN ('cloning','running','shipping','open') OR (c.status IN ('failed','swept') AND c.pr_number IS NOT NULL))", pid)
 

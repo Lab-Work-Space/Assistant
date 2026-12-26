@@ -197,12 +197,13 @@ The table was written by the main thread. The reviewer checked commit 4dc7c70 on
 | 1ab7c59be7343da79a067e2ac7dcf05a | prompts/_system/project-round.md |
 
 ### Fixes for 10 to 12
-Written by the main thread after the re-check; not reviewed again.
+Written by the main thread after the re-check. Reviewed on 2026-12-26 (TASK-097): 10, 11 and 12 are closed. That review found 13, also fixed.
 
 | Finding | Fix | Test |
 | :--- | :--- | :--- |
 | 10 | slug `prj-<thread id>-<task id>-<round>`, same prefix in the count and in `poll` | `test_a_new_project_with_the_same_row_ids_gets_its_own_build` |
 | 11 | `orphan_tools` also takes cancelled projects and finds the code through `gap_groups` | `test_cancel_finds_the_build_of_a_finished_task_without_a_cost_link` |
 | 12 | folder check only for `origin='self_grow'`; `tool_name` gives `gg<group id>` for `prj-` slugs | `test_a_project_group_gets_a_plain_tool_name` and the request path test |
+| 13 [Low, availability] the cancel of a project could also cancel a Founder's later `/gap build` of the same group | `orphan_tools` finds the build through `gap_tasks` with `origin='self_grow'` | `test_cancel_takes_the_projects_own_build_not_the_founders_later_one` |
 
 The code comment on `NEED_RE` now says that text encoded in short words can pass.

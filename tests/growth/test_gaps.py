@@ -555,7 +555,7 @@ def live_svc(db, tools=("self_pdfcsv",), boom=None, missing=()):
         return list(tools)
     s.ctx.code = types.SimpleNamespace(merged_tools=merged)
     s.ctx.bot = types.SimpleNamespace(get_channel=lambda c: None if c in missing else c)
-    s.ctx.sinks = types.SimpleNamespace(for_channel=lambda ch, p: FakeSink(out, ch, boom))
+    s.ctx.sinks = types.SimpleNamespace(for_channel=lambda ch, p, **k: FakeSink(out, ch, boom))
     s.ctx.personas = types.SimpleNamespace(get=lambda i: i)
     return s, out
 
@@ -729,6 +729,14 @@ async def test_sweep_retention_fk_integrity_trust_kept(db):  # #46
     assert await db.fetchval("SELECT count(*) FROM audit_log WHERE ref='GG-3'") == 1 
     assert await db.fetchval("SELECT count(*) FROM gaps WHERE group_id NOT IN (SELECT id FROM gap_groups)") == 0  # no orphans (the app handle blocks PRAGMA)
     assert await db.fetchval("SELECT count(*) FROM gap_tasks WHERE group_id NOT IN (SELECT id FROM gap_groups)") == 0
+
+
+async def test_sweep_keeps_the_newest_group_so_its_id_and_tool_name_are_not_given_again(db):
+    ids = [await mk(db, f"live-{n}", status="dismissed") for n in (1, 2)]
+    await db.execute("UPDATE gap_groups SET updated_at='2020-01-01T00:00:00.000Z'")
+    await svc(db).sweep()
+    assert [r["id"] for r in await db.fetch("SELECT id FROM gap_groups")] == ids[1:]
+    assert await mk(db, "next-one") > ids[1]
 
 
 def test_a_project_group_gets_a_plain_tool_name():  # G2T096-12
