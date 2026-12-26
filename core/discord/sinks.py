@@ -50,7 +50,7 @@ class DiscordReplySink:
         self._log = log
         self._cid = channel_id  # G1T083-04b: the channel this sink posts to (None for DMs)
         self._open, self.cfg, self._t, self._w = open_, cfg, None, None
-        self._typing = None
+        self._typing, self._prefix = None, ""
 
     @property
     def channel_id(self) -> int | None:

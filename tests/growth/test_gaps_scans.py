@@ -100,7 +100,8 @@ def test_source_pins():
     assert where(r"\.start_grow\(", src) == ["core/discord/gap_commands.py", "core/growth/gaps.py", "core/projects/toolbuild.py"]
     assert where(r"start_grow", src) == ["core/code/service.py", "core/discord/gap_commands.py", "core/growth/gaps.py", "core/projects/toolbuild.py"]  # no getattr/string route
     assert window(src, "tools_override=", r"""["']gap_(list|group)["']""", 200) == ["core/growth/selfgrow.py"]
-    assert where(BARE, src) == ["core/agents/engine.py", "core/code/service.py", "core/growth/gaps.py", "core/growth/selfgrow.py", "core/interfaces.py", "core/projects/toolbuild.py"]
+    assert where(BARE, src) == ["core/agents/engine.py", "core/code/service.py", "core/growth/gaps.py", "core/growth/selfgrow.py", "core/interfaces.py",
+                                "core/projects/repo.py", "core/projects/toolbuild.py"]  # repo.py only filters on it, to find a build to cancel (G2T096-13)
 
 
 def test_source_pins_catch_planted_violations():  # negative controls: each pin fires on a planted site
