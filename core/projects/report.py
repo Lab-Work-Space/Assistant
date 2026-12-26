@@ -167,7 +167,8 @@ class Report:
         px = self.px
         p, v = await px.repo.get(pid), await px.repo.version(pid, n)
         plan = json.loads(v["plan"])
-        md = report_md(p, v, plan, plan.get("carried") or [], await px.cost.estimate(plan["tasks"]), await px.cost.spent(pid))
+        md = report_md(p, v, plan, plan.get("carried") or [], await px.cost.estimate(plan["tasks"]), await px.cost.spent(pid),
+                       await px.cost.review_text(plan["tasks"], p["lang"]))
         return f"P-{pid}-v{n}.md", md.encode("utf-8")
 
     # ---- 4.8: owner actions, each returns a token of 10.4 -----------------------------------------------------
