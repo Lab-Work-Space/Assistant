@@ -6,6 +6,7 @@ import json
 import re
 import secrets
 import time
+from collections import defaultdict
 from decimal import Decimal, InvalidOperation
 
 import discord
@@ -145,6 +146,7 @@ def _findings_md(rows: list[dict]) -> bytes:
 class DiscordSurface:
     def __init__(self, app):
         self.app, self._down = app, 0.0
+        self._status = defaultdict(asyncio.Lock)  # per project
 
     @property
     def px(self):
@@ -279,6 +281,10 @@ class DiscordSurface:
             self.app.log.write_log("projects", "project.card_close_failed", "WARNING", card=card.get("id"), error=type(e).__name__)
 
     async def status(self, project_id: int) -> None:
+        async with self._status[project_id]:  # a click and the runner ask at once: without this each posts its own first message
+            await self._status_now(project_id)
+
+    async def _status_now(self, project_id: int) -> None:
         px = self.px
         try:
             p = await px.repo.get(project_id)

@@ -2,10 +2,13 @@
 import json
 import logging
 import os
+import re
 import stat
 import sys
 import threading
+import traceback
 from datetime import datetime, timezone
+from typing import NamedTuple
 
 from core.functions.logs import masking
 
@@ -44,12 +47,74 @@ def _open_log(path: str) -> int:
     return fd
 
 
+# TASK-099 spec 4.1: what the fix service gets. Never message text.
+VALUE_RE = re.compile(
+    r"(?!.*[0-9]{7})(?:_?[A-Za-z][A-Za-z0-9_]{0,39}(?::[A-Za-z0-9_]{1,40})?|[0-9]{1,6}|CT-[A-Z]{2,4}-[0-9]{4,})")
+_VALUE_FIELDS = frozenset("error reason code status kind exc_type event n tries count lens hook exit rc".split())
+_NAME_FIELDS = frozenset(("tool", "provider", "service"))  # FixService.on_signal keeps only registered names
+_NAME_RE = re.compile(r"[A-Za-z0-9_.-]{1,64}")
+_EVENT_RE = re.compile(r"[A-Za-z0-9_.]{1,64}")
+_WORD_RE = re.compile(r"[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+")  # the first word of a log template, e.g. "gap.init_failed"
+_RUN_RE = re.compile(r"[0-9a-f]{32}")
+_ROOT = os.path.realpath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+
+
+class Frame(NamedTuple):
+    file: str  # relative, e.g. "core/tasks/repo.py"
+    func: str
+    line: int
+
+
+class Signal(NamedTuple):
+    at: str  # UTC, milliseconds, "Z"
+    system: str
+    event: str
+    level: str  # WARNING | ERROR | CRITICAL
+    fields: dict  # name -> validated value
+    frames: tuple  # Frame, innermost last, at most 3
+
+
+def _value(name: str, v) -> str:
+    rx = VALUE_RE if name in _VALUE_FIELDS else _NAME_RE if name in _NAME_FIELDS else None
+    if rx is not None and v is not None:  # None is no value, not the token "None"
+        s = str(v)
+        if len(s) <= 100:  # nothing longer is kept; bounds the masking regexes
+            s = masking.mask_log(s)
+            if rx.fullmatch(s):
+                return s
+    return "<text>"
+
+
+def _frames(tb) -> tuple:
+    out = []
+    for f, line in traceback.walk_tb(tb):
+        rel = os.path.relpath(os.path.realpath(f.f_code.co_filename), _ROOT).replace(os.sep, "/")
+        if rel.startswith(("core/", "tools/")) and not rel.startswith(("core/functions/", "core/db/")) and rel.endswith(".py"):
+            out.append(Frame(rel, f.f_code.co_name, line))
+    return tuple(out[-3:])
+
+
+def _signal(system, message, level: str, fields: dict, exc, rec) -> Signal:
+    tb = getattr(exc, "__traceback__", None) or (rec and rec.exc_info and rec.exc_info[2]) or sys.exc_info()[2]
+    if rec is not None and rec.name.startswith(("core.", "tools.")):  # our own loggers all arrive as "lib.log"
+        word = str(rec.msg).split(None, 1)[:1]  # the template, never the filled-in text
+        message = word[0] if word and _WORD_RE.fullmatch(word[0]) else rec.funcName
+    event = masking.mask_secrets(str(message))
+    kept = {k: _value(k, v) for k, v in fields.items() if k != "run"}
+    run = str(fields.get("run", ""))
+    if _RUN_RE.fullmatch(run):
+        kept["run"] = run
+    return Signal(datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+                  masking.mask_secrets(str(system)), event if _EVENT_RE.fullmatch(event) else "other", level, kept, _frames(tb))
+
+
 class Log:
     def __init__(self, log_file: str, stdout: bool = True):
         self.log_file, self.stdout = log_file, stdout  # stdout=False: file only (CLI); True stays default for containers
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()  # a garbage collection inside write_log can log again on the same thread
         self.tap = None  # 12.14.4: (level, rendered line) hook for the System forwarder; set only by core/__main__
         self.signal = None  # TASK-089: (system, event) hook for GapService, ERROR and CRITICAL only; separate from tap
+        self.fix = None  # TASK-099: (Signal) hook for FixService, WARNING and above
         self._fd = _open_log(log_file)  # startup may fail; writes never raise
 
     def _render(self, system: str, message: str, level: str, fields: dict) -> str:
@@ -67,7 +132,8 @@ class Log:
         except Exception:
             return failure()
 
-    def write_log(self, system: str, message: str, level: str = "INFO", **fields) -> None:
+    def write_log(self, system: str, message: str, level: str = "INFO", *, _exc=None, _rec=None, **fields) -> None:
+        """_exc and _rec only give the hook the place of the fault; they are never rendered."""
         try:
             line = self._render(system, message, level, fields)
             data = (line + "\n").encode()
@@ -89,6 +155,12 @@ class Log:
         if sig is not None and lv in ("ERROR", "CRITICAL"):
             try:
                 sig(str(system), str(message))
+            except Exception:
+                pass
+        fix = self.fix
+        if fix is not None and lv in ("WARNING", "ERROR", "CRITICAL"):
+            try:
+                fix(_signal(system, message, lv, fields, _exc, _rec))
             except Exception:
                 pass
 
@@ -119,7 +191,7 @@ class MaskingHandler(logging.Handler):
             fields = {"msg": text}
             if record.exc_info and record.exc_info[0]:
                 fields["exc_type"] = record.exc_info[0].__name__
-            self.log.write_log(record.name, "lib.log", record.levelname, **fields)
+            self.log.write_log(record.name, "lib.log", record.levelname, _rec=record, **fields)
         except Exception:
             pass
 

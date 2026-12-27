@@ -4,6 +4,7 @@ import json
 import threading
 import time
 import types
+from concurrent.futures import ThreadPoolExecutor
 
 import discord
 import pytest
@@ -65,7 +66,11 @@ async def test_a1_warning_forwarded_info_and_lib_and_logforward_not(tmp_path):
 async def test_tap_runs_after_lock_and_never_breaks_write_log(tmp_path):
     log = Log(str(tmp_path / "a.jsonl"), stdout=False)
     seen = []
-    log.tap = lambda lv, line: seen.append((lv, log._lock.locked(), line))
+
+    def held():  # asked from another thread: the lock is re-entrant, and RLock.locked() is new in Python 3.14
+        with ThreadPoolExecutor(1) as ex:
+            return not ex.submit(lambda: log._lock.acquire(timeout=1) and (log._lock.release() or True)).result()
+    log.tap = lambda lv, line: seen.append((lv, held(), line))
     log.write_log("a", "i", "INFO")
     log.write_log("a", "w", "warning", k=1)
     assert [(s[0], s[1]) for s in seen] == [("WARNING", False)]       # S1214-03: lock released before the tap

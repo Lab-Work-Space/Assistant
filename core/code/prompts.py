@@ -67,6 +67,14 @@ def pr_body(code, name, branch, base, goal, summary, tail, flags, footer=_FOOTER
     return "\n\n".join(out)[:12000]
 
 
+def fix_body(code: str, group_id: int, attempt: int) -> str:
+    """TASK-099 (spec 9.1): the whole public text of a fix. Ids only: no log line, token, cause or worker text."""
+    return (f"## Summary\nA fault from the bot's own log, group FG-{group_id}, attempt {attempt}. The change has a test that fails without it.\n\n"
+            "## Checks by the host\n- The new test fails on the code before the change and passes after it.\n"
+            "- Two separate reviews read this diff and accepted it.\n\n---\n"
+            f"Fix task {code}, written by AI. Without the fix tier this pull request waits for a Founder.")
+
+
 def thread_text(code, pr_number, url, branch, summary, tail, flags) -> str:
     lines = [f"{code}: PR #{pr_number} {url}", f"Branch: {branch}",
              f"Tests (worker-reported): {summary.get('test_result', 'unknown')} "

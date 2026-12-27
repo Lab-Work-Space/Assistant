@@ -52,7 +52,8 @@ def unclassified(sources):
 
 def test_error_inventory():
     files = [*ROOT.glob("core/**/*.py"), *ROOT.glob("*.py")]
-    srcs = [(str(f.relative_to(ROOT)), f.read_text()) for f in files if "core/functions/logs/" not in f.as_posix()]
+    srcs = [(str(f.relative_to(ROOT)), f.read_text()) for f in files if "core/functions/logs/" not in f.as_posix()
+            and not f.as_posix().endswith("core/code/fix_checks.py")]  # its LOUD line is pasted from the spec and names levels; it logs nothing
     assert not unclassified(srcs)
     assert unclassified([("x.py", 'self.log.write_log("x", "x.new_failed", "ERROR")')]) == ["x.py:1:x.new_failed"]
     assert unclassified([("x.py", 'write_log("x", "ERROR")')]) == ["x.py:1:no event literal"]
@@ -102,6 +103,19 @@ def test_source_pins():
     assert window(src, "tools_override=", r"""["']gap_(list|group)["']""", 200) == ["core/growth/selfgrow.py"]
     assert where(BARE, src) == ["core/agents/engine.py", "core/code/service.py", "core/growth/gaps.py", "core/growth/selfgrow.py", "core/interfaces.py",
                                 "core/projects/repo.py", "core/projects/toolbuild.py"]  # repo.py only filters on it, to find a build to cancel (G2T096-13)
+
+
+FIX_TRIG_FILES = {"core/agents/engine.py", "core/interfaces.py", "core/code/service.py", "core/growth/fixes.py"}
+
+
+def fix_pins(sources):
+    """TASK-099 spec 18.4: who may name the fix trigger or start a fix; returns the files that must not."""
+    return sorted(set(where(r"log_fix", sources)) - FIX_TRIG_FILES), sorted(set(where(r"\.start_fix\(", sources)) - {"core/growth/fixes.py"})
+
+
+def test_fix_source_pins():
+    assert fix_pins(core_sources()) == ([], [])
+    assert fix_pins([("core/x.py", 'trigger="log_fix"'), ("core/y.py", "await code.start_fix(g)")]) == (["core/x.py"], ["core/y.py"])
 
 
 def test_source_pins_catch_planted_violations():  # negative controls: each pin fires on a planted site

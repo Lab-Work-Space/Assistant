@@ -184,6 +184,7 @@ def test_rerun_is_noop(up, tmp_path):
 async def test_live_rows_upgrade_and_recover_settles_the_run(up):
     p, cols, rows, _ = up
     assert snapshot(p, cols) == rows  # equal after the upgrade, before recover touches them
+    assert migrate(p) >= 20  # the runtime opens only a database at head
     d = await open_database(p)
     try:
         async def nothing(*a, **kw):

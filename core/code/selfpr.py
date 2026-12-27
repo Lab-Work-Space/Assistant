@@ -213,25 +213,29 @@ def head_sha(root):
     return t if _SHA_RE.fullmatch(t) else None
 
 
-def deploy_reason(sha, path=STATUS_PATH, owner=0):
-    """Fixed `reason` token from the deployer status file when it is valid and for `sha`, else 'unknown'. Never goes to a model.
+def deploy_status(path=STATUS_PATH, owner=0) -> dict | None:
+    """The validated `sha, outcome, reason, ts` of the deployer status file, else None.
     O_NOFOLLOW, regular file owned by `owner` (root) and not group/other writable, 4 KiB cap, exact field set, a regex per field."""
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         try:
             st = os.fstat(fd)
             if not stat.S_ISREG(st.st_mode) or st.st_uid != owner or st.st_mode & 0o022:
-                return "unknown"
+                return None
             raw = os.read(fd, STATUS_CAP + 1)
         finally:
             os.close(fd)
         d = json.loads(raw) if len(raw) <= STATUS_CAP else None
     except (OSError, ValueError):
-        return "unknown"
-    if isinstance(d, dict) and set(d) == set(STATUS_RE) and all(isinstance(d[k], str) and re.fullmatch(rx, d[k]) for k, rx in STATUS_RE.items()) \
-            and d["sha"] == sha:
-        return d["reason"]
-    return "unknown"
+        return None
+    ok = isinstance(d, dict) and set(d) == set(STATUS_RE) and all(isinstance(d[k], str) and re.fullmatch(rx, d[k]) for k, rx in STATUS_RE.items())
+    return d if ok else None
+
+
+def deploy_reason(sha, path=STATUS_PATH, owner=0):
+    """Fixed `reason` token of `deploy_status` when it is for `sha`, else 'unknown'. Never goes to a model."""
+    d = deploy_status(path, owner)
+    return d["reason"] if d and d["sha"] == sha else "unknown"
 
 
 def _num(n):

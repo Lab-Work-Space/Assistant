@@ -61,7 +61,7 @@ async def weekly_text(db, monday, tz) -> str:
     before = sum(r["c"] for r in await repo.by_agent(db, first - timedelta(days=7), first - timedelta(days=1)))
     merged = await db.fetch("SELECT c.pr_number n, g.slug s FROM code_tasks c LEFT JOIN gap_groups g ON g.code=c.code"
                             " WHERE c.target='self' AND c.merged_at>=?1 AND c.merged_at<?2 ORDER BY c.merged_at", a, b)
-    failed = await db.fetch("SELECT code, error e FROM code_tasks WHERE status='failed' AND updated_at>=?1 AND updated_at<?2 ORDER BY code", a, b)
+    failed = await db.fetch("SELECT code, error e FROM code_tasks WHERE status='failed' AND error IS NOT 'review_wait' AND updated_at>=?1 AND updated_at<?2 ORDER BY code", a, b)
     gaps = await db.fetchval("SELECT COUNT(*) FROM gaps WHERE created_at>=?1 AND created_at<?2", a, b)
     stuck = await db.fetch("SELECT id, slug, status s FROM gap_groups WHERE status IN ('open','parked','failed') ORDER BY id")
     if not (ag or merged or failed or gaps):

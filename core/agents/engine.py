@@ -19,7 +19,7 @@ from core.tools_builtin.net import urls_in
 
 _SOURCE = {"task_assigned": "task", "brainstorm_turn": "brainstorm", "brainstorm_summary": "brainstorm",
            "approval_decided": "approval", "voice_note": "voice", "approval_review": "approval", "self_grow": "self_grow",
-           "project_report": "project", "project_task": "project"}
+           "project_report": "project", "project_task": "project", "log_fix": "log_fix"}
 _CUT = {"run_timeout", "provider_timeout", "provider_unavailable", "rate_limited", "auth", "model_not_found",
         "safety", "bad_request"}
 # G061-06 (D9): every tool result taints the run EXCEPT these. Default is tainted, so a new tool taints until listed here.
@@ -40,7 +40,7 @@ def untainted(name: str, args: dict | None = None) -> bool:
     return name in UNTAINTED or name.startswith(UNTAINTED_PREFIX)
 
 
-PROJECT_TRIGGERS = frozenset({"project_report", "project_task"})  # TASK-094
+PROJECT_TRIGGERS = frozenset({"project_report", "project_task", "log_fix"})  # TASK-094, TASK-099
 FIRST_EVENT_X = 5  # the first event may take this many idle timeouts: headers and silent thinking come before it
 REFUSED = frozenset({"rate_limited", "auth", "bad_request", "model_not_found"})  # with no event before it: nothing was read, nothing is billed
 RETRY_S = 2.0  # wait before the one retry of a model round that failed on a transient provider error

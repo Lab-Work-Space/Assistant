@@ -74,7 +74,8 @@ class GrowRunner:
             if not _is_protected(g):
                 return True
         for grp in await db.fetch("SELECT * FROM gap_groups WHERE status IN ('open','failed')"):
-            if qualified(grp["kind"], grp["signal_key"] is not None, (await gaps.counted(grp["id"])).E2):
+            if not await gaps.fix_owns(grp["signal_key"]) and qualified(
+                    grp["kind"], grp["signal_key"] is not None, (await gaps.counted(grp["id"])).E2):
                 return True
         return False
 

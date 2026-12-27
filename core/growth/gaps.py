@@ -53,7 +53,7 @@ EXCLUDED_EVENTS = frozenset({"lib.log", "tool.error", "agent.run_failed", "mcp.s
                              "artifact.changed", "artifact.disabled", "persona.refused", "persona.template_invalid",
                              "tools.access_invalid", "mcp.config_invalid", "spend.ceiling_check_failed", "drain.failed", "project.call", "project.form_failed",
                              "spend.alert_cents"})  # last one: a setting key the scan meets on the line after spend.tick_failed, not an event
-EXCLUDED_PREFIXES = ("code.", "selfpr.", "self_tool.", "growth.self_grow.", "gap.", "provider.", "mcp.", "tts.", "stt.", "voice.",
+EXCLUDED_PREFIXES = ("fix.", "code.", "selfpr.", "self_tool.", "growth.self_grow.", "gap.", "provider.", "mcp.", "tts.", "stt.", "voice.",
                      "loop.", "log.", "startup.", "client.", "listener.")
 EXCLUDED_SUFFIXES = ("present_failed", "attach_failed", "notify_failed", "notice_failed", "notice_dropped", "spawn_failed")
 
@@ -317,6 +317,8 @@ class GapService:
         grp = await self.ctx.db.fetchrow("SELECT * FROM gap_groups WHERE slug=?1", slug)
         if grp is None:
             return "gap_unknown"
+        if await self.fix_owns(grp["signal_key"]):
+            return "group_unqualified"
         if grp["status"] in ("building", "shipped"):
             return "group_busy"
         if grp["status"] == "parked":
@@ -606,8 +608,15 @@ class GapService:
         self._tasks.add(t)
         t.add_done_callback(self._tasks.discard)
 
+    async def fix_owns(self, key) -> bool:
+        """TASK-099 4.4: log signals belong to the fix service while it runs and its switch is on."""
+        return (bool(key) and key.startswith("log:") and getattr(self.ctx, "fixes", None) is not None
+                and await self.ctx.settings.self_enabled("fixes.enabled"))
+
     async def record_signal(self, key) -> None:
         try:
+            if await self.fix_owns(key):
+                return
             kind, a, b = key.split(":", 2)
             src, need = ("tool_fail", N1.format(name=a, exc=b)) if kind == "tool" else ("log_error", N2.format(system=a, event=b))
             async with self.ctx.db.transaction() as tx:

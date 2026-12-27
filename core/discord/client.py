@@ -409,7 +409,8 @@ def setup_discord(ctx, bots: dict[str, object], system=None) -> DiscordApp:
 
     async def on_cmd_error(c, e):
         if not isinstance(e, discord.CheckFailure):
-            app.log.write_log("discord", "command.failed", "ERROR", error=type(e).__name__)
+            err = getattr(e, "original", None) or e  # the library wraps the real error
+            app.log.write_log("discord", "command.failed", "ERROR", error=type(err).__name__, _exc=err)
     app._ungated("on_application_command_error", on_cmd_error, app.intake_persona)
     if getattr(ctx, "voice_manager", None) is not None:  # B2: only when VOICE_ENABLED
         from core.voice.ext import setup_discord as setup_voice

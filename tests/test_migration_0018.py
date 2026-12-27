@@ -79,7 +79,7 @@ def test_0018_on_0017_with_rows(db):
     db, n0, _ = db
     names = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert TABLES <= names
-    assert db.execute("SELECT count(*) FROM sqlite_master WHERE type='table'").fetchone()[0] == n0 + 10
+    assert db.execute("SELECT count(*) FROM sqlite_master WHERE type='table'").fetchone()[0] == n0 + 15
     assert db.execute("SELECT code,target,tainted FROM code_tasks").fetchall() == [(CT, "repo", 0)]
     assert db.execute("SELECT 1 FROM sqlite_master WHERE name='usage_ref_idx'").fetchone()
     assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]

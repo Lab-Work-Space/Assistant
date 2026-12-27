@@ -526,10 +526,10 @@ async def test_a_0018_database_with_a_task_under_review_is_upgraded_and_runs_to_
         c.execute(*stmt)
     c.commit()
     c.close()
-    assert migrate(path, VERSIONS_DIR) == 19  # the upgrade
+    assert migrate(path, VERSIONS_DIR) == 20  # the upgrade
     old_db, w.db = w.db, await open_database(path)
     try:
-        assert await w.db.fetchval("SELECT max(version) FROM schema_version") == 19
+        assert await w.db.fetchval("SELECT max(version) FROM schema_version") == 20
         assert await w.db.fetchval("SELECT value FROM settings WHERE key='qa.lenses'") in (None, "off")
         await qa(w)
         m = Model(w)

@@ -19,6 +19,9 @@ All notable changes. Versions are git tags; full release notes are on the GitHub
 - [0.1.0](#010) — core engine
 
 ## Unreleased
+- **The IT team fixes faults from the logs (TASK-099, part 1; off).** The bot groups its own warnings and errors, finds the cause, writes a fix with a test, has two reviews done, and opens a pull request. A Founder merges it. A fix that goes bad stops the work and gets a pull request that undoes it. Founders use `/fix`. Needs migration 0020.
+- **Fix: one status card for each project.** Two updates at the same moment no longer post it twice.
+- **Fix: the secret scan of a change** also reads added lines that start with `++`, and file names.
 - **Fix: "In line behind other projects" shows only when it is true.** A task about to start no longer says it.
 - **Fix: checklists in documents show ☐ and ☑** instead of `[ ]` and `[x]`.
 - **Fix: a result document holds only the result.** The maker's words to the checker go in a note that the checker reads and the document does not show.

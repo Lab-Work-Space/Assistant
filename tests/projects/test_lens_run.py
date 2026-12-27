@@ -319,7 +319,8 @@ def host_field_writers(src: str) -> bool:
 def test_only_the_lens_builder_sets_the_model_or_the_addresses():
     found = {str(f.relative_to(PROJECT_ROOT)) for d in ("core", "tools") for f in (PROJECT_ROOT / d).rglob("*.py")
              if ".venv" not in str(f) and "/tests/" not in str(f) and host_field_writers(f.read_text())}
-    assert found == {"core/projects/lensflow.py"}
+    assert found == {"core/projects/lensflow.py", "core/growth/fixes.py"}  # TASK-099 spec 5.2: the model only, so no lessons
+    assert "open_urls" not in (PROJECT_ROOT / "core/growth/fixes.py").read_text()
 
 
 @pytest.mark.parametrize("src", ["AgentRequest(agent_id='a', model='x')", "AgentRequest(**kw)", "replace(req, open_urls=u)",
