@@ -176,6 +176,61 @@ async def test_forms_all_actions_call_service():
     assert ("retry", "h") in app.px.repo.calls
 
 
+Q = "พี่คะ ขอถาม 2 ข้อค่ะ\n(ก) ได้กี่หน้าคะ [x](http://evil)\n(ข) ใครอ่าน\nถ้ายังไม่มี บอกได้เลยค่ะ"
+
+
+def fill(m, *vals):
+    """What Discord sends back: the text item too, without a value."""
+    sent = iter(vals)
+    m._refresh(None, [{"type": 10, "id": 1} if c["type"] == 10 else
+                      {"type": 18, "id": 2, "component": {"type": 4, "custom_id": c["component"]["custom_id"], "value": next(sent)}}
+                      for c in m.to_dict()["components"]])
+
+
+async def answer_form(app, question):
+    app.px.repo.cards[CID].update(kind="question", payload={"question": question})
+    (kind, m, _), = (await click(app, "answer")).out
+    assert kind == "modal"
+    return m
+
+
+async def test_a_question_is_answered_part_by_part():
+    app = mk()
+    m = await answer_form(app, Q)
+    top, a, b = m.to_dict()["components"]
+    assert top["content"].count("\n") == 3 and "[x](" not in top["content"] and "ขอถาม 2 ข้อ" in top["content"]
+    assert (a["label"], b["label"]) == ("(ก)", "(ข)") and a["description"].startswith("ได้กี่หน้าคะ") and "บอกได้เลย" in b["description"]
+    fill(m, "1 หน้า", " ")
+    sub = inter(app, "answer", kind=discord.InteractionType.modal_submit)
+    await m.callback(sub)
+    assert app.px.rounds.calls == [("answer", (CID, f"discord:{OWNER}", f"(ก) 1 หน้า\n(ข) {PC.NO_ANSWER}"))]
+    assert "Done." in answers(sub)[0]
+    fill(m, "", " ")
+    await m.callback(sub)
+    assert app.px.rounds.calls[-1][1][2] == ""  # nothing written: the service refuses it
+
+
+async def test_one_question_or_too_many_parts_get_one_box():
+    app = mk()
+    for q in ("Which colour?", "\n".join(f"{i}. q" for i in range(1, 6)), "Pay 1.5 now?\n(a) x\n(a) y"):
+        m = await answer_form(app, q)
+        assert len(m.children) == 2, q
+        fill(m, "blue")
+        app.px.rounds.calls.clear()
+        await m.callback(inter(app, "answer", kind=discord.InteractionType.modal_submit))
+        assert app.px.rounds.calls[0][1][2] == "blue"
+
+
+async def test_the_longest_question_and_answers_fit():
+    app = mk()
+    m = await answer_form(app, "\n".join(f"({k}) " + "*" * 370 for k in "กขคง"))
+    parts = m.to_dict()["components"]
+    assert len(parts) == 5 and len(parts[0]["content"]) <= 4000 and all(len(p["description"]) <= 100 for p in parts[1:])
+    fill(m, *["ก" * p["component"]["max_length"] for p in parts[1:]])
+    await m.callback(inter(app, "answer", kind=discord.InteractionType.modal_submit))
+    assert len(app.px.rounds.calls[0][1][2]) <= 2000
+
+
 async def test_double_click_approve_acts_once_and_wakes():
     app = mk()
     a, b = await click(app, "approve"), await click(app, "approve")

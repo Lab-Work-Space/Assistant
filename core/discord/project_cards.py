@@ -3,6 +3,7 @@ Model text goes through esc_card; nothing here logs card text; only the approver
 import asyncio
 import io
 import json
+import re
 import secrets
 import time
 from decimal import Decimal, InvalidOperation
@@ -71,6 +72,7 @@ T = {"ok": "Done. / เรียบร้อย", "not_owner": "Only founders ca
      "plan_stale": "Finished tasks changed since this report. A new version is being written. / งานที่เสร็จเปลี่ยนไปหลังทำรายงาน กำลังเขียนเวอร์ชันใหม่",
      "bad_usd": "Budget must be 1 to 1000 USD. / งบต้องอยู่ระหว่าง 1 ถึง 1000 USD", "not_found": "No such project. / ไม่พบโปรเจคนี้",
      "revise_open": "A new version is open. Approve it or press Keep the old plan. / มีเวอร์ชันใหม่ค้างอยู่ ให้อนุมัติหรือกดใช้แผนเดิม",
+     "empty": "Write an answer first. / ยังไม่ได้พิมพ์คำตอบ",
      "disabled": "Projects are not available. / ระบบโปรเจคยังไม่พร้อม"}
 T7 = "P-{id} is cancelled. Documents and open pull requests stay. / ยกเลิก P-{id} แล้ว เอกสารและ pull request ที่เปิดไว้ยังอยู่"
 # action -> (title, [(label, long, required, max)])
@@ -83,6 +85,21 @@ FORM = {"changes": ("Ask for changes / ขอแก้", [("What to change / ส
 
 
 HINT_NOTE = "For a code task this can appear in the pull request / งานโค้ด: ข้อความนี้อาจแสดงใน pull request"
+
+
+_PART = re.compile(r"^[ \t]*\(?([ก-ฮ]|[A-Za-z]|\d{1,2})[).][ \t]+", re.M)
+NO_ANSWER = "(no answer / ไม่ได้ตอบ)"
+
+
+def _parts(question: str) -> list[tuple[str, str]]:
+    """The parts (ก), (ข) or 1., 2. of a question as (mark, text). [] when it is one question.
+    shortcut: a form holds the question and 4 boxes, so 5 parts and more get one box."""
+    m = list(_PART.finditer(question))
+    marks = [x[1] for x in m]
+    if not 2 <= len(m) <= 4 or len(set(marks)) < len(marks):
+        return []
+    ends = [x.start() for x in m[1:]] + [len(question)]
+    return [(x[1], " ".join(question[x.end():e].split())) for x, e in zip(m, ends)]
 
 
 def _usd(s: str | None) -> int | None:
@@ -224,7 +241,7 @@ class DiscordSurface:
                     f"Try again, or accept the result without them. / งานผ่านการตรวจแรกแล้ว แต่การตรวจด้านนี้ทำไม่สำเร็จหลังลอง 3 ครั้ง: "
                     f"{th} จะลองใหม่หรือรับงานโดยไม่ตรวจก็ได้" + (f"\n{SEARCH_OFF}" if pl.get("search_off") else ""))
         else:  # question
-            body = esc_card(str(pl.get("question") or ""), 3000)
+            body = _open_lines(str(pl.get("question") or ""), 3000)[0]
         if revise and k in ("approve", "report"):
             btns.append(KEEP)
         if file is not None and not file[1]:
@@ -406,21 +423,48 @@ class _Form(discord.ui.Modal):
                                                required=req, max_length=mx, placeholder=HINT_NOTE if action in ("retry", "reject") else None))
 
     async def callback(self, interaction):
-        await interaction.response.defer(ephemeral=True)
+        await _submit(self.app, interaction, self.action, self.cid, *[ch.value or "" for ch in self.children])
+
+
+class _AnswerForm(discord.ui.DesignerModal):
+    """The whole question on top, then one box for each of its parts. Only the marks go with the founder's words, never the
+    question: the answer is trusted text (G1T094-02)."""
+    def __init__(self, app, cid: str, question: str):
+        super().__init__(discord.ui.TextDisplay(_open_lines(question, 3500)[0]), title=FORM["answer"][0])
+        self.app, self.cid, self.boxes = app, cid, []
+        parts = _parts(question)
+        room = 2000 // len(parts) - 35 if parts else 2000  # rounds.answer keeps 2000 in all
+        for mark, text in parts or [(None, None)]:
+            box = discord.ui.InputText(style=discord.InputTextStyle.paragraph, required=not parts, max_length=room)
+            self.boxes.append((mark, box))
+            self.add_item(discord.ui.Label(f"({mark})" if mark else FORM["answer"][1][0][0], box,
+                                           description=mask_secrets(text)[:95] or None if mark else None))
+
+    async def callback(self, interaction):
+        got = [(mark, (box.value or "").strip()) for mark, box in self.boxes]
+        text = "\n".join(f"({m}) {v or NO_ANSWER}" if m else v for m, v in got) if any(v for _, v in got) else ""
+        await _submit(self.app, interaction, "answer", self.cid, text)
+
+
+async def _submit(app, interaction, action: str, cid: str, *values) -> None:
+    await interaction.response.defer(ephemeral=True)
+    try:
+        await _run(app, interaction, action, cid, *values)
+    except Exception as e:  # noqa: BLE001
+        app.log.write_log("projects", "project.form_failed", "ERROR", action=action, error=type(e).__name__)
         try:
-            await _run(self.app, interaction, self.action, self.cid, *[ch.value or "" for ch in self.children])
-        except Exception as e:  # noqa: BLE001
-            self.app.log.write_log("projects", "project.form_failed", "ERROR", action=self.action, error=type(e).__name__)
-            try:
-                await interaction.followup.send(strings.INTERNAL_ERROR, ephemeral=True)
-            except Exception:  # noqa: BLE001
-                pass
+            await interaction.followup.send(strings.INTERNAL_ERROR, ephemeral=True)
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def make_project_handler(app):
     async def handler(interaction, action: str, cid: str) -> None:
         if action in FORMS:  # not deferred (spec X6); the submit is the check that counts
-            await interaction.response.send_modal(_Form(app, action, cid))
+            px = getattr(app.ctx, "projects", None)
+            c = await px.repo.card(cid) if px and action == "answer" else None
+            q = str((c["payload"] or {}).get("question") or "").strip() if c else ""
+            await interaction.response.send_modal(_AnswerForm(app, cid, q) if q else _Form(app, action, cid))
         else:
             await _run(app, interaction, action, cid)
     return handler
