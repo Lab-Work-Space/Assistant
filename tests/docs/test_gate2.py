@@ -1,5 +1,6 @@
 """Security Gate 2 of TASK-100 (docs/security/2026-12-27-gate2-docs-rag.md): one section per finding G2T100-01 to 07."""
 import asyncio
+import concurrent.futures
 import dataclasses
 import gzip
 import hashlib
@@ -499,6 +500,20 @@ async def test_a_meeting_thread_finds_public_documents_only(tools_world):
     assert said[1:] == [("docs_read", None)] and 5 in eng._marks
 
 
+async def test_a_project_thread_stays_public_after_its_meeting_is_deleted(tools_world, monkeypatch):
+    ref, db = await salary(tools_world), tools_world.svc.ctx.db
+    real = db.fetchval
+
+    async def fetchval(sql, *args):  # a project row needs a report and a version; only the lookup matters here
+        if "brainstorm_threads" in sql:
+            return 1 if "FROM projects WHERE thread_id = ?1" in sql and args == (77,) else None
+        return await real(sql, *args)
+    monkeypatch.setattr(db, "fetchval", fetchval)
+    eng, ad, said = engine_of(tools_world, [[C("docs_read", {"ref": ref})], [T("ok"), U()]])
+    await eng.run(req(Sink(), channel_id=77, thread_id=77))
+    assert said == [("docs_read", "not_found")]
+
+
 async def test_the_review_of_an_approval_does_not_take_the_mark_of_the_room(tools_world):
     ran = []
 
@@ -550,3 +565,28 @@ async def test_stop_during_the_opening_leaves_no_connection(w, monkeypatch, canc
             break
         await asyncio.sleep(0.01)
     assert closed() and w.svc.index is None and w.svc._task is None
+
+
+async def test_a_cancel_just_after_the_opening_closes_on_the_right_thread(tmp_path, monkeypatch):
+    made, real = [], IX._open
+
+    def keep(path, rebuild):
+        made.append(real(path, rebuild))
+        return made[-1]
+    monkeypatch.setattr(IX, "_open", keep)
+
+    async def finished_then_cancelled(fut):
+        concurrent.futures.wait([fut])
+        raise asyncio.CancelledError
+    monkeypatch.setattr(IX.asyncio, "wrap_future", finished_then_cancelled)
+    with pytest.raises(asyncio.CancelledError):
+        await IX.Index.open(str(tmp_path / "docs" / "index.db"))
+    monkeypatch.undo()
+    for _ in range(200):
+        try:
+            made[0][0].total_changes
+        except sqlite3.ProgrammingError:
+            return
+        await asyncio.sleep(0.01)
+    made[0][0].close()
+    raise AssertionError("left open")

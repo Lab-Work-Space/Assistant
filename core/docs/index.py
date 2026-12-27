@@ -141,7 +141,7 @@ class Index:
         try:
             conn, damaged = await asyncio.wrap_future(opening)
         except BaseException:
-            opening.add_done_callback(_close_late)  # a cancelled wait does not stop the thread
+            ex.submit(_close_late, opening)  # a cancelled wait does not stop the thread; SQLite closes only there
             ex.shutdown(wait=False)
             raise
         return cls(Database(conn, ex), damaged)
