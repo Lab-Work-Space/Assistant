@@ -1,4 +1,5 @@
 """T94-23: DiscordSurface, the `proj` button handler and its forms, with fake Discord objects and fake project services."""
+import asyncio
 import json
 from types import SimpleNamespace as NS
 
@@ -245,6 +246,30 @@ async def test_in_line_is_said_only_when_other_projects_take_the_places(others, 
     app.ch.get_partial_message = lambda mid: NS(edit=edit)
     await PC.DiscordSurface(app).status(2)
     assert [PC.IN_LINE in t for t in shown] == [says]
+
+
+async def test_two_status_calls_at_once_post_one_message():
+    """An approval: the button and the runner both ask for the status before the project has a status message."""
+    app = mk()
+    p = {"id": 2, "topic": "x", "status": "active", "version": 1, "thread_id": 5, "budget_micro": 1, "status_message_id": None}
+    sent, edited = [], []
+
+    async def get(pid): return dict(p)
+    async def tasks(pid, v): return []
+    async def gate(p, kind): return None
+    async def spent(pid): return 0
+    async def store(sql, pid, mid): p["status_message_id"] = mid
+    async def edit(**kw): edited.append(kw)
+
+    async def send(**kw):
+        sent.append(kw)
+        await asyncio.sleep(0.01)
+        return NS(id=77)
+    app.px.repo, app.px.cost, app.px.ctx.db = NS(get=get, tasks=tasks), NS(can_start=gate, spent=spent), NS(execute=store)
+    app.ch.send, app.ch.get_partial_message = send, lambda mid: NS(edit=edit)
+    s = PC.DiscordSurface(app)
+    await asyncio.gather(s.status(2), s.status(2))
+    assert len(sent) == 1 and len(edited) == 1
 
 
 async def test_a_closed_box_of_an_open_card_comes_back():
