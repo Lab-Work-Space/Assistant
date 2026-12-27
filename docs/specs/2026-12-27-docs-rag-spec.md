@@ -361,7 +361,7 @@ Any one of these gives words only: paid tier not confirmed; no Google provider; 
 2. **Lists** for each phrasing:
    - `en`: words `\w+` that are not Thai and not in a list of 30 common English words, at most 32, each quoted, joined with `OR`. `... WHERE parts_en MATCH ?1 AND p.ver IN (SELECT value FROM json_each(?2)) ORDER BY bm25(parts_en, 6, 4, 1) LIMIT 50`.
    - `th`: every run of 3 or more Thai characters cut into sliding groups of 3, no repeats, at most 60, quoted, joined with `OR`, on `parts_th` with the same weights and limit.
-   - `vec`: compare the query bits with every visible part that has a vector (`(q ^ b).bit_count()`), take the best 200, score again with `math.sumprod(q, v8) / norm(v8)`, keep 50. Below `MIN_COS = 0.55` a part is dropped (`assumed`, set in P-2).
+   - `vec`: compare the query bits with every visible part that has a vector (`(q ^ b).bit_count()`), take the best 200, score again with `math.sumprod(q, v8) / norm(v8)`, keep 50. Below `MIN_COS = 0.65` a part is dropped (`assumed`, set in P-2).
 3. **Merge:** `score = sum(1 / (60 + rank))` over all lists, rank from 1, every list with weight 1. Ties: lower part id.
 4. At most 2 parts per page and **8 parts** in all. One extract each: 600 characters around the first query word found, else the start.
 5. The query vectors of all phrasings are fetched together with 12 s in all. On any failure or gate the search goes on with words and the result says so.
@@ -699,7 +699,7 @@ AuthN and AuthZ: `actor_from_interaction`, then `is_owner` at the time of the cl
 | Id | Claim | Probe | If it fails |
 | :--- | :--- | :--- | :--- |
 | P-1 | Tokens are at most bytes / 3 on our text and never more than bytes | before Gate 2: `count_tokens` on 20 English, code and Thai samples with an available Gemini model, and compare the first bill | raise the estimate; lower the byte limit |
-| P-2 | `MIN_COS = 0.55` separates answers from noise | in L-3, print the best score of right and of unanswerable questions | change the one constant, measure again |
+| P-2 | `MIN_COS = 0.65` separates answers from noise | in L-3, print the best score of right and of unanswerable questions | change the one constant, measure again |
 | P-3 | 100,000 parts: at most 250 ms for four phrasings, at most 40 MB more memory | on the server before L-2: 100,000 random 768-bit numbers and 200 rescored rows with the code of `search.py` | lower the part limit to 50,000 in code (the table CHECK may stay) |
 | P-4 | The model works on this key with 4 calls at a time without 429 | one call, then the first build | the wait and retry of 7.3 cover it; go to 2 |
 | P-5 | codeload sends the archive without a content encoding | first `/docs add` | `r\|*` also reads a plain tar |
@@ -754,3 +754,9 @@ Decisions:
 - Section 20, question 3: query vectors are allowed, under the rules of G1T100-03.
 - Section 20, question 4: yes, with the entries of G1T100-10.
 - Questions 1 and 2 keep their defaults.
+
+Measured on the server, 2026-12-27 (six live calls, public sentences):
+- `gemini-embedding-2` gives one normalised vector of 768 numbers per call; four calls at once worked; 0.35 to 0.66 s each (P-4 holds for a small run).
+- Cosine: a Thai question and the right English document 0.73, an English paraphrase 0.80, wrong documents 0.56 to 0.62, a question about something else 0.52 to 0.58. So `MIN_COS` starts at 0.65, not 0.55. The question set of section 15 decides the final value (P-2).
+- 100,000 parts and four phrasings: 77 ms for the comparison alone, without the 200 rescored rows (P-3 holds so far).
+- P-1 is still open.
