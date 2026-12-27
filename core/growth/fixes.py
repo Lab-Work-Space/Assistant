@@ -97,6 +97,7 @@ class FixService:
         self._lock, self._tick_lock = threading.Lock(), asyncio.Lock()
         self._wake = asyncio.Event()
         self._loop = self._task = None
+        self.surface = self._posting = None  # FixSurface, set by register_fix_commands
         self._busy: set = set()  # model runs in progress: one at a time, beside the tick
         self.now = lambda: datetime.now(timezone.utc)
 
@@ -149,6 +150,8 @@ class FixService:
                 raise
             except Exception as e:
                 self._log("fix.tick_failed", "WARNING", error=type(e).__name__)
+            if self.surface is not None and (self._posting is None or self._posting.done()):
+                self._posting = asyncio.ensure_future(self.surface.drain())  # not awaited: no state waits for a post
             try:
                 await asyncio.wait_for(self._wake.wait(), TICK_S)
             except asyncio.TimeoutError:

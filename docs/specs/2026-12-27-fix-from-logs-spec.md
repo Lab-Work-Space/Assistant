@@ -951,7 +951,7 @@ An exact allowlist. **A file that is not listed as open is guarded, including ev
 - `core/discord/fix_notices.py`, class `FixSurface(app)` with `async def drain(self) -> None`. `register_fix_commands(app)` sets `app.ctx.fixes.surface`.
 - The room is HQ (`approval_channel_id`), which the client requires at start-up. Post 1 of a group goes to HQ; its thread is made from that message, named `FG-<id> <system> <event>` (at most 90 characters). Posts are sent by the intake bot, as `project_cards._send` does.
 - A group gets its thread when triage ends with `fault` or `setting`, or when it is parked. `outside` and `notice` get none.
-- Each post is a `fix_posts` row with a unique key: `<group>:<text key>`, and for a text about one fix or one round also its number, as in `12:live:1` or `12:stopped:1` (`seq`), so a later fix of the same group is reported again; the stored nonce is sent with `enforce_nonce=True`. Failure: retry after 60 s, 5 min, then hourly. `Forbidden` or `NotFound`: `gone`. No state ever waits for a post.
+- Each post is a `fix_posts` row with a unique key: `<group>:<text key>`, and for a text about one fix or one round also its number, as in `12:live:1` or `12:stopped:1` (`seq`), so a later fix of the same group is reported again; the stored nonce is sent with `enforce_nonce=True`. Failure: retry after 60 s, 5 min, then hourly. `Forbidden` or `NotFound`: `gone`; a thread post with `ping=1` whose thread is gone or could not be made goes to HQ instead, so a call for a Founder is not lost. No state ever waits for a post.
 - Text passes `mask_secrets`, model text also `esc_card`; `AllowedMentions.none()`. Only a post with `ping=1` mentions the approver role, exactly as `project_cards._ping`.
 
 ### 15.2 Texts

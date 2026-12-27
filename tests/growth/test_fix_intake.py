@@ -428,3 +428,24 @@ async def test_failed_fix_service_leaves_the_bot_as_today(db, monkeypatch, fail)
     gaps_ext.init(ctx)
     await ctx.approvals.recover()
     assert ctx.fixes is None and ctx.log.fix is None and ctx.gaps is not None and ctx.log.signal == ctx.gaps.on_log
+
+
+async def test_the_runner_posts_beside_the_tick(env):
+    """A send that hangs holds back no tick, and a second one does not start beside it."""
+    began, hang = [], asyncio.Event()
+
+    async def drain():
+        began.append(1)
+        await hang.wait()
+    fx = FixService(env)
+    fx.surface, ticks = types.SimpleNamespace(drain=drain), []
+
+    async def tick(): ticks.append(1)
+    fx.tick = tick
+    run = asyncio.ensure_future(fx._run())
+    for _ in range(3):
+        fx._wake.set()
+        await asyncio.sleep(0.01)
+    assert len(ticks) >= 3 and len(began) == 1
+    hang.set()
+    run.cancel()
