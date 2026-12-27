@@ -1,6 +1,6 @@
 # Fixes from the logs: design (TASK-099)
 
-Status: draft, waits for the owner's approval. Owner request 2026-12-27 (translated): the IT team of Labworkspace fixes the code base when warnings or errors appear in the logs; not once a day, but when a problem appears; with auto-merge.
+Status: approved by the owner 2026-12-27 (guarded paths stay with a Founder). Owner request 2026-12-27 (translated): the IT team of Labworkspace fixes the code base when warnings or errors appear in the logs; not once a day, but when a problem appears; with auto-merge.
 
 ## Contents
 - Facts · Intent · Goals / non-goals / anti-goals · Approaches · Decisions (D-1 what counts, D-2 triage, D-3 the fix, D-4 review, D-5 auto-merge, D-6 after the merge, D-7 limits and stop, D-8 Discord) · Owner prerequisites · Risks the owner accepts · Left to the spec
