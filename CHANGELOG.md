@@ -19,6 +19,7 @@ All notable changes. Versions are git tags; full release notes are on the GitHub
 - [0.1.0](#010) — core engine
 
 ## Unreleased
+- **Fix: a refused link says what to do next.** `analysis_link` refused PDF and Office links without naming the tool that reads them, so sources were dropped.
 - **Fix: the checker and the QA reviewers see the founder's answers.** Only the maker got them, so a check could return work twice for something the founder had already answered. The planner is told not to write a criterion the team cannot check.
 - **Fix: project documents in Google Docs really use Angsana New.** Google turned the font into Arial when the document came as HTML; it now goes in as a Word file, which keeps the font.
 - **Fix: a connection lost in the middle of a Claude answer is retried once.** The raw network error was not recognised, so the answer was dropped and, in a meeting, the closing summary was lost.

@@ -146,7 +146,7 @@ async def test_tool_result_taints_even_on_refusal(tmp_path, monkeypatch):
     monkeypatch.setattr(service, "get_backend", lambda: object())
     b, ctx = mk(tmp_path)
     r, t = await call(b, ctx, P("praw", "x"), "analysis_link", {"url": "https://a.example/"})
-    assert (r.ok, r.error) == (False, "url_not_in_chat") and t.tainted is True
+    assert (r.ok, r.error) == (False, "url_not_in_chat") and t.tainted is True and "Search for the page" in r.content
 
 
 async def test_precondition_order_and_no_taint(tmp_path, monkeypatch):

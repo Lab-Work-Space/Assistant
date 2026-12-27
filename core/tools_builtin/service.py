@@ -69,6 +69,15 @@ def clean_text(s: str) -> str:
     return mask_secrets("".join(keep))
 
 
+# what to do next, for refusals the model gave up on (live 2026-12-27: a source was dropped because it was a PDF)
+NEXT = {
+    "unsupported_type:pdf": "This link is a PDF. Call analysis_pdf with the same url, if you have that tool.",
+    "unsupported_type:docs": "This link is an Office file. Call analysis_docs with the same url, if you have that tool.",
+    "unsupported_type:legacy_office": "This is an old Office format (.doc, .xls, .ppt) that cannot be read here. Look for the same document as a web page, PDF or .docx.",
+    "url_not_in_chat": "Only addresses from this chat or from your own search results can be opened. Search for the page first, then open the address the search returned.",
+}
+
+
 class ToolErr(Exception):
     """Carries a fixed error token (spec 5.4); the wrapper turns it into ToolResult(ok=False, error=token)."""
 
@@ -204,7 +213,7 @@ class BuiltinTools:
                 try:
                     r = await mod.run(args, SimpleNamespace(tctx=tctx, app=self.ctx, svc=self))
                 except ToolErr as e:
-                    r = ToolResult(ok=False, error=e.token)
+                    r = ToolResult(ok=False, error=e.token, content=NEXT.get(e.token, ""))
                 finally:
                     if slot is not None:
                         slot.release()
