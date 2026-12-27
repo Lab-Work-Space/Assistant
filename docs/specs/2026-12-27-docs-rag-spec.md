@@ -309,6 +309,7 @@ description: <optional>
 - Page key = `<path>`. Keep only `/docs/en/`; the first page wins when a key repeats.
 - Left out (D7): path equal to, or starting with, `api/beta/`, `api/compliance/`, `api/organization/` (725 pages in the sample; 627 remain). `api/beta-headers` stays.
 - Stops: 3,000 pages, 40 MiB of kept text. Fewer than 300 kept pages gives `format_changed`.
+- The host checks the shape of each package line before it parses it (G2T100-06): the four keys in the order `k`, `u`, `t`, `b`, each a string, `u` also `null`. Any other line gives `parse_failed`.
 
 Error tokens: the existing `FETCH_ERRORS` and `http_error:NNN`, plus `https_only`, `unsupported_type`, `no_text`, `too_large`, `too_many_parts`, `format_changed`, `address_moved`, `disk_low`, `originals_full`, `pdf_encrypted`, `pdf_invalid`, `parse_timeout`, `parse_failed`, `sandbox_unavailable`, `busy`.
 
@@ -317,13 +318,14 @@ Error tokens: the existing `FETCH_ERRORS` and `http_error:NNN`, plus `https_only
 1. Headings are lines matching `^#{1,6} +\S` outside a code fence (` ``` ` or `~~~`). A heading starts a new section. Its path is the list of headings above it; text before the first heading has the page title as path.
 2. A section with no text gives no part.
 3. A part ends at **2,500 characters or 7,000 UTF-8 bytes**, whichever comes first. Cut at the last blank line, else the last line end, else at the limit. A cut inside a fence closes the fence and opens it again in the next part; the added lines count toward the limit.
-4. `head` = path joined with ` > `, cut to 300 characters and 700 bytes. `title` is cut to 120 characters and 200 bytes for the vector text.
+4. `head` = path joined with ` > `, cut to 300 characters and 700 bytes before anything is done with it; `sec` is taken over this cut path, and a single heading keeps its first 300 characters (G2T100-01). `title` is cut to 120 characters and 200 bytes for the vector text.
 5. Every part goes through `clean_text` (control characters removed, secrets masked) **before** it is hashed, stored or sent.
+6. Early stops (G2T100-01): more than 100,000 parts, or sections in one page, gives `too_many_parts`; more than 64 Mi characters of title, heading and body over all pages of a document gives `too_large`.
 
 | Id | Value |
 | :--- | :--- |
 | `page` | first 12 hex digits of sha256(page key) |
-| `sec` | first 12 hex digits of sha256(page key, NUL, path, NUL, how many times this path came before on the page) |
+| `sec` | first 12 hex digits of sha256(page key, NUL, cut path, NUL, how many times this path came before on the page) |
 | part | `(sec, n)`, n from 0 |
 | `hash` | sha256 of the exact vector text (7.1) |
 
@@ -350,6 +352,7 @@ Any one of these gives words only: paid tier not confirmed; no Google provider; 
 - Four at a time. All gates are read again before each group of four.
 - Retryable error: wait 5, 30, 120 s, then set `next_at` 10 minutes ahead and log `docs.embed_wait`. `bad_request`: set `skip = 1` on that part and go on. `auth` or `model_not_found`: `next_at` 6 hours ahead and one HQ notice.
 - Tokens are estimated as `ceil(UTF-8 bytes / 3)`, rounded up on purpose (P-1).
+- A call that times out may be billed: it is recorded with its estimated tokens and counts toward `spent_micro`, so the spend cap ends a run of timeouts with its notice (G2T100-05).
 - After each successful call: `ctx.budget.record("_docs", "google", "gemini-embedding-2", Usage(tokens, 0), "note", ref="D3v12")`, then `spent_micro` grows. Query calls use the persona's id instead of `_docs`.
 - `core/budget/prices.py`: `TOKEN["gemini-embedding-2"] = (200_000, 0)` and `CACHE["gemini-embedding-2"] = (200_000, 0)`.
 - `core/budget/guard.py`: `DOCS = "_docs"`; in `record`, the line that calls `self.add_recent(...)` runs only `if agent_id != DOCS`. No other line changes and the `BudgetGuard` protocol stays as it is.
@@ -392,7 +395,11 @@ No name is added to `UNTAINTED`, so all four results taint the run. Handlers che
 `docs_propose` answers `Proposed D<id>. A Founder decides with a card. Nothing is searchable before that. Tell the person.`
 It needs a `human_message` run with a human actor (`needs_human`). A SQLite error that is not damage gives `index_unavailable` and is logged as `docs.index_failed`.
 While `private_read` is set (G1T100-01), `knowledge_write` returns `private_source` except for area `drafts`, and `respond` returns `target_not_allowed` for every target except `here` and a DM to the human who asked.
-Also while it is set, the one tool dispatch (`Registry._invoke`) runs only the names in `PRIVATE_SAFE` (each with its reason) and the prefixes `self_` and `mcp_`. Every other name, also an unknown one, returns `private_source` with the hint `This run read a private document, so this tool is off. Answer here; a person can start this in a new message.` `PRIVATE_BLOCKED` names the refused tools; a test fails when a tool is in neither set.
+Also while it is set, the one tool dispatch (`Registry._invoke`) runs only the names in `PRIVATE_SAFE` (each with its reason) and the prefixes `self_` and `mcp_`. Every other name, also an unknown one, returns `private_source` with the hint `This run, or a recent one in this room, read a private document, so this tool is off here. Answer here; a person can ask for this in another room, or here after a while with no persona answer here.` `PRIVATE_BLOCKED` names the refused tools; a test fails when a tool is in neither set.
+
+**The marks stay with the room (G2T100-02).** The engine keeps `private_read` and `words_only_read` per room (the thread id, else the channel id) for the life of the gate's context (`CONTEXT_BUFFER_TTL_S`, plus 60 s), counted again from the end of every run that carries them, because its answer enters the context again. Every persona of the room gets them when its run starts and again before each tool call. A mark counts when it had not ended at the moment the run's context was taken (`AgentRequest.context_at`, set by the reply gate), so waiting for a slot does not lose it. They are in memory only, like the context: a restart drops both. So in a room where personas keep answering, the marks stay.
+
+**After a words-only read** (also a marked room) `web_search`, `analysis_image`, `analysis_video`, `browser_chrome`, `image_generate` and `analysis_docs` with `media` are refused too: they take a question to a provider. With a private read that is not words-only they stay as above.
 
 PASTE VERBATIM (descriptions):
 
@@ -435,7 +442,7 @@ Proposal limits: 20 open cards in all; 5 proposals per person in 24 hours, count
 | Command | Who | Does |
 | :--- | :--- | :--- |
 | `/docs add link\|file\|library\|collection [title]` | anyone | exactly one source; `collection` is a choice of `owasp` or `claude`; fetch, parse, count, store, card |
-| `/docs list` | anyone | up to 20 documents this room may see; a Founder in the approval channel sees all |
+| `/docs list` | anyone | the documents this room may see; a Founder in the approval channel sees all. The newest 100 by number, then `MORE` with the count left out |
 | `/docs remove id` | Founder | deletes the source; not found by search at once |
 | `/docs refresh id` | Founder | web: check now. Upload: index again. Resets `attempts`, `spent_micro`, `skip`, `fails`, `next_at`; moves `failed` to `indexing` |
 | `/docs test mode:words\|full` | Founder | the question set (section 15) |
@@ -461,6 +468,7 @@ REMOVED    = "ลบ D{id} แล้ว"
 REFRESHING = "กำลังตรวจ D{id}"
 SAME       = "D{id} ไม่มีการเปลี่ยนแปลง"
 NOT_READY  = "ดัชนีเอกสารยังไม่พร้อม"
+MORE       = "และเอกสารเก่ากว่าอีก {n} รายการที่ไม่ได้แสดง"
 ```
 States in `LINE`: `proposed` รออนุมัติ, `indexing` กำลังทำดัชนี, `live` ใช้งานได้, `failed` ล้มเหลว. A held copy adds ` (มีเวอร์ชันใหม่รออนุมัติ)`. Titles go through `esc_card`.
 
@@ -494,6 +502,7 @@ OK_REFUSED  = "Refused. / ไม่อนุมัติแล้ว"
 OLD_CARD    = "This card is old or already decided. / การ์ดนี้เก่าแล้วหรือถูกตัดสินไปแล้ว"
 CHANGED     = "The stored copy no longer matches this card. Nothing was approved. / สำเนาที่เก็บไว้ไม่ตรงกับการ์ดนี้ ยังไม่ได้อนุมัติอะไร"
 ```
+- For a private source `{title}` is `private document`, on the card and in the three `HQ_*` notices: a title can be the first line of the document (G2T100-04).
 - `vectors` is shown only on the first card of a private document. `LATER` only for web sources. `{first}` is at most 300 characters. `{licence}` is `-` when unknown. `{who}` is `<@id>`, plus the persona's name when a persona proposed it.
 - **Click:** `actor_from_interaction`, then a fresh `is_owner`, then hash the package again, then one conditional update `WHERE card_id=?1 AND status='proposed'`. No row changed means `OLD_CARD`. So a double press acts once.
 - Approve sets `sources.vectors = 1` for a public document, 0 for a private one; `vectors` sets 1. A held version keeps the source's value.
@@ -561,7 +570,7 @@ It does not use `core/jobs`: those are separate processes without database acces
 
 A failed word step waits 1, 5, 30, 60 minutes; the fifth failure gives `failed` and one HQ notice. Reset: `/docs refresh`.
 
-**Weekly refresh.** `next_check` is 7 days after the last good check, so a missed week runs once. The same hash only updates `checked_at`. The hash of the refused copy changes nothing. A new hash follows the change size rule of section 6. An open proposal of the same source is replaced by the newer copy and its card is closed; a version in `indexing` skips the check. A failure keeps the old copy and its date and tries again the next day; after 3 failures one HQ notice, then weekly.
+**Weekly refresh.** `next_check` is 7 days after the last good check, so a missed week runs once. The same hash only updates `checked_at`. The hash of the refused copy changes nothing. A new hash follows the change size rule of section 6. An open proposal of the same source is replaced by the newer copy and its card is closed; a version in `indexing` skips the check. `next_check` moves one day ahead before the fetch (back again when the fetcher is busy), so a source that kills the process is not tried first after each restart. A failure keeps the old copy and its date and tries again the next day; after 3 failures one HQ notice, then weekly.
 
 | AS | Off or cancel | Restart | Cost ceiling | Orphan |
 | :--- | :--- | :--- | :--- | :--- |
@@ -604,7 +613,7 @@ Tests are in `tests/docs/test_limits.py` unless named otherwise, with Thai text 
 | `/docs list` | 2,000 characters, whole lines only | `test_thai_list_fits` |
 | Notice | 1,800 characters | `test_thai_notice_fits` |
 
-Without text: 25 MiB per document, 20 MiB per upload, 40 MiB of originals, 100,000 parts in all (checked at proposal, approval and refresh, open versions included), 2 GiB disk floor. No limit is configurable, so no startup check is needed.
+Without text: 25 MiB per document, 20 MiB per upload, 40 MiB of originals, 100,000 parts in all (a new proposal counts every version; approval and refresh do not count undecided cards, G2T100-03), 64 Mi characters built from one document, 2 GiB disk floor. No limit is configurable, so no startup check is needed.
 
 ## 14 Log events
 System `docs`. Fields are ids, counts, times and codes only; never a title, address, question or text.

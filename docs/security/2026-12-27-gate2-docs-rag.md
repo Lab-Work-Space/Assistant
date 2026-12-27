@@ -42,6 +42,8 @@ There are 2 High findings and 5 Low ones. Ten of the 14 Gate 1 conditions are me
 ## 3. High findings
 
 ### G2T100-01 (High) A small file can use up the memory of the bot
+**Fixed** (2026-12-28, in `tests/docs/test_gate2.py`): `test_long_heading_uses_no_memory`, `test_many_parts_stop_early`, `test_built_text_is_bounded`, `test_measure_bounds_all_pages_together`, `test_ordinary_documents_split_as_before`, `test_check_is_not_due_again_after_a_kill`, `test_busy_check_stays_due`, `test_a_heading_is_cut_before_it_is_joined`.
+
 **Where:** `core/docs/split.py` `_sections` and `split_page` (`head = " > ".join(path) or title`, `seen[head]`); `core/docs/service.py` `_parts`, `_measure`.
 
 **Cause.** A heading has no length limit until after the path is joined, hashed and stored as a key. Each section under a long H1 therefore keeps its own full copy. The number of parts is checked only after all parts of the page are in memory.
@@ -76,6 +78,8 @@ Two additions, not tried: `_measure` raises `too_many_parts` as soon as `len(siz
 **Tests to add:** `test_long_heading_uses_no_memory`, `test_many_parts_stop_early`, `test_check_is_not_due_again_after_a_kill`. **Owner:** backend.
 
 ### G2T100-02 (High) The next message carries a private document out of its room
+**Fixed** (2026-12-28, in `tests/docs/test_gate2.py`): `test_private_mark_lasts_for_the_next_message`, `test_private_mark_follows_the_answer_and_then_ends`, `test_mark_is_read_before_every_call_and_stays_in_its_room`, `test_dm_answer_is_not_context_of_the_dm`, `test_words_only_read_blocks_provider_questions`, `test_hint_tells_the_truth`, `test_mark_counts_from_when_the_context_was_taken`, `test_mark_is_seen_while_the_reading_run_still_goes`, `test_the_last_tool_round_reads_the_mark_too`.
+
 **Where:** `core/docs/tools.py` `looked` sets `private_read` and `words_only_read` on one `ToolContext`; `core/gate/reply_gate.py` `dispatch` gives the next run the persona's answer as context, with the taint bit but without the two marks.
 
 **Proof.** Real gate, engine, registry, tools and knowledge store, scripted model, two messages in one private room, a words-only document:
@@ -104,22 +108,32 @@ A person has to ask, but that person is not told that `memory` can be read from 
 ## 4. Low findings
 
 ### G2T100-03 (Low) Undecided proposals stop refreshes
+**Fixed** (2026-12-28, in `tests/docs/test_gate2.py`): `test_open_cards_do_not_stop_a_refresh`, `test_open_cards_do_not_stop_a_restore`.
+
 `_room_for` counts proposals that nobody approved. In a test with a limit of 10 parts, an open card of a member made the weekly refresh of an approved page fail with `too_many_parts`. Two undecided uploads of 20 MB also fill the 40 MiB for originals. The old copy stays in use, and a Founder can refuse the card.
 **Fix:** for a refresh, do not count versions with status `proposed`.
 
 ### G2T100-04 (Low) The first heading of a private document appears in the approval channel
+**Fixed** (2026-12-28, in `tests/docs/test_gate2.py`): `test_private_title_stays_out_of_the_approval_channel`.
+
 Without a given title, the title is the first heading. A private file that begins `# Salary cut of ... in May` puts this line on the card and in the notices `HQ_FAILS`, `HQ_INDEX` and `HQ_EMBED`, for everybody who can read that channel. Gate 1 removed the preview for this reason.
 **Fix:** for a private source, show `D{id}, private document` in the approval channel. The Read button gives the rest.
 
 ### G2T100-05 (Low) Calls that time out are repeated without end, record or notice
+**Fixed** (2026-12-28, in `tests/docs/test_gate2.py`): `test_timeouts_are_recorded_and_the_cap_ends_them`.
+
 In a simulation, 26 hours of timeouts gave 2,304 calls for a document of 4 parts, 0 cost rows and 0 notices. The real waits between tries make it fewer, about 1,800 a day. Whether Google charges for them is not known; if so, about 0.3 USD a day that no ceiling sees (assumed 800 tokens a call).
 **Fix:** record a timeout with its estimated tokens, and count that cost in `spent_micro`; the cap per version then ends it with a notice.
 
 ### G2T100-06 (Low) One package line can grow about 26 times in memory
+**Fixed** (2026-12-28, in `tests/docs/test_gate2.py`): `test_line_with_lists_is_not_parsed`, `test_large_honest_line_is_read`. A check of the line's shape, not of its length: an honest line can be 25 MiB.
+
 `json.loads` of a 6 MiB line of empty lists took 158 MB; 64 MiB are allowed. Only a parser child that was taken over can write such a line, so this is a second layer.
 **Fix:** write each of the four fields as its own line and accept only a JSON string or `null`; or accept the risk.
 
 ### G2T100-07 (Low) Help texts are missing
+**Fixed** (2026-12-28, in `tests/docs/test_gate2.py`): text only, no test: `docs/helper/setup.md` 13.s and `PRIVACY.md`.
+
 `docs/helper/setup.md` has nothing about the library. Needed:
 - search questions, also those of private rooms, go to Google (G1T100-03, point 4);
 - the restore steps (G1T100-14, point 3);

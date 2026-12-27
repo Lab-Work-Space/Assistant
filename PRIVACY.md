@@ -12,6 +12,7 @@ The app asks for access to Google Calendar, Drive, Docs and Sheets, plus the acc
 
 ## Where data goes
 - **AI providers.** To answer a request, the bot sends the text it needs, which can include content read from Google, to the AI model providers it runs on (Anthropic and Google).
+- **Document library.** Search questions in the library, also those asked in private Discord rooms, are sent to Google to make search vectors (embedding calls). So is the text of a public document, and of a private one that a founder approved with vectors.
 - **Hosting.** The bot and its database run on a private server in Mumbai, India.
 - **Discord.** Answers are posted in the company's Discord server.
 

@@ -115,7 +115,8 @@ class DocsSurface:
             lines.append(LATER)
         if private and not held:
             lines.append(PRIV)
-        title = esc_card(v["title"], 180)  # the embed title holds 256
+        # G2T100-04: a title can be the first line of the document; the Read button gives the rest
+        title = "private document" if private else esc_card(v["title"], 180)  # the embed title holds 256
         title = (TITLE_HELD.format(id=v["source_id"], pct=v["changed_pct"], title=title) if held and v["changed_pct"] is not None
                  else TITLE_NEW.format(id=v["source_id"], title=title))
         hidden = set()

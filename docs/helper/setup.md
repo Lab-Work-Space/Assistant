@@ -12,56 +12,57 @@ referenced_plan: "docs/plans/2026-11-23-phase1-plan.md"
 
 ## Contents
 
-- 1. Before you start — L70
-- 2. Secrets (environment only) — L76
-- 3. Process-only flag (CLI dev mode) — L88
-- 4. Required configuration (spec §5.7) — L101
-- 4.1 Runtime settings (TASK-031) — L136
-- 4.2 Reply streaming (STREAM_MODE) — L157
-- 5. Retention settings (spec §10.0) — L160
-- 6. Startup checks you will hit — L167
-  - 6.1 Live-test fixes you may hit (TASK-033 era) — L178
-- 7. Local run (CLI) — L181
-- 8. Native VPS deploy (spec §11.11, §11.18) — L197
-  - 8.1 Accounts (owner checklist, spec §11.18.2) — L201
-  - 8.2 Deploy or upgrade — L223
-  - 8.2.2 Auto-deploy from GitHub (TASK-085) — L260
-  - 8.3 Editing the env file — L295
-  - 8.4 Weekly dependency scan (dev account) — L311
-  - 8.5 Restore a backup (spec §11.18.3) — L323
-  - 8.6 Restore the knowledge directory (spec §11.19.9) — L368
-  - 8.7 Restoring a Hostinger backup (spec §11.19.10) — L384
-- 9. Checks for a new environment — L394
-- 10. Company tools (Phase 2A, MCP) — L400
-  - 10.1 Install the pinned servers — L404
-  - 10.2 Env names (names only) — L418
-  - 10.3 Least privilege per service — L431
-  - 10.4 Google login (one time) — L438
-  - 10.5 Fill tool hashes into policy.toml — L449
-  - 10.6 Department scopes (`mcp/access.toml`, OWN-05) — L460
-  - 10.7 Status and kill switch — L469
-  - 10.8 Rate limits — L474
-  - 10.9 Web search (SearXNG, TASK-074) — L487
-- 11. Self-built artifacts (Phase 2B, v0.5.0) — L499
-  - 11.1 Install the worker — L503
-  - 11.2 Env names (names only) — L516
-  - 11.3 Settings — L527
-  - 11.4 Approve and manage artifacts — L538
-  - 11.5 Known limits — L548
-- 12. Code tasks (Phase 3) — L554
-  - 12.1 Pre-enable checklist — L558
-  - 12.2 Env names (names only) — L589
-  - 12.3 Settings and limits — L600
-  - 12.4 Usage: who starts a task, the pull request and merge — L613
-  - 12.5 Turn it off — L626
-  - 12.6 Accepted residuals — L632
-  - 12.7 Self-change prerequisites and probes (TASK-088) — L645
-- 13. Round 2-3 tools (Phase 3B) — L774
-  - 13.y Reminders and appointments (TASK-066) — L800
-  - 13.z Loop breaker (TASK-067) — L816
-  - 13.v Autonomous projects (TASK-094) — L854
-  - 13.u QA lenses (TASK-098) — L985
-- 14. Related documents — L1163
+- 1. Before you start — L71
+- 2. Secrets (environment only) — L77
+- 3. Process-only flag (CLI dev mode) — L89
+- 4. Required configuration (spec §5.7) — L102
+- 4.1 Runtime settings (TASK-031) — L137
+- 4.2 Reply streaming (STREAM_MODE) — L158
+- 5. Retention settings (spec §10.0) — L161
+- 6. Startup checks you will hit — L168
+  - 6.1 Live-test fixes you may hit (TASK-033 era) — L179
+- 7. Local run (CLI) — L182
+- 8. Native VPS deploy (spec §11.11, §11.18) — L198
+  - 8.1 Accounts (owner checklist, spec §11.18.2) — L202
+  - 8.2 Deploy or upgrade — L224
+  - 8.2.2 Auto-deploy from GitHub (TASK-085) — L261
+  - 8.3 Editing the env file — L296
+  - 8.4 Weekly dependency scan (dev account) — L312
+  - 8.5 Restore a backup (spec §11.18.3) — L324
+  - 8.6 Restore the knowledge directory (spec §11.19.9) — L369
+  - 8.7 Restoring a Hostinger backup (spec §11.19.10) — L385
+- 9. Checks for a new environment — L395
+- 10. Company tools (Phase 2A, MCP) — L401
+  - 10.1 Install the pinned servers — L405
+  - 10.2 Env names (names only) — L419
+  - 10.3 Least privilege per service — L432
+  - 10.4 Google login (one time) — L439
+  - 10.5 Fill tool hashes into policy.toml — L450
+  - 10.6 Department scopes (`mcp/access.toml`, OWN-05) — L461
+  - 10.7 Status and kill switch — L470
+  - 10.8 Rate limits — L475
+  - 10.9 Web search (SearXNG, TASK-074) — L488
+- 11. Self-built artifacts (Phase 2B, v0.5.0) — L500
+  - 11.1 Install the worker — L504
+  - 11.2 Env names (names only) — L517
+  - 11.3 Settings — L528
+  - 11.4 Approve and manage artifacts — L539
+  - 11.5 Known limits — L549
+- 12. Code tasks (Phase 3) — L555
+  - 12.1 Pre-enable checklist — L559
+  - 12.2 Env names (names only) — L590
+  - 12.3 Settings and limits — L601
+  - 12.4 Usage: who starts a task, the pull request and merge — L614
+  - 12.5 Turn it off — L627
+  - 12.6 Accepted residuals — L633
+  - 12.7 Self-change prerequisites and probes (TASK-088) — L646
+- 13. Round 2-3 tools (Phase 3B) — L775
+  - 13.y Reminders and appointments (TASK-066) — L801
+  - 13.z Loop breaker (TASK-067) — L817
+  - 13.v Autonomous projects (TASK-094) — L855
+  - 13.u QA lenses (TASK-098) — L986
+- 13.s Document library (TASK-100) — L1164
+- 14. Related documents — L1201
 
 > Status (v0.2.0 release candidate): the owner pivoted to SQLite and a native systemd service on the Hostinger VPS (spec §11, `docs/specs/2026-11-23-phase1-spec-s11-sqlite-vps.md`). There is no Docker, Compose or Postgres. Deploy files live in `deploy/`. The Discord layer (one client per persona, System log bot, approvals routing) is built in code. It is not live on the VPS; the service is enabled only at B1-ENABLE.
 
@@ -1159,6 +1160,43 @@ Use this only if the feature must go. Turning the switch off is enough to stop i
 1. Run `systemctl stop employee.service`, then `systemctl start employee-backup.service`. Check the new backup.
 2. Run the SQL of the spec, section 2.2, on a copy of the database first, then on the live one.
 3. In the same step, deploy a commit whose head migration is 0019. Otherwise the bot refuses to start (`schema_not_head`).
+
+## 13.s Document library (TASK-100)
+
+The switch `docs.enabled` is **off** after the install. Spec: `docs/specs/2026-12-27-docs-rag-spec.md`. Gates: `docs/security/2026-12-27-gate1-task100.md` and `docs/security/2026-12-27-gate2-docs-rag.md` (section 2 lists what must be done before the switch goes on).
+
+### What a search sends to Google
+
+- When a persona searches the library, or a Founder runs `/docs test full`, its search questions go to Google to make vectors, **also the questions asked in private rooms**. Secrets are masked first.
+- No question is sent when the room sees no document with vectors, after a words-only document was read in that room, or without the paid tier (`gemini_paid_tier_confirmed`).
+- A document approved with "Approve with vectors", and every public document, is sent to Google as a whole.
+
+### After a restore of the database
+
+A backup can bring back a document that was removed or refused since; a web page would then be fetched and searched again.
+
+1. Before you start the bot, turn the switch off in the restored database: `sqlite3 /var/lib/employee/employee.db "DELETE FROM settings WHERE key = 'docs.enabled';"`
+2. Start the bot. In the approval channel run `/docs list` and compare it with what should be there.
+3. `/docs remove id:<n>` for each document that should be gone.
+4. Turn the switch on again.
+
+### Going back to the version before
+
+The version before **does not start** on a database at schema 21 (`schema_ahead`), so the SQL runs first.
+
+1. Run `systemctl stop employee.service`, then `systemctl start employee-backup.service`. Check the new backup.
+2. Run this SQL (spec 2.2) on a copy of the database first, then on the live one:
+   ```sql
+   BEGIN IMMEDIATE;
+   DROP TABLE docs_posts;
+   DROP TABLE docs_versions;
+   DROP TABLE docs_sources;
+   DELETE FROM settings WHERE key = 'docs.enabled';
+   DELETE FROM schema_version WHERE version = 21;
+   COMMIT;
+   ```
+3. Delete `/var/lib/employee/docs/`. Keep `<KNOWLEDGE_DIR>/.docs/` until the owner agrees to lose the uploads.
+4. Deploy a commit whose head migration is 0020.
 
 ## 14. Related documents
 

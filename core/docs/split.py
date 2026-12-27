@@ -5,9 +5,12 @@ import unicodedata
 from typing import NamedTuple
 
 from core.docs.embed import doc_text
-from core.tools_builtin.service import clean_text, printable
+from core.tools_builtin.service import ToolErr, clean_text, printable
 
 PART_CHARS, PART_BYTES = 2500, 7000
+# G2T100-01: a document past these stops early. A part repeats its title and heading, so the text built can be far
+# longer than the file.
+PARTS_CAP, BUILT_CAP = 100_000, 64 << 20
 _BLOCK = 16 << 10  # masking works block by block: a secret pattern is quadratic on very long hostile text
 _BLANKS = re.compile(r"\n\s*\n")
 _HEADING = re.compile(r"(#{1,6}) +(\S.*)")
@@ -75,7 +78,7 @@ def _sections(text: str):
             continue
         yield [h for _, h in path], lines
         level = len(m.group(1))
-        path = [p for p in path if p[0] < level] + [(level, one_line(re.sub(r"\s#+\s*$", "", m.group(2))) or "-")]
+        path = [p for p in path if p[0] < level] + [(level, one_line(re.sub(r"\s#+\s*$", "", m.group(2)[:300])) or "-")]
         lines = []
     yield [h for _, h in path], lines
 
@@ -101,21 +104,28 @@ def _pieces(body: str):
         yield piece + "\n" + _FENCE.fullmatch(opened).group(1)[:40] if opened else piece
 
 
-def split_page(key: str, title: str, text: str) -> list[Part]:
-    """Parts of one page, in page order. Blocking and CPU bound: call it in a thread for large pages."""
+def split_page(key: str, title: str, text: str, limit: int | None = None) -> list[Part]:
+    """Parts of one page, in page order. Blocking and CPU bound: call it in a thread for large pages.
+    `limit`: characters of title, heading and body that may still be built (else BUILT_CAP)."""
+    left = BUILT_CAP if limit is None else limit
     title = _cut(one_line(clean_text(title)), 120, 200)
     page = hashlib.sha256(key.encode("utf-8", "replace")).hexdigest()[:12]
     seen: dict[str, int] = {}
     out = []
-    for path, lines in _sections(clean(text)):
-        head = " > ".join(path) or title
+    for i, (path, lines) in enumerate(_sections(clean(text))):
+        head = _cut(" > ".join(path) or title, 300, 700)  # before it is a key: each section would keep its own copy
+        if max(i, len(out)) > PARTS_CAP:  # sections count too: empty ones make no part, and each costs time
+            raise ToolErr("too_many_parts")
         k = seen[head] = seen.get(head, -1) + 1
         sec = hashlib.sha256(f"{key}\0{head}\0{k}".encode("utf-8", "replace")).hexdigest()[:12]
-        head, n = _cut(head, 300, 700), 0
+        n = 0
         for piece in _pieces("\n".join(lines).strip("\n")):
             body = clean_text(piece).strip("\n")  # once more: the cut adds fence lines and can bare a new word start
             while body.strip():  # masking can lengthen a text ("Bearer x"), and the index takes 2,500 at most
                 b = _cut(body, PART_CHARS, PART_BYTES)
                 out.append(Part(page, sec, n, title, head, b, hashlib.sha256(doc_text(title, head, b).encode()).digest()))
                 body, n = body[len(b):], n + 1
+                left -= len(title) + len(head) + len(b)
+                if left < 0:
+                    raise ToolErr("too_large")
     return out

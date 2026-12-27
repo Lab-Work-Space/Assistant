@@ -47,7 +47,7 @@ async def run(w, fn, *args, actor=MEMBER, channel=ROOM, **kw):
 def test_reply_texts_equal_spec():
     block = SPEC.split("### 10.1 Commands")[1].split("```text\n")[1].split("```")[0]
     want = dict(re.findall(r'^([A-Z_]+) *= "(.*)"$', block, re.M))
-    assert len(want) == 15
+    assert len(want) == 16
     for name, text in want.items():
         assert getattr(D, name) == text, name
 
