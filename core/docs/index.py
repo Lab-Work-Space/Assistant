@@ -121,6 +121,11 @@ def _open(path: str, rebuild: bool):  # index thread only -> (connection, name o
         return _load(path), type(e).__name__
 
 
+def _close_late(opening) -> None:
+    if not opening.cancelled() and opening.exception() is None:
+        opening.result()[0].close()
+
+
 class Index:
     """Its own thread and lock, so a build does not block the main database. Reads go through `db`."""
 
@@ -132,9 +137,11 @@ class Index:
         """Create, check or rebuild. Raises sqlite3.Error, DbError or OSError when no index can be made.
         `rebuild=True` deletes the file first: for damage seen during use (close the old Index before)."""
         ex = ThreadPoolExecutor(max_workers=1, thread_name_prefix="docs-index")
+        opening = ex.submit(_open, path, rebuild)
         try:
-            conn, damaged = await asyncio.get_running_loop().run_in_executor(ex, _open, path, rebuild)
+            conn, damaged = await asyncio.wrap_future(opening)
         except BaseException:
+            opening.add_done_callback(_close_late)  # a cancelled wait does not stop the thread
             ex.shutdown(wait=False)
             raise
         return cls(Database(conn, ex), damaged)

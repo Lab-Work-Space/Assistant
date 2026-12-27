@@ -87,6 +87,7 @@ class DocsService:
         self.event = asyncio.Event()
         self.clock = lambda: datetime.now(timezone.utc)
         self.sleep = asyncio.sleep
+        self._stopped = False
         self._task = None
         self._damaged = False
         self._retry_at = None
@@ -502,7 +503,10 @@ class DocsService:
 
     async def open_index(self, rebuild: bool = False) -> None:
         try:
-            self.index = await Index.open(self.path, rebuild=rebuild)
+            index = await Index.open(self.path, rebuild=rebuild)
+            if self._stopped:  # the bot stopped while this waited
+                return await index.close()
+            self.index = index
         except (sqlite3.Error, DbError, OSError) as e:
             self.index, self._retry_at = None, self.clock() + timedelta(seconds=OPEN_RETRY_S)
             self._log("docs.index_failed", "ERROR", id="index", error=type(e).__name__)
@@ -524,17 +528,20 @@ class DocsService:
 
     # ---- the runner -------------------------------------------------------------------------------------------
     async def start(self, surface=None) -> None:
-        self.surface = surface
+        self.surface, self._stopped = surface, False
         try:  # no fetch is running yet: temporary files and packages without a row go
             ids = [r["id"] for r in await self.ctx.db.fetch("SELECT id FROM docs_versions")]
             await asyncio.to_thread(self.files.sweep, ids)
         except Exception as e:
             self._log("docs.tick_failed", "ERROR", step="sweep", error=type(e).__name__)
         await self.open_index()
+        if self._stopped:
+            return
         if self._task is None or self._task.done():
             self._task = asyncio.ensure_future(self._loop())
 
     async def stop(self) -> None:
+        self._stopped = True
         if self._task is not None:
             self._task.cancel()
             await asyncio.gather(self._task, return_exceptions=True)
