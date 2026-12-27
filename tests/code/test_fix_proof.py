@@ -160,7 +160,12 @@ def backend(tmp_path):
 
 
 def prove(tmp_path, repo, **kw):
-    return asyncio.run(P.prove(backend(tmp_path), CODE, repo.base, TEST, **kw))
+    # the Linux sandbox refuses reads under /home, where a CI checkout lives; on the server it is under /opt
+    runner = tmp_path / "proof_main.py"
+    runner.write_bytes(Path(P.__file__).read_bytes())
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(P, "__file__", str(runner))
+        return asyncio.run(P.prove(backend(tmp_path), CODE, repo.base, TEST, **kw))
 
 
 @pytest.mark.parametrize("product,test,want", [
