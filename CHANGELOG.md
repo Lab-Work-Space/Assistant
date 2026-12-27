@@ -19,6 +19,7 @@ All notable changes. Versions are git tags; full release notes are on the GitHub
 - [0.1.0](#010) — core engine
 
 ## Unreleased
+- **Document library (TASK-100; switch `docs.enabled`, off by default).** The personas can search and read approved documents, such as the OWASP cheat sheets and the Claude docs, and name the source. Search uses words, meaning and several phrasings of the question; a table of contents shows what a document holds. Anybody proposes a page or a file with `/docs add` or in chat; only a Founder approves, on a card. A document from a private room is found only there, and what was read from it does not leave that room through another tool. Migration 0021; needs a manual install. Guide: `docs/helper/setup.md` 13.r.
 - **A permitted change is no longer a warning.** #bot-log shows it as `NOTICE`: a changed setting, a hired or moved persona, a restart, a decided approval. Refused acts and faults stay `WARNING` or `ERROR`.
 - **The IT team fixes faults from the logs (TASK-099, part 1; off).** The bot groups its own warnings and errors, finds the cause, writes a fix with a test, has two reviews done, and opens a pull request. A Founder merges it. A fix that goes bad stops the work and gets a pull request that undoes it. Founders use `/fix`. Needs migration 0020.
 - **Fix: one status card for each project.** Two updates at the same moment no longer post it twice.
