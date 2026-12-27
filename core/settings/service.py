@@ -24,6 +24,7 @@ _CODE_SEEDS = {"code.enabled": "off",
 _SELF_SEEDS = {"code.self_enabled": "off", "tools.self.enabled": "off"}  # TASK-088: owner turns on after probes + Gate 2
 _GROW_SEEDS = {"growth.self_grow.enabled": "off", "growth.self_grow.hour": "3"}  # TASK-089: only a Founder turns it on (command layer)
 _FIX_SEEDS = {"fixes.enabled": "off"}  # TASK-099: only a Founder turns it on (command layer)
+_DOCS_SEEDS = {"docs.enabled": "off"}  # TASK-100: only a Founder turns it on (command layer)
 _TOOL_SEEDS = {k: "off" for k in ("tools.link.enabled", "tools.pdf.enabled", "tools.docs.enabled", "tools.image.enabled",
                                         "tools.code.enabled", "tools.cmd.enabled",
                                         "tools.browser.enabled", "tools.compression.enabled", "tools.music.enabled", "tools.security.enabled",
@@ -42,7 +43,7 @@ _LIB_SEEDS = {"library.drive_general": "none", "library.drive_founder": "none"} 
 _DRIVE_ID = re.compile(r"^[A-Za-z0-9_-]{10,128}$")
 _CODES = tuple(DEPT_CODES[s].lower() for s in DEPT_SLUGS)
 # a list: register_dept extends it in place, so every importer sees new departments (TASK-033 R21)
-KEYS = [*_INTS, "approval.ai_enabled", "mcp.enabled", "artifact.enabled", "code.enabled", *_SELF_SEEDS, "growth.self_grow.enabled", "projects.enabled", "qa.lenses", *_FIX_SEEDS, *_TOOL_SEEDS, *_REM_SEEDS, "spend.report_channel", *_LIB_SEEDS, *(f"approval.channel.{c}" for c in _CODES), *(f"approval.head.{c}" for c in _CODES),
+KEYS = [*_INTS, "approval.ai_enabled", "mcp.enabled", "artifact.enabled", "code.enabled", *_SELF_SEEDS, "growth.self_grow.enabled", "projects.enabled", "qa.lenses", *_FIX_SEEDS, *_DOCS_SEEDS, *_TOOL_SEEDS, *_REM_SEEDS, "spend.report_channel", *_LIB_SEEDS, *(f"approval.channel.{c}" for c in _CODES), *(f"approval.head.{c}" for c in _CODES),
         *(f"dept.channel.{c}" for c in _CODES)]  # dept.channel: TASK-068 huddle chat channel
 
 
@@ -100,6 +101,8 @@ class SettingsService:
             return _GROW_SEEDS[key]
         if key in _FIX_SEEDS:
             return _FIX_SEEDS[key]
+        if key in _DOCS_SEEDS:
+            return _DOCS_SEEDS[key]
         if key in _TOOL_SEEDS:
             return _TOOL_SEEDS[key]
         if key in _SELF_SEEDS:
@@ -184,7 +187,7 @@ class SettingsService:
             if not _INT.fullmatch(s) or not lo <= int(s) <= hi or (key == "loop.repeat_max" and int(s) == 1):  # G067-04
                 raise bad
             return str(int(s))
-        if key in ("approval.ai_enabled", "mcp.enabled", "artifact.enabled", "code.enabled", "reminders.enabled", "reminders.task_due", "growth.self_grow.enabled", "projects.enabled", "qa.lenses", *_FIX_SEEDS, *_SELF_SEEDS, *_TOOL_SEEDS):
+        if key in ("approval.ai_enabled", "mcp.enabled", "artifact.enabled", "code.enabled", "reminders.enabled", "reminders.task_due", "growth.self_grow.enabled", "projects.enabled", "qa.lenses", *_FIX_SEEDS, *_DOCS_SEEDS, *_SELF_SEEDS, *_TOOL_SEEDS):
             if raw.lower() not in ("on", "off"):
                 raise bad
             return raw.lower()

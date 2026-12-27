@@ -313,6 +313,14 @@ class DocsFiles:
             raise ToolErr("package_changed")
         return pages
 
+    def read_held(self, got: Fetched, kind: str) -> list[Page]:
+        """Pages of a package that `fetch` holds and `keep` has not named yet. Blocking."""
+        with _dir(self.data, "docs", "pkg") as dfd:
+            pages, sha, _ = _parse_package(dfd, got.tmp, SOURCES[kind], got.address if kind == "page" else None)
+        if sha != got.sha256:
+            raise ToolErr("package_changed")
+        return pages
+
     def sweep(self, version_ids) -> None:
         """At start only (no fetch is running): drop temporary files and packages without a row."""
         keep = {f"{int(v)}.jsonl.gz" for v in version_ids}
