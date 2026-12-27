@@ -552,3 +552,18 @@ async def test_praw_soundalike_goes_to_tier2_with_a_note(w):  # live: "พรา
     await say(w, s, U1, "อ้าว เมื่อกี้หายไปไหนมา")
     assert seen and seen[0][1] == ["praw"] and "อ้าว" in seen[0][2] and w.rg.calls[0]["m"].content == "เมื่อกี้หายไปไหนมา"
     await w.mgr.stop("command", leave=True)
+
+
+async def test_the_transcript_names_a_member_that_answers(w):  # G2T098A-06
+    s = await talking(w)
+    w.rg.reply = "done"
+    reg = w.mgr.ctx.personas
+    get = reg.get
+    member = NS(name="Lexa Quill", member=True)
+    reg.get = lambda i: member if i == "legal-s1" else get(i)
+    old = w.mgr.app.client_for
+    w.mgr.app.client_for = lambda i: None if i == "legal-s1" else old(i)
+    await talk.turn(w.mgr, s, U1, "legal-s1 check this", "legal-s1", "check this", w.clock())
+    who = session.sanitize_name(w.mem[U1].display_name)
+    assert lines(w)[-1].endswith(f"| Lexa Quill \u2192 {who}: done")
+    await w.mgr.stop("command", leave=True)

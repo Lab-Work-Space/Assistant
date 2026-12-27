@@ -1,4 +1,5 @@
 """TASK-098 T98-25 (spec 3.4, 6.1, 6.7; AS-1): each head is asked once before the report. Real engine and database."""
+import dataclasses
 import json
 import types
 from datetime import datetime, timedelta, timezone
@@ -320,3 +321,57 @@ async def test_usage_of_a_staff_run_counts_in_the_project_budget(db):
     await db.execute("INSERT INTO usage_events (day, agent_id, provider, model, purpose, input_tokens, output_tokens,"
                      " cost_micro_usd, ref) VALUES ('2026-12-27','thara','x','y','chat',1,1,7000,?1)", "a" * 32)
     assert await ctx.projects.cost.spent(p["id"]) == 7000
+
+
+async def test_the_step_line_shows_a_head_name_as_text(db):  # G2T098A-02: S13
+    ctx, ad, repo, st, _ = await world(db, heads=["thara"])
+    await close_meeting(ctx)
+    await repo.update_request(1, status="refused", code="dept_full", **NEED)
+    ctx.personas._by_id["thara"] = dataclasses.replace(ctx.personas.get("thara"), name="[x](http://a.example) ||s||")
+    await st.tick(clock())
+    line = next(s for s in ctx.projects.surface.said if "Staffing is done" in s)
+    assert "\\[x\\]" in line and "[x]" not in line and "||s||" not in line and "a.example" in line
+
+
+async def test_a_real_ask_run_that_hangs_is_cut_at_600_seconds_and_its_row_ends(db):  # D2, one place
+    import asyncio
+    ctx, ad, repo, st, reports = await world(db, heads=["thara"])
+    p = await close_meeting(ctx)
+
+    async def hang(req):
+        await asyncio.Event().wait()
+    ctx.engine.run = hang
+    r = ctx.projects.runner
+    r.clock = lambda: clock(seconds=30)
+    await r.tick()
+    assert r.flight and not reports
+    r.clock = lambda: clock(seconds=601)
+    await r.tick()
+    await asyncio.sleep(0.2)
+    assert set(reports) == {p["id"]} and not st.flying
+    assert await db.fetchval("SELECT count(*) FROM project_runs WHERE status='running'") == 0
+    assert await reqs(repo) == [("thara", 1, "dropped", "timeout")]
+
+
+async def test_a_profile_run_that_hangs_is_cut_at_600_seconds_and_its_row_ends(db):  # D2
+    import asyncio
+    ctx, ad, repo, st, reports = await world(db, heads=["thara"])
+    p = await close_meeting(ctx)
+    await repo.update_request(1, status="writing", **NEED)
+
+    async def hang(req):
+        await asyncio.Event().wait()
+    ctx.engine.run = hang
+    r = ctx.projects.runner
+    r.clock = lambda: clock(seconds=30)
+    await r.tick()
+    await asyncio.sleep(0.05)
+    assert r.flight and not reports
+    r.clock = lambda: clock(seconds=601)
+    await r.tick()
+    await asyncio.sleep(0.2)
+    await r.tick()
+    await asyncio.sleep(0.2)
+    assert set(reports) == {p["id"]} and not st.flying
+    assert await db.fetchval("SELECT count(*) FROM project_runs WHERE status='running'") == 0
+    assert [x[2] for x in await reqs(repo)] == ["dropped"]

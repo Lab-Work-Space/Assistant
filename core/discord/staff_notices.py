@@ -19,10 +19,11 @@ from core.growth import GrowthError
 from core.projects.render import esc_card
 from core.staff.idle import last_work
 from core.staff.members import MEMBER_TOOLS, STAFF_MODEL
-from core.staff.remove import takeover
+from core.staff.remove import open_work, takeover
 from core.staff.repo import StaffRepo
 
 WAIT_S, WAIT_MAX_S, ANSWER_TRIES = 60, 3600, 8
+POST_ALSO = ("attach_files",)  # the profile is always a file
 S2 = ("The request came after reading outside text (web pages, files or a meeting). Check the profile with care. / "
       "คำขอนี้เกิดหลังอ่านข้อความภายนอก โปรดตรวจโปรไฟล์ให้ดี",
       "The request came from a person's own words. / คำขอนี้มาจากข้อความของคนโดยตรง")
@@ -45,7 +46,7 @@ class Notices:
     async def can_post(self) -> bool:
         """6.4 step 2: nobody is hired when the owner cannot be told."""
         try:
-            return _can_post(await self._chan(self.app.cfg.approval_channel_id))
+            return _can_post(await self._chan(self.app.cfg.approval_channel_id), *POST_ALSO)
         except Exception:  # noqa: BLE001  fail closed
             return False
 
@@ -176,12 +177,14 @@ class Notices:
         if not m or m["status"] != "active":
             return await say(S8)
         pid = m["persona"]
+        open_ = await open_work(ctx.db, pid)  # counted before: the 15 s sweep may move it first
         try:
             await ctx.growth.staff.fire(pid, reason[:200], actor)
         except GrowthError as e:
             return await say(S8 if str(e) == "already_fired" else strings.INTERNAL_ERROR)
         try:
             moved, to = await takeover(ctx, pid, actor.ref)
+            moved = max(moved, open_)
         except Exception as e:  # noqa: BLE001  the staff loop takes the work over later
             ctx.log.write_log("staff", "staff.tick_failed", "ERROR", step="takeover", error=type(e).__name__)
             moved, to = 0, "praw"

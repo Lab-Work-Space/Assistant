@@ -174,7 +174,10 @@ class Staffing:
             if key in waiting:
                 continue
             if r["answer"]:
-                await self.hire.create(r["id"])
+                try:
+                    await self.hire.create(r["id"])
+                except Exception as e:  # noqa: BLE001  one bad row must not stop the others
+                    self.ctx.log.write_log("staff", "staff.tick_failed", "ERROR", step="hire", error=type(e).__name__)
             else:
                 waiting.add(key)
 

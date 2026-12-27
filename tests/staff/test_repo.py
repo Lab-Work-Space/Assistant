@@ -102,3 +102,16 @@ async def test_writes_join_a_callers_transaction(db):
             raise RuntimeError
     assert await db.fetchval("SELECT COUNT(*) FROM staff_requests") == 0
     assert await db.fetchval("SELECT COUNT(*) FROM staff_notices") == 0
+
+
+async def test_the_asker_and_their_words_are_cleared_after_the_retention_time(db):  # G2T098A-08
+    r = StaffRepo(db)
+    await add_member(db)
+    await db.execute("UPDATE staff_members SET asked_by='discord:123456789012345678'")
+    await r.purge(30)
+    assert (await r.member("legal-s1"))["asked_by"]
+    await db.execute("UPDATE staff_members SET created_at='2000-01-01T00:00:00.000Z'")
+    await r.purge(30)
+    m = await r.member("legal-s1")
+    assert (m["asked_by"], m["why"], m["first_job"], m["skill"]) == (
+        None, "(cleared after retention)", "(cleared after retention)", "Contract review")

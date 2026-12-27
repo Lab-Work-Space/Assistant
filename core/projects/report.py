@@ -19,10 +19,14 @@ FAILS_MAX, TRIES_MAX = 8, 3
 USD_MICRO = (1_000_000, 1_000_000_000)
 
 
+# the greatest a member may have: ids 32, name 40, role 100, skill 80, and the separators
+MEMBER_LINE = 303
+
+
 def _staff_line(x) -> str:
-    """A member adds its field; its name, role and field are model text, so the line is masked and at most 230."""
+    """A member adds its field; its name, role and field are model text, so the line is masked and at most MEMBER_LINE."""
     line = f"{x.id} | {x.name} | {x.role} | {x.dept}"
-    return mask_secrets(f"{line} | field: {x.skill}")[:230] if getattr(x, "member", False) else line
+    return mask_secrets(f"{line} | field: {x.skill}")[:MEMBER_LINE] if getattr(x, "member", False) else line
 
 
 class Report:

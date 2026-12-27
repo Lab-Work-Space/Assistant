@@ -49,6 +49,12 @@ class Requests:
     async def _open(self) -> list[dict]:
         return [r for r in await StaffRepo(self.ctx.db).requests(status=("writing",)) if r["origin"] == "chat"]
 
+    async def _create(self, rid: int) -> None:
+        try:
+            await self.hire.create(rid)
+        except Exception as e:  # noqa: BLE001  one bad row must not stop the others
+            self.ctx.log.write_log("staff", "staff.tick_failed", "ERROR", step="hire", error=type(e).__name__)
+
     async def tick(self, now: datetime) -> None:
         """Hires stored answers, ends requests older than 24 h, then one profile run. `now` is aware UTC."""
         if self.lock.locked():
@@ -56,7 +62,7 @@ class Requests:
         async with self.lock:
             for r in await self._open():
                 if r["answer"]:
-                    await self.hire.create(r["id"])
+                    await self._create(r["id"])
             for r in await self._open():
                 if r["created_at"] < stamp(now - MAX_AGE):
                     await end_request(self.ctx, r, "dropped", "gate")
@@ -66,4 +72,4 @@ class Requests:
                 return
             row = await self.profiles.run(due["id"])
             if row and row["status"] == "writing" and row["answer"]:
-                await self.hire.create(row["id"])
+                await self._create(row["id"])

@@ -1,9 +1,12 @@
 """TASK-098 T98-24 (spec 6.1; AS-2): a person asks for staff in chat, up to a usable member. Real engine, fake provider."""
+import dataclasses
+import json
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
 from core.interfaces import Actor, ToolContext
+from core.staff.hire import end_request
 from core.staff.profile import Profiles
 from core.staff.request import Requests, offer
 from tests.staff.test_check import REQ
@@ -142,3 +145,37 @@ async def test_as2_orphan_the_head_is_gone_and_the_asker_is_told(db):
     assert (r["status"], r["code"]) == ("refused", "no_head") and not ad.calls
     assert [n["kind"] for n in await rows(db, "staff_notices")] == ["answer"]
     assert await db.fetchval("SELECT count(*) FROM audit_log WHERE action='refuse'") == 1
+
+
+async def test_one_hire_that_raises_does_not_stop_the_others(db):  # G2T098A-05
+    ctx, ad, repo, rq = await env(db)
+    a, b = await add(repo), await add(repo, skill="Tax review")
+    for r in (a, b):
+        await repo.update_request(r, answer="{}")
+    seen = []
+
+    async def create(rid):
+        seen.append(rid)
+        if rid == a:
+            raise RuntimeError("x")
+    ctx.hr.create = create
+    await rq.tick(now(hours=30))
+    assert seen == [a, b]
+    assert {r["status"] for r in await repo.requests()} == {"dropped"}  # the 24 h limit is reached for both
+
+
+async def test_the_name_of_the_holder_of_a_skill_is_shown_as_text(db):  # D3
+    ctx, ad, repo, rq = await env(db)
+    from tests.staff.test_check import PROFILE
+    rid = await add(repo)
+    await repo.update_request(rid, answer=json.dumps(PROFILE))
+    assert await ctx.hr.create(rid) == "hired"
+    pid = f"legal-s{rid}"
+    ctx.personas._by_id[pid] = dataclasses.replace(ctx.personas.get(pid), name="[x](http://a.example) ||s||")
+    spec = ctx.tools.for_agent(ctx.personas.get("praw"), ("staff_request",))[0]
+    got = await spec.handler(tc(ctx, "thara"), dict(REQ))
+    again = await add(repo)
+    assert await end_request(ctx, await repo.request(again), "refused", "skill_covered")
+    told = (await db.fetchrow("SELECT text FROM staff_notices WHERE kind='answer' ORDER BY rowid DESC"))["text"]
+    for text in (got.content, told):
+        assert pid in text and "\\[x\\]" in text and "[x]" not in text and "||s||" not in text

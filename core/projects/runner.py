@@ -9,6 +9,8 @@ from core.projects.plan import _repo_key
 from core.projects.render import GATE, esc_card
 
 TICK_S, MAX_SLOTS, MAX_SERVED, GAP_S = 15, 3, 2, 2
+STAFF_TICK_S = 1  # how long a tick waits for the staffing step before it goes on without it
+STAFF_HANG_S = 600  # then the step is given up, so that staffing works again without a restart
 DAY = timedelta(hours=24)
 # TASK-098: a young open staffing step holds its report. The age is here, so a missing or raising staff module can
 # delay a report by 10 minutes at most.
@@ -27,6 +29,7 @@ class Runner:
         self.px, self.flight, self.ended, self.shown = px, {}, {}, {}  # flight: key -> (project id, asyncio task)
         self.clock = lambda: datetime.now(timezone.utc)  # aware UTC; tests replace it
         self._lock, self._task = asyncio.Lock(), None
+        self.staff_tick = None  # its own flight: a step that hangs costs nothing else
         self.told = set()  # (project, version, why) already said while a report is written
         self.busy, self.broke = set(), set()  # per tick: repositories with a code task under way, projects without budget
 
@@ -114,7 +117,7 @@ class Runner:
             except Exception as e:
                 px.log("project.tick_failed", "ERROR", step="load", error=type(e).__name__)
                 act = []
-            for step in (self._limits, self._lost, self._post_cards, self._poll, self._remind, self._needed, self._staffing, self._reports, self._close_passes, self._start, self._status):
+            for step in (self._limits, self._lost, self._post_cards, self._poll, self._remind, self._needed, self._staffing, self._cut_staff, self._reports, self._close_passes, self._start, self._status):
                 try:
                     await step(act)
                 except asyncio.CancelledError:
@@ -140,8 +143,30 @@ class Runner:
                     self.px.log("project.tick_failed", "ERROR", step="lost", error=type(e).__name__)
 
     async def _staffing(self, act) -> None:
-        if st := getattr(self.px, "staffing", None):
-            await st.tick(self.clock())
+        st = getattr(self.px, "staffing", None)
+        if st and (self.staff_tick is None or self.staff_tick.done()):
+            self.staff_tick = asyncio.ensure_future(self._staff_tick(st))
+            await asyncio.wait({self.staff_tick}, timeout=STAFF_TICK_S)  # does not cancel
+
+    async def _staff_tick(self, st) -> None:
+        try:
+            async with asyncio.timeout(STAFF_HANG_S):
+                await st.tick(self.clock())
+        except Exception as e:
+            self.px.log("project.tick_failed", "ERROR", step="_staffing", error=type(e).__name__)
+
+    async def _young(self) -> set:
+        """Projects whose staffing step may still run something."""
+        return {r["project_id"] for r in await self.px.ctx.db.fetch(
+            "SELECT project_id FROM staff_steps WHERE started_at>?1", _iso(self.clock() - STAFF_WAIT))}
+
+    async def _cut_staff(self, act) -> None:
+        """A staffing run does not outlive its step's 600 s: it would keep a place the report waits for."""
+        young = await self._young()
+        for key, (pid, run) in list(self.flight.items()):
+            if key[0] == "staff" and pid not in young:
+                run.cancel()
+                del self.flight[key]  # the place is free in this tick
 
     async def _close_passes(self, act) -> None:
         """4.6: a pass with every verdict set that no lens run is going to close (restart, Accept unchecked)."""
@@ -237,7 +262,9 @@ class Runner:
         now, free = _iso(self.clock()), self._slots() - len(self.flight)
         st = getattr(px, "staffing", None)  # (0) staffing runs, before the reports
         try:
-            jobs = [(key, pid, fn, arg) for key, pid, fn, arg, r in (await st.jobs() if st else ()) if self._due(r, now, key)]
+            young = await self._young()  # a step past 600 s starts nothing, or it would take the report's place
+            jobs = [(key, pid, fn, arg) for key, pid, fn, arg, r in (await st.jobs() if st else ())
+                    if pid in young and self._due(r, now, key)]
         except Exception as e:  # staffing must never block a report, a check or a round
             px.log("project.tick_failed", "ERROR", step="staffing", error=type(e).__name__)
             jobs = []

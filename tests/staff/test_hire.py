@@ -1,4 +1,5 @@
 """TASK-098 T98-23 (spec 6.4, 6.5; G1T098-04, -05, -07, -08): the hire and what the member may do."""
+import asyncio
 import dataclasses
 import json
 import re
@@ -374,3 +375,24 @@ async def test_a_member_is_open_at_the_member_sites_and_closed_as_head(db, tmp_p
     with pytest.raises(SettingsError):
         ctx.settings.is_disabled = lambda i: False  # the CLI has no disabled list
         ctx.settings.validate("approval.head.leg", pid)
+
+
+@pytest.mark.parametrize("status,code", [("hired", None), ("covered", None), ("refused", "dept_full")])
+async def test_the_chat_answers_show_model_text_as_text(db, status, code):  # G2T098A-02, G1T098-11: A1 to A3
+    from core.staff.hire import answer_text
+    ctx, _, _, _ = await hired(db)
+    bad = "[here](http://x.example) ||hidden|| <@1>"
+    text = answer_text(ctx, {"skill": bad, "head": "thara"}, status, code, persona="legal-s9", name=bad)
+    assert "\\[here\\]" in text and "[here]" not in text and "||hidden||" not in text and "<@1>" not in text
+
+
+async def test_six_hires_at_once_keep_the_department_cap(db):  # G2T098A-02: the lock in Hire.create
+    ctx, _, repo, first = await hired(db)
+    answer = (await repo.request(first))["answer"]
+    ids = [first]
+    for i, name in enumerate(("Nora Vale", "Orin Pike", "Pia Stone", "Quill Ash", "Rhea Fox"), 2):
+        rid = await add(repo, skill=f"Speciality number {i}")
+        await repo.update_request(rid, answer=json.dumps({**json.loads(answer), "name": name}))
+        ids.append(rid)
+    got = await asyncio.gather(*(ctx.hr.create(r) for r in ids))
+    assert sorted(got) == ["dept_full"] * 3 + ["hired"] * 3 and len(await rows(db, "staff_members")) == 3

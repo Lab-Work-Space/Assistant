@@ -5,6 +5,7 @@ timestamps are '%Y-%m-%dT%H:%M:%fZ' text (core.db.sqlite has the formatter)."""
 NOW = "strftime('%Y-%m-%dT%H:%M:%fZ','now')"
 OPEN = ("asking", "writing")
 CAP_DEPT, CAP_COMPANY, CAP_DAY = 3, 12, 3
+CLEARED = "(cleared after retention)"
 _REQ = frozenset("origin project_id version seat dept head asked_by channel_id skill why first_job outside_text status "
                  "run_ref answer tries fails next_at code persona".split())
 _MEM = frozenset("persona request_id dept head asked_by source skill why first_job outside_text profile day".split())
@@ -143,8 +144,12 @@ class StaffRepo:
             ref, action, value, actor)
 
     async def purge(self, days: int) -> int:
-        """Spec 2.4: ended requests, and idle or answer notices that are done, older than `days`. Hired stay."""
+        """Spec 2.4: ended requests, and idle or answer notices that are done, older than `days`. Hired stay, but
+        lose the asker and the asker's words (G2T098A-08; the columns are NOT NULL, hence the fixed text)."""
         old = f"strftime('%Y-%m-%dT%H:%M:%fZ','now',?1)"
+        await self.db.execute(
+            "UPDATE staff_members SET asked_by=NULL, why=?2, first_job=?2 "
+            f"WHERE created_at < {old} AND why<>?2", f"-{int(days)} days", CLEARED)
         n = await self.db.execute(f"DELETE FROM staff_requests WHERE ended_at < {old}", f"-{int(days)} days")
         return n + await self.db.execute(
             f"DELETE FROM staff_notices WHERE kind IN ('idle','answer') AND status<>'unsent' AND created_at < {old}",

@@ -10,7 +10,7 @@ from core.functions.logs.masking import mask_secrets
 from core.growth.personas import _ID, RESERVED_IDS, _suffix
 from core.interfaces import Persona
 from core.projects.render import esc_card
-from core.staff.check import check, render_profile, today
+from core.staff.check import check, covering, render_profile, today
 from core.staff.members import MEMBER_BUILTIN, MEMBER_LISTED, MEMBER_TURN, STAFF_MODEL, DenyAllBut
 from core.staff.repo import StaffRepo
 
@@ -61,6 +61,10 @@ def answer_text(ctx, req: dict, status: str, code: str | None = None, persona: s
                 f'Write that id, or give the work to the department head. / {name} พร้อมช่วยเรื่อง "{skill}" แล้ว '
                 "เรียกด้วยรหัสนี้หรือส่งงานผ่านหัวหน้าแผนกได้เลย")
     en, th = REASONS.get(code, REASONS["profile_refused"])
+    if code == "skill_covered" and persona:  # plan SL-4: the one who has the skill is named
+        p = ctx.personas.get(persona)
+        who = f"{esc_card(p.name if p else persona, 160)} (`{persona}`)"
+        en, th = f"{who} already has this skill", f"{who} ทำเรื่องนี้ได้อยู่แล้ว"
     return f'No new staff for "{skill}": {en} / ไม่ได้สร้างพนักงานสำหรับ "{skill}": {th}'
 
 
@@ -69,6 +73,7 @@ async def end_request(ctx, req: dict, status: str, code: str | None = None, *, p
     """Ends an open request without a hire: audit of a refusal, answer to a chat asker. False: it had ended already.
     `told` is the reason the asker reads when it differs from the stored code."""
     repo = StaffRepo(ctx.db)
+    who = await covering(ctx, req["dept"], req["skill"]) if code == "skill_covered" and req["skill"] else None
     async with ctx.db.transaction() as tx:
         if code:
             values["code"] = code
@@ -80,7 +85,7 @@ async def end_request(ctx, req: dict, status: str, code: str | None = None, *, p
             await repo.audit(f"R-{req['id']}", "refuse", code, ACTOR, tx=tx)
         if req["origin"] == "chat" and req["skill"]:
             await repo.add_notice("answer", channel_id=req["channel_id"], tx=tx,
-                                  text=answer_text(ctx, req, status, told or code, persona))
+                                  text=answer_text(ctx, req, status, told or code, persona or who))
     ctx.log.write_log("staff", "staff.request", request=req["id"], dept=req["dept"], status=status, code=code)
     return True
 

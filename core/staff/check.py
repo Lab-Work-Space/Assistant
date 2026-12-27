@@ -42,7 +42,7 @@ PROFILE_MAX = 3000
 class Refusal:
     code: str
     field: str = ""  # the limits of field_length are LIMITS[field]
-    word: str = ""   # forbidden_text only; model-made text: never logged (G1T098-09)
+    word: str = ""   # forbidden_text: the word (model text, never logged, G1T098-09); skill_covered: the persona id
 
 
 def _hidden(c: str, multiline: bool) -> bool:
@@ -52,14 +52,29 @@ def _hidden(c: str, multiline: bool) -> bool:
     return cat[0] in "CZLM" and not _ALLOWED.match(c)  # controls, odd spaces, other scripts' letters and marks
 
 
+def _joined(n: str) -> str:
+    """The text with a number that is spaced or split over lines put together (G2T098A-04). List markers and bracketed
+    words are not part of a number."""
+    n = re.sub(r"(?m)^\s*\d{1,2}[.)](?=\s)", "x", _DASH.sub("-", n))
+    n = re.sub(r"\([^()]*[^\d\s()+.\-][^()]*\)", "x", n)
+    n = re.sub(r"\s+", " ", n)
+    return re.sub(r" ?- ?| \. |(?<=\() | (?=\))", lambda m: m.group().strip(), n)
+
+
+def _hit(pattern: re.Pattern, n: str) -> re.Match | None:
+    """Also on the text without accents (U+0300 to U+036F only, so Thai marks stay)."""
+    plain = "".join(c for c in unicodedata.normalize("NFD", n) if not "\u0300" <= c <= "\u036f")
+    return pattern.search(n) or pattern.search(plain)
+
+
 def check_text(s: str, *, multiline: bool = False) -> str | None:
     n = norm(s)
     if any(_hidden(c, multiline) for c in s): return "hidden_character"
     if mask_secrets(s) != s or mask_secrets(n) != n: return "secret"
-    if _LONGNUM.search(_DASH.sub("-", n)) or re.search(r"[\w.+-]+@[\w-]+\.\w+", n): return "personal_data"
+    if _LONGNUM.search(_DASH.sub("-", n)) or _LONGNUM.search(_joined(n)) or re.search(r"[\w.+-]+@[\w-]+\.\w+", n): return "personal_data"
     if content_bad(s) or _LINK.search(n) or _RULE_LINE.search(s) or any(c != "\n" and not _ALLOWED.match(c) for c in s):
         return "link_or_mention"
-    if _BANNED.search(n): return "forbidden_text"
+    if _hit(_BANNED, n): return "forbidden_text"
     return None
 
 
@@ -71,7 +86,7 @@ def check_fields(fields: dict) -> Refusal | None:
             return Refusal("field_length", k)
     for k, v in fields.items():
         if code := check_text(v, multiline=k in PROFILE_HEADS):
-            return Refusal(code, k, _BANNED.search(norm(v)).group(0) if code == "forbidden_text" else "")
+            return Refusal(code, k, _hit(_BANNED, norm(v)).group(0) if code == "forbidden_text" else "")
     return None
 
 
@@ -87,8 +102,15 @@ def today(config, now: datetime | None = None) -> str:
     return (now.astimezone(tz) if now else datetime.now(tz)).date().isoformat()
 
 
-def _fold(s: str) -> str:
+def fold(s: str) -> str:
     return " ".join(norm(s).casefold().split())
+
+
+async def covering(ctx, dept: str, skill: str) -> str | None:
+    """The persona of the department (slug) that has this skill already: a member by its skill, anybody by name or role."""
+    have = [(m["persona"], m["skill"]) for m in await StaffRepo(ctx.db).members(dept=dept)]
+    have += [(p.id, t) for p in ctx.personas.all() if p.dept == dept for t in (p.name, p.role)]
+    return next((pid for pid, text in have if fold(text) == fold(skill)), None)
 
 
 def _check_name(ctx, name: str) -> str | None:
@@ -122,10 +144,8 @@ async def check(ctx, *, dept: str, asker: str, fields: dict, profile: bool = Fal
     if bad := check_fields({k: fields.get(k, "") for k in keys}):
         return bad, slug, head
     repo = StaffRepo(ctx.db)
-    taken = [m["skill"] for m in await repo.members(dept=slug)]
-    taken += [t for p in ctx.personas.all() if p.dept == slug for t in (p.name, p.role)]
-    if _fold(fields["skill"]) in map(_fold, taken):
-        return no("skill_covered", "skill")
+    if who := await covering(ctx, slug, fields["skill"]):
+        return Refusal("skill_covered", "skill", who), slug, head
     if profile:
         if code := _check_name(ctx, fields["name"]):
             return no(code, "name")

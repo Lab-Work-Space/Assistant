@@ -5,8 +5,9 @@ import json
 from core.approvals.depts import HQ_ONLY
 from core.growth import GrowthError
 from core.growth.personas import resolve_dept
+from core.projects.render import esc_card
 from core.interfaces import ToolResult, ToolSpec
-from core.staff.check import HAND_IN_FIELDS, LIMITS, REQUEST_FIELDS, Refusal, check, render_profile
+from core.staff.check import HAND_IN_FIELDS, LIMITS, REQUEST_FIELDS, Refusal, check, fold, render_profile
 from core.staff.hire import DROPPED, end_request, project_cancelled
 from core.staff.members import can_work
 from core.staff.repo import StaffRepo
@@ -49,7 +50,7 @@ def make_staff_tools(ctx) -> list[ToolSpec]:
             error += f" field={bad.field}"
         if bad.code == "field_length" and bad.field:
             error += " min={} max={}".format(*LIMITS[bad.field])
-        word = f"word={bad.word} " if bad.word else ""
+        word = f"word={bad.word} " if bad.word and bad.code == "forbidden_text" else ""
         return _no(error, f"{word}Tries left: {TRIES_MAX - tries}.")
 
     async def profile(tctx, a):
@@ -107,13 +108,18 @@ def make_staff_tools(ctx) -> list[ToolSpec]:
             return no("dept_unknown")
         fields = {k: a[k].strip() for k in REQUEST_FIELDS}
         bad, dept, head = await check(ctx, dept=dept, asker=persona.id, fields=fields)
+        if bad and bad.code == "skill_covered":
+            who = ctx.personas.get(bad.word)
+            return ToolResult(ok=False, error="staff_request_refused:skill_covered",  # the name is model text: content only
+                              content=f"{esc_card(who.name if who else bad.word, 160)} (`{bad.word}`) already has this skill. "
+                                      "Tell the person; nobody new is made.")
         if bad:
             return no(bad.code, bad.field)
         by = f"discord:{tctx.human_actor.user_id}"
         repo = StaffRepo(ctx.db)
         async with ctx.db.transaction() as tx:  # counted inside: two runs cannot both take the third place
             open_ = await tx.fetch("SELECT dept, skill FROM staff_requests WHERE origin='chat' AND ended_at IS NULL")
-            if any(r["dept"] == dept and r["skill"].casefold() == fields["skill"].casefold() for r in open_):
+            if any(r["dept"] == dept and fold(r["skill"]) == fold(fields["skill"]) for r in open_):
                 return no("already_asked")
             if len(open_) >= CHAT_OPEN_MAX:
                 return no("busy")

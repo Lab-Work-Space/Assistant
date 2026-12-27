@@ -178,7 +178,8 @@ async def turn(mgr, s, uid: int, clean: str, pid: str, body: str, end_ts: float)
                             reference=None, attachments=[], embeds=[], webhook_id=None, type=None)
         res = await ctx.reply_gate.dispatch(mgr.app, m, pid, "voice_name", voice=True)
         if res is not None and getattr(res, "ok", False):
-            ans = ctx.personas.get(pid if mgr.app.client_for(pid) else mgr.app.intake_persona)  # a disabled persona is answered by Praw
+            own = mgr.app.client_for(pid) or getattr(ctx.personas.get(pid), "member", False)  # a member has no bot but answers itself
+            ans = ctx.personas.get(pid if own else mgr.app.intake_persona)  # a disabled persona is answered by Praw
             transcript.append(ctx, s.voice_channel.id, ans.name if ans else pid, who, res.text)
         mgr.log("voice.talk_turn", session=sid, user=uid, agent=pid, ms=int((mgr.clock() - end_ts) * 1000))
     except Exception as e:

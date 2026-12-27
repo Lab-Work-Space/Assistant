@@ -3,10 +3,12 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace as NS
 
 import discord
+import pytest
 
 from core.discord import staff_notices as SN
 from core.discord.buttons import Router, make_custom_id
 from core.interfaces import Actor
+from core.staff.remove import takeover
 from tests.discord_fakes import FakeLog
 from tests.staff.test_hire import hired
 
@@ -281,3 +283,33 @@ async def test_remove_moves_the_open_work_and_names_who_took_it(db):
     assert f"1 open tasks went to {head}" in said(sub)[0]
     a = await db.fetchrow("SELECT actor, new_value FROM audit_log WHERE scope='task' AND field='assignee'")
     assert (a["actor"], a["new_value"]) == (f"discord:{FOUNDER}", "thara")
+
+
+@pytest.mark.parametrize("denied", ["view_channel", "send_messages", "attach_files"])
+async def test_nobody_is_hired_when_the_post_with_its_file_is_not_permitted(db, denied):  # G2T098A-01
+    ctx, ad, repo, rid = await hired(db)
+    app, s = mk(ctx)
+    ch = app.chans[HQ] = Chan(HQ)
+    ch.guild = NS(me=object())
+    perms = {"view_channel": True, "send_messages": True, "attach_files": True}
+    ch.permissions_for = lambda me: NS(**perms)
+    assert await s.can_post()
+    perms[denied] = False
+    ctx.hr.can_post = s.can_post
+    assert await ctx.hr.create(rid) == "notice_blocked" and not await db.fetch("SELECT * FROM staff_members")
+
+
+async def test_remove_counts_the_work_that_the_sweep_moved_first(db):  # G2T098A weakness
+    ctx, ad, repo, app, s, pid, nid = await world(db)
+    await s.tick(NOW)
+    mid = (await repo.notice(nid))["message_id"]
+    await db.execute("INSERT INTO tasks (guild_id, origin_channel_id, title, created_by_kind, created_by_id, assignee_agent,"
+                     " code, dept) VALUES (1,2,'t','human','1',?1,'LEG-0001','LEG')", pid)
+    fire = ctx.growth.staff.fire
+
+    async def fire_then_sweep(p, reason, actor):
+        await fire(p, reason, actor)
+        await takeover(ctx, p)  # the 15 s sweep gets in between
+    ctx.growth.staff.fire = fire_then_sweep
+    sub = await press(app, FOUNDER, nid, mid)
+    assert f"1 open tasks went to {ctx.personas.get('thara').name}" in said(sub)[0]

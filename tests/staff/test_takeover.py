@@ -156,3 +156,20 @@ async def test_nobody_to_check_ends_persona_unavailable(db):
                                busy=set(), cost=types.SimpleNamespace(can_start=free))
     await Rounds(px).run(1, "check")
     assert await db.fetchrow("SELECT status, reason FROM project_tasks") == {"status": "stuck", "reason": "persona_unavailable"}
+
+
+@pytest.mark.parametrize("kind,status,step", [
+    ("check", "reviewing", {"action": "accept"}), ("round", "running", {"action": "done", "result": "their work"})])
+async def test_a_running_run_of_a_removed_member_settles_nothing(db, kind, status, step):  # G2T098A-03
+    ctx, m = await world(db)
+    maker, checker = (m, "praw") if kind == "round" else ("somo", m)
+    await project(db, (maker, checker, status))
+    repo = ProjectRepo(db, 30)
+    assert await repo.begin_run("a" * 32, 1, kind, 1) and await repo.set_step("a" * 32, step)
+    await ctx.growth.staff.fire(m, "x", ADMIN)
+    assert (await takeover(ctx, m))[0] == 1
+    px = types.SimpleNamespace(ctx=ctx, repo=repo)
+    await Rounds(px).settle("a" * 32, None, "")
+    t = await db.fetchrow("SELECT status, result_text FROM project_tasks")
+    assert t == {"status": "ready" if kind == "round" else "reviewing", "result_text": None}
+    assert (await repo.run("a" * 32))["status"] == "cut"

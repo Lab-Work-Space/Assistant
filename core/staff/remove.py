@@ -7,7 +7,12 @@ from core.tasks.repo import Repo as TaskRepo
 FINAL = "('done','skipped','cancelled')"
 _WORK = (f"SELECT t.*, p.owner_agent FROM project_tasks t JOIN projects p ON p.id=t.project_id WHERE t.kind='work'"
          f" AND t.status NOT IN {FINAL} AND (t.maker=?1 OR t.checker=?1) ORDER BY t.id")
-_CHAT = "SELECT 1 FROM tasks WHERE assignee_agent=?1 AND status IN ('open','in_progress') LIMIT 1"
+_CHAT = "SELECT 1 FROM tasks WHERE assignee_agent=?1 AND status IN ('open','in_progress')"
+
+
+async def open_work(db, persona_id: str) -> int:
+    """The number of tasks a takeover would move now."""
+    return len(await db.fetch(_WORK, persona_id)) + len(await db.fetch(_CHAT, persona_id))
 
 
 async def takeover(ctx, persona_id: str, by: str | None = None) -> tuple[int, str]:
@@ -50,6 +55,12 @@ async def takeover(ctx, persona_id: str, by: str | None = None) -> tuple[int, st
             if checker != t["checker"]:
                 await audit(tx, ref, "checker", checker)
             moved += 1
+            # a run of the removed member that is still going settles nothing (settle looks only at `running` rows)
+            for kind, was in (("round", t["maker"]), ("check", t["checker"])):
+                if was == persona_id and await tx.execute(
+                        "UPDATE project_runs SET status='cut', finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')"
+                        " WHERE task_id=?1 AND kind=?2 AND status='running'", t["id"], kind) and kind == "round":
+                    await tx.execute("UPDATE project_tasks SET status='ready' WHERE id=?1 AND status='running'", t["id"])
         for task in await TaskRepo(db).reassign(tx, persona_id, to):
             await audit(tx, task["code"], "assignee", to)
             moved += 1

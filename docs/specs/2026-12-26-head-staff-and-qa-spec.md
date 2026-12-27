@@ -509,7 +509,7 @@ One row in `staff_steps` per plan version that has the step. It ends with a reas
 | `switch_off` | `staff.auto_hire` turned off | starts |
 | `cancelled` | version no longer `drafting` | none |
 
-`started_at` is stored, so a restart does not give new time. When the step ends, `asking` rows become `dropped`; `writing` rows whose run has not started become `dropped`; a profile that is being written finishes and may create the member, who is then available for the next plan only.
+`started_at` is stored, so a restart does not give new time. When the step ends, `asking` rows become `dropped`; `writing` rows whose run has not started become `dropped`; a profile that is being written may finish until 600 s after `started_at` and create the member, who is then available for the next plan only. At 600 s the runner cuts every staffing run still going, so that none keeps a place the report waits for; an answer already stored is still hired. The runner waits at most 1 s for the staffing tick.
 
 ### 3.5 A notice
 `unsent` to `sent` (message id stored) or `closed`. Kinds `hired` and `idle` are tried until they arrive: wait 60 s, doubling, at most 3600 s. Kind `answer` is closed after 8 failed tries. A crash between Discord accepting the post and the row being written gives a second post. That is accepted: a missing notice is worse than a double one. Remove works from both posts only if the message id matches, so the first copy answers "button inactive".
@@ -932,7 +932,7 @@ The registry builds a persona with a `staff_members` row from `hired-member.md` 
 - Logs: ids, codes and counts only (9.5).
 
 ### 6.7 Sharing the work and takeover (S-5)
-- **Planner.** The staff list line of a member adds its field: `id | name | role | department | field: {skill}`, at most 230 characters. The prompt text is in 10.6. The combining task of the head is an ordinary `work` task whose `needs` name the member tasks. Nothing in the plan format or the approval changes.
+- **Planner.** The staff list line of a member adds its field: `id | name | role | department | field: {skill}`, at most 303 characters. The prompt text is in 10.6. The combining task of the head is an ordinary `work` task whose `needs` name the member tasks. Nothing in the plan format or the approval changes.
 - Members run at the same time inside the 3 shared places.
 - **Takeover.** `takeover(member)` in `core/staff/remove.py`, one transaction. New owner of the work: the live head of the member's department if it can work, else `praw`.
   1. Project tasks of kind `work`, not `done`, `skipped` or `cancelled`: `maker` = new owner. If the stored checker is the member or equals the new maker, `checker` = the first that can work and is not the maker of: planned checker, project owner persona, `praw`, any other enabled head by id (Q-1). Both columns change in one UPDATE because of `CHECK (checker <> maker)`. If nobody is left, the checker becomes any other persona id, and the next check ends `persona_unavailable` as today.
@@ -1051,7 +1051,7 @@ In L2, `{en}` and `{th}` are the names of the lenses (4.1) joined by commas. L3 
 | `switch_off` | staff.auto_hire is off | ปิดการสร้างพนักงานอัตโนมัติอยู่ |
 | `profile_refused` | the profile did not pass the check three times | โปรไฟล์ไม่ผ่านการตรวจ 3 ครั้ง |
 | `run_failed` | the model service did not answer | บริการโมเดลไม่ตอบ |
-| `skill_covered` | somebody in the department already has this skill | มีคนในแผนกที่ทำเรื่องนี้ได้อยู่แล้ว |
+| `skill_covered` | {name} (`{id}`) already has this skill (the name is model text and escaped; without a known holder: somebody in the department already has this skill) | {name} (`{id}`) ทำเรื่องนี้ได้อยู่แล้ว |
 | `id_taken, name_taken, template_invalid` | the new member could not be stored | บันทึกพนักงานใหม่ไม่สำเร็จ |
 | `wrong_head, timeout, cancelled` | the request ended before HR finished | คำขอจบก่อนที่ HR จะทำเสร็จ |
 | `gate` | the budget or the daily limit stopped it | หยุดเพราะงบหรือเพดานรายวัน |
@@ -1285,7 +1285,7 @@ Each has a test with Thai text with combining marks at the limit, and one charac
 | member name, role, alias | 3 to 40, 5 to 100, id of at most 32 | `field_length`, `name_invalid` |
 | profile fields | table in 6.2 | `field_length` |
 | profile rendered | 3000 | cannot happen (2716); `field_length` |
-| staff list line for the planner | 230 | name, role and skill fit by their own limits; persona and department ids are at most 32 |
+| staff list line for the planner | 303 | name 40, role 100, skill 80, persona and department ids 32, and the separators |
 | finding `place`, `problem`, `how` | 120, 500, 300 | `too_long` |
 | findings per lens | 8 | `too_many` |
 | stored findings of one lens | 40000 (JSON; 7840 at the limits) | CHECK |

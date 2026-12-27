@@ -316,7 +316,7 @@ class RuntimePersonaRegistry:
                 keys = {_nk(n), *(_nk(a) for a in ov_aliases)}
                 if any(names.get(k, pid) != pid for k in keys):
                     self._drop(pid, "name", "name_collision")
-                elif hired_row is not None and _masked(dataclasses.replace(base, name=n)):
+                elif _masked(dataclasses.replace(base, name=n)):
                     self._drop(pid, "name", "name_masked")
                 else:
                     new_name = n
@@ -607,7 +607,7 @@ class StaffService:
         vocab = set(others) | (reg.known_ids() - {pid})
         if k in others or any(t in vocab for t in k.split()) or any(bare == _bare(o, suffix) for o in others):
             raise GrowthError("name_taken")
-        if self._source(pid) == "hired" and _masked(dataclasses.replace(p, name=value)):
+        if _masked(dataclasses.replace(p, name=value)):
             raise GrowthError("name_invalid")
         old = p.name
         fits = 2 <= len(old) <= 32 and _name_ok(old, 2, 32)

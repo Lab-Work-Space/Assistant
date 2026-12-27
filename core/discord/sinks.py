@@ -18,13 +18,14 @@ NONE = discord.AllowedMentions.none()
 _FILE = re.compile(r"[^A-Za-z0-9._-]")
 
 
-def _can_post(ch) -> bool:
+def _can_post(ch, *also: str) -> bool:
     """A bot's cache also holds rooms it may not open, so finding the channel is not enough."""
     try:
         p = ch.permissions_for(ch.guild.me)
     except (discord.ClientException, AttributeError):  # parent or guild not in the cache yet: let the send decide
         return True
-    return bool(p.view_channel and (p.send_messages_in_threads if getattr(ch, "parent_id", None) else p.send_messages))
+    return bool(p.view_channel and (p.send_messages_in_threads if getattr(ch, "parent_id", None) else p.send_messages)
+                and all(getattr(p, n) for n in also))
 
 
 class _Bot:
