@@ -245,6 +245,8 @@ class Engine:
                 allowed += await self.ctx.selftools.initial(persona, req.text)
             if getattr(self.ctx, "gaps", None):  # TASK-089: gap_report (override_only; every persona; deny filter below)
                 allowed += await self.ctx.gaps.initial(persona, req.text)
+            if getattr(self.ctx, "docs", None):  # TASK-100: docs_* tools, only while docs.enabled is on
+                allowed += self.ctx.tools.for_agent(persona, tuple(await self.ctx.docs.initial(persona, req.text)))
         if deny:  # G1T087-01b: in place (tctx.offered aliases `allowed`); covers module initial() and message-matched tools
             allowed[:] = [t for t in allowed if t.name not in deny]
             rctx = [t for t in rctx if t.name not in deny]

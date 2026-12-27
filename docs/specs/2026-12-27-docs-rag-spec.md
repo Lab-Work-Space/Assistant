@@ -385,14 +385,19 @@ An upload shows `uploaded file` instead of an address. Last lines, only when tru
 
 ```python
             if getattr(self.ctx, "docs", None):  # TASK-100: docs_* tools, only while docs.enabled is on
-                allowed += await self.ctx.docs.initial(persona, req.text)
+                allowed += self.ctx.tools.for_agent(persona, tuple(await self.ctx.docs.initial(persona, req.text)))
 ```
 No name is added to `UNTAINTED`, so all four results taint the run. Handlers check the switch again.
+`initial` returns names, so the engine turns them into specs with the exact-name rule of the registry.
+`docs_propose` answers `Proposed D<id>. A Founder decides with a card. Nothing is searchable before that. Tell the person.`
+It needs a `human_message` run with a human actor (`needs_human`). A SQLite error that is not damage gives `index_unavailable` and is logged as `docs.index_failed`.
+While `private_read` is set (G1T100-01), `knowledge_write` returns `private_source` except for area `drafts`, and `respond` returns `target_not_allowed` for every target except `here` and a DM to the human who asked.
+Also while it is set, the one tool dispatch (`Registry._invoke`) runs only the names in `PRIVATE_SAFE` (each with its reason) and the prefixes `self_` and `mcp_`. Every other name, also an unknown one, returns `private_source` with the hint `This run read a private document, so this tool is off. Answer here; a person can start this in a new message.` `PRIVATE_BLOCKED` names the refused tools; a test fails when a tool is in neither set.
 
 PASTE VERBATIM (descriptions):
 
 ```text
-docs_search: Search the full text of the approved reference documents, for example the OWASP Cheat Sheets and the Claude documentation. Use it before you answer a question that such a document may cover, instead of answering from memory. Give 1 to 4 phrasings of the question: at least one in English with the technical words the document would use, and one in Thai when the document may be in Thai. In your answer name the document, the section, the address and the date of the copy. If no result answers the question, say that the document library has nothing on it; never present your own knowledge as if it came from a document. This is not knowledge_search (the company's own notes), file_library (saved files) or analysis_docs (one Office file).
+docs_search: Search the full text of the approved reference documents, for example the OWASP Cheat Sheets and the Claude documentation. Use it before you answer a question that such a document may cover, instead of answering from memory. Give 2 to 4 phrasings of the question, not only the person's own words: 2 or 3 in English, at least one with the technical terms the document itself would use, also when the question is in Thai, and one in Thai when the document may be in Thai. Do not put names of people, customers or other private details into the phrasings. In your answer name the document, the section, the address and the date of the copy. If no result answers the question, say that the document library has nothing on it; never present your own knowledge as if it came from a document. This is not knowledge_search (the company's own notes), file_library (saved files) or analysis_docs (one Office file).
 
 docs_contents: Show the table of contents of one document from docs_search: the pages of a collection, or the sections of a page. Use it to find the right section, then open that section with docs_read.
 
@@ -684,7 +689,7 @@ To check while building: the button kinds near `tests/discord/test_project_cards
 | :--- | :--- | :--- |
 | Hidden orders in a document | wrapped as untrusted, `<` escaped, run tainted, Founder approval | the card shows only the first 300 characters; a Founder should open the address |
 | An approved page changes later | more than half changed asks again; another host is refused | an owner of the page can change up to half without a question (D6) |
-| Private text in a public room | versions filtered before ranking; same answer for hidden and missing; scope computed on each call | word weights (bm25) use counts of the whole index, a very small signal; no result or count shows it |
+| Private text in a public room | versions filtered before ranking; same answer for hidden and missing; scope computed on each call; after a private read the dispatch refuses every tool that is not judged safe (section 9) | word weights (bm25) use counts of the whole index, a very small signal; no result or count shows it |
 | Private text at Google | words only unless a Founder presses `vectors`; paid tier required | the **questions** of a private room go to Google as query vectors, also when only public documents match |
 | Private text in HQ | first lines of a private proposal are on the card | people who can read the approval channel see them |
 | Bad download target | existing address checks and proxy, https on every hop, fixed hosts for collections | none new |
@@ -733,7 +738,7 @@ From `docs/security/2026-12-27-gate1-task100.md`. Sections 3 to 5 of that file h
 
 | Condition | Severity | Task | Proof |
 | :--- | :--- | :--- | :--- |
-| G1T100-01 private read blocks public writes | High | 06, 08 | `test_private_read_blocks_public_knowledge`, `test_private_read_blocks_other_targets` |
+| G1T100-01 private read blocks public writes | High | 06, 08 | `test_private_read_blocks_public_knowledge`, `test_private_read_blocks_other_targets`, `test_every_tool_is_judged_for_a_private_read`, `test_private_read_blocks_tool_in_engine`, `test_public_read_changes_nothing`, `test_public_read_blocks_nothing` |
 | G1T100-02 Founder can read what is indexed | High | 04, 09 | `test_read_button_founder_only_and_ephemeral`, `test_read_shows_hidden_html_text`, `test_read_on_held_copy_shows_only_changes`, `test_card_shows_final_address`, `test_private_card_has_no_document_text` |
 | G1T100-03 true text about Google, rules for query vectors | High | 07, 08, 09, 13 | `test_priv_text_equals_spec`, `test_no_query_vector_after_words_only_part`, `test_no_query_vector_without_visible_vectors`, `test_query_is_masked_before_embedding` |
 | G1T100-04 unknown room refuses | Medium | 06 | `test_propose_without_room_is_refused`, `test_collection_is_always_public` |

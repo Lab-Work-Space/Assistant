@@ -223,7 +223,7 @@ def wired(w, surface="discord"):
     async def recover():
         ran.append(1)
     app = types.SimpleNamespace(router=types.SimpleNamespace(register=lambda kind, h: kinds.append(kind)))
-    ctx = types.SimpleNamespace(**vars(w.ctx), docs=None, surface=surface, tools=types.SimpleNamespace(register=None),
+    ctx = types.SimpleNamespace(**vars(w.ctx), docs=None, surface=surface, tools=types.SimpleNamespace(register=lambda spec: None),
                                 approvals=types.SimpleNamespace(recover=recover), sinks=types.SimpleNamespace(app=app))
     return ctx, ran, kinds, recover
 
