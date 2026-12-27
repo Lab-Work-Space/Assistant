@@ -1,4 +1,7 @@
 """T94-15: Rounds on a real migrated database with a fake engine, surface, gateway and outside (spec 6.1 to 6.8)."""
+import base64
+import io
+import zipfile
 import itertools
 import json
 from types import SimpleNamespace as NS
@@ -245,7 +248,7 @@ async def test_done_then_accept_saves_document_and_promotes(env):
     assert (t["status"], t["result_link"]) == ("done", LINK)
     assert (await task(px, pid, 2))["status"] == "ready"
     save = [c for c in px.ctx.mcp.calls if c[0] == "import_to_google_doc"]
-    assert len(save) == 1 and "All the findings" in save[0][1]["content"]
+    assert len(save) == 1 and b"All the findings" in zipfile.ZipFile(io.BytesIO(base64.b64decode(save[0][1]["base64_content"]))).read("word/document.xml")
     assert px.surface.said[-1][1].startswith("T1 done: Final".replace("Final", "Task 1"))
     px.ctx.mcp.ok = False  # drive down: the same bytes go to the thread as a file
     pid2 = await active(px, wt(1))

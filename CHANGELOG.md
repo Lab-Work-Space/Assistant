@@ -19,6 +19,7 @@ All notable changes. Versions are git tags; full release notes are on the GitHub
 - [0.1.0](#010) — core engine
 
 ## Unreleased
+- **Fix: project documents in Google Docs really use Angsana New.** Google turned the font into Arial when the document came as HTML; it now goes in as a Word file, which keeps the font.
 - **Fix: a connection lost in the middle of a Claude answer is retried once.** The raw network error was not recognised, so the answer was dropped and, in a meeting, the closing summary was lost.
 - **Document font.** Word files and project documents in Google Docs use Angsana New: Head 1 20 bold, Head 2 18 bold, Head 3, Head 4 and body 16. PDF files do the same when the owner has put the licensed font files on the server; otherwise they use Sarabun as before. `doc_create` accepts heading level 4.
 - **QA lenses (TASK-098 Part B; switch `qa.lenses`, off by default).** After the check, a work task goes through reviews of facts and sources, figures and money, security, privacy and law, and the user's view. All findings go back to the maker together, at most 2 times, then the task is stuck. Reviews use the project budget. The facts review needs `tools.search.enabled`. Migration 0019 (with the staff tables) is a held path, applied by hand. Owner guide: `docs/helper/setup.md` 13.u.

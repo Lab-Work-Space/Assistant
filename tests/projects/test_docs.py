@@ -1,10 +1,12 @@
 """T94-14: Docs.save with a fake gateway on a real migrated database (spec 4.7, 9.7)."""
+import base64
+import hashlib
 from types import SimpleNamespace as NS
 
 import pytest
 
-from core.projects.gdoc_html import to_html
 from core.projects.docs import Docs
+from core.projects.gdoc_docx import to_docx
 from core.projects.repo import ProjectRepo
 from core.projects.service import Projects
 
@@ -47,12 +49,14 @@ async def test_folder_made_once_then_reused_and_name_cleaned(px):
     gw = px.ctx.mcp
     assert [c[1] for c in gw.calls] == ["create_drive_folder", "import_to_google_doc"]
     assert gw.calls[0][2] == {"folder_name": f"P-{p['id']} Secret topic", "parent_folder_id": ROOT}
-    assert gw.calls[1][2] == {"file_name": "a-b-c.html", "content": to_html("# md"), "source_format": "html", "folder_id": "folderfolder1234"}
+    word = to_docx("# md")
+    assert gw.calls[1][2] == {"file_name": "a-b-c.docx", "source_format": "docx", "folder_id": "folderfolder1234",
+                              "base64_content": base64.b64encode(word).decode(), "base64_sha256": hashlib.sha256(word).hexdigest()}
     assert gw.calls[1][0] == "praw" and gw.calls[1][3] == p["id"]
     p = await px.repo.get(p["id"])
     assert (p["drive_root"], p["drive_folder_id"]) == (ROOT, "folderfolder1234")
     await px.docs.save(p, "x" * 300 + ".md", "z")
-    assert len(gw.calls) == 3 and len(gw.calls[2][2]["file_name"]) == 120 and gw.calls[2][2]["file_name"].endswith(".html")
+    assert len(gw.calls) == 3 and len(gw.calls[2][2]["file_name"]) == 120 and gw.calls[2][2]["file_name"].endswith(".docx")
 
 
 async def test_changed_root_makes_a_new_folder(px):
@@ -81,9 +85,8 @@ async def test_every_failure_gives_none_and_a_log_without_text(px, how):
     assert "Secret" not in str(px.ctx.log.lines) and "BODYTEXT" not in str(px.ctx.log.lines)
 
 
-async def test_too_long_as_html_goes_as_markdown(px):
+async def test_too_long_as_word_goes_as_markdown(px, monkeypatch):
     p = await project(px)
-    md = "- a\n" * 60000  # 240 kB of Markdown, far over the limit with tags
-    await px.docs.save(p, "a.md", md)
-    sent = px.ctx.mcp.calls[1][2]
-    assert (sent["source_format"], sent["file_name"], sent["content"]) == ("md", "a.md", md)
+    monkeypatch.setattr("core.projects.docs.PROJECT_DOC_MAX", 100)
+    await px.docs.save(p, "a.md", "- a")
+    assert px.ctx.mcp.calls[1][2] == {"file_name": "a.md", "content": "- a", "source_format": "md", "folder_id": "folderfolder1234"}

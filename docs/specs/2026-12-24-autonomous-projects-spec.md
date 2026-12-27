@@ -528,7 +528,8 @@ An empty `tasks` list with nothing carried is valid: report and card without App
 | Tool | Exact keys | Target check |
 | :--- | :--- | :--- |
 | `create_drive_folder` | `folder_name`, `parent_folder_id` | parent equals `library.drive_founder`, not `none` |
-| `import_to_google_doc` | `file_name`, `content`, `source_format`, `folder_id` | `SELECT 1 FROM projects WHERE id=?1 AND drive_folder_id=?2 AND drive_root=?3` with the current root; `source_format` is `html` (written by `core/projects/gdoc_html.py`: Angsana New, the owner's sizes, every text escaped, own tags only) or `md` when the HTML is too long; `content` at most 400000 bytes |
+| `import_to_google_doc` | `file_name`, `content`, `source_format`, `folder_id` | `SELECT 1 FROM projects WHERE id=?1 AND drive_folder_id=?2 AND drive_root=?3` with the current root; `source_format` is `md`; `content` at most 400000 bytes |
+| `import_to_google_doc` as a Word file (2026-12-27) | `file_name`, `base64_content`, `base64_sha256`, `source_format`, `folder_id` | the same folder check; `source_format` is `docx`; the decoded file starts with the zip mark, is at most 400000 bytes and matches the hash. Written by `core/projects/gdoc_docx.py` (Angsana New, the owner's sizes, all text escaped, https links only). This is the normal way; `md` is used when the Word file is too large |
 
 Refusals: `not_allowed`, `scope_denied`, then those of `drive_host`. Persona: Praw.
 
