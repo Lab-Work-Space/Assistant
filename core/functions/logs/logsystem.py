@@ -1,4 +1,5 @@
 """JSON logger with secret masking (spec 5.4 as amended by 10.3, 10.9.5, 10.13.4)."""
+import errno
 import json
 import logging
 import os
@@ -72,6 +73,7 @@ class Signal(NamedTuple):
     level: str  # WARNING | ERROR | CRITICAL
     fields: dict  # name -> validated value
     frames: tuple  # Frame, innermost last, at most 3
+    outside: bool = False  # the exception comes from another service or the network (`_outside`), so not from our code
 
 
 def _value(name: str, v) -> str:
@@ -94,8 +96,31 @@ def _frames(tb) -> tuple:
     return tuple(out[-3:])
 
 
+# Errors of another service or the network, by (first part of the module, class name) anywhere in the class's MRO; by name, so
+# that logging imports none of these libraries. A class that is not here is ours.
+_OUTSIDE = frozenset({
+    ("core", "ProviderError"), ("core", "HostError"), ("core", "LineTooLong"),  # model and speech providers, MCP servers
+    ("mcp", "McpError"), ("anyio", "ClosedResourceError"), ("anyio", "BrokenResourceError"), ("anyio", "EndOfStream"),
+    ("anthropic", "APIError"), ("google", "APIError"),
+    ("discord", "HTTPException"), ("discord", "ConnectionClosed"), ("discord", "GatewayNotFound"),
+    ("httpx", "HTTPError"), ("aiohttp", "ClientError"), ("urllib", "URLError"),
+    ("builtins", "ConnectionError"), ("builtins", "TimeoutError"), ("socket", "gaierror"), ("socket", "herror"), ("ssl", "SSLError")})
+_NET_ERRNO = frozenset({errno.ENETDOWN, errno.ENETUNREACH, errno.EHOSTUNREACH, errno.EADDRNOTAVAIL})  # a plain OSError
+
+
+def _outside(e) -> bool:
+    while isinstance(getattr(e, "original", None), BaseException):  # discord wraps the real error of a command
+        e = e.original
+    if isinstance(e, BaseExceptionGroup):
+        return all(map(_outside, e.exceptions))
+    if isinstance(e, OSError) and e.errno in _NET_ERRNO:
+        return True
+    return any((k.__module__.split(".")[0], k.__name__) in _OUTSIDE for k in type(e).__mro__)
+
+
 def _signal(system, message, level: str, fields: dict, exc, rec) -> Signal:
     tb = getattr(exc, "__traceback__", None) or (rec and rec.exc_info and rec.exc_info[2]) or sys.exc_info()[2]
+    err = exc or (rec and rec.exc_info and rec.exc_info[1]) or sys.exc_info()[1]
     if rec is not None and rec.name.startswith(("core.", "tools.")):  # our own loggers all arrive as "lib.log"
         word = str(rec.msg).split(None, 1)[:1]  # the template, never the filled-in text
         message = word[0] if word and _WORD_RE.fullmatch(word[0]) else rec.funcName
@@ -105,7 +130,8 @@ def _signal(system, message, level: str, fields: dict, exc, rec) -> Signal:
     if _RUN_RE.fullmatch(run):
         kept["run"] = run
     return Signal(datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
-                  masking.mask_secrets(str(system)), event if _EVENT_RE.fullmatch(event) else "other", level, kept, _frames(tb))
+                  masking.mask_secrets(str(system)), event if _EVENT_RE.fullmatch(event) else "other", level, kept, _frames(tb),
+                  _outside(err))
 
 
 class Log:

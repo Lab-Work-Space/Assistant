@@ -2,16 +2,31 @@
 on stop or switch off, and what Discord says about an automatic pull request. Real SQLite, git, checks and CodeService; fake model, worker,
 jobs and GitHub. The markers are matched against the classifier's own patterns."""
 import asyncio
+import errno
 import importlib.util
 import json
 import re
+import socket
+import ssl
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+from urllib.error import URLError
+
+import aiohttp
+import anyio
+import discord
+import httpx
+import pytest
+from mcp.shared.exceptions import McpError
+from mcp.types import ErrorData
 
 from core.code import selfpr as SP
 from core.code.service import FixStart
 from core.discord import commands as K
-from core.functions.logs.logsystem import Frame
+from core.functions.logs.logsystem import Frame, Log
 from core.growth import fixes as FX
+from core.interfaces import ProviderError
+from core.mcp.host import HostError, LineTooLong
 from core.settings.service import KEYS
 from tests.code.test_code_service import e, remote, sh  # noqa: F401  (fixtures)
 from tests.code.test_fix_review import OK, ROOT, TEK, proven, propose, pushed, reviews, steps
@@ -299,3 +314,54 @@ async def test_start_up_error_without_our_frame_does_not_revert(fix):  # noqa: F
     await bad(fix)
     assert (await fix.group())["status"] == "live" and await reverts(fix) == []
     assert [k for k in await pings(fix) if "stopped" in k] == ["1:stopped.new:1"]
+
+
+# ---- T99-24 DEFECT-001: a fault that ends in another service or the network is not from our code, whoever's `except` logs it
+def _discord(status):
+    return discord.HTTPException(SimpleNamespace(status=status, reason="x"), "x")
+
+
+class Wrapped(Exception):
+    """As discord's ApplicationCommandInvokeError."""
+
+    def __init__(self, original):
+        super().__init__("wrapped")
+        self.original = original
+
+
+OUTSIDE = [ProviderError("timeout"), _discord(500), discord.ConnectionClosed(SimpleNamespace(close_code=1006), shard_id=None),
+           ConnectionResetError(), TimeoutError(), socket.gaierror(), OSError(errno.ENETUNREACH, "x"), ssl.SSLError(), URLError("x"),
+           httpx.ConnectError("x"), aiohttp.ClientError(), McpError(ErrorData(code=1, message="x")), HostError("service_error"),
+           LineTooLong("x"), anyio.ClosedResourceError(), ExceptionGroup("g", [ConnectionError(), TimeoutError()]),
+           Wrapped(_discord(503))]
+OUR_OWN = [KeyError("x"), ValueError(), FileNotFoundError(), OSError(), RuntimeError(), discord.ClientException(), Wrapped(KeyError("x")),
+           ExceptionGroup("g", [ConnectionError(), KeyError("x")])]
+
+
+@pytest.mark.parametrize("boom,outside", [(x, True) for x in OUTSIDE] + [(x, False) for x in OUR_OWN], ids=repr)
+def test_the_log_says_which_errors_are_from_outside(tmp_path, boom, outside):
+    log, seen = Log(str(tmp_path / "bot.log"), stdout=False), []
+    log.fix = seen.append
+    try:
+        raise boom
+    except BaseException as e:
+        log.write_log("discord", "command.failed", "ERROR", exc_type=type(e).__name__)
+    log.write_log("discord", "command.failed", "ERROR", _exc=boom)  # logged after the block, as `on_cmd_error` does
+    assert [s.outside for s in seen] == [outside, outside]
+
+
+# ---- T99-24 DEFECT-002: one ping each time fixing stops
+async def test_one_ping_per_stop_also_after_a_resume_and_a_restart(fix):  # noqa: F811
+    await went_live(fix)
+    await feed(fix, "first.failed")
+    await bad(fix)
+    fix.fx = fix.service()
+    await feed(fix, "first.failed")
+    await bad(fix)
+    assert [p["ping"] for p in await fix.posts("1:stopped%")] == [1]
+    await asyncio.sleep(0.01)  # the key holds the time of the stop, in milliseconds
+    assert await fix.fx.resume("discord:1")
+    await feed(fix, "second.failed")
+    await bad(fix)
+    posts = await fix.posts("1:stopped%")
+    assert [p["ping"] for p in posts] == [1, 1] and posts[1]["key"].startswith("1:stopped.new:1:")

@@ -378,13 +378,14 @@ class FixService:
                 f"UPDATE fix_groups SET status='new', attempts=0, cause=NULL, verdict=NULL, settled_by=NULL, reason=NULL, next_at=NULL, "
                 f"updated_at={_NOW} WHERE id=?1 AND status='live'", g["id"])
         elif s.level != "WARNING" and key not in self._new and rule is None:
-            await self._new_error(s.at, bool(s.frames))
+            ours = bool(s.frames) and not s.outside
+            await self._new_error(s.at, ours)
             if len(self._new) < R.BUFFER_MAX:  # after the stop: a failed one is tried again
-                self._new[key] = (s.at, bool(s.frames))
+                self._new[key] = (s.at, ours)
 
     async def _new_error(self, at, ours) -> None:
         """A new fault within 30 minutes of a deploy stops fixing; the newest live fix of that window is the bad one.
-        It is reverted only when the fault has a frame in our code (owner, 2026-12-27, G2T099-08)."""
+        It is reverted only when the fault comes from our code: a frame of ours and no outside error (owner, 2026-12-27, G2T099-08)."""
         lo = _shift(at, -WINDOW_S)
         gid = await self.ctx.db.fetchval(
             "SELECT g.id FROM fix_groups g JOIN fix_tasks t ON t.code=g.code WHERE g.status='live' AND t.deployed_at BETWEEN ?1 AND ?2 "
@@ -393,12 +394,13 @@ class FixService:
             return await self._bad_fix(gid, "new_error", ours)
         gid = await self.ctx.db.fetchval(
             "SELECT group_id FROM fix_tasks WHERE deployed_at BETWEEN ?1 AND ?2 ORDER BY deployed_at DESC LIMIT 1", lo, at)
-        if gid is not None and await self.stop("new_error", gid):  # its fix already counts as bad: stop only
-            await self.ctx.db.execute(_AUDIT_STOP)
+        if gid is not None:  # its fix already counts as bad: stop and ping only
+            await self._bad_fix(gid, "new_error", ours)
 
     async def _bad_fix(self, group_id, reason, revert=True) -> None:
         """Stop, park and ping in one transaction, so a restart loses none of them; `_reverts` starts the revert from the rows.
-        `revert=False`: stop and ping only, the group stays as it is, under its own notice key so a later real one is still told."""
+        `revert=False`: stop and ping only, the group stays as it is, under its own notice key so a later real one is still told.
+        Every call that sets the stop flag pings, also for a group that is already parked or was told before (then once per stop)."""
         async with self.ctx.db.transaction() as tx:
             first = await tx.fetchval(_STOP, reason, group_id, "cli:system")
             if first:
@@ -409,10 +411,14 @@ class FixService:
                     "WHERE id=?1 AND status IN ('live','merged') RETURNING code", group_id, _PARK_AS[reason])
             else:
                 g = await tx.fetchrow("SELECT code FROM fix_groups WHERE id=?1 AND status IN ('live','merged')", group_id)
-            if g is not None:
-                seq = await tx.fetchval("SELECT seq FROM fix_tasks WHERE code=?1", g["code"])
-                key, text = ("stopped", _STOPPED) if revert else ("stopped.new", _STOPPED_ONLY)
-                await _post(tx, f"{group_id}:{key}:{seq}", group_id, "hq", text.format(why=_STOP_TH[reason], id=group_id), True)
+            if g is not None or first:
+                seq = await tx.fetchval("SELECT t.seq FROM fix_groups g JOIN fix_tasks t ON t.code=g.code WHERE g.id=?1", group_id)
+                # "nothing was reverted" is said only of a fix that is still in use
+                kind, text = ("stopped.new", _STOPPED_ONLY) if g is not None and not revert else ("stopped", _STOPPED)
+                key = f"{group_id}:{kind}:{seq}"
+                if first and await tx.fetchval("SELECT 1 FROM fix_posts WHERE key=?1", key):  # told at an earlier stop
+                    key += ":" + await tx.fetchval("SELECT at FROM fix_state WHERE id=1")
+                await _post(tx, key, group_id, "hq", text.format(why=_STOP_TH[reason], id=group_id), True)
         if first:
             self._log("fix.stopped", id=group_id, reason=reason)
         if g is not None and revert:
