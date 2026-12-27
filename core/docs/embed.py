@@ -54,8 +54,14 @@ async def gate(ctx, *, vectors: bool, build: bool) -> bool:
 async def _call(ctx, text: str, agent_id: str, ref: str | None) -> tuple[list[float], int]:
     if len(text.encode()) > MAX_BYTES:
         raise ProviderError("input_too_long")  # never cut silently
-    values = await ctx.providers["google"].embed(text, model=MODEL, dims=DIMS)
     tokens = est_tokens(text)
+    try:
+        values = await ctx.providers["google"].embed(text, model=MODEL, dims=DIMS)
+    except ProviderError as e:
+        if e.code == "timeout":  # G2T100-05: the request was sent and may be billed
+            await ctx.budget.record(agent_id, "google", MODEL, Usage(tokens, 0), "note", ref=ref)
+            e.cost_micro = cost_micro(tokens)
+        raise
     await ctx.budget.record(agent_id, "google", MODEL, Usage(tokens, 0), "note", ref=ref)
     return values, cost_micro(tokens)
 
@@ -70,12 +76,15 @@ async def embed_parts(ctx, parts: list[tuple[str, str, str]], ref: str, *, vecto
         return None
 
     async def one(part):
-        text, waits = doc_text(*part), iter(RETRY_WAITS)
+        text, waits, lost = doc_text(*part), iter(RETRY_WAITS), 0
         while True:
             try:
-                return await _call(ctx, text, DOCS, ref)
+                values, cost = await _call(ctx, text, DOCS, ref)
+                return values, cost + lost
             except ProviderError as e:
+                lost += getattr(e, "cost_micro", 0)
                 if not e.retryable or (wait := next(waits, None)) is None:
+                    e.cost_micro = lost
                     return e
             await sleep(wait)
 

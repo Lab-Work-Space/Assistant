@@ -22,6 +22,8 @@ FULL = "มีคำขอรออนุมัติครบ 20 รายก�
 DAILY = "วันนี้เสนอเอกสารครบ 5 รายการแล้ว"
 FAILED = "เพิ่มเอกสารไม่ได้ ({token})"
 EMPTY = "ยังไม่มีเอกสารในคลัง"
+LIST_CAP = 100  # the newest; a longer answer is too many messages
+MORE = "และเอกสารเก่ากว่าอีก {n} รายการที่ไม่ได้แสดง"
 LINE = "D{id} {title} | {state} | {parts} ส่วน | เวกเตอร์ {have}/{want} | สำเนา {date}"
 NONE = "ไม่พบ D{id}"
 REMOVED = "ลบ D{id} แล้ว"
@@ -117,6 +119,8 @@ async def docs_list(app, interaction) -> None:
     lines = [LINE.format(id=d["id"], title=esc_card(d["title"], 200), state=STATE[d["state"]], parts=d["parts"],
                          have=d["have"], want=d["want"], date=d["date"]) + (HELD if d["held"] else "")
              for d in await svc.listing(scopes)]
+    if len(lines) > LIST_CAP:
+        lines = [*lines[-LIST_CAP:], MORE.format(n=len(lines) - LIST_CAP)]
     await _say_lines(interaction, lines or [EMPTY])
 
 

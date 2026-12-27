@@ -98,3 +98,15 @@ async def test_thai_list_fits(w, monkeypatch):
     assert all(len(m) <= 2000 for m in msgs)
     lines = "\n".join(msgs).split("\n")
     assert len(lines) == 20 and all(x.startswith("D") and x.endswith("(มีเวอร์ชันใหม่รออนุมัติ)") for x in lines)
+
+
+async def test_long_list_shows_the_newest_and_says_how_many_are_left(w, monkeypatch):
+    rows = [{"id": n, "title": "t", "state": "live", "held": False, "parts": 1, "have": 0, "want": 0,
+             "date": "2026-12-27"} for n in range(1, 131)]
+
+    async def listing(scopes=None):
+        return rows
+    monkeypatch.setattr(w.svc, "listing", listing)
+    i = await run(w, D.docs_list)
+    lines = "\n".join(c for c, _ in i.followup.said).split("\n")
+    assert lines[0].startswith("D31 ") and lines[99].startswith("D130 ") and lines[100:] == [D.MORE.format(n=30)]

@@ -227,6 +227,7 @@ class AgentRequest:
     link_previews: tuple = ()  # Discord's previews of links in the message (site text: untrusted, taints the run)
     human_context: tuple = ()  # texts of context entries written by humans (G061-04); persona lines never
     start_tainted: bool = False  # G061-06: attachments, other humans' lines or a tainted persona reply
+    context_at: float | None = None  # G2T100-02: time.monotonic() when `context` was taken (the reply gate sets it)
     system_extra: str = ""
     approval_id: str | None = None
     voice: bool = False  # TASK-070: a transcribed voice turn, counted by the loop breaker like an agent turn

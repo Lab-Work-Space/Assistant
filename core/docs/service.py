@@ -16,7 +16,7 @@ from itertools import batched
 
 from core.approvals.service import is_owner
 from core.db.sqlite import DbError, utc_text
-from core.docs import embed, search
+from core.docs import embed, search, split
 from core.docs.fetch import SOURCES, DocsFiles, check_address
 from core.docs.index import ADD_BATCH, Index, is_damage
 from core.docs.split import clean, split_page
@@ -27,7 +27,7 @@ from core.tools_builtin.service import ToolErr
 SWITCH = "docs.enabled"
 TOOL_NAMES = ("docs_search", "docs_contents", "docs_read", "docs_propose")
 COLLECTIONS = ("owasp", "claude")
-PARTS_CAP = 100_000
+PARTS_CAP = split.PARTS_CAP
 OPEN_CARDS, DAILY_PROPOSALS, DAILY_REQUESTS = 20, 5, 10
 TICK_S, OPEN_RETRY_S, EMBED_WAIT_S, AUTH_WAIT_S = 30, 600, 600, 6 * 3600
 GROUPS_PER_TICK = 25  # about 100 parts, then posts and the weekly check get their turn
@@ -51,6 +51,11 @@ _VERSION = ("SELECT v.*, s.kind, s.title, s.address, s.host, s.licence, s.scope,
 def _shown(title: str) -> str:
     """A title as a notice says it: it is stored as finished text, so mentions and links are escaped here (spec 18)."""
     return esc_card(title, 200)
+
+
+def _hq_title(v: dict) -> str:
+    """G2T100-04: everybody in the approval channel reads it, and a title can be the first line of a private document."""
+    return _shown(v["title"]) if v["scope"] == "public" else "private document"
 
 
 def _same_title(title: str) -> str:
@@ -138,18 +143,21 @@ class DocsService:
         return await self.ctx.db.fetchrow(_VERSION + " WHERE v.id = ?1 OR v.card_id = ?2", id, card_id)
 
     # ---- disk and CPU work, off the event loop ----------------------------------------------------------------
-    async def _parts(self, page) -> list[dict]:
+    async def _parts(self, page, limit: int | None = None) -> list[dict]:
         def work():
             return [p._asdict() | {"url": page.url, "ord": i}
-                    for i, p in enumerate(split_page(page.key, page.title, page.text))]
+                    for i, p in enumerate(split_page(page.key, page.title, page.text, limit))]
         async with self._cpu:
             return await asyncio.to_thread(work)
 
     async def _measure(self, pages) -> tuple[list, int]:
         """-> ([(hash, characters) per part], estimated tokens). The parts themselves are not kept."""
-        sizes, tokens = [], 0
+        sizes, tokens, left = [], 0, split.BUILT_CAP
         for page in pages:
-            got = await self._parts(page)
+            got = await self._parts(page, left)
+            left -= sum(len(p["title"]) + len(p["head"]) + len(p["body"]) for p in got)
+            if len(sizes) + len(got) > PARTS_CAP:
+                raise ToolErr("too_many_parts")
             sizes += [(p["hash"], len(p["body"])) for p in got]
             tokens += sum(embed.est_tokens(embed.doc_text(p["title"], p["head"], p["body"])) for p in got)
         if not sizes:
@@ -236,10 +244,11 @@ class DocsService:
         if not founder and await self._today(db, actor, "propose", "D[0-9]*") >= DAILY_PROPOSALS:
             raise ToolErr("daily_limit")
 
-    async def _room_for(self, db, parts: int, but: int | None = None) -> None:
-        """The part limit over all versions, open ones included. `but`: a version that is about to go."""
+    async def _room_for(self, db, parts: int, but: int | None = None, open_too: bool = True) -> None:
+        """The part limit. A new proposal counts every version; an approval or a refresh does not count the cards nobody
+        decided (G2T100-03). `but`: a version that is not counted, because `parts` stands for it."""
         have = await db.fetchval("SELECT coalesce(sum(parts), 0) FROM docs_versions WHERE status != 'refused'"
-                                 " AND id IS NOT ?1", but)
+                                 " AND id IS NOT ?1 AND (?2 OR status != 'proposed')", but, int(open_too))
         if have + parts > PARTS_CAP:
             raise ToolErr("too_many_parts")
 
@@ -290,7 +299,7 @@ class DocsService:
             return "changed"
         off = int(not await self.enabled())
         async with self.ctx.db.transaction() as tx:
-            await self._room_for(tx, 0)
+            await self._room_for(tx, v["parts"], v["id"], open_too=False)
             held = await tx.fetchval("SELECT 1 FROM docs_versions WHERE source_id = ?1 AND status = 'live'", v["source_id"])
             done = await tx.execute("UPDATE docs_versions SET status = 'indexing', decided_by = ?2, decided_at = ?3,"
                                     " run_off = ?4 WHERE card_id = ?1 AND status = 'proposed'", card_id, actor.ref,
@@ -389,6 +398,8 @@ class DocsService:
                     "SELECT 1 FROM docs_versions WHERE source_id = ?1 AND status = 'indexing'", sid) \
                     or self.index is None or not await self.index.ready({live["id"]: live["sha256"]}):
                 return "refreshing"  # also while the live copy is not written: a change could not be measured
+            # G2T100-01: before the fetch, so that a source which kills the process is not the first one tried again
+            await self.ctx.db.execute("UPDATE docs_sources SET next_check = ?2 WHERE id = ?1", sid, self._now(DAY))
             try:
                 page = s["kind"] == "page"  # G1T100-05: a page is fetched at its stored address, with no redirect
                 got = await self.files.fetch(s["kind"], url=s["address"] if page else None, redirects=0 if page else None)
@@ -399,7 +410,9 @@ class DocsService:
                 finally:
                     self.files.discard(got)  # does nothing once `keep` has named the file
             except ToolErr as e:
-                if e.token != "busy":
+                if e.token == "busy":
+                    await self.ctx.db.execute("UPDATE docs_sources SET next_check = ?2 WHERE id = ?1", sid, s["next_check"])
+                else:
                     await self._check_failed(s, live, e.token)
                 raise
             except Exception as e:  # without this the next tick would download again, for ever
@@ -437,7 +450,7 @@ class DocsService:
                 return "refreshing"  # removed or approved while we fetched: the result is dropped
             replaced = await tx.fetch(_VERSION + " WHERE s.id = ?1 AND v.status IN ('proposed', 'failed')", sid)
             await tx.execute("DELETE FROM docs_versions WHERE source_id = ?1 AND status IN ('proposed', 'failed')", sid)
-            await self._room_for(tx, len(sizes))
+            await self._room_for(tx, len(sizes), open_too=False)
             more = {} if held else {"status": "indexing", "auto": 1, "run_off": off, "decided_by": live["decided_by"],
                                     "decided_at": live["decided_at"]}
             vid = await self._new_version(tx, sid, got, len(sizes), tokens, changed_pct=pct, **more)
@@ -463,7 +476,7 @@ class DocsService:
                                     s["id"], fails, token[:60], self._now(DAY if fails < 3 else WEEK)):
                 return
             if fails == 3:
-                await self._hq(tx, "fails", HQ_FAILS.format(id=s["id"], title=_shown(s["title"]), token=token,
+                await self._hq(tx, "fails", HQ_FAILS.format(id=s["id"], title=_hq_title(s), token=token,
                                                             date=live["fetched_at"][:10]))
         self._log("docs.fetch_failed", "WARNING", id=s["id"], error=token)
 
@@ -664,7 +677,7 @@ class DocsService:
                 if not await tx.execute("DELETE FROM docs_versions WHERE card_id = ?1", v["card_id"]):
                     return None
                 await tx.execute("DELETE FROM docs_versions WHERE source_id = ?1 AND status IN ('proposed', 'failed')", sid)
-                await self._room_for(tx, len(sizes))
+                await self._room_for(tx, len(sizes), open_too=False)
                 vid = await self._new_version(tx, sid, got, len(sizes), tokens)
                 await self._card(tx, vid)
             self.files.delete_package(v["id"])
@@ -687,7 +700,7 @@ class DocsService:
                 # OR IGNORE: a live copy that cannot be written again stays `live` when another copy already waits
                 await tx.execute("UPDATE OR IGNORE docs_versions SET status = 'failed', live_at = NULL, error = ?2"
                                  " WHERE card_id = ?1", v["card_id"], token[:60])
-                await self._hq(tx, "index", HQ_INDEX.format(id=v["source_id"], title=_shown(v["title"]), token=token))
+                await self._hq(tx, "index", HQ_INDEX.format(id=v["source_id"], title=_hq_title(v), token=token))
         if isinstance(error, ToolErr):  # the download or the disk, not our code (spec 14)
             self._log("docs.fetch_failed", "WARNING", id=v["source_id"], error=token)
         else:
@@ -758,6 +771,8 @@ class DocsService:
                         await self.index.skip(part["id"])
                     else:
                         failed.append(getattr(item, "code", type(item).__name__))
+                    if isinstance(item, BaseException):
+                        cost += getattr(item, "cost_micro", 0)  # G2T100-05: calls that timed out
                 spent += cost
                 self.cache.drop(v["id"])
                 await self.ctx.db.execute("UPDATE docs_versions SET spent_micro = spent_micro + ?2 WHERE card_id = ?1",
@@ -778,12 +793,12 @@ class DocsService:
                 event = f"emb{v['id']}"
                 if await tx.fetchval("SELECT 1 FROM docs_posts WHERE key GLOB ?1", event + ".*"):
                     return
-                await self._hq(tx, event, HQ_EMBED.format(id=v["source_id"], title=_shown(v["title"]), token=token))
+                await self._hq(tx, event, HQ_EMBED.format(id=v["source_id"], title=_hq_title(v), token=token))
         self._log("docs.embed_stopped" if notice else "docs.embed_wait", "WARNING", id=v["source_id"], error=token)
 
     # ---- /docs list -------------------------------------------------------------------------------------------
     async def listing(self, scopes: tuple | None = None) -> list[dict]:
-        """Up to 20 documents of these scopes (None: all): {id, title, state, held, parts, have, want, date}."""
+        """The documents of these scopes (None: all), by id: {id, title, state, held, parts, have, want, date}."""
         rows = await self.ctx.db.fetch(_VERSION + " WHERE v.status != 'refused' ORDER BY s.id, v.status = 'live' DESC")
         docs: dict[int, dict] = {}
         for v in rows:
@@ -791,7 +806,7 @@ class DocsService:
                 continue
             if v["source_id"] in docs:
                 docs[v["source_id"]]["held"] |= v["status"] == "proposed"
-            elif len(docs) < 20:
+            else:
                 have = 0 if self.index is None else await self.index.db.fetchval(
                     "SELECT count(*) FROM parts p JOIN vectors x ON x.hash = p.hash AND x.model = ?1 WHERE p.ver = ?2",
                     embed.MODEL, v["id"])

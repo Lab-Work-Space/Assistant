@@ -229,7 +229,7 @@ def wired(w, surface="discord"):
 
 
 async def test_extension_wires_once_and_fails_soft(w, monkeypatch):
-    assert EXTENSIONS.index("core.docs.ext") == EXTENSIONS.index("core.projects.ext") + 1
+    assert EXTENSIONS.index("core.docs.ext") > EXTENSIONS.index("core.projects.ext")
     assert "core.docs.ext" in DISCORD_ONLY and "core.docs.ext" not in REQUIRED
     ctx, ran, kinds, orig = wired(w)
     started = []

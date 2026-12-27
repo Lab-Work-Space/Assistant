@@ -6,6 +6,7 @@ import gzip
 import hashlib
 import json
 import os
+import re
 import secrets
 import stat
 import unicodedata
@@ -56,6 +57,10 @@ SOURCES = {
                      "Claude documentation", None, "https://platform.claude.com/docs/en/"),
 }
 LINE_CAP, PAGE_CAP = 64 * MB, 3000
+# G2T100-06: the only shape the child writes, checked before the parser builds any object. A length limit cannot do this:
+# one honest page is a line of 25 MiB, and a much shorter line of empty lists takes 26 times its size.
+_STR = rb'"(?:[^"\\]++|\\.)*+"'
+_LINE = re.compile(rb'\{"k": S, "u": (?:null|S), "t": S, "b": S\}\n?'.replace(b"S", _STR))
 
 
 class Page(NamedTuple):
@@ -136,6 +141,8 @@ def _parse_package(dfd: int, name: str, src: Source, address: str | None) -> tup
                     if len(line) > LINE_CAP or total > src.file_cap or len(pages) >= PAGE_CAP:
                         raise ToolErr("parse_failed")
                     digest.update(line)
+                    if not _LINE.fullmatch(line):
+                        raise ToolErr("parse_failed")
                     o = json.loads(line)
                     if not isinstance(o, dict) or set(o) != {"k", "u", "t", "b"}:
                         raise ToolErr("parse_failed")
