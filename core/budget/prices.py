@@ -8,6 +8,7 @@ TOKEN = {
     "claude-opus-5-5": (4_000_000, 20_000_000),
     "claude-sonnet-5-5": (2_000_000, 10_000_000),
     "claude-haiku-5-5": (100_000, 500_000),            # prompts <= 100K tokens ($0.50 / $2.50 beyond)
+    "gemini-embedding-2": (200_000, 0),               # TASK-100, input only
 }
 # TASK-078 (G1T078-06): (read, write) micro-USD per 1M cache tokens, keys equal TOKEN keys. Anthropic: platform.claude.com prompt-caching,
 # 2026-12-02. Gemini implicit cache has no write fee; flash-lite has no listed discount. Unknown or missing model: never under-count.
@@ -17,6 +18,7 @@ CACHE = {
     "claude-haiku-5-5": (10_000, 125_000),
     "gemini-3.8-flash": (150_000, 1_666_667),  # TASK-079 explicit cache write = input 1_500_000 + ceil(storage x TTL/3600)
     "gemini-3.1-flash-lite": (250_000, 0),
+    "gemini-embedding-2": (200_000, 0),
 }
 # TASK-079: micro-USD per 1M tokens per hour; aistudio.google.com/docs/pricing checked 2026-12-02 (2027 list price $1.00).
 CACHE_STORAGE = {"gemini-3.8-flash": 1_000_000}

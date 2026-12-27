@@ -217,6 +217,23 @@ class GoogleAdapter:
             raise ProviderError("unavailable", retryable=True)
         yield StreamEvent("done", stop_reason=stop)
 
+    async def embed(self, text: str, *, model: str, dims: int = 768, timeout_s: float = 10.0) -> list[float]:
+        """TASK-100. One Content per call: this model merges a list of strings into one mixed vector."""
+        cfg = types.EmbedContentConfig(output_dimensionality=dims,
+                                       http_options=types.HttpOptions(timeout=int(max(timeout_s, 10) * 1000)))
+        try:
+            r = await asyncio.wait_for(self._c.aio.models.embed_content(
+                model=model, contents=[types.Content(parts=[types.Part(text=text)])], config=cfg), timeout_s + 2)
+        except asyncio.TimeoutError:
+            raise ProviderError("timeout", retryable=True) from None
+        except Exception as e:
+            raise map_error(e) from None
+        rows = r.embeddings or []
+        v = rows[0].values if len(rows) == 1 else None
+        if not v or len(v) != dims or not all(map(math.isfinite, v)) or not any(v):  # all zeros cannot be scaled
+            raise ProviderError("unavailable", retryable=True)
+        return list(v)
+
     async def complete(self, *, model: str, system: str = "", prompt: str, max_output_tokens: int,
                        timeout_s: float) -> tuple[str, Usage]:
         cfg = types.GenerateContentConfig(
