@@ -140,11 +140,12 @@ def pdf(text: str) -> bytes:
     return out + b"trailer\n<</Size 6/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF\n" % xref
 
 
-def test_pdf_text_and_encrypted(tmp_path):
+def test_pdf_text_and_encrypted(tmp_path, monkeypatch):
     out, rows = child(tmp_path, "file", pdf("Hello library"))
     assert rows[0]["b"] == "# Page 1\n\nHello library"
     assert child(tmp_path, "file", pdf(""))[0] == {"ok": False, "error": "no_text"}
     assert child(tmp_path, "file", b"%PDF-1.4\ngarbage")[0] == {"ok": False, "error": "pdf_invalid"}
+    monkeypatch.setattr(sys, "dont_write_bytecode", True)  # the vendor folder is pinned by its hash (test_vendor.py)
     sys.path.insert(0, PYPDF_DIR)
     try:
         from pypdf import PdfReader, PdfWriter
