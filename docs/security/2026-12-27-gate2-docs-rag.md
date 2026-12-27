@@ -4,7 +4,7 @@ date: 2026-12-28
 status: conditional
 verdict: CONDITIONAL_APPROVE
 task: TASK-100 (T100-12)
-scope: "origin/master...cb25ce8 on feat/task100-docs-rag; re-check b47081b..fabc386 on feat/task100-gate2 (section 11)"
+scope: "origin/master...cb25ce8 on feat/task100-docs-rag; re-checks b47081b..fabc386 and fabc386..595acab on feat/task100-gate2 (section 11)"
 gate1: docs/security/2026-12-27-gate1-task100.md
 spec: docs/specs/2026-12-27-docs-rag-spec.md
 ---
@@ -39,7 +39,7 @@ There are 2 High findings and 5 Low ones. Ten of the 14 Gate 1 conditions are me
 4. `spend.daily_ceiling_cents` is above 0. The seed is 3000. At 0 the 80 percent rule for builds has no effect, and only the cap per version remains.
 5. The paid Google tier is confirmed (`gemini_paid_tier_confirmed`). Otherwise search runs on words only.
 6. After step 1, a Founder builds the two collections with the switch still off, and `/docs test full` on that index gives PASS. The measured result, 40 of 44, has no margin.
-7. **G2T100-08 to 11 of the re-check are fixed ([section 11](#11-re-check-of-the-fixes)). Points 1 to 3 are done; this one is open.**
+7. G2T100-08 to 11 of the re-check are fixed ([section 11](#11-re-check-of-the-fixes)). **Done, as are points 1 to 3. Points 4 to 6 remain, for a Founder.**
 
 ## 3. High findings
 
@@ -259,8 +259,10 @@ Scope: `git diff b47081b..HEAD` at `fabc386`, and `core/__main__.py` of `b47081b
 ### 11.1 Verdicts
 | Question | Answer |
 | :--- | :--- |
-| Merge | **Yes**, with `docs.enabled` off. A Founder may now also build the collections with the switch off: G2T100-01 is fixed |
-| Turn `docs.enabled` on | **No, not yet.** First G2T100-08, 09 and 10 (two small code changes) and the card text of G2T100-11, then points 4 to 6 of section 2 |
+| Merge | **Yes**, with `docs.enabled` off |
+| Turn `docs.enabled` on | **Yes, after points 4 to 6 of section 2** (daily ceiling, paid tier, both collections built and `/docs test full` gives PASS). No open finding stops it |
+
+These are the verdicts of the second re-check, `git diff fabc386..595acab`. At `fabc386` the second answer was "not yet". Sections 11.2 to 11.7 describe `fabc386`, except the block "Second re-check" in 11.2.
 
 ### 11.2 State of the findings
 | Finding | State | Proof |
@@ -273,6 +275,42 @@ Scope: `git diff b47081b..HEAD` at `fabc386`, and `core/__main__.py` of `b47081b
 | 06 parser line | Fixed | `_LINE` on 60 MB: 0.4 to 1.2 s, no extra memory; it accepts every shape tried that the child can write |
 | 07 help texts | Fixed | `docs/helper/setup.md` 13.r, `PRIVACY.md` |
 | `core/__main__.py` | Correct by reading | `docs.stop()` runs before the pool closes, and only when the service exists |
+
+**Second re-check, at `595acab`**
+
+| Finding | State | Proof |
+| :--- | :--- | :--- |
+| 08 company web search | Fixed | `mcp_search_*` and `analysis_audio` with `hint` are refused after a words-only read, and only then (test) |
+| 09 marks in projects and reviews | Fixed | A meeting thread gets no mark; `approval_review` takes none (tests) |
+| 10 thread of a meeting | Fixed. A Low rest, 12 below | The private read gives `not_found` in the thread and still works in the room (test) |
+| 11 card text | Fixed | In `PRIV`, Gate 1 and spec 10.2; the test that compares card and Gate 1 passes |
+| Index left open at a stop | Fixed for the normal case. A Low rest, 13 below | Both builder's tests pass |
+
+- **G2T100-12 (Low) The rule for meeting threads ends when the meeting's row is deleted.** Closed meetings are deleted after `TASKS_RETENTION_DAYS` (default 180), but an unfinished project keeps its thread. Proof: after the deletion, with the project still live, the same `docs_read` went from `not_found` to success. A later change of the plan would read that history again. It needs a project older than 180 days after its last meeting, so it does not stop the switch. **Fix**, in the query of `looked` in `core/docs/tools.py`: add `UNION ALL SELECT 1 FROM projects WHERE thread_id = ?1`. Tried: `not_found` both times. **Fixed by the builder as written above, with a test each; not re-checked by this gate.**
+- **G2T100-13 (Low) A small race in `Index.open`.** When the thread has finished but the loop has not yet taken its result, a cancel runs `_close_late` on the loop's thread. SQLite refuses that ("objects created in a thread can only be used in that same thread"), the error is only logged, and the connection stays open. Proof: reproduced with a test. The effect is a log line and a connection that the end of the process closes; no data is at risk. **Fix:** `ex.submit(_close_late, opening)` in place of `opening.add_done_callback(_close_late)`; it runs on the index thread, after the opening. Tried: closed, no error. **Fixed by the builder as written above, with a test each; not re-checked by this gate.**
+- No deadlock found by reading: `stop()` does not wait for the opening, and `_close_late` takes no lock. The process can end only after a running check of the index file has finished.
+
+**Ways round the meeting rule.**
+
+| Way | Result (by reading, unless a test is named) |
+| :--- | :--- |
+| An ordinary or task thread that becomes a meeting after a private read | Not possible. A new meeting always makes a new thread and its row; only the thread of an earlier meeting can be continued. From a task thread the meeting opens in the tasks channel |
+| Second meeting in the same thread | The same row is opened again, so the rule never stopped |
+| Parent channel | A private read there is allowed and marks the parent. The meeting thread does not read the parent's history, and a marked persona cannot start a meeting there, because `brainstorm_start` is refused. A person who types private text into a topic or a thread still can |
+| `/docs list` in the thread | Only the caller sees the answer, so it is not in the history |
+
+Run with one test process: `229 passed in 41.34s` (gate 2, tools, index, service, cards, engine); with both trial fixes `119 passed in 16.92s` (gate 2, index, tools). Not checked: the full suite, which the coordinator runs, and a real meeting. The single lock for memory was not built and stays a Low note.
+
+md5 at `595acab`:
+```text
+137c84ec98dd304345c86cae4a5e3a30 core/agent_tools/registry.py
+53be2353ad8a2f8c1a031db7f775970e core/agents/engine.py
+ec2a8b0e425dad3701110cdd0c7bd552 core/discord/docs_cards.py
+f67830696735ede70e088e794beeb173 core/docs/index.py
+a6dc38d20f4fd69f27a8140522c8fb2a core/docs/service.py
+f8135ace8d47bb937ac726bc9fa47dd4 core/docs/tools.py
+6cd49ba0179ad9cb6ffaf9988f77471f tests/docs/test_gate2.py
+```
 
 ### 11.3 New findings
 

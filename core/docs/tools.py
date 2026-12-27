@@ -62,7 +62,8 @@ def make_docs_tools(svc) -> list:
     async def looked(tctx, call) -> search.Result:
         try:
             scopes = await search.scopes_for(svc.ctx.library, tctx)
-            if await svc.ctx.db.fetchval("SELECT 1 FROM brainstorm_threads WHERE kind = 'brainstorm' AND thread_id = ?1",
+            if await svc.ctx.db.fetchval("SELECT 1 FROM brainstorm_threads WHERE kind = 'brainstorm' AND thread_id = ?1"
+                                         " UNION ALL SELECT 1 FROM projects WHERE thread_id = ?1",  # outlives the meeting's row
                                          tctx.thread_id or tctx.channel_id):
                 scopes = ("public",)  # a meeting's thread becomes a report, a Drive document and tasks (G2T100-10)
             r = await call(scopes)
