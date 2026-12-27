@@ -722,6 +722,7 @@ Overrides §12.9/§12.10 "the bot posts `online:`" (now posted by System), §12.
 #### 12.14.4 Log forwarder (`core/discord/syslog.py` new; `core/functions/logs/logsystem.py`)
 - `Log.__init__`: `self.tap = None`.
 - `write_log`: after the locked write, `if self.tap and str(level).upper() in ("WARNING","ERROR","CRITICAL"): self.tap(str(level).upper(), line)` in its own try/except. `write_log` never raises.
+- Amended 2026-12-27: level `NOTICE` is forwarded too. It marks a permitted act that worked: `settings.changed`, `persona.hired`, `persona.fired`, `persona.moved`, `persona.setting_changed`, `dept.added`, `approval.ai_decided`, `approval.overridden`, `artifact.enabled`, `artifact.disabled`, `artifact.archived`, `bot.restart`. Refused acts stay WARNING. `NOTICE` does not reach the fix service (TASK-099).
 - Tap receives the line after `_render` (mask_obj and exact_values check already ran).
 - Only `core/__main__` installs the tap (via `setup_discord`, when System configured). CLI, jobs, scan CLI never forward.
 - Constants: `QUEUE_MAX=200`, `FLUSH_S=5.0`, `MSG_MAX=1900`, `LINE_MAX=300`, `VALUE_MAX=64`, `DEDUP_S=60.0`, `FAIL_STOP=3`, `SKIP_EVENTS={"lib.log"}`, `SKIP_SYSTEMS={"logforward"}`, `DROP_KEYS={"message","msg","frames","text","content","body","prompt"}`.

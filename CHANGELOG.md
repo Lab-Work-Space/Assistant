@@ -19,6 +19,7 @@ All notable changes. Versions are git tags; full release notes are on the GitHub
 - [0.1.0](#010) — core engine
 
 ## Unreleased
+- **A permitted change is no longer a warning.** #bot-log shows it as `NOTICE`: a changed setting, a hired or moved persona, a restart, a decided approval. Refused acts and faults stay `WARNING` or `ERROR`.
 - **The IT team fixes faults from the logs (TASK-099, part 1; off).** The bot groups its own warnings and errors, finds the cause, writes a fix with a test, has two reviews done, and opens a pull request. A Founder merges it. A fix that goes bad stops the work and gets a pull request that undoes it. Founders use `/fix`. Needs migration 0020.
 - **Fix: one status card for each project.** Two updates at the same moment no longer post it twice.
 - **Fix: the secret scan of a change** also reads added lines that start with `++`, and file names.

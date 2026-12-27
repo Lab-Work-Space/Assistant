@@ -270,7 +270,7 @@ class PgApprovalService:
             why = fail or await self._why(cur, persona, thr, cap)
             self._log("approval.ai_denied", "WARNING", code=cur["code"], agent=persona.id, reason=why)
             return "escalated" if await self.escalate(cur, "head_guard_failed", "agent:system") else "denied"
-        self._log("approval.ai_decided", "WARNING", code=r["code"], agent=persona.id, status=r["status"])
+        self._log("approval.ai_decided", "NOTICE", code=r["code"], agent=persona.id, status=r["status"])
         await self._show_decision(r, None)
         self._run_handler_bg(r)
         return r["status"]
@@ -367,7 +367,7 @@ class PgApprovalService:
             return Decision("already_decided" if cur["status"] != "pending" else "expired")
         row = r
         if row["overridden_from"]:
-            self._log("approval.overridden", "WARNING", code=row["code"], by=actor.ref, status=row["status"])
+            self._log("approval.overridden", "NOTICE", code=row["code"], by=actor.ref, status=row["status"])
         self._log("approval.decided", id=aid, status=row["status"], by=actor.ref)
         await self._show_decision(row, actor)
         self._run_handler_bg(row)

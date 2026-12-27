@@ -621,7 +621,8 @@ async def test_forwarded_warning_fields_are_fixed_tokens_T031_04(db):
     await w.svc.decide_as_head(e["id"], "approve", PS["mali"], MARK)
     await w.svc.decide(d["id"], "reject", ADMIN)
     await w.svc.escalate_as_head((await row(w, await req(w)))["id"], PS["mali"], MARK + " escalate")
-    warns = [(m, f) for m, lv, f in w.log.rows if lv == "WARNING"]
+    warns = [(m, f) for m, lv, f in w.log.rows if lv in ("NOTICE", "WARNING")]
+    assert {m for m, lv, _ in w.log.rows if lv == "NOTICE"} == {"approval.ai_decided", "approval.overridden"}
     assert {m for m, _ in warns} >= {"approval.classify_failed", "approval.ai_decided", "approval.ai_denied", "approval.overridden",
                                      "approval.escalated"}
     for event, f in warns:

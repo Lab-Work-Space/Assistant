@@ -35,7 +35,7 @@ async def test_enable_tool_stores_copy_audits_and_activates(e):
     a = await e.ctx.db.fetchrow("SELECT * FROM audit_log WHERE scope='artifact' AND action='enable'")
     nv = json.loads(a["new_value"])
     assert len(nv["sha"]) == 64 and len(nv["grant_sha"]) == 64 and nv["approval"].startswith("APR-") and a["actor"] == "cli:admin"
-    assert any(r[0] == "artifact.enabled" and r[1] == "WARNING" for r in e.log.rows)
+    assert any(r[0] == "artifact.enabled" and r[1] == "NOTICE" for r in e.log.rows)
 
 
 async def test_refused_at_enable_hash_when_candidate_changed(e):

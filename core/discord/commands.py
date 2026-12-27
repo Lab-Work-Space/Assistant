@@ -317,7 +317,7 @@ async def restart(app, interaction, confirm: str) -> None:
             await _say(interaction, RESTART_OK)
         except Exception:
             pass
-        app.log.write_log("commands", "bot.restart", "WARNING", by=actor.ref, exit=RESTART_EXIT)
+        app.log.write_log("commands", "bot.restart", "NOTICE", by=actor.ref, exit=RESTART_EXIT)
         await app._admin_line(f"restart: by {actor.ref} on {socket.gethostname()}")
     finally:
         t = threading.Timer(RESTART_DEADLINE_S, _deadline, (app, _hard_exit))  # a hung shutdown must not leave the bot offline

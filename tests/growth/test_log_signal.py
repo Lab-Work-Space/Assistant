@@ -59,9 +59,9 @@ def test_levels_and_old_hooks_unchanged(log):
     log.tap = lambda lv, line: seen.append(("tap", lv))
     log.signal = lambda *a: seen.append(("signal", a))
     log.fix = lambda s: seen.append(("fix", s.level))
-    for lv in ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"):
+    for lv in ("DEBUG", "INFO", "NOTICE", "WARNING", "ERROR", "CRITICAL"):
         log.write_log("s", "e.x", lv)
-    assert seen == [("tap", "WARNING"), ("fix", "WARNING"),
+    assert seen == [("tap", "NOTICE"), ("tap", "WARNING"), ("fix", "WARNING"),
                     ("tap", "ERROR"), ("signal", ("s", "e.x")), ("fix", "ERROR"),
                     ("tap", "CRITICAL"), ("signal", ("s", "e.x")), ("fix", "CRITICAL")]
 

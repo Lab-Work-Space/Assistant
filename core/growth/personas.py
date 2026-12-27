@@ -383,7 +383,7 @@ class StaffService:
                                  "VALUES (?1,'hired',?2,?3,?4,?5,?6,?7)", pid, name, aliases_json, role, model, slug, actor.ref)
                 await self._audit(tx, "persona", pid, "hire", None, None, mask_secrets(new)[:4000], actor)
             await reg.reload()
-            self.ctx.log.write_log("growth", "persona.hired", "WARNING", id=pid, dept=slug, by=actor.ref)
+            self.ctx.log.write_log("growth", "persona.hired", "NOTICE", id=pid, dept=slug, by=actor.ref)
             p = reg.get(pid)
             if p is None:  # refused on reload (collision): nothing usable was created
                 raise GrowthError("name_taken")
@@ -414,7 +414,7 @@ class StaffService:
                 await self._audit(tx, "persona", pid, "fire", "status", "active", note, actor)
             await self.reg.reload()
             await self._clear_head(DEPT_CODES.get(p.dept, "HQ"), pid, actor)
-            self.ctx.log.write_log("growth", "persona.fired", "WARNING", id=pid, by=actor.ref)
+            self.ctx.log.write_log("growth", "persona.fired", "NOTICE", id=pid, by=actor.ref)
 
     async def move(self, pid, dept, head: bool, actor) -> tuple[str, str]:
         async with self._lock:
@@ -440,7 +440,7 @@ class StaffService:
                 await self.ctx.settings.set(f"approval.head.{DEPT_CODES[new].lower()}", pid, actor.ref)
             except SettingsError:
                 raise GrowthError("head_invalid") from None
-        self.ctx.log.write_log("growth", "persona.moved", "WARNING", id=pid, dept=new, by=actor.ref)
+        self.ctx.log.write_log("growth", "persona.moved", "NOTICE", id=pid, dept=new, by=actor.ref)
         return old, new
 
     # -- R28 ---------------------------------------------------------------------------------------------
@@ -485,7 +485,7 @@ class StaffService:
                 self.ctx.log.write_log("growth", "dept.add_partial", "WARNING", code=code,
                                        step=str(getattr(e, "code", type(e).__name__))[:32], by=actor.ref)
                 raise GrowthError("dept_partial") from None
-            self.ctx.log.write_log("growth", "dept.added", "WARNING", code=code, by=actor.ref)
+            self.ctx.log.write_log("growth", "dept.added", "NOTICE", code=code, by=actor.ref)
             return code
 
     # -- TASK-087: owner-only persona settings --------------------------------------------------------------
@@ -644,7 +644,7 @@ class StaffService:
         vm = getattr(self.ctx, "voice_manager", None)
         if "name" in fields and vm is not None:
             vm.personas_changed()
-        self.ctx.log.write_log("growth", "persona.setting_changed", "WARNING", id=pid, field=",".join(fields), action=action, by=actor.ref)
+        self.ctx.log.write_log("growth", "persona.setting_changed", "NOTICE", id=pid, field=",".join(fields), action=action, by=actor.ref)
 
     async def persona_set(self, pid, field, value, actor) -> SetResult:
         async with self._lock:

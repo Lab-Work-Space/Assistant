@@ -87,8 +87,8 @@ async def test_set_and_reset_are_audited_and_logged_without_values(db):
     assert [(r["action"], r["old_value"], r["new_value"], r["actor"]) for r in rows] == [
         ("set", None, "25000", "discord:123456789012345678"), ("reset", "25000", "10000", "discord:123456789012345678")]
     assert [(m, lv, f) for m, lv, f in log.rows] == [
-        ("settings.changed", "WARNING", {"id": "approval.hq_threshold_thb", "by": "discord:123456789012345678", "status": "set"}),
-        ("settings.changed", "WARNING", {"id": "approval.hq_threshold_thb", "by": "discord:123456789012345678", "status": "reset"})]
+        ("settings.changed", "NOTICE", {"id": "approval.hq_threshold_thb", "by": "discord:123456789012345678", "status": "set"}),
+        ("settings.changed", "NOTICE", {"id": "approval.hq_threshold_thb", "by": "discord:123456789012345678", "status": "reset"})]
     with pytest.raises(SettingsError):
         await s.set("approval.hq_threshold_thb", "abc", "cli:admin")
     assert await db.fetchval("SELECT count(*) FROM audit_log WHERE scope='setting'") == 2  # refused write leaves nothing
