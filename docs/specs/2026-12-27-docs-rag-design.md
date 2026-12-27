@@ -1,6 +1,6 @@
 # Learning from important documents (RAG) — design (TASK-100)
 
-Status: draft, waits for the owner's approval.
+Status: approved by the owner 2026-12-27.
 
 Owner request 2026-12-27: a RAG system, so the AI staff can learn from important documents such as OWASP, the Claude documentation, or any other document.
 
