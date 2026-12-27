@@ -10,7 +10,6 @@ from core.projects.render import GATE, esc_card
 
 TICK_S, MAX_SLOTS, MAX_SERVED, GAP_S = 15, 3, 2, 2
 STAFF_TICK_S = 1  # how long a tick waits for the staffing step before it goes on without it
-STAFF_HANG_S = 600  # then the step is given up, so that staffing works again without a restart
 DAY = timedelta(hours=24)
 # TASK-098: a young open staffing step holds its report. The age is here, so a missing or raising staff module can
 # delay a report by 10 minutes at most.
@@ -150,8 +149,7 @@ class Runner:
 
     async def _staff_tick(self, st) -> None:
         try:
-            async with asyncio.timeout(STAFF_HANG_S):
-                await st.tick(self.clock())
+            await st.tick(self.clock())
         except Exception as e:
             self.px.log("project.tick_failed", "ERROR", step="_staffing", error=type(e).__name__)
 

@@ -248,20 +248,20 @@ async def test_a_staffing_tick_that_never_ends_does_not_hold_the_report(db):
 
 
 async def test_a_hung_staffing_tick_is_given_up_and_the_next_one_runs(db, monkeypatch):
-    from core.projects import runner as R
-    monkeypatch.setattr(R, "STAFF_HANG_S", 0.05)
+    monkeypatch.setattr("core.staff.staffing.HANG_S", 0.05)
     ctx, _, repo, st, _ = await world(db)
     await close_meeting(ctx)
     calls = []
 
-    async def tick(now):
-        calls.append(now)
+    async def sweep():
+        calls.append(1)
         if len(calls) == 1:
             await forever()
 
-    st.tick = tick
-    await one_tick(ctx, seconds=1)
-    await asyncio.sleep(0.1)
+    st._sweep = sweep
+    with pytest.raises(TimeoutError):  # called as the other loop does (G2T098A-12)
+        await st.tick(NOW)
+    assert not st.lock.locked()
     await one_tick(ctx, seconds=2)
     assert len(calls) == 2
 

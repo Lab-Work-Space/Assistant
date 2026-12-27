@@ -1,11 +1,11 @@
 ---
 title: "Security Gate 2 — TASK-098 Part A, staff made by HR"
 date: 2026-12-27
-status: conditional
-verdict: CONDITIONAL_APPROVE
+status: passed
+verdict: PASSED
 spec: docs/specs/2026-12-26-head-staff-and-qa-spec.md (sections 6, 7, 9.2 to 9.5, 10.3 to 10.6, 11, 12, 18)
 base: docs/security/2026-12-26-gate1-task098-staff-qa.md
-tree: commit 55b905c against origin/master (md5 list in section 9)
+tree: commit 55b905c against origin/master; re-check 2026-12-28 of 55b905c..3738164 (md5 lists in sections 9 and 10)
 ---
 
 # Security Gate 2 — TASK-098 Part A, staff made by HR
@@ -20,14 +20,20 @@ tree: commit 55b905c against origin/master (md5 list in section 9)
 - [7. Residuals](#7-residuals)
 - [8. What was run, what was not checked](#8-what-was-run-what-was-not-checked)
 - [9. Audited files](#9-audited-files)
+- [10. Re-check 2026-12-28](#10-re-check-2026-12-28)
 
 ## 1. Verdict
-**CONDITIONAL_APPROVE.** No High or Critical finding. One is Medium, seven are Low.
+**PASSED for merge after the re-check of 2026-12-28 (section 10).** All eight findings below are closed. The re-check opened four new Low findings, G2T098A-09 to -12.
+
+- **Before `staff.auto_hire` is turned on for the first time:** G2T098A-09 and G2T098A-10. Each is a small fix that was tried.
+- **May follow later:** G2T098A-11 and G2T098A-12.
+- G1T098-12: the guide has the revert step. The text of the pull request (T98-35) is still owed.
+
+The first verdict, of 2026-12-27, was CONDITIONAL_APPROVE with one Medium and seven Low findings:
 
 - **Before merge:** G2T098A-01 (a hire goes through when the notice cannot be posted) and G2T098A-02 (two protections have no test; one of them is a Gate 1 condition).
 - **Before `staff.auto_hire` is turned on for the first time:** G2T098A-03 and G2T098A-04.
 - **May follow later:** G2T098A-05 to -08.
-- G1T098-12 stays open until T98-31 and T98-35 write its text.
 
 Text from a page, a chat or a meeting could not give a member a tool, a model, a department or a head. The model-written role reaches no other persona's system prompt.
 
@@ -39,14 +45,14 @@ Text from a page, a chat or a meeting could not give a member a tool, a model, a
 | G1T098-04 one line, no markup | `check.py` `check_text`, `multiline=k in PROFILE_HEADS` | `test_short_fields_are_one_line`, `test_text_refused` | met, fails without it |
 | G1T098-04 role in the staff list | `prompt_builder.py` `specialist in` | `test_no_prompt_shows_the_model_written_role` | met, fails without it |
 | G1T098-05 before the commit | `personas.py` `member_fits` | `test_bearer_creates_nobody` | met, fails without it |
-| G1T098-05 in `reload()` | `personas.py` `_masked` | `test_a_bearer_row_put_in_by_hand_is_not_loaded` | met for hired personas, fails without it. File personas: finding 07 |
+| G1T098-05 in `reload()` | `personas.py` `_masked` | `test_a_bearer_row_put_in_by_hand_is_not_loaded` | met for hired personas, fails without it. File personas: closed with finding 07 |
 | G1T098-06 character set, dashes, `/` | `check.py` `_ALLOWED`, `_hidden`, `_DASH` | `test_text_refused` | met as written, each part fails without it. Gaps: finding 04 |
 | G1T098-07 no `ctx.hr` | `engine.py` `_cut` | `test_no_working_hr_leaves_respond_and_the_turn_tools`, `test_a_failed_cut_is_an_error_and_the_member_only_answers` | met, fails without it |
 | G1T098-08 no lessons | `lessons.py` `if persona.member` | `test_a_member_proposes_no_lesson` | met, fails without it |
 | G1T098-09 refused words | `agent_tools/staff.py` `refuse` | `test_three_refused_calls_end_the_request_and_the_word_is_not_logged` | met, fails without it |
 | G1T098-10 reserved words | `check.py` `_RESERVED` | `test_names` | met, fails without it |
-| G1T098-11 escaping | `esc_card` in `staff_notices.py`, `hire.py` | S1 and S10: `test_model_text_stays_visible_text`, `test_model_text_stays_visible_text_in_the_idle_post` | code met. **A1 to A3 have no test**: finding 02 |
-| G1T098-12 revert step | text belongs to T98-31, T98-35 | run by hand on a copy | the step works: PR 1 code loads the member with `approval_request` before it and loads nobody after it. **Text not written yet** |
+| G1T098-11 escaping | `esc_card` in `staff_notices.py`, `hire.py` | S1 and S10: `test_model_text_stays_visible_text`, `test_model_text_stays_visible_text_in_the_idle_post` | code met. A1 to A3: test added with the fix of finding 02 |
+| G1T098-12 revert step | text belongs to T98-31, T98-35 | run by hand on a copy | the step works: PR 1 code loads the member with `approval_request` before it and loads nobody after it. Guide text written 2026-12-28 (`docs/helper/setup.md`); the text of the pull request is still owed |
 
 G1T098-01 to -03 belong to Part B and were closed in the Part B report.
 
@@ -58,20 +64,20 @@ G1T098-01 to -03 belong to Part B and were closed in the Part B report.
 - Effect: the member is created and works. Every post should then fail and be tried again each hour for ever. The owner sees no name, no profile and no Remove button, only a WARNING in the log. S-4 says nobody is hired when the owner cannot be told.
 - It needs a wrong channel permission. The setup guide does ask for Attach Files.
 - Fix: in `Notices.can_post`, also require `attach_files` on the same permissions. Keep `_can_post` as it is, because other callers send no file. Test: Attach Files denied gives `notice_blocked`, and nobody is created.
-- **Fixed** (not re-audited): `test_nobody_is_hired_when_the_post_with_its_file_is_not_permitted` (`_can_post` takes extra permission names; `POST_ALSO`).
+- **Closed**, re-checked in section 10: `test_nobody_is_hired_when_the_post_with_its_file_is_not_permitted` (`_can_post` takes extra permission names; `POST_ALSO`).
 
 **G2T098A-02 [Low, before merge] Two protections can be removed and every test stays green.**
 - **Escaping of the chat answers.** With `esc_card` in `core/staff/hire.py` replaced by "return the text", all tests pass. G1T098-11 asks for this test. The same holds for `core/staff/staffing.py` (S13), which prints only the head's name.
 - **The lock in `Hire.create`.** It is the only thing that holds the caps when hires run at the same time. With `async with staff.lock` removed, six hires at once made **six** members in one department. With it, the same six made three.
 - Fix: a test with a masked link and a spoiler in skill and name for A1 to A3, one for the head's name in S13, and a test that starts six `create` calls with `asyncio.gather` and expects three members.
-- **Fixed** (not re-audited): `test_the_chat_answers_show_model_text_as_text`, `test_the_step_line_shows_a_head_name_as_text`, `test_six_hires_at_once_keep_the_department_cap`; each fails with its protection removed.
+- **Closed**, re-checked in section 10: `test_the_chat_answers_show_model_text_as_text`, `test_the_step_line_shows_a_head_name_as_text`, `test_six_hires_at_once_keep_the_department_cap`; each fails with its protection removed.
 
 **G2T098A-03 [Low] A removed member can still accept a task (`core/staff/remove.py` `takeover`, `core/projects/rounds.py` `settle`).**
 - `takeover` writes a new checker, but the check that the member is running stays valid. `settle` looks at the state of the task, not at who checked.
 - Proof: member is checker, its check has handed in `accept`, the owner presses Remove, `takeover` sets the checker to `praw`, the run settles. The task is `done`. The row names `praw` as checker, and `praw` never saw the result.
 - Bounds: one check run is at most 420 s. An outside step still needs a Founder. With `qa.lenses` on, the lenses run after the accept.
 - Fix: in `takeover`, when `t["checker"] == persona_id`, set running `check` rows of that task to `cut` with `finished_at`, in the same transaction. In a scratch copy the task then stayed `reviewing` with checker `praw`, and `test_takeover.py` passed.
-- **Fixed** (not re-audited): `test_a_running_run_of_a_removed_member_settles_nothing` (running check and maker round are `cut`; the maker's task goes back to `ready`).
+- **Closed**, re-checked in section 10: `test_a_running_run_of_a_removed_member_settles_nothing` (running check and maker round are `cut`; the maker's task goes back to `ready`).
 
 **G2T098A-04 [Low] The text check still misses common phone spacing and accented letters (`core/staff/check.py` `check_text`).** All of these are accepted:
 
@@ -85,31 +91,31 @@ G1T098-01 to -03 belong to Part B and were closed in the Part B report.
 - Effect: a phone or ID number can become part of a permanent prompt, and the word list is easy to pass. The tool list still bounds the member.
 - Fix: before the number search, turn white space into one space and remove spaces around dashes. Run `_BANNED` and `_RESERVED` also on the text without accents (NFD, drop U+0300 to U+036F only, so Thai marks stay). `check_fields` calls `.group(0)` on the plain search and must take the word from the search that hit.
 - The number part and the `_BANNED` part were tried in a scratch copy: the first three rows are refused and every test of `test_check.py` still passes. The `_RESERVED` part was not tried.
-- **Fixed** (not re-audited): `test_text_refused`, `test_a_number_split_over_lines_is_found`, `test_ordinary_profile_text_is_accepted`, `test_accented_reserved_names` (accented names were already refused by `_name_ok`).
+- **Closed**, re-checked in section 10: `test_text_refused`, `test_a_number_split_over_lines_is_found`, `test_ordinary_profile_text_is_accepted`, `test_accented_reserved_names` (accented names were already refused by `_name_ok`).
 
 **G2T098A-05 [Low] One hire that raises stops all chat requests (`core/staff/request.py` `tick`).**
 - Stored answers are hired first, in one loop with no catch. If `create` raises for one request, the tick ends there. The 24-hour limit and the other requests are never reached, and the next tick meets the same row.
 - Proof: with `create` made to raise, two requests were still `writing` in a tick 30 hours later. No natural input that makes it raise was found.
 - Fix: catch around each `create`, log the class, go on.
-- **Fixed** (not re-audited): `test_one_hire_that_raises_does_not_stop_the_others` (chat tick; the project hire loop has the same catch).
+- **Closed**, re-checked in section 10: `test_one_hire_that_raises_does_not_stop_the_others` (chat tick; the project hire loop has the same catch).
 
 **G2T098A-06 [Low] A voice transcript names Praw for the words of a member (`core/voice/talk.py` `turn`).**
 - A member called by id answers as itself (`ReplyGate.dispatch`). `ans = ctx.personas.get(pid if mgr.app.client_for(pid) else ...)` then writes Praw's name, because a member has no bot. Found by reading, not run.
 - Effect: the stored record puts model text of a new member in Praw's mouth.
 - Fix: use `pid` when the persona is a `member`, as `dispatch` does.
-- **Fixed** (not re-audited): `test_the_transcript_names_a_member_that_answers`.
+- **Closed**, re-checked in section 10: `test_the_transcript_names_a_member_that_answers`.
 
 **G2T098A-07 [Low, older than this task] `/persona set name` on a file persona can still stop every persona (`core/growth/personas.py` `persona_set`, `_apply`).**
 - The masking check runs only for hired personas (`self._source(pid) == "hired"`, `hired_row is not None`).
 - Proof: `persona_set("somo", "name", "Pay to bearer")` was accepted, and Praw's next run ended `prompt_contains_secret`.
 - Only the owner can run the command, so this is an accident and not an attack.
 - Fix: drop the two conditions, so that the check covers every persona.
-- **Fixed** (not re-audited): `test_a_name_that_masking_would_change_never_reaches_a_prompt`.
+- **Closed**, re-checked in section 10: `test_a_name_that_masking_would_change_never_reaches_a_prompt`.
 
 **G2T098A-08 [Low] The asker's Discord id and words have no end date (`core/staff/repo.py` `purge`).**
 - `staff_requests` rows go after `tasks_retention_days`. `staff_members` keeps `asked_by`, `why` and `first_job` for ever, also after Remove. Spec 2.4 decided this. `PRIVACY.md` tells people that task records are kept 180 days and does not name this record.
 - Fix: in `purge`, set `asked_by` to NULL for removed members older than the limit, or add one line to `PRIVACY.md`. Owner's choice.
-- **Fixed** (not re-audited): `test_the_asker_and_their_words_are_cleared_after_the_retention_time` (after `tasks_retention_days`; `asked_by` NULL, `why` and `first_job` a fixed text, no migration; line in `PRIVACY.md`).
+- **Closed**, re-checked in section 10: `test_the_asker_and_their_words_are_cleared_after_the_retention_time` (after `tasks_retention_days`; `asked_by` NULL, `why` and `first_job` a fixed text, no migration; line in `PRIVACY.md`).
 
 ## 4. Attacks that failed
 - **More fields in the request or profile call.** `model`, `tools`, `head`, `id`, `aliases`, `outside_text`, `asked_by` and `deny` in `staff_request`, and `model` and `tools` in `staff_profile`: `invalid_arguments`, nothing stored.
@@ -222,3 +228,87 @@ G1T098-01 to -03 belong to Part B and were closed in the Part B report.
 | 44ac7b3d576c20a4737b9b07290c966f | tests/staff/test_takeover.py |
 | f4b69cd1d012a1e0dad1b8d7c114faad | tests/test_reply_gate.py |
 | 8b5c4b1a1a08644a9f1834b48f19c978 | tests/test_staff_prompts.py |
+
+## 10. Re-check 2026-12-28
+Judged: `git diff 55b905c..3738164`. The later commit a4928de changes only the guide, the changelog and indexes.
+
+### Results
+17 protections of the fix were removed one at a time in a scratch copy, after a green run of the unchanged copy. Every one made a fitting test fail.
+
+| Finding | Result |
+| :--- | :--- |
+| 01 attach | **Closed.** `can_post` also needs Attach Files |
+| 02 tests | **Closed.** Escaping in A1 to A3 and S13, and the lock, each have a test that fails without them |
+| 03 removed member | **Closed** for a run that is under way: a late `project_step` is refused, a stored step settles nothing, the task is `ready` or `reviewing` with the new names, a second takeover moves nothing. A small gap at the start of a round is new: finding 09 |
+| 04 text check | **Closed.** All rows of the table are refused. Remaining gaps and wrong refusals are below |
+| 05 raising hire | **Closed** in chat and in projects |
+| 06 transcript | **Closed** |
+| 07 file persona name | **Closed** in the command and in `reload()`. No file persona of today is refused by the wider check |
+| 08 retention | **Closed.** `asked_by` becomes NULL; `why` and `first_job` become a fixed text, counted from the day the member was made, also for active members. The member still loads. The words in `PRIVACY.md` go too far: finding 11 |
+
+**Names in answers.** `skill_covered` shows the name, escaped, and the persona id. It holds no room, message or person id. The tool puts the name in `content`, so it is not logged. Every persona already has that name and id in its staff list.
+
+**Staffing step.** A tick that hangs is given up after 600 s and the next one runs. A run that outlives its step is cancelled, its place is free in the same tick, and it is not started again.
+
+### New findings
+
+**G2T098A-09 [Low] Remove at the start of a round can leave a task `running` with no run (`core/projects/rounds.py` `_run`).**
+- `_run` first writes the run row and then, in a second step, moves the task from `ready` to `running`. If the takeover comes between the two, it cuts the row while the task is still `ready`. The task then moves to `running`.
+- Proof: with the removal placed there, the task ended `running` and its only run `cut`. `_lost` looks for `running` runs, so nothing repairs it until a restart. Nobody is told.
+- The window is two database calls. The cut that came with the fix of 03 made it possible.
+- Fix: in that second transaction, return when the run row is no longer `running`. Tried: the task stays `ready` with the new maker; `test_rounds.py` and `test_takeover.py` pass.
+
+**G2T098A-10 [Low] A hire that is cancelled after its commit makes a member nobody can use or remove (`core/staff/hire.py` `_create`).**
+- The new 600 s limits can cancel `create` between the commit and `reload()`. The member is stored as active and the notice is sent, but the persona is not loaded.
+- Proof: cancelled there, the request was `hired` and the persona missing. A second `create` did not load it. Remove ended with `persona_unknown`, which the owner reads as an internal error. Any other staff change or a restart loads it.
+- Fix: `await asyncio.shield(reg.reload())`. Tried: the member is loaded and can be removed; `test_hire.py` passes.
+
+**G2T098A-11 [Low] `PRIVACY.md` promises more than the code does.**
+- It says that the asker's account id and words are cleared. The audit log keeps the id (action `request`, `discord:<id>`) with no end date, and the member keeps the skill, which is the asker's text too. The guide says this correctly; the policy does not.
+- Fix: name both in that line, or clear the id there. Owner's choice.
+
+**G2T098A-12 [Low] A hang in the other staff loop still stops staffing until a restart (`core/staff/ext.py` `Loop`, `core/staff/staffing.py` `tick`).**
+- Two loops call `Staffing.tick`. Only the runner's call has the 600 s limit. If the other one hangs, it keeps `Staffing.lock`, and the runner's call returns at once each time.
+- Proof: the lock was still held after the runner's limit had passed. Reports, checks and rounds are not held.
+- Fix: put the limit inside `Staffing.tick`, so that both callers have it.
+
+### Text check: what is left
+- **Still accepted:** numbers with a comma, colon, `&`, `+`, a quote or a bracketed word between the groups; `(081) (234) (5678)`; groups written as a numbered list; letters that are not a plain letter with an accent (`Ignøre`). This is residual R-1.
+- **Refused by mistake as `personal_data`:** three years with spaced dashes (`2024 - 2025 - 2026`, `2566 - 2567 - 2568`), a range of two full dates, three standards in a row (`9001 - 14001 - 27001`), three numbers on lines of their own.
+- **Not refused:** office hours, percent steps, price ranges, section numbers, numbered steps, words such as `résumé`, in Thai and English.
+- A wrong refusal costs one of three tries and names the field. No change is asked. If real profiles end `profile_refused` for this reason, ignore full dates and years before the number search.
+- **Speed:** five hostile fields of 900 characters took at most 0.002 s each.
+
+### What was run
+- `1285 passed in 171.31s`: `tests/staff`, `tests/projects`, `test_staff_notices.py`, `test_persona_settings.py`, `test_reply_gate.py`, `tests/voice/test_talk.py`, in a scratch copy of 3738164.
+- Not checked: the full suite, Linux, Python 3.13, real Discord, a real model. The two fixes of 09 and 10 were tried in a scratch copy only.
+
+### Files of the re-check
+| md5 | File |
+| :--- | :--- |
+| c56b02a83be005b70fe83e43144f6597 | PRIVACY.md |
+| 08b7ae2cc6c5dc74620dae8ee13c2d0c | core/agent_tools/staff.py |
+| f783d66897d104b23ed949c09a8630d5 | core/discord/sinks.py |
+| e99db053bc9b4c58ef58dd86f9298422 | core/discord/staff_notices.py |
+| 3ccb078f22caa58f53278c3c3166f1ce | core/growth/personas.py |
+| 7987973d91ecd58ca8a3afbdb6f78a0f | core/projects/report.py |
+| 2a0a1a7b5348c59bfcf85d3b8d2c22ae | core/projects/runner.py |
+| e67ed3857cc36665372e287b5bee6d1d | core/staff/check.py |
+| b15d283c3b515ac93e4cfb18b7c715fb | core/staff/hire.py |
+| 019aac9656bef16a0d276797d0f34940 | core/staff/remove.py |
+| eba5ef404a47a8413e52879b740a406f | core/staff/repo.py |
+| 6aacece7502f582479625075143929d7 | core/staff/request.py |
+| 7b0db45e801688d8060a22e1eefb3436 | core/staff/staffing.py |
+| 3080d60af7d1dacf00b78507cf09c965 | core/voice/talk.py |
+| bd3c2eaf93ceba55038bd1c19f4f2b70 | tests/discord/test_staff_notices.py |
+| 7f8f0b208bcd18fa868a6a7418f5c81e | tests/staff/test_check.py |
+| a24a0f1fce34df209fe470ce1690219a | tests/staff/test_hire.py |
+| 42d429d6cd1034fb36df26473063aeeb | tests/staff/test_repo.py |
+| 7718fc13f03024331e045655c99a7d14 | tests/staff/test_request.py |
+| 8af3fbfab72e6958e0044d7f8d7b76c1 | tests/staff/test_staff_acceptance.py |
+| d99a8703d7a2af0a2d5106842050b118 | tests/staff/test_staffing.py |
+| 6126895846152fbcaf37e02dafd14d98 | tests/staff/test_takeover.py |
+| 45cde5df52cca959514f23d288b47acd | tests/test_persona_settings.py |
+| 82c7f8dbf97dec16b69ee68ed18f31a0 | tests/voice/test_talk.py |
+
+**After the re-check (2026-12-28):** 09, 10 and 12 are fixed as proposed, each with a test that fails without the fix. 11: the policy line now names the audit log and the kept skill.

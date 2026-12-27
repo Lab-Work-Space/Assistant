@@ -1,5 +1,6 @@
 """TASK-098 (spec 6.4, 6.5): the hire that makes a usable member, the cut to the head, and the end of a request.
 Logs carry ids and codes only."""
+import asyncio
 import dataclasses
 import hashlib
 import json
@@ -166,7 +167,7 @@ class Hire:
             await repo.audit(pid, "hire", mask_secrets(json.dumps(
                 {"request": rid, "source": source, "department": dept, "skill": req["skill"],
                  "sha256": hashlib.sha256(profile.encode()).hexdigest()}, ensure_ascii=False)), ACTOR, tx=tx)
-        await reg.reload()
+        await asyncio.shield(reg.reload())  # the member is committed: a time limit must not leave it unloaded
         if reg.get(pid) is None:
             await self._undo(req, pid, answer)
             return "name_taken"

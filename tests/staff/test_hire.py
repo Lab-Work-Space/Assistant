@@ -127,6 +127,25 @@ async def test_a_name_collision_after_the_commit_fires_the_row(db):
         ("hired", "closed"), ("answer", "closed"), ("answer", "unsent")]
 
 
+async def test_a_hire_cancelled_after_its_commit_still_loads_the_member(db, monkeypatch):  # G2T098A-10
+    ctx, ad, repo, rid = await hired(db)
+    reload, started = ctx.personas.reload, asyncio.Event()
+
+    async def slow():
+        started.set()
+        await asyncio.sleep(0.05)
+        await reload()
+
+    monkeypatch.setattr(ctx.personas, "reload", slow)
+    job = asyncio.ensure_future(ctx.hr.create(rid))
+    await started.wait()
+    job.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await job
+    await asyncio.sleep(0.2)
+    assert (await repo.request(rid))["status"] == "hired" and ctx.personas.get(f"legal-s{rid}")
+
+
 async def test_covered_and_unanswered_requests_are_not_hired(db):
     ctx, ad, repo, prof = await world(db, [COVERED, DONE])
     ctx.growth = Growth(None, None, StaffService(ctx))

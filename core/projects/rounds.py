@@ -113,6 +113,8 @@ class Rounds:
         if not await repo.begin_run(run_id, p["id"], kind, tid):
             return
         async with ctx.db.transaction() as tx:
+            if await tx.fetchval("SELECT status FROM project_runs WHERE ref=?1", run_id) != "running":
+                return  # a removal cut it since begin_run (G2T098A-09)
             if kind == "round" and not await repo.move(tx, tid, ("ready",), "running"):
                 await repo.end_run(tx, run_id, "cut")  # paused, cancelled or replaced meanwhile
                 return

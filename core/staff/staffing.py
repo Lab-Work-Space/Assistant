@@ -17,6 +17,7 @@ from core.staff.repo import OPEN, StaffRepo
 from core.staff.request import stamp
 
 WAIT = timedelta(seconds=600)  # the runner holds the report for the same time
+HANG_S = 600  # a tick is given up then, so that staffing works again without a restart
 OTHER = ("refused", "failed", "dropped")
 ASKING = ("Asking the department heads which skill is missing, at most 10 minutes. The report comes after that. / "
           "กำลังถามหัวหน้าแผนกว่าขาดทักษะใด ไม่เกิน 10 นาที แล้วจะเขียนรายงานต่อ")
@@ -235,7 +236,7 @@ class Staffing:
         """`now` is aware UTC."""
         if self.ctx.projects is None or self.lock.locked():
             return
-        async with self.lock:
+        async with self.lock, asyncio.timeout(HANG_S):  # both loops call this
             repo = self.repo
             for s in await repo.open_steps():
                 if reason := await self._over(s, now):

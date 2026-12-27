@@ -173,3 +173,35 @@ async def test_a_running_run_of_a_removed_member_settles_nothing(db, kind, statu
     t = await db.fetchrow("SELECT status, result_text FROM project_tasks")
     assert t == {"status": "ready" if kind == "round" else "reviewing", "result_text": None}
     assert (await repo.run("a" * 32))["status"] == "cut"
+
+
+async def test_a_removal_between_the_run_row_and_the_move_starts_no_run(db):  # G2T098A-09
+    ctx, m = await world(db)
+    await project(db, (m, "praw", "ready"))
+    repo = ProjectRepo(db, 30)
+    begin = repo.begin_run
+
+    async def begin_then_remove(*a, **k):
+        ok = await begin(*a, **k)
+        await ctx.growth.staff.fire(m, "x", ADMIN)
+        await takeover(ctx, m)
+        return ok
+
+    async def can_start(p, kind):
+        return None
+
+    async def request(*a):
+        return None
+
+    async def engine_run(req):
+        raise AssertionError("the run was cut")
+
+    repo.begin_run = begin_then_remove
+    ctx.engine = types.SimpleNamespace(run=engine_run)
+    px = types.SimpleNamespace(ctx=ctx, repo=repo, cost=types.SimpleNamespace(can_start=can_start),
+                               log=lambda *a, **k: None, wake=lambda: None)
+    rounds = Rounds(px)
+    rounds._request = request
+    await rounds._run(1, "round")
+    assert (await people(db))[0][2] == "ready"
+    assert [r["status"] for r in await rows(db, "project_runs")] == ["cut"]
