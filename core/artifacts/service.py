@@ -542,7 +542,7 @@ class ArtifactService:
                                               "enable", None, tx_status="enabling")
         if err:
             return await self._refuse_enable(ver, row, err)
-        self._log("artifact.enabled", "WARNING", code=code, kind=typ, id=name, status="enabled", by=row["decided_by"])
+        self._log("artifact.enabled", "NOTICE", code=code, kind=typ, id=name, status="enabled", by=row["decided_by"])
         if self.generic:
             try:
                 await self.generic(row)
@@ -704,7 +704,7 @@ class ArtifactService:
         await self.ctx.db.execute("UPDATE artifacts SET status=?2, updated_at=" + _NOW + " WHERE (name=?1 OR plugin=?1) "
                                   "AND status='enabled'", name, st)
         await self._audit(name, "disable", reason, row["status"], st, actor_ref)
-        self._log("artifact.changed" if st == "changed" else "artifact.disabled", "ERROR" if st == "changed" else "WARNING",
+        self._log("artifact.changed" if st == "changed" else "artifact.disabled", "ERROR" if st == "changed" else "NOTICE",
                   id=name, status=st, by=actor_ref)
         return "ok"
 
@@ -716,7 +716,7 @@ class ArtifactService:
         await self.ctx.db.execute("UPDATE artifacts SET status='archived', updated_at=" + _NOW + " WHERE name=?1 OR plugin=?1",
                                   name)
         await self._audit(name, "delete", "status", row["status"], "archived", actor_ref)
-        self._log("artifact.archived", "WARNING", id=name, status="archived", by=actor_ref)
+        self._log("artifact.archived", "NOTICE", id=name, status="archived", by=actor_ref)
         return "ok"
 
     async def enable(self, name, version, actor_ref) -> str:
@@ -749,7 +749,7 @@ class ArtifactService:
                 await self._audit(name, "refuse", "refused_at_enable", None, "refused_at_enable:hash", actor_ref)
                 await self.disable(name, SYSTEM, "hash_mismatch")
             return {"hash": "hash_mismatch", "sandbox_unavailable": "sandbox_unavailable"}.get(err, "gateway_unavailable")
-        self._log("artifact.enabled", "WARNING", id=name, kind=art["type"], status="enabled", by=actor_ref)
+        self._log("artifact.enabled", "NOTICE", id=name, kind=art["type"], status="enabled", by=actor_ref)
         return "ok"
 
     async def _summary(self, a) -> dict:

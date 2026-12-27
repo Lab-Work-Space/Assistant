@@ -109,6 +109,8 @@ def _signal(system, message, level: str, fields: dict, exc, rec) -> Signal:
 
 
 class Log:
+    """NOTICE: a permitted act that worked (a setting changed, a persona hired). People see it in #bot-log; it is never a fault."""
+
     def __init__(self, log_file: str, stdout: bool = True):
         self.log_file, self.stdout = log_file, stdout  # stdout=False: file only (CLI); True stays default for containers
         self._lock = threading.RLock()  # a garbage collection inside write_log can log again on the same thread
@@ -146,7 +148,7 @@ class Log:
         except Exception:
             return
         tap, lv = self.tap, str(level).upper()  # S1214-03: after _lock is released, tap read once
-        if tap and lv in ("WARNING", "ERROR", "CRITICAL"):
+        if tap and lv in ("NOTICE", "WARNING", "ERROR", "CRITICAL"):
             try:
                 tap(lv, line)
             except Exception:

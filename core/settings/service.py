@@ -265,7 +265,7 @@ class SettingsService:
                 key, val, actor_ref)
             await tx.execute("INSERT INTO audit_log (scope, ref, action, old_value, new_value, actor) "
                              "VALUES ('setting', ?1, 'set', ?2, ?3, ?4)", key, old, val, actor_ref)
-        self.log.write_log("settings", "settings.changed", "WARNING", id=key, by=actor_ref, status="set")
+        self.log.write_log("settings", "settings.changed", "NOTICE", id=key, by=actor_ref, status="set")
         return old if old is not None else self.seed(key), val
 
     async def reset(self, key: str, actor_ref: str) -> str:
@@ -276,7 +276,7 @@ class SettingsService:
             await tx.execute("DELETE FROM settings WHERE key=?1", key)
             await tx.execute("INSERT INTO audit_log (scope, ref, action, old_value, new_value, actor) "
                              "VALUES ('setting', ?1, 'reset', ?2, ?3, ?4)", key, old, self.seed(key), actor_ref)
-        self.log.write_log("settings", "settings.changed", "WARNING", id=key, by=actor_ref, status="reset")
+        self.log.write_log("settings", "settings.changed", "NOTICE", id=key, by=actor_ref, status="reset")
         return self.seed(key)
 
     async def view(self, key: str | None = None) -> list[tuple[str, str, str]]:

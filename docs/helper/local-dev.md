@@ -71,7 +71,7 @@ Needs the owner setup in [discord-apps.md](discord-apps.md) first. The script is
 ### Slash commands and System log bot
 - `/task show|edit|cancel`, `/approval show|cancel` and `/setting view|set|reset` are registered by the intake app (Praw). `/setting` works only in `SETTINGS_CHANNEL_ID`, for approver-role humans. Approval routing: [setup.md §4.1](setup.md#41-runtime-settings-task-031).
 - Once all clients are up (or after 120 s), System posts `online: <host> <git describe> clients=<up>/<total>` in #bot-log (`ADMIN_NOTIFY_CHANNEL_ID`), then one `persona_disabled:<id>` line per disabled persona. Two `online` lines without a stop in between mean two instances.
-- System forwards WARNING and above from the log to #bot-log.
+- System forwards WARNING and above from the log to #bot-log, and NOTICE: a permitted act that worked, such as a changed setting. NOTICE needs no action.
 
 ### Logs
 - JSON lines: `~/.local/share/employee-dev/discord/logs/app.jsonl`. The bot never writes secret values to it.
