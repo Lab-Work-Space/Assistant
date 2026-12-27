@@ -97,7 +97,8 @@ Grouping keys and outage list: 4.2, 4.3. Tables: 2. How a verdict reaches the ma
 | T99-10 | Also `core/code/git.py` |
 | T99-12 | New file `core/discord/fix_commands.py`, registered in `commands.py` |
 | T99-08 | Also `PROPOSE` (7.1 rule 5): fixes in `core/projects/` and `core/agents/` get a Founder-merged PR from PR 1 on |
-| T99-22 | The allowlist lives in `core/code/fix_checks.py`; `PROTECTED` gains only `core/discord/fix_` (tighter for grow rows, nothing opened) |
+| T99-08 | `PROTECTED` gains `core/discord/fix_` here, in PR 1 (G1T099-20): a fix task may not change `/fix stop` |
+| T99-22 | The allowlist lives in `core/code/fix_checks.py`; nothing else in `PROTECTED` changes |
 | T99-20 | Also `.github/workflows/ci.yml` (12.2) |
 | T99-19, T99-31 | No planted faults (21.2) |
 
@@ -120,6 +121,10 @@ Grouping keys and outage list: 4.2, 4.3. Tables: 2. How a verdict reaches the ma
 | G1T099-14 test file name used once | 2.1, 6.2, 9.2 | `test_seq_never_reused` in the same file | T99-03, 08 |
 | G1T099-15 stop during the opening of a PR | 9.3 | `test_stop_during_ship_strips` | T99-23 |
 | G1T099-16 log values in the diff | 6.2, 7.2, 16.2 | `test_log_value_in_diff_refused` | T99-05, 08 |
+| G1T099-17 a widened handler is silencing | 7.2 | `test_fix_refuses_silencing`, `test_fix_tier_no_weakening`: wider type, tuple, bare `except`, wider `suppress` | T99-08, 20 |
+| G1T099-18 no Python coding line | 7.2 | `test_coding_line_refused` | T99-08, 20 |
+| G1T099-19 fix tests run one process each | 7.2, 12.2 | `test_ci_fix_tests_are_isolated` | T99-08, 20 |
+| G1T099-20 three gaps closed | 1.5, 7.2, 19 | `test_fix_task_cannot_touch_fix_commands`; private value gives its own token | T99-08, 27 |
 
 ## 2 Database
 **Why a migration.** `gap_tasks.origin`, `gap_groups.status` and `gaps.source` are closed CHECK lists (`0017_self_grow.sql`) with no triage, review or merge state. `audit_log` has no uniqueness or compare-and-set, so it cannot hold a claim or a once-only post. The stop flag cannot be a setting, because `test_settings_write_scan` allows settings writes only from a command. The $5 budget is summed from `usage_events.ref`, so `purpose` needs no change.
@@ -485,17 +490,19 @@ HUSH_RE = re.compile(r"\bsuppress\(|setLevel|filterwarnings|logging\.disable|\.d
 ```
   An added line that matches `HUSH_RE`, or an added `except` line directly followed by an added line `pass`, gives `fix_silenced`.
 - **Log lines and errors, by parsing:** `silence_rule(old, new)` below, on the old and new text of each changed `.py` file except the test (G1T099-04).
-- **Log values:** `fix_private_text` when an added line, in any file, holds one of `payload["fix"]["values"]` that occurs nowhere in the tree of `base_sha` (G1T099-16). The host asks `git grep -l -F -e <value> <base_sha>` once per value that an added line holds. A value that is already in the public repository, such as `OperationalError`, is not private; without this a test could not name the exception it is about. There is no general number scan.
+- **Log values:** `fix_private_text` when an added line, in any file, holds one of `payload["fix"]["values"]` that occurs nowhere in the tree of `base_sha` (G1T099-16). The host asks `git grep -l -F -e <value> <base_sha>` once per value that an added line holds, called with `ok=(0, 1)`; empty output means private (G1T099-20). A value that is already in the public repository, such as `OperationalError`, is not private; without this a test could not name the exception it is about. There is no general number scan.
 
 **PASTE VERBATIM** in `core/code/fix_checks.py`, and copied into the classifier:
 ```python
 import ast
+import re
 from collections import Counter
 
 LOG_FUNCS = {"write_log", "_log", "_glog", "log"}
 LOUD_FUNCS = {"warning", "error", "exception", "critical"}
 LOUD = {"WARNING", "ERROR", "CRITICAL"}
 HOOKS = {"fix", "signal", "tap", "disabled"}
+CODING = re.compile(r"(?:[^\r\n]*(?:\r\n?|\n))?[ \t\f]*#[^\r\n]*coding[:=]")  # such a line can hide code from a UTF-8 parse
 
 
 def _const(n):
@@ -524,29 +531,31 @@ def _loud(n):
 
 
 def _count(src):
-    logs, quiet, hooks = Counter(), 0, 0
+    logs, quiet, hooks = Counter(), Counter(), 0
     for n in ast.walk(ast.parse(src)):
         if c := _log_call(n):
             logs[c] += 1
         if isinstance(n, ast.ExceptHandler):
-            quiet += not any(isinstance(x, ast.Raise) or _loud(x) for x in ast.walk(n))
+            quiet[ast.unparse(n.type) if n.type else ""] += not any(isinstance(x, ast.Raise) or _loud(x) for x in ast.walk(n))
         elif isinstance(n, ast.Call):
-            quiet += _name(n.func) == "suppress"
+            quiet[ast.unparse(n)] += _name(n.func) == "suppress"
         elif isinstance(n, ast.Attribute) and isinstance(n.ctx, (ast.Store, ast.Del)):
             hooks += n.attr in HOOKS
     return logs, quiet, hooks
 
 
 def silence_rule(old: str, new: str) -> str | None:
+    if CODING.match(new):
+        return "fix_silenced"
     try:
         (ol, oq, oh), (nl, nq, nh) = _count(old), _count(new)
     except (SyntaxError, ValueError, RecursionError, MemoryError):
         return "fix_silenced"
     if ol - nl:
         return "fix_log_removed"
-    return "fix_silenced" if nq > oq or nh > oh else None
+    return "fix_silenced" if nq - oq or nh > oh else None
 ```
-`silence_rule` refuses: a log call that is gone or whose constant arguments or level changed; more quiet handlers than before (an `except` whose body holds neither a `raise` nor a log call at WARNING or above, and every `suppress`); more assignments to the log hooks than before; a file that does not parse.
+`silence_rule` refuses: a log call that is gone or whose constant arguments or level changed; more quiet handlers of any one type than before, so a widened `except` counts as new (G1T099-17; an `except` whose body holds neither a `raise` nor a log call at WARNING or above, and every `suppress`); more assignments to the log hooks than before; a file that does not parse; a Python coding line (G1T099-18).
 
 ```python
 TEST_MODS = {"unittest", "asyncio", "datetime", "json", "sqlite3", "types", "core", "tools"}
@@ -567,11 +576,13 @@ def _plain(n):
 
 def test_shape(src: str) -> str | None:
     bad, funcs = "fix_test_shape", (ast.FunctionDef, ast.AsyncFunctionDef)
-    if len(src) > 20000:
+    if len(src) > 20000 or CODING.match(src):
         return bad
     try:
         tree, proves = ast.parse(src), False
         for n in ast.walk(tree):
+            if isinstance(n, ast.Constant) and isinstance(n.value, str) and "pytest" in n.value:
+                return bad  # mock.patch("_pytest...") could hide another test's failure
             if isinstance(n, ast.Import):
                 mods = [a.name for a in n.names]
             elif isinstance(n, ast.ImportFrom):
@@ -599,7 +610,7 @@ def test_shape(src: str) -> str | None:
         return bad
     return None if proves else bad
 ```
-Test files import the module (`fix_checks.test_shape`), never the name: pytest would collect it as a test. `test_shape` allows `unittest.mock`. The old refusals (skips, `sys.modules`, `pytest`) stay. The names `os`, `sys` and `subprocess` are refused as well, so a test cannot reach them through a module of `core`.
+Test files import the module (`fix_checks.test_shape`), never the name: pytest would collect it as a test. `test_shape` allows `unittest.mock`. The old refusals (skips, `sys.modules`, `pytest`) stay; a string that contains `pytest` and a coding line are refused as well (G1T099-18, 19). The names `os`, `sys` and `subprocess` are refused as well, so a test cannot reach them through a module of `core`.
 
 **Limits.** A log call or `raise` that is moved behind a false condition or below an early `return` is not caught here; the QA prompt asks for it (16.3). `test_shape` lowers the chance that a test stops the test run; the control for that is 12.2.
 
@@ -842,20 +853,21 @@ Today one `pytest` process runs the whole suite. A test, or a changed `core/` fi
 ```yaml
       - name: Tests
         run: |  # real venv path: sandbox_linux tests exec sys.executable inside bwrap, /home is not mounted
-          rm -f "$RUNNER_TEMP/main.xml" "$RUNNER_TEMP/fixes.xml"
+          rm -f "$RUNNER_TEMP"/main.xml "$RUNNER_TEMP"/test_fg*.xml
           /opt/ci-venv/bin/python -m pytest -q -rs -p no:cacheprovider --ignore=tests/fixes --junitxml="$RUNNER_TEMP/main.xml"
       - name: Tests of automatic fixes (own process, so they cannot turn the suite green)
         run: |
-          if compgen -G "tests/fixes/test_fg*.py" > /dev/null; then
-            /opt/ci-venv/bin/python -m pytest -q -rs -p no:cacheprovider tests/fixes --junitxml="$RUNNER_TEMP/fixes.xml"
-          fi
+          shopt -s nullglob  # one process per file, so one fix test cannot hide another's failure (G1T099-19)
+          for f in tests/fixes/test_fg*.py; do
+            /opt/ci-venv/bin/python -m pytest -q -rs -p no:cacheprovider "$f" --junitxml="$RUNNER_TEMP/$(basename "$f" .py).xml"
+          done
       - name: Test reports exist, are green and are large enough
         run: |
           python3 -I - "$RUNNER_TEMP" 5000 <<'PY'
           import glob, os, sys
           import xml.etree.ElementTree as ET
           d, bad = sys.argv[1], []
-          for name, floor in [("main", int(sys.argv[2]))] + ([("fixes", 1)] if glob.glob("tests/fixes/test_fg*.py") else []):
+          for name, floor in [("main", int(sys.argv[2]))] + [(os.path.basename(f)[:-3], 1) for f in sorted(glob.glob("tests/fixes/test_fg*.py"))]:
               try:
                   s = ET.parse(os.path.join(d, name + ".xml")).getroot().find("testsuite").attrib
                   ok = int(s["failures"]) == int(s["errors"]) == 0 and int(s["tests"]) - int(s["skipped"]) >= floor
@@ -1118,7 +1130,7 @@ Also: `test_two_command_faults_two_groups`, `test_provider_timeout_no_model_call
 | `test_budget_wait_does_not_block_deploy` | the same while the group waits at 5 USD |
 | `test_second_rejection_cancels_the_row` | the code task is `cancelled`, its PR closed |
 | `test_review_wait_readers` | the weekly summary leaves the row out; `SELF_OPEN_MAX` counts it; `_fail` logs INFO |
-| `test_fix_refuses_silencing` (host), `test_fix_tier_no_weakening` (classifier) | each case: a new `except` with `return None`, `...`, `continue`, a comment before `pass`; `raise` replaced by `return []` or by a log call at INFO; a level in a variable or lowered; a removed log call; `ctx.log.fix = None`; a new `suppress`. Honest changes pass: another argument, moved code, a new handler that raises or logs at WARNING |
+| `test_fix_refuses_silencing` (host), `test_fix_tier_no_weakening` (classifier) | each case: a new `except` with `return None`, `...`, `continue`, a comment before `pass`; `raise` replaced by `return []` or by a log call at INFO; a level in a variable or lowered; a removed log call; `ctx.log.fix = None`; a new `suppress`. Honest changes pass: another keyword argument, moved code, a new handler that raises or logs at WARNING |
 | `test_second_live_fix_recurs_while_stopped`, `test_founder_stop_still_reverts` | a revert and a ping for that group; the stop's first reason stays |
 | `test_missing_state_row_is_stopped` | nothing starts or ships; `/fix resume` puts the row back |
 | `test_plusplus_line_is_seen` | an added line `++ log.setLevel(...)` is judged |
@@ -1161,7 +1173,7 @@ Section 13: `test_revert_exact_inverse_auto`, `test_revert_one_byte_differs_foun
 | A-7 | editing the body disables auto-merge within about a minute | the first real fix PR with a v2 marker: turn the switch off while CI runs; until then unproven (21.2) | first automatic merge |
 | A-8 | no other installed App can approve PRs here | list the installed Apps | T99-20, section 13 |
 | A-9 | the file table covers every tracked file | `git ls-files` in the agreement test | T99-24 |
-| A-11 | at the triage role, token C can open a fork PR, edit its body and close it | 12.4 step 1, by hand with a throwaway branch. A failure stops PR 2 | T99-28 |
+| A-11 | at the triage role, token C can open a fork PR, edit its body and close it | 12.4 step 1, by hand with a throwaway branch. A failure stops PR 2 | T99-27 |
 | A-12 | `compare` gives `merge_base_commit` for a fork head, and both blobs can be read from the main repository | read one closed bot PR | T99-20 |
 
 A-10 is not used: it belonged to the planted faults.
