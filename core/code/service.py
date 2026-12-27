@@ -102,6 +102,12 @@ class ProjectStart:
     follow: bool   # True: CI follow-up of a waiting_owner task
 
 
+@dataclasses.dataclass(frozen=True)
+class FixStart:
+    group_id: int
+    follow: bool = False  # rework of the same code task
+
+
 # G1T094-12: the only goal a CI follow-up may carry; it names no check and holds no text from CI
 CI_GOAL_RE = re.compile(r"The checks of pull request #[0-9]{1,9} fail\. Find the cause and fix it\. Do not weaken, skip or delete tests\.")
 
@@ -238,7 +244,16 @@ class CodeService:
         """Host-only entry for a project code task (never a ToolSpec handler, G1T094-08): a GrowCtx is read like a ToolCtx."""
         return await self._request(gctx, args, None, project)
 
-    async def _request(self, ctx, args, grow: GrowStart | None = None, project: ProjectStart | None = None) -> ToolResult:
+    async def start_fix(self, gctx: GrowCtx, args: dict, fix: FixStart) -> ToolResult:
+        """Host-only entry of the fix runner (TASK-099 spec 6.2), never a ToolSpec handler."""
+        return await self._request(gctx, args, fix=fix)
+
+    async def _is_fix(self, code) -> bool:
+        """TASK-099 (G1T099-06): every fix rule depends on this row, never on the caller."""
+        return bool(await self.ctx.db.fetchval("SELECT 1 FROM fix_tasks WHERE code=?1", code))
+
+    async def _request(self, ctx, args, grow: GrowStart | None = None, project: ProjectStart | None = None,
+                       fix: FixStart | None = None) -> ToolResult:
         p, st, c = ctx.agent, self.ctx.settings, self.ctx.config
         a = args if isinstance(args, dict) else {}
 
@@ -248,12 +263,18 @@ class CodeService:
             self._log("code.refused", agent=p.id, status=tok)
             return ToolResult(ok=False, error=f"code_refused:{tok}")
 
-        if not self._is_requester(p):
+        if not (self._is_requester(p) if fix is None else p.id == "tek" and not st.is_disabled(p.id)):
             return await refuse("not_allowed")
         follow = "task" in a
         prior = await self.ctx.db.fetchrow("SELECT target, dept FROM code_tasks WHERE code=?1", a["task"]) if follow and isinstance(a["task"], str) else None
+        fix_row = follow and isinstance(a["task"], str) and await self._is_fix(a["task"])
+        if fix is None:
+            if fix_row or ctx.trigger == "log_fix":  # a fix row has no follow-up but the runner's
+                return await refuse("not_allowed")
+        elif set(a) != ({"task", "goal"} if fix.follow else {"target", "goal"}) or (fix.follow and not fix_row):
+            return await refuse("not_allowed")
         selfy = a.get("target") == "self" or bool(prior and prior["target"] == "self")
-        if selfy and p.id != "praw":
+        if (selfy and p.id != "praw") if fix is None else not selfy:
             return await refuse("not_allowed")
         if not await st.code_enabled():
             return await refuse("code_disabled")
@@ -286,7 +307,14 @@ class CodeService:
             return await refuse("not_allowed")  # spec 8.1 rule 1
         trust_names = []
         if selfy:
-            if grow is not None:  # host path only (start_grow)
+            if fix is not None:
+                if ctx.trigger != "log_fix" or ctx.human_actor is not None:
+                    return await refuse("not_founder")
+                if ctx.tainted:
+                    return await refuse("tainted_run")
+                if not await st.self_enabled("fixes.enabled") or await fix_stopped(self.ctx.db):
+                    return await refuse("fixes_off")
+            elif grow is not None:  # host path only (start_grow)
                 if grow.origin == "gap_build":
                     if ctx.trigger != "human_message" or not await is_owner(c, self.ctx.approver_policy, ctx.human_actor):
                         return await refuse("not_founder")
@@ -356,6 +384,8 @@ class CodeService:
                                              " WHERE id=?1 AND status='building' AND attempts < ?2 RETURNING id", gid, GROUP_ATTEMPTS_MAX) is None:
                             raise _Refused("grow_attempts")
                         await self._tx_audit(tx, a["task"], "build", "grow_followup", f"GG-{gid}", f"agent:{p.id}")
+                    if fix is not None:
+                        await self._fix_rework(tx, fix, a["task"])
                     row = await tx.fetchrow(
                         "UPDATE code_tasks SET status='cloning', runs=runs+1, goal=?2, last_requested_by=?3, error=NULL, job_id=NULL, "
                         "origin=?4, human_user_id=?5, origin_channel_id=?6, origin_thread_id=?7, tainted=max(tainted, ?8), activity_at=" + _NOW + ", updated_at="
@@ -369,13 +399,15 @@ class CodeService:
                 else:
                     if selfy:  # spec 3.7, inside the transaction
                         if await tx.fetchval("SELECT count(*) FROM code_tasks WHERE target='self' AND (status IN ('cloning','running','shipping','open')"
-                                             " OR (status IN ('failed','swept') AND pr_number IS NOT NULL))") >= SELF_OPEN_MAX:
+                                             " OR (status IN ('failed','swept') AND pr_number IS NOT NULL) OR (status='failed' AND error='review_wait'))") >= SELF_OPEN_MAX:
                             raise _Refused("self_limit_open")
                         if await tx.fetchval("SELECT count(*) FROM code_tasks WHERE target='self' AND created_at >= "
                                              "strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day')") >= SELF_DAY_MAX:
                             raise _Refused("self_limit_day")
                     if grow is not None:
                         await self._grow_caps(tx, grow, day)
+                    if fix is not None:
+                        await self._fix_caps(tx, fix, day)
                     n = await tx.fetchval("INSERT INTO code_counters (kind, dept, last) VALUES ('code', ?1, 1) "
                                           "ON CONFLICT (kind, dept) DO UPDATE SET last = last + 1 RETURNING last", dept)
                     code = f"CT-{dept}-{n:04d}"
@@ -390,6 +422,8 @@ class CodeService:
                     row = await tx.fetchrow("SELECT * FROM code_tasks WHERE code=?1", code)
                     if grow is not None:
                         await self._grow_rows(tx, grow, code, day, ctx, p.id)
+                    if fix is not None:
+                        await self._fix_rows(tx, fix, code, day)
                     if grow is None:
                         await self._trust(tx, code, trust_names, "founder_task", f"agent:{p.id}")
                     elif grow.origin == "gap_build" and grow.tool_name:
@@ -433,6 +467,33 @@ class CodeService:
             ids = tuple(r["id"] for r in await tx.fetch("SELECT id FROM gaps WHERE group_id = ?1 ORDER BY id", grow.group_id))
             if ua != grow.updated_at or ids != tuple(grow.members):
                 raise _Refused("group_busy")
+
+    async def _fix_caps(self, tx, fix, day):
+        """TASK-099 (spec 6.2, 11.1), inside the request tx: the day cap and the slot."""
+        from core.growth import fixes as FX  # lazy: the fix service imports this module lazily
+
+        if await tx.fetchval("SELECT count(*) FROM fix_tasks WHERE kind='fix' AND day=?1", day) >= FX.FIX_DAY_MAX:
+            raise _Refused("fix_limit_day")
+        if await tx.fetchval(FX.SLOT_HELD, fix.group_id, FX._iso(self._now() - dt.timedelta(seconds=FX.WINDOW_S))):
+            raise _Refused("fix_busy")
+
+    async def _fix_rows(self, tx, fix, code, day):
+        attempt = await tx.fetchval("UPDATE fix_groups SET status='building', attempts=attempts+1, code=?2, updated_at=" + _NOW +
+                                    " WHERE id=?1 AND status='cause' AND attempts<2 RETURNING attempts", fix.group_id, code)
+        if attempt is None:
+            raise _Refused("fix_group_state")
+        await tx.execute(
+            "INSERT INTO fix_tasks (code, group_id, kind, attempt, seq, day, test_path) "
+            "SELECT ?1, ?2, 'fix', ?3, n, ?4, 'tests/fixes/test_fg' || ?2 || '_' || n || '.py' "
+            "FROM (SELECT COALESCE(MAX(seq), 0) + 1 AS n FROM fix_tasks WHERE group_id = ?2)", code, fix.group_id, attempt, day)
+
+    async def _fix_rework(self, tx, fix, code):
+        """Rework of the same code task: attempts, seq and test_path stay, both verdicts go."""
+        if await tx.fetchval("UPDATE fix_groups SET status='building', updated_at=" + _NOW +
+                             " WHERE id=?1 AND code=?2 AND status IN ('building','review','pr') RETURNING id", fix.group_id, code) is None \
+                or await tx.fetchval("UPDATE fix_tasks SET review_head=NULL, qa=NULL, sec=NULL WHERE code=?1 AND group_id=?2 AND kind='fix' "
+                                     "RETURNING 1", code, fix.group_id) is None:
+            raise _Refused("fix_group_state")
 
     async def _trust(self, tx, code, names, origin, actor):
         """Spec 3.13 / 3.4.5 (N2): the only writer of self_tool_trust. An existing untrusted folder is never lifted."""
@@ -481,7 +542,8 @@ class CodeService:
             " RETURNING *", code, token)
         if row is not None:
             quiet = token == "no_changes"  # the worker found nothing to change: an outcome, not an error
-            self._log("code.no_changes" if quiet else "code.failed", "INFO" if quiet else "WARNING", code=code, status=token)
+            self._log("code.no_changes" if quiet else "code.failed", "INFO" if quiet or token == "review_wait" else "WARNING",
+                      code=code, status=token)
             if note:
                 await self._post(row, f"{code}: finished, no changes needed (no pull request)" if quiet else f"{code}: failed: {token}")
         return row
@@ -528,6 +590,8 @@ class CodeService:
                     raise G.GitError("branch_exists")
                 await G.clone(code, owner, repo, base, tok, max_bytes=max_bytes)
                 await G.switch_new(code, branch)
+                if await self._is_fix(code):  # spec 6.2: the base the checks and the proof compare with
+                    await db.execute("UPDATE fix_tasks SET base_sha=?2 WHERE code=?1", code, await G.rev_parse(code, "HEAD"))
         else:
             await asyncio.to_thread(W.recreate_src, code)  # G060-04: never reuse worker output
             await G.checkout_head(code)
@@ -543,6 +607,8 @@ class CodeService:
                 if not await G.is_ancestor(code, row["pushed_sha"], "FETCH_HEAD"):
                     raise G.GitError("branch_diverged")
                 await G.ff_to(code, tip)
+        if await self._is_fix(code):
+            return None  # spec 6.2: no GitHub comment reaches the worker of a fix
         return await self._review(row) if row["pr_number"] else None
 
     async def _review(self, row) -> str | None:
@@ -592,9 +658,21 @@ class CodeService:
         payload["grow"] = bool(await self.ctx.db.fetchval("SELECT 1 FROM gap_tasks WHERE code=?1 AND origin='self_grow'", code))  # also follow-ups
         if payload["grow"] or await self._is_gap_build(code):  # locked: trusted tool folders a staff-driven row may not rewrite (spec 3.13)
             payload["locked"] = await self._locked(code)
+        t = await self.ctx.db.fetchrow("SELECT t.group_id, t.attempt, t.seq, t.test_path, t.base_sha, g.lines FROM fix_tasks t "
+                                       "JOIN fix_groups g ON g.id=t.group_id WHERE t.code=?1", code)
+        if t:
+            payload["fix"] = self._fix_payload(t)
         jid = await self.ctx.jobs.enqueue("code_task", payload, f"agent:{row['last_requested_by']}", payload["timeout_s"])
         await self.ctx.db.execute("UPDATE code_tasks SET status='running', job_id=?2, updated_at=" + _NOW + " WHERE code=?1 AND status='cloning'",
                                   code, jid)
+
+    def _fix_payload(self, t) -> dict:
+        from core.growth.fixes import log_values
+
+        prompt = (PROJECT_ROOT / self.ctx.config.prompts_dir / "_system" / "fix-task.md").read_text(encoding="utf-8")
+        note = prompt.split("=== WORKER ===\n", 1)[1].replace("{test_path}", t["test_path"]).replace("{python}", sys.executable)
+        return {"group": t["group_id"], "attempt": t["attempt"], "seq": t["seq"], "test_path": t["test_path"], "base_sha": t["base_sha"],
+                "note": note, "auto_open": False, "values": log_values(json.loads(t["lines"]))}  # auto_open: PR 2
 
     async def _grow_info(self, code):
         """(group_id, kind, gap_ids) of a grow row, or None (spec 3.4.10; PR text, C-12)."""
@@ -635,6 +713,11 @@ class CodeService:
         blob = json.dumps(keep, ensure_ascii=False)
         # audit_log is the only free-form store (no migration): what _ship needs after a restart in `shipping`
         await self._audit(code, "build", "ship", None, blob if len(blob) <= 4000 else json.dumps({**keep, "test_tail": ""}, ensure_ascii=False))
+        if await self._is_fix(code):  # spec 8.1 step 1: it waits for the reviews and never looks busy to the deployer
+            if await self.ctx.db.fetchval("UPDATE code_tasks SET status='failed', error='review_wait', head_sha=?2, updated_at=" + _NOW +
+                                          " WHERE code=?1 AND status IN ('cloning','running') RETURNING 1", code, sha):
+                self._log("code.review_wait", code=code)
+            return
         row = await self.ctx.db.fetchrow(
             "UPDATE code_tasks SET status='shipping', head_sha=?2, error=NULL, updated_at=" + _NOW +
             " WHERE code=?1 AND status IN ('cloning','running') RETURNING *", code, sha)
@@ -718,6 +801,8 @@ class CodeService:
             row = await self._row(code)
             if row is None or row["status"] != "shipping":
                 return
+            if await self._is_fix(code):  # until the reviews exist (T99-09) a fix is never pushed
+                return await self._fail(code, "review_wait", note=False)
             selfy, text = row["target"] == "self", ()
             if selfy and not await self.ctx.settings.self_enabled("code.self_enabled"):
                 return await self._fail(code, "self_disabled")

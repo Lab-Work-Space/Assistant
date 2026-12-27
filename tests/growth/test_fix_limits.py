@@ -1,5 +1,12 @@
-"""TASK-099 (spec 11, 18.2): limits of the fix pipeline. The rows of the fix, the reviews and the watch come with their tasks."""
+"""TASK-099 (spec 11, 18.2): limits of the fix pipeline. The reviews and the watch come with their tasks."""
+from datetime import timedelta
+
+from core.code.service import FixStart, GrowCtx
 from core.growth import fixes as FX
+from tests.artifacts.envhelp import PS
+from tests.code.test_code_service import e, remote  # noqa: F401  (fixtures)
+from tests.code.test_fix_task import env as fix  # noqa: F401  (fixture: the runner with the real CodeService)
+from tests.code.test_self_request import s  # noqa: F401  (fixtures)
 from tests.growth.test_fix_intake import sig
 from tests.growth.test_fix_triage import NOTICE, env  # noqa: F401  (env is a fixture)
 
@@ -93,3 +100,81 @@ async def test_triage_six_per_hour(env):
     await env.tick()
     await env.tick()
     assert len(env.ad.calls) == 8
+
+
+# ---- one fix (spec 3, 11.1): the real CodeService behind the runner
+async def built(env):
+    await env.job(env.worker())
+    await env.step()
+
+
+async def test_one_fix_at_a_time(fix):
+    await fix.fault()
+    await fix.fault("other.failed")
+    await fix.start()
+    await fix.start()
+    assert (await fix.group(2))["status"] == "fault" and await fix.jobs() == 1 and len(fix.engine.reqs) == 1
+    await built(fix)  # the slot stays held while the reviews wait
+    await fix.start()
+    assert (await fix.group(1))["status"] == "review" and (await fix.group(2))["status"] == "fault"
+    await fix.db.execute("UPDATE fix_groups SET status='cause', cause='x' WHERE id=2")
+    tek = GrowCtx(PS["tek"], "log_fix", None, "discord", None, 2, None)
+    r = await fix.svc.start_fix(tek, {"target": "self", "goal": "Fix FG-2 attempt 1"}, FixStart(2))
+    assert r.error == "code_refused:fix_busy" and await fix.jobs() == 1
+    await fix.db.execute("UPDATE fix_groups SET status='parked', park_reason='cancelled' WHERE id=1")
+    await fix.step()
+    assert (await fix.group(2))["status"] == "building" and await fix.jobs() == 2
+
+
+async def used(env, n, day="2027-01-10"):
+    """`n` fixes of that local day, of an earlier group."""
+    gid = await env.fault("old.failed")
+    await env.db.execute("UPDATE fix_groups SET status='dismissed' WHERE id=?1", gid)
+    for i in range(n):
+        await env.db.execute("INSERT INTO fix_tasks (code, group_id, kind, attempt, seq, day, state, test_path) VALUES (?1,?2,'fix',1,?3,?4,"
+                             "'done',?5)", f"CT-IT-{i + 1:04d}", gid, i + 1, day, f"tests/fixes/test_fg{gid}_{i + 1}.py")
+
+
+async def test_sixth_fix_of_day_waits(fix):
+    await used(fix, 5)
+    await fix.fault()
+    await fix.start()
+    assert (await fix.group(2))["status"] == "fault" and fix.engine.reqs == [] and await fix.jobs() == 0
+    await fix.db.execute("UPDATE fix_groups SET status='cause', cause='x' WHERE id=2")  # a cause from before: the request refuses
+    await fix.step()
+    g = await fix.group(2)
+    assert (g["status"], g["attempts"]) == ("cause", 0) and g["next_at"] == "2027-01-10T03:30:00.000Z" and await fix.jobs() == 0
+    fix.clock.t += timedelta(days=1)  # the local day of app_timezone is the next one
+    await fix.step()
+    assert (await fix.group(2))["status"] == "building" and await fix.jobs() == 1
+
+
+async def test_day_count_survives_restart(fix):
+    await used(fix, 4)
+    await fix.fault()
+    await fix.start()
+    await built(fix)
+    await fix.db.execute("UPDATE fix_groups SET status='dismissed' WHERE id=2")
+    fix.fx = fix.service()
+    await fix.fault("third.failed")
+    await fix.start()
+    assert (await fix.group(3))["status"] == "fault" and await fix.jobs() == 1
+
+
+async def test_second_attempt_then_parked(fix):
+    await fix.fault()
+    await fix.start()
+    await fix.job(fix.worker(test=None))
+    await fix.step()
+    g = await fix.group()
+    assert (g["status"], g["attempts"]) == ("cause", 1) and len(fix.engine.reqs) == 2  # Tek looks again, with the error
+    assert "previous attempt failed: fix_test_missing" in fix.engine.reqs[1].text
+    await fix.start()
+    assert [(t["attempt"], t["seq"], t["state"]) for t in await fix.tasks()] == [(1, 1, "failed"), (2, 2, "open")]
+    await fix.job(fix.worker(test=None))
+    await fix.step()
+    g = await fix.group()
+    assert (g["status"], g["park_reason"], g["attempts"]) == ("parked", "attempts_used", 2)
+    assert [p["ping"] for p in await fix.posts("1:parked:%")] == [1]
+    await fix.start()
+    assert await fix.jobs() == 2 and len(fix.engine.reqs) == 2

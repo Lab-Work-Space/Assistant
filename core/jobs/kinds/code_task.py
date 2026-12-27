@@ -15,12 +15,24 @@ import sys
 from types import SimpleNamespace
 
 from core.artifacts import manifest as M
-from core.code import checks as K, git as G, prompts, workspace as W
+from core.code import checks as K, fix_checks as FC, git as G, prompts, workspace as W
+from core.code.proof_main import prove
 from core.jobs.kinds import SECRETS, JobError
 from core.jobs.kinds.artifact_build import (NPM_HOSTS, PIN_FILE, PY_HOSTS, WORKER_MAIN, ZERO, _backend, _node, _sh, _term_cleanup,
                                             py_reads, runtime_reads, verify_pin, worker_env)
 from core.sandbox import ApiForwardCfg, SandboxSpec
 _CODE = re.compile(r"^CT-[A-Z]{2,4}-[0-9]{4,}$")
+
+
+def _fix_ok(f) -> bool:
+    """TASK-099 (spec 6.3): the fix part of a payload, exactly as CodeService writes it."""
+    if not isinstance(f, dict) or any(type(f.get(k)) is not int for k in ("group", "attempt", "seq")):
+        return False
+    sha, note, values = f.get("base_sha"), f.get("note"), f.get("values")
+    return (f.get("test_path") == f"tests/fixes/test_fg{f['group']}_{f['seq']}.py" and isinstance(sha, str)
+            and re.fullmatch(r"[0-9a-f]{40}", sha) is not None and isinstance(note, str) and len(note) <= 4000
+            and isinstance(f.get("auto_open"), bool) and isinstance(values, list) and len(values) <= 100
+            and all(isinstance(x, str) and len(x) <= 90 for x in values))
 
 
 def _validate(p: dict) -> SimpleNamespace:
@@ -30,12 +42,13 @@ def _validate(p: dict) -> SimpleNamespace:
             model=p.get("model"), timeout_s=int(p["timeout_s"]), max_turns=int(p["max_turns"]),
             ws_max_mb=int(p["ws_max_mb"]), root=p["root"], venv=p.get("worker_venv"), goal=str(p["goal"]), repo=str(p["repo"]),
             base=str(p["base"]), branch=p["branch"], followup=bool(p.get("followup")), self_target=p.get("self_target") is True, review=p.get("review") or None,
-            grow=p.get("grow") is True, locked=tuple(x for x in (p.get("locked") if isinstance(p.get("locked"), (list, tuple)) else ())
+            grow=p.get("grow") is True, fix=p.get("fix"), locked=tuple(x for x in (p.get("locked") if isinstance(p.get("locked"), (list, tuple)) else ())
                                                       if isinstance(x, str) and M.NAME_RE.fullmatch(x)))
     except (KeyError, TypeError, ValueError):
         raise JobError("payload_invalid")
     if not (isinstance(v.code, str) and _CODE.fullmatch(v.code) and isinstance(v.branch, str) and G.BRANCH_RE.fullmatch(v.branch)
-            and len(v.branch) <= 80 and isinstance(v.root, str) and os.path.isabs(v.root) and v.email):
+            and len(v.branch) <= 80 and isinstance(v.root, str) and os.path.isabs(v.root) and v.email
+            and (v.fix is None or v.self_target and _fix_ok(v.fix))):
         raise JobError("payload_invalid")
     return v
 
@@ -54,13 +67,16 @@ async def _real_worker(x) -> dict:
     nd = _node()
     try:
         reads = list(runtime_reads(py)) + list(py_reads(py)) + ([*runtime_reads("node")] if nd else []) + [WORKER_MAIN]
+        if x.fix:  # the worker runs its own test with the bot's interpreter
+            reads += [*runtime_reads(sys.executable), *py_reads(sys.executable)]
     except (RuntimeError, ValueError):
         return {"ok": False, "error": "sandbox_unavailable"}
     spec = SandboxSpec(label="code-task", read=tuple(dict.fromkeys(reads)), write=(x.src, x.ws + "/home", x.ws + "/tmp"), hosts=() if x.self_target else PY_HOSTS + NPM_HOSTS,
                        api=ApiForwardCfg(x.key, x.model, x.usage_path),
                        cpu_s=max(60, x.deadline), nofile=1024, fsize_mb=256)
     review = x.review
-    req = {"system": prompts.SYSTEM_PROMPT + ("\n" + prompts.SELF_NOTE if x.self_target else ""),
+    note = x.fix["note"] if x.fix else prompts.SELF_NOTE if x.self_target else ""  # SELF_NOTE forbids the test a fix must write
+    req = {"system": prompts.SYSTEM_PROMPT + ("\n" + note if note else ""),
            "prompt": prompts.build_prompt(x.goal, x.repo, x.base, x.branch, x.followup, x.conventions, review),
            "model": x.model, "max_turns": x.max_turns, "cwd": x.src, "cli_path": cli}
     env = {**worker_env(x.ws, x.venv, nd.prefix if nd else None), "SETUPTOOLS_SCM_PRETEND_VERSION": "0.0.0", "PYTHONDONTWRITEBYTECODE": "1"}
@@ -118,7 +134,7 @@ async def acode(p: dict, progress, *, worker=None, env=None, backend=None, pin_f
     x = SimpleNamespace(src_id=(st.st_dev, st.st_ino), be=be, key=key, model=v.model, venv=v.venv, ws=pth.ws, src=pth.src, wt=wt, usage_path=pth.usage,
                         max_turns=v.max_turns, ws_max_mb=v.ws_max_mb, meter=None, deadline=max(60, v.timeout_s - 300), pin_file=pin_file,
                         goal=v.goal, repo=v.repo, base=v.base, branch=v.branch, followup=v.followup, review=v.review, self_target=v.self_target,
-                        conventions=K.read_conventions(wt))
+                        conventions=K.read_conventions(wt), fix=v.fix)
     try:
         W.unpark(v.code)
     except (OSError, ValueError):
@@ -182,11 +198,16 @@ async def _after(x, v, wr, progress, env) -> dict:
         raw = [cache[e[2]] for e in entries if e[3] == "A" and e[2] in cache and b"\0" in cache[e[2]]]
         if K.secret_found(K.added_lines(diff), raw, x.key or ""):
             raise K.Refused("secret_found")
+        if f := v.fix:  # TASK-099 (spec 7): the proof runs model code, so only on a diff the checks accepted
+            token = FC.check_fix(await G.fix_diff(code, f["base_sha"], f["values"]), f["test_path"], f["auto_open"])
+            if token := token or await prove(x.be, code, f["base_sha"], f["test_path"]):
+                raise K.Refused(token)
     except K.Refused as e:
         return _result(x, "no_changes" if e.args[0] == "no_changes" else "checks_failed", error=e.args[0])
     except G.GitError as e:
         return _result(x, "failed", error=e.token)
-    title = summary["title"] or K.clean_title(v.goal.split("\n")[0]) or "Code task"
+    # a fix is named by the host, never by the worker (spec 7.4)
+    title = f"Fix FG-{v.fix['group']}" if v.fix else summary["title"] or K.clean_title(v.goal.split("\n")[0]) or "Code task"
     progress("committing")
     try:
         head = await G.commit(code, f"{v.persona_name} (AI)", v.email, f"{title}\n\nCode-Task: {code}\nRequested-By: {v.requested_by}\n", self_row=v.self_target)

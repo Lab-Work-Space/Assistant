@@ -1,5 +1,6 @@
 """TASK-099 (spec 3, 4, 5): FixService. Takes the log signals, groups them, settles the known ones by rule and has Phupha sort
-the rest (status "new"). Everything it logs is a "fix.*" event, which on_signal drops."""
+the rest (status "new"). Spec 6: Tek states the cause of a fault, one code task fixes it, and its end is followed.
+Everything it logs is a "fix.*" event, which on_signal drops."""
 import asyncio
 import json
 import os
@@ -10,6 +11,7 @@ import uuid
 from collections import OrderedDict, deque
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from core.agents.untrusted import wrap_untrusted
 from core.config import PROJECT_ROOT
@@ -26,19 +28,39 @@ _NOW = "strftime('%Y-%m-%dT%H:%M:%fZ','now')"
 _FIND = "SELECT id, lines, site FROM fix_groups WHERE system=?1 AND event=?2 AND token=?3"
 
 TRIAGE_HOUR_MAX = 6
+FIX_DAY_MAX, ATTEMPTS_MAX, FOUNDER_OPEN_MAX = 5, 2, 2  # spec 11.1
+WINDOW_S = 1800  # the slot stays held this long after a fix is deployed
+NO_TRY_S = 1800  # wait after a refusal that is not about the fault
+# spec 3: something holds the one fix slot against group ?1; ?2 is now minus WINDOW_S
+SLOT_HELD = (
+    "SELECT 1 FROM fix_groups g WHERE g.id != ?1 AND (g.status IN ('cause','building','review','merged') OR (g.status='pr' AND EXISTS "
+    "(SELECT 1 FROM fix_tasks t WHERE t.code=g.code AND t.founder=0))) "
+    "UNION ALL SELECT 1 FROM fix_tasks WHERE deployed_at > ?2 "
+    "UNION ALL SELECT 1 WHERE (SELECT count(*) FROM fix_groups g JOIN fix_tasks t ON t.code=g.code WHERE g.status='pr' AND t.founder=1) "
+    f">= {FOUNDER_OPEN_MAX} LIMIT 1")
 BUDGET_MICRO = 5_000_000
 TRIES_MAX, WAITS = 3, (60, 300)  # spec 5.3: failed runs; a reply off the pattern gets one more run
 EXCERPT_MAX = 16_000
 _REPLY = re.compile(r"(fault|outside|setting|notice): ([^\r\n]{5,300})")
+_CAUSE = re.compile(r"files: ([^\r\n]+)\r?\ncause: ([^\r\n]{10,300})")
+_PATH = re.compile(r"[A-Za-z0-9_./-]{1,120}")
+_VALUE = re.compile(r" [A-Za-z_]\w{0,30}=(\S+)")
+_WORKER = "=== WORKER ==="  # fix-task.md: Tek's part above, the worker's part below
 _OPEN = "พบข้อผิดพลาดใหม่ในระบบ FG-{id}: {system} {event} ({token}) เกิดแล้ว {hits} ครั้ง ทีม IT กำลังดูอยู่"
 _SAID = {"fault": ("triage", "ภูผาตรวจแล้ว: เป็นข้อผิดพลาดของโค้ด {}"),
          "setting": ("setting", "ภูผาตรวจแล้ว: ต้องแก้ที่การตั้งค่า ไม่ใช่โค้ด สิ่งที่ต้องเปลี่ยน: {}")}
 _PARKED = "FG-{id} พักไว้ให้ Founder ดู เหตุผล: {why} สั่งให้ลองใหม่ได้ด้วย /fix retry id:{id}"
-_WHY = {"triage_failed": "เรียกโมเดลไม่สำเร็จ", "triage_unclear": "ผลตรวจไม่ชัดเจน"}
+_WHY = {"triage_failed": "เรียกโมเดลไม่สำเร็จ", "triage_unclear": "ผลตรวจไม่ชัดเจน",
+        **dict.fromkeys(("no_cause", "cause_unclear", "cause_failed"), "หาสาเหตุไม่ได้"),
+        "attempts_used": "แก้ครบ 2 ครั้งแล้วยังไม่สำเร็จ", "secret_found": "พบค่าที่เหมือนความลับในงาน ถ้าเป็นของจริงให้เปลี่ยนค่าทันที",
+        "cancelled": "งานถูกยกเลิก"}
+_GUARDED = "FG-{id} ต้องแก้ในส่วนที่คุ้มครองไว้ ทีมจึงไม่แก้เอง สาเหตุที่พบ: {cause} ไฟล์: {files}"
+_CAUSE_SAID = "เทคพบสาเหตุ: {} กำลังแก้ (ครั้งที่ {} จาก 2)"
+_CODE_OFF = "พบข้อผิดพลาดที่ต้องแก้โค้ด แต่ code.enabled หรือ code.self_enabled ปิดอยู่ งานจึงรอ"
 _NO_PERSONA = "{name} ไม่พร้อมทำงาน งานแก้ข้อผิดพลาดจึงรออยู่"
-# the triage rows of the current round: those after the last one that gave a verdict or parked the group
-_ROUND = ("SELECT count(*) FROM fix_runs WHERE group_id=?1 AND role='triage' AND status=?2 AND rowid > COALESCE((SELECT max(rowid) "
-          "FROM fix_runs WHERE group_id=?1 AND role='triage' AND (status='ok' OR error IN ('triage_failed','triage_unclear'))), 0)")
+# the rows of one role in the current round: those after the last one that gave a result or parked the group
+_ROUND = ("SELECT count(*) FROM fix_runs WHERE group_id=?1 AND role=?3 AND status=?2 AND rowid > COALESCE((SELECT max(rowid) "
+          "FROM fix_runs WHERE group_id=?1 AND role=?3 AND (status='ok' OR error IN (?3 || '_failed', ?3 || '_unclear'))), 0)")
 
 
 def _iso(t: datetime) -> str:
@@ -75,6 +97,22 @@ def excerpts(site: list, event: str) -> str:
             lo, hi = max(1, n - around), min(len(lines), n + around)
             out.append(f"# {rel}:{lo}-{hi}\n" + "\n".join(lines[lo - 1:hi]))
     return "\n\n".join(out)[:EXCERPT_MAX]
+
+
+def log_values(lines: list) -> list:
+    """Spec 6.2 (G1T099-16): the field values of the stored lines that no line of a fix may copy."""
+    return sorted({v for line in lines for v in _VALUE.findall(line) if len(v) >= 8 and v != "<text>"})
+
+
+def cause_of(reply: str) -> tuple[list, str] | None:
+    """Spec 6.1: (files, cause) of Tek's two lines; [] for "none"; None when the reply is off the pattern."""
+    m = _CAUSE.fullmatch(reply.strip())
+    if not m:
+        return None
+    files = [] if m[1].strip() == "none" else [p.strip() for p in m[1].split(",")]
+    if len(files) > 4 or not all(_PATH.fullmatch(p) and os.path.isfile(os.path.join(PROJECT_ROOT, p)) for p in files):
+        return None
+    return files, m[2]
 
 
 def _wrap(text: str, source: str) -> str:
@@ -166,6 +204,11 @@ class FixService:
             # the watch of spec 10.2 reads `signals` here, before intake, whether the switch is on or off
             if signals and await self.ctx.settings.self_enabled(SWITCH):
                 await self._intake(signals)
+            await self._follow()
+            try:
+                await self._fix()
+            except Exception as e:  # a fix that cannot start never stops triage
+                self._log("fix.tick_failed", "WARNING", error=type(e).__name__)
             await self._triage()
 
     async def _intake(self, signals) -> None:
@@ -243,7 +286,7 @@ class FixService:
 
     async def _request(self, role, persona_id, prompt_file, text, run_id) -> AgentRequest:
         ctx, cfg = self.ctx, self.ctx.config
-        prompt = (PROJECT_ROOT / cfg.prompts_dir / "_system" / prompt_file).read_text(encoding="utf-8")
+        prompt = (PROJECT_ROOT / cfg.prompts_dir / "_system" / prompt_file).read_text(encoding="utf-8").split("\n" + _WORKER)[0]
         return AgentRequest(
             agent_id=persona_id, model=ctx.personas.get(persona_id).model, trigger="log_fix", guild_id=cfg.discord_guild_id,
             channel_id=cfg.approval_channel_id, thread_id=None, human_user_id=None, human_actor=None, origin=ctx.surface,
@@ -262,73 +305,202 @@ class FixService:
             return
         if await self.can_run("phupha"):
             return
+        await self._spawn_run("triage", g)
+
+    async def _spawn_run(self, role, g) -> None:
         run_id = uuid.uuid4().hex
-        await db.execute("INSERT INTO fix_runs (run_id, group_id, role, started_at) VALUES (?1,?2,'triage',?3)",
-                         run_id, g["id"], _iso(now))
+        await self.ctx.db.execute("INSERT INTO fix_runs (run_id, group_id, role, started_at) VALUES (?1,?2,?3,?4)",
+                                  run_id, g["id"], role, _iso(self.now()))
         self.own_runs.add(run_id)
-        task = asyncio.create_task(self._run_triage(run_id, g))
+        task = asyncio.create_task(self._model_run(role, run_id, g))
         self._busy.add(task)
         task.add_done_callback(self._busy.discard)
 
-    async def _run_triage(self, run_id, g) -> None:
+    async def _model_run(self, role, run_id, g) -> None:
         try:
             try:
                 head = (f"system: {g['system']}\nevent: {g['event']}\nlevel: {g['level']}\ntoken: {g['token']}\n"
                         f"count: {g['hits']}\n")
+                if role == "cause" and g["attempts"]:  # spec 6.4: the next attempt learns how the last one ended
+                    last = await self.ctx.db.fetchval("SELECT error FROM code_tasks WHERE code=?1", g["code"])
+                    head += f"previous attempt failed: {last}\n"
                 code = await asyncio.to_thread(excerpts, json.loads(g["site"]), g["event"])
                 text = _wrap(head + "\n".join(json.loads(g["lines"])), "log") + "\n" + _wrap(code, "code")
-                res = await self.ctx.engine.run(await self._request("triage", "phupha", "fix-triage.md", text, run_id))
+                who, prompt = ("phupha", "fix-triage.md") if role == "triage" else ("tek", "fix-task.md")
+                res = await self.ctx.engine.run(await self._request(role, who, prompt, text, run_id))
                 error, reply = None if res.ok else res.error or "run_failed", res.text
             except Exception as e:
                 error, reply = type(e).__name__, ""
-            if await self._settle(run_id, g["id"], error, reply):
-                self._wake.set()  # the next group does not wait for the tick
+            if await self._settle(role, run_id, g["id"], error, reply):
+                self._wake.set()  # the next step does not wait for the tick
         except Exception as e:
             self._log("fix.run_failed", "WARNING", id=g["id"], error=type(e).__name__)
 
-    async def _settle(self, run_id, gid, error, reply) -> bool:
+    async def _settle(self, role, run_id, gid, error, reply) -> bool:
         """Ends the run row and moves the group, in one transaction. False: cut, no try used."""
-        m = None if error else _REPLY.fullmatch(reply.strip())
+        m = None if error else _REPLY.fullmatch(reply.strip()) if role == "triage" else cause_of(reply)
         status = "cut" if error in ("restarting", "loop_paused") else "failed" if error else "ok" if m else "bad_reply"
         parked = None
         async with self.ctx.db.transaction() as tx:
             if not await tx.fetchval("UPDATE fix_runs SET status=?2, error=?3 WHERE run_id=?1 AND status='running' RETURNING 1",
                                      run_id, status, error and error[:60]) or status == "cut":
                 return False
-            g = await tx.fetchrow("SELECT * FROM fix_groups WHERE id=?1 AND status='new'", gid)
+            g = await tx.fetchrow("SELECT * FROM fix_groups WHERE id=?1 AND status=?2", gid, "new" if role == "triage" else "cause")
             if g is None:  # dismissed meanwhile: the result is dropped
                 return True
-            n = await tx.fetchval("SELECT count(*) FROM fix_runs WHERE group_id=?1 AND role='triage'", gid)
-            opened = _OPEN.format(**g)
-            if m:
+            if not m:
+                tries = await tx.fetchval(_ROUND, gid, status, role)
+                if tries >= (TRIES_MAX if error else 2):
+                    parked = f"{role}_failed" if error else f"{role}_unclear"
+                    await tx.execute("UPDATE fix_runs SET error=?2 WHERE run_id=?1", run_id, parked)
+                    await self._park(tx, g, parked)
+                elif error:
+                    await tx.execute(f"UPDATE fix_groups SET next_at=?2, updated_at={_NOW} WHERE id=?1",
+                                     gid, _iso(self.now() + timedelta(seconds=WAITS[tries - 1])))
+            elif role == "triage":
                 verdict, why = m[1], mask_secrets(m[2])
+                n = await tx.fetchval("SELECT count(*) FROM fix_runs WHERE group_id=?1", gid)
                 await tx.execute(
                     f"UPDATE fix_groups SET status=?2, verdict=?3, settled_by=?4, reason=?5, next_at=NULL, updated_at={_NOW} "
                     "WHERE id=?1", gid, "fault" if verdict == "fault" else "settled", verdict,
                     None if verdict == "fault" else "triage", why[:400])
                 if verdict in _SAID:
                     key, said = _SAID[verdict]
-                    await _post(tx, f"{gid}:open", gid, "open", opened)
+                    await _post(tx, f"{gid}:open", gid, "open", _OPEN.format(**g))
                     await _post(tx, f"{gid}:{key}:{n}", gid, "thread", said.format(esc_card(why, 600)))
             else:
-                tries = await tx.fetchval(_ROUND, gid, status)
-                if tries >= (TRIES_MAX if error else 2):
-                    parked = "triage_failed" if error else "triage_unclear"
-                    await tx.execute("UPDATE fix_runs SET error=?2 WHERE run_id=?1", run_id, parked)
-                    await tx.execute(f"UPDATE fix_groups SET status='parked', park_reason=?2, next_at=NULL, updated_at={_NOW} "
-                                     "WHERE id=?1", gid, parked)
-                    await _post(tx, f"{gid}:open", gid, "open", opened)
-                    await _post(tx, f"{gid}:parked:{n}", gid, "thread", _PARKED.format(id=gid, why=_WHY[parked]), True)
-                elif error:
-                    await tx.execute(f"UPDATE fix_groups SET next_at=?2, updated_at={_NOW} WHERE id=?1",
-                                     gid, _iso(self.now() + timedelta(seconds=WAITS[tries - 1])))
+                parked = await self._judge(tx, g, *m)
         if error:
             self._log("fix.run_failed", "WARNING", id=gid, error=error)
-        if m:
+        if m and role == "triage":
             self._log("fix.triaged", id=gid, status=m[1])
         elif parked:
             self._log("fix.parked", id=gid, reason=parked)
         return True
+
+    async def _judge(self, tx, g, files, cause) -> str | None:
+        """Spec 6.1: the host judges every file Tek named before a task exists. The park reason, or None."""
+        from core.code.fix_checks import fix_path
+
+        cause = mask_secrets(cause)[:400]
+        await tx.execute(f"UPDATE fix_groups SET cause=?2, next_at=NULL, updated_at={_NOW} WHERE id=?1", g["id"], cause)
+        if not files:
+            await self._park(tx, g, "no_cause")
+            return "no_cause"
+        if any(fix_path(p, "M", None, False) for p in files):
+            await self._park(tx, g, "guarded", _GUARDED.format(id=g["id"], cause=esc_card(cause, 400), files=esc_card(", ".join(files), 500)))
+            return "guarded"
+        return None
+
+    async def _park(self, tx, g, reason, text=None) -> None:
+        """Parked with its Founder ping (spec 15.2)."""
+        n = await tx.fetchval("SELECT count(*) FROM fix_runs WHERE group_id=?1", g["id"])
+        await tx.execute(f"UPDATE fix_groups SET status='parked', park_reason=?2, next_at=NULL, updated_at={_NOW} WHERE id=?1",
+                         g["id"], reason)
+        await _post(tx, f"{g['id']}:open", g["id"], "open", _OPEN.format(**g))
+        await _post(tx, f"{g['id']}:parked:{n}", g["id"], "thread", text or _PARKED.format(id=g["id"], why=_WHY[reason]), True)
+
+    # ---- the fix (spec 6)
+    async def _fix(self) -> None:
+        """One step of the one fix: fault to cause, Tek's run, or the start of its code task."""
+        ctx, db, now = self.ctx, self.ctx.db, self.now()
+        if getattr(ctx, "code", None) is None:
+            return
+        g = await db.fetchrow("SELECT * FROM fix_groups WHERE status IN ('cause','fault') ORDER BY status='fault', first_at, id LIMIT 1")
+        if g is None or (g["next_at"] or "") > _iso(now):
+            return
+        if g["status"] == "fault" and await db.fetchval(SLOT_HELD, g["id"], _iso(now - timedelta(seconds=WINDOW_S))):
+            return
+        cause = g["cause"] if g["status"] == "cause" else None  # a fault has Tek look again, also after /fix retry
+        if not cause:
+            day = now.astimezone(ZoneInfo(ctx.config.app_timezone)).date().isoformat()
+            if any(not t.done() for t in self._busy) \
+                    or await db.fetchval("SELECT count(*) FROM fix_tasks WHERE kind='fix' AND day=?1", day) >= FIX_DAY_MAX:
+                return
+        if await self.can_run("tek"):
+            return
+        if not (await ctx.settings.code_enabled() and await ctx.settings.self_enabled("code.self_enabled")):
+            return await self._code_off()  # spec 11.2: triage only
+        if g["status"] == "fault":
+            await db.execute(f"UPDATE fix_groups SET status='cause', cause=NULL, next_at=NULL, updated_at={_NOW} "
+                             "WHERE id=?1 AND status='fault'", g["id"])
+        if cause:
+            await self._start(g)
+        else:
+            await self._spawn_run("cause", g)
+
+    async def _code_off(self) -> None:
+        async with self.ctx.db.transaction() as tx:  # one notice a day, no ping
+            await _post(tx, f"code_off:{self.ctx.budget._day().isoformat()}", None, "hq", _CODE_OFF)
+
+    def _goal(self, g) -> str:
+        """Host-built (spec 6.2). The first words name the public branch; the rest never leaves the host."""
+        head = (f"Fix FG-{g['id']} attempt {g['attempts'] + 1}\nsystem: {g['system']}\nevent: {g['event']}\ntoken: {g['token']}\n"
+                f"cause: {g['cause']}\nlog lines:\n")
+        return (head + "\n".join(json.loads(g["lines"])))[:4000]
+
+    async def _start(self, g) -> None:
+        from core.code.service import FixStart, GrowCtx  # lazy: the code service imports half the bot
+
+        ctx = self.ctx
+        if await ctx.db.fetchval("SELECT max(seq) FROM fix_tasks WHERE group_id=?1", g["id"]) == 99:  # no test file name is left
+            async with ctx.db.transaction() as tx:
+                await self._park(tx, g, "attempts_used")
+            return
+        gctx = GrowCtx(ctx.personas.get("tek"), "log_fix", None, "discord", None, ctx.config.approval_channel_id, g["thread_id"], False)
+        res = await ctx.code.start_fix(gctx, {"target": "self", "goal": self._goal(g)}, FixStart(g["id"]))
+        if res.ok:
+            self._log("fix.started", id=g["id"], code=res.data["code"])
+            return
+        if res.error in ("code_refused:code_disabled", "code_refused:self_disabled"):
+            await self._code_off()
+        # no refusal is about the fault: the group waits and no attempt is used
+        await ctx.db.execute(f"UPDATE fix_groups SET next_at=?2, updated_at={_NOW} WHERE id=?1 AND status='cause'",
+                             g["id"], _iso(self.now() + timedelta(seconds=NO_TRY_S)))
+
+    # ---- the end of a code task (spec 6.4)
+    async def _follow(self) -> None:
+        for g in await self.ctx.db.fetch("SELECT * FROM fix_groups WHERE status IN ('building','review') ORDER BY id"):
+            try:
+                await self._follow_one(g)
+            except Exception as e:  # one group never stops the others
+                self._log("fix.tick_failed", "WARNING", error=type(e).__name__)
+
+    async def _follow_one(self, g) -> None:
+        db, gid, code = self.ctx.db, g["id"], g["code"]
+        row = await db.fetchrow("SELECT status, error, pr_number FROM code_tasks WHERE code=?1", code)
+        if g["status"] == "building":  # once per task, also after a restart: the key is the test's number
+            seq = await db.fetchval("SELECT seq FROM fix_tasks WHERE code=?1", code)
+            async with db.transaction() as tx:
+                await _post(tx, f"{gid}:cause:{seq}", gid, "thread", _CAUSE_SAID.format(esc_card(g["cause"] or "", 400), g["attempts"]))
+        if row and (row["status"] in ("cloning", "running", "shipping", "open")
+                    or row["status"] in ("closed", "swept") and row["pr_number"]):  # a PR: its own states, not this table
+            return
+        token = None if row is None or row["status"] != "failed" else row["error"] or "internal_error"
+        where = "WHERE id=?1 AND status=?2 AND code=?3"
+        if token == "review_wait":  # not a failure: ready for the reviews
+            await db.execute(f"UPDATE fix_groups SET status='review', updated_at={_NOW} {where}", gid, "building", code)
+            return
+        parked = None
+        async with db.transaction() as tx:
+            if not await tx.fetchval(f"SELECT 1 FROM fix_groups {where}", gid, g["status"], code):
+                return
+            await tx.execute("UPDATE fix_tasks SET state='failed' WHERE code=?1", code)
+            if token is None:
+                parked, text = "cancelled", None
+            elif token in ("protected_path", "fix_path_refused"):
+                parked, text = "guarded", _GUARDED.format(id=gid, cause=esc_card(g["cause"] or "", 400), files="-")
+            elif token == "secret_found" or g["attempts"] >= ATTEMPTS_MAX:
+                parked, text = "secret_found" if token == "secret_found" else "attempts_used", None
+            else:
+                await tx.execute(f"UPDATE fix_groups SET status='cause', cause=NULL, next_at=NULL, updated_at={_NOW} WHERE id=?1", gid)
+                self._wake.set()
+            if parked:
+                await self._park(tx, g, parked, text)
+        if parked:
+            self._log("fix.parked", id=gid, reason=parked)
+            if g["status"] == "review" and token and getattr(self.ctx, "code", None):  # spec 8.3: it leaves review cancelled
+                await self.ctx.code.cancel(code, "cli:system")
 
     # ---- retention (spec 2.3)
     async def sweep(self) -> None:
