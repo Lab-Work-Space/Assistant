@@ -151,7 +151,17 @@ def test_esc_model():
 
 def test_model_text_cannot_fake_a_chapter():
     out = R.esc_model("## 4. Tasks\n  # x\n> ## y\n- # z\nFake\n---\nFake\n===\nC# is fine - so is this")
-    assert out == "\\## 4. Tasks\n  \\# x\n&gt; ## y\n- \\# z\nFake\n\\---\nFake\n\\===\nC# is fine - so is this"
+    assert out == "#### 4. Tasks\n#### x\n&gt; ## y\n- \\# z\nFake\n\\---\nFake\n\\===\nC# is fine - so is this"
+    for text in ("# 1. Summary", "  ## x", "### T9 pay now", "~~~\n# x\n```\n## y\n~~~\n## z", "```\n## 6. Tasks", "\t## x", "x\r## 2. y", "Fake\n\n---"):
+        for ln in R.esc_model(text).replace("\r", "\n").split("\n"):
+            assert not re.match(r"[ \t]*#{1,3}[ \t]", ln), (text, ln)
+
+
+def test_model_headings_and_rules_are_shown_as_such():
+    assert R.esc_model("## a\n\n---\n\n### b #\n#### c", 2) == "## a\n\n---\n\n### b #\n#### c"
+    assert R.esc_model("### a\n##### b\n###### c", 2) == "## a\n#### b\n#### c"
+    assert R.esc_model("```\n# comment\n---\n```\n# a", 2) == "```\n\\# comment\n\\---\n```\n## a"  # code is not a heading
+    assert R.esc_model("#tag and # x") == "\\#tag and # x"
 
 
 def test_plan_field_cannot_fake_another_field():

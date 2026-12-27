@@ -106,7 +106,11 @@ def test_a_model_link_shows_its_address_and_the_escaping_does_not_show(f):
     t, rels = shown(f("[the brief](https://evil.example/c?d=1&e=2)"))
     assert t == "[the brief](https://evil.example/c?d=1&e=2)" and rels == ["https://evil.example/c?d=1&e=2"]
     assert shown(f("R&D <5 #1 snake_case &lt;"))[0] == "R&D <5 #1 snake_case &lt;"
-    assert shown(f("# Not a heading"))[0] == "# Not a heading" and paras(f("# Not a heading"))[0][1] is None
+
+
+def test_only_a_model_heading_becomes_one_and_a_low_one():
+    assert shown(esc("# x"))[0] == "# x" and paras(esc("# x"))[0][1] is None  # a plan field
+    assert shown(esc_model("# x"))[0] == "x" and "Heading4" in str(paras(esc_model("# x"))[0])
 
 
 def test_a_bare_address_ends_before_the_sentence_does():

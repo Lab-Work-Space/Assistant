@@ -269,7 +269,7 @@ class Stack:
         ctx.budget = NS(over_ceiling=self._ceiling)
         ctx.loopguard, ctx.code, ctx.tools_builtin = w.loop, w.code, None
         self.router = Router(self.log, db, intake_user_id=lambda: ME)
-        self.app = NS(ctx=ctx, cfg=cfg, log=self.log, router=self.router, intake=NS(
+        self.app = NS(ctx=ctx, cfg=cfg, log=self.log, router=self.router, listen=lambda name, fn: None, intake=NS(
             get_channel=lambda i: w.chans.get(int(i)), fetch_channel=self._fetch, user=NS(id=ME), add_application_command=lambda g: None),
             gate=NS(channel_ok=lambda c: True, approver_role_id=ROLE))
         ctx.sinks = NS(app=self.app, null=lambda: "null")

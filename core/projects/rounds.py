@@ -143,6 +143,8 @@ class Rounds:
             text = wrap_untrusted(f"{t['result_title'] or ''}\n{(t['result_text'] or '')[:20000]}{link}", "project")
             if asked := await self.px.repo.asked(t["id"]):  # the maker's own words: wrapped, never in the trusted block (G1T094-02)
                 text += "\n\n" + wrap_untrusted(asked, "project")
+            if said := _txt(await self.px.repo.done_note(t["id"]), 4000):
+                text += "\n\n" + wrap_untrusted(f"The maker's note to you, not part of the result:\n{said}", "project")
             human, tools = (), ("project_step",)
         return AgentRequest(
             agent_id=who, trigger="project_task", guild_id=p["guild_id"], channel_id=thread, thread_id=thread,
@@ -234,7 +236,7 @@ class Rounds:
     # ---- an accepted result: also the close of a QA pass (lensflow) ----------------------------------------------
     async def _document(self, p: dict, t: dict) -> tuple:
         name = f"P-{p['id']} T{t['num']} {t['title']}.md"
-        md = mask_secrets(f"# {esc(t['result_title'] or t['title'])}\n\n{esc_model(t['result_text'] or '')}\n")
+        md = mask_secrets(f"# {esc(t['result_title'] or t['title'])}\n\n{esc_model(t['result_text'] or '', 2)}\n")
         return name, md, await self.px.docs.save(p, name, md)
 
     async def _finish(self, tx, t: dict, extra: tuple, **c) -> str | None:

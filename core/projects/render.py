@@ -45,6 +45,9 @@ GATE = {"disabled": "Projects are off. / ปิดระบบโปรเจค
         "ceiling": "Daily budget ceiling reached. / ถึงเพดานงบแล้ว", "pressure": "Under load, waiting. / ระบบหนาแน่น รอก่อน",
         "budget": "Project budget used up. / งบโปรเจคหมด"}
 _HEAD = re.compile(r"^((?:[ \t]|[*+-](?=[ \t]))*)(#|=+[ \t]*$|-+[ \t]*$)", re.M)
+_SUB = re.compile(r" {0,3}(#{1,6})[ \t]+(?=\S)")
+_BREAK = re.compile(r"\r\n?|[\v\f\x1c-\x1e\x85\u2028\u2029]")  # a Markdown reader may start a line here too
+_FENCE = re.compile(r"[ \t]*(```|~~~)")
 _CARD = re.compile(r"([\\`*_~|\[\]#><])")
 
 
@@ -53,10 +56,21 @@ def esc(s: str) -> str:
     return _BODY.sub(r"\\\1", mask_secrets(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
 
 
-def esc_model(s: str) -> str:
-    """Model text: no HTML, no link with friendly words (the URL stays visible), no heading that could pass as a host chapter."""
-    s = mask_secrets(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-    return _HEAD.sub(r"\1\\\2", s.replace("\\", "\\\\").replace("[", "\\["))
+def esc_model(s: str, top: int = 4) -> str:
+    """Model text: no HTML, no link with friendly words (the URL stays visible). Its headings start at level `top`, under those
+    of the host (chapters are 2, tasks 3), so none can pass as a host chapter."""
+    s = mask_secrets(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\\", "\\\\").replace("[", "\\[")
+    lines, heads, rules, fence = _BREAK.sub("\n", s).split("\n"), {}, set(), None
+    for i, ln in enumerate(lines):
+        if f := _FENCE.match(ln):
+            fence = f[1] if fence is None else None if f[1] == fence else fence
+        elif fence is None and (h := _SUB.match(ln)):
+            heads[i] = (len(h[1]), ln[h.end():])
+        elif fence is None and ln.strip() == "---" and not (i and lines[i - 1].strip()):
+            rules.add(i)  # after an empty line it is a rule, not the underline of a heading
+    least = min((n for n, _ in heads.values()), default=0)
+    return "\n".join(f"{'#' * min(top + heads[i][0] - least, 4)} {heads[i][1]}" if i in heads
+                     else "---" if i in rules else _HEAD.sub(r"\1\\\2", ln) for i, ln in enumerate(lines))
 
 
 def esc_card(s: str, cap: int) -> str:

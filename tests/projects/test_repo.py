@@ -447,7 +447,9 @@ async def test_decide_one_winner_and_unposted_cards(repo, db):
     await repo.set_message(c["id"], 55)
     await repo.set_message(c["id"], 56)  # the first message is the bound one
     assert await repo.unposted() == [] and (await repo.card(c["id"]))["message_id"] == 55
+    assert (await repo.open_card_at(55))["id"] == c["id"] and await repo.open_card_at(56) is None
     assert (await repo.decide(c["id"], F, "approved"))["status"] == "done"
+    assert await repo.open_card_at(55) is None  # a decided card stays closed
     assert await repo.decide(c["id"], "discord:2", "rejected") is None
     assert (await repo.card(c["id"]))["decided_by"] == F
 

@@ -515,7 +515,7 @@ An empty `tasks` list with nothing carried is valid: report and card without App
 - Chapter 4 prints **every** field a round or a code goal later receives, in full: number, title, kind, what, done when, maker, checker, needs, repository, whether earlier results go into the goal, outside step. This is the rule that makes the task text trusted, and a test pins it.
 - `esc(s)` for plan fields: `&`, `<`, `>` to entities, then a backslash before `` \ ` * _ [ ] # | ! ~ ``. Together with `hidden` (4.4), nothing in the file can hide text the runner would use (G1T094-03).
 - **Code tasks leave the team (G1T094-05).** Chapter 6 and the `approve` card list every code task that is not carried, one line each, made by `code_lines(tasks)`: `T<num> -> <repository>: pushes a branch and publishes the task text in a pull request`.
-- `esc_model(s)` for model chapters and result text: `&`, `<`, `>` to entities, then `\` to `\\`, then every `[` to `\[` (G1T094-13). No HTML, no image, no link with friendly words, no reference link: the URL is always visible. Backslashes go first, else a model's own `\[` would open the link again. Other Markdown stays.
+- `esc_model(s)` for model chapters and result text: `&`, `<`, `>` to entities, then `\` to `\\`, then every `[` to `\[` (G1T094-13). No HTML, no image, no link with friendly words, no reference link: the URL is always visible. Backslashes go first, else a model's own `\[` would open the link again. Headings of the model are moved under those of the host: to level 4 in reports (chapters are level 2, tasks 3), from level 2 in result documents, which have only a title. `---` after an empty line stays a rule. Other Markdown stays.
 - `esc_card(s, cap)` for Discord (G1T094-04): `mask_secrets`; each run of white space becomes one space, so model text cannot imitate a line of the card; a backslash before each of `` \ ` * _ ~ | [ ] # > < ``; at most `cap` characters, never half an escape, `…` at the end when cut. `_esc` of `core/discord/embeds.py` is not enough: it keeps headings and `<...>` forms.
 - Estimate: sum over tasks not carried of the average cost of their kind; time is the number of waves times the average seconds of a work task, and says it excludes waiting for people. No figure from the model is ever shown there.
 
@@ -931,7 +931,7 @@ class ProjectRepo:
 ### 9.7 `render.py`, `cost.py`, `docs.py`
 ```python
 def esc(s: str) -> str
-def esc_model(s: str) -> str
+def esc_model(s: str, top: int = 4) -> str
 def esc_card(s: str, cap: int) -> str
 def code_lines(tasks: list[dict]) -> list[str]                                 # 4.5, chapter 6 and approve card
 def report_md(project, version, plan, carried, estimate, spent_micro) -> str
@@ -1140,7 +1140,7 @@ You work on one approved task of a project. The section "Approved task" below is
 "Words of the founder", when there are any, come after the plan and win over it, also over "Done when".
 Work with the tools you are given. You can read, search and calculate. You cannot write to any system, start other work or message anyone.
 End the round with exactly one call of project_step, then stop:
-- done: the result is complete and meets "Done when". Put the whole result in "result", tables included; it is saved as a document.
+- done: the result is complete and meets "Done when". Put the whole result in "result", tables included, and nothing else: it is saved as the document that people use. Words to the checker (what you changed, how each point is met) go in "note". What you could not find or confirm stays in the result.
 - continue: you need another round. In "note", write what is finished, what you found with its sources, and the next step. The note is all you will remember.
 - need_owner: only the owner can answer. Ask one clear question. If it has parts (at most four), start each on a new line with (1), (2) or (ก), (ข): the owner gets one answer box for each. Use it too when "Done when" needs something only the owner has (a name, an account, a decision): never hand in "done" with that part missing. In "note", write what you found so far.
 - propose: the task needs a change in a company system. Give service, tool, args_json and why. The owner sees every argument before anything is sent.
@@ -1157,6 +1157,7 @@ If there are "Words of the founder", they come after the plan and win over it: d
 Call project_step once, then stop:
 - accept: every part of the criterion is met.
 - return: something is missing or wrong. In "note", list each point so the maker can fix it.
+A note of the maker, when there is one, is not part of the document: a point that only the note claims is not met.
 Do not accept a result that only says the work was done. Do not return it for style alone.
 ```
 `project-closing.md`

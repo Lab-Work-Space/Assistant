@@ -16,7 +16,8 @@ def mk(db, surface="discord"):
     async def orig():
         did.append("orig")
     log = Log()
-    app = NS(router=NS(register=lambda kind, h, forms: did.append(("register", kind, "answer" in forms))))
+    app = NS(router=NS(register=lambda kind, h, forms: did.append(("register", kind, "answer" in forms))),
+             listen=lambda name, fn: did.append(name))
     ctx = AppContext(config=NS(tasks_retention_days=30, agent_max_concurrency=4), log=log, db=db, personas=Personas(), surface=surface,
                      approver_policy=None, tools=Registry(log), settings=Settings(), engine=NS(), threads=NS(),
                      jobs=NS(add_sweep=lambda f: did.append("sweep")), approvals=NS(recover=orig), sinks=NS(app=app))
@@ -48,9 +49,9 @@ async def test_order_once_and_every_part_is_there(db, steps):
     ext.init(ctx)  # a second init changes nothing
     assert ctx.approvals.recover is wrapped and ctx.projects is px
     await ctx.approvals.recover()
-    assert did == ["sweep", "orphans", "orig", ("start", True), ("register", "proj", True)]
+    assert did == ["sweep", "orphans", "orig", ("start", True), ("register", "proj", True), "on_raw_message_edit"]
     await ctx.approvals.recover()  # a Discord reconnect
-    assert did[5:] == ["orig"]
+    assert did[6:] == ["orig"]
 
 
 async def test_a_failed_recovery_leaves_the_buttons_dead(db, steps):

@@ -19,6 +19,9 @@ All notable changes. Versions are git tags; full release notes are on the GitHub
 - [0.1.0](#010) — core engine
 
 ## Unreleased
+- **Fix: a result document holds only the result.** The maker's words to the checker go in a note that the checker reads and the document does not show.
+- **Fix: the box of an open project card comes back** when someone closes it by mistake.
+- **Fix: headings in project documents.** Headings and rules written by a persona are shown as such, no longer as `##` and `---`. They stay under the chapters of the report, so none can pass as one.
 - **A question to the founder is answered part by part.** The Answer form shows the whole question and one box for each part, (ก), (ข) or 1., 2., up to four. The question card keeps its line breaks.
 - **Fix: finished answers are not lost.** A network error while posting to Discord keeps the text. An empty, blocked or unfinished model answer is an error, not a success, and a cut one says so. A message or notice whose reply was lost is not posted twice. The first word of a model may take five times the idle limit, at most a third of the run. Permanent provider errors are not retried and refused calls are not billed. Typing stops after every kind of failure.
 - **Fix: meetings, tasks and voice notes survive one failed run.** The closing summary gets a second try, and without one the last notes are posted. One failed history read no longer ends a meeting. A task whose run failed is open again and says so in its thread; a message there starts it again with its title and description. A voice transcript is saved also when its summary fails.
