@@ -2,6 +2,7 @@
 import asyncio
 import inspect
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -439,3 +440,64 @@ def test_verdicts():
 def test_a_fix_changes_python_files_only(name, letter):
     assert F.fix_path(f"core/tasks/{name}", letter, None, False) in ("fix_path_refused", "protected_path")
     assert F.fix_path("core/tasks/new.py", letter, None, False) is None
+
+
+# ---- T99-22: the host's path rules with the `fix-auto` tier on and off
+TIER = pytest.mark.parametrize("auto_open", [False, True])
+
+
+def test_open_is_the_spec_table():
+    table = SPEC[SPEC.index("### 14.1 Open"):SPEC.index("### 14.2 Guarded")]
+    assert F.OPEN == set(re.findall(r"^\| `(core/[^`]+)`", table, re.M))
+    root = Path(__file__).resolve().parents[2]
+    for p in F.OPEN:  # rule 4 returns before the suffix and name checks, so the list itself must be clean
+        assert (root / p).is_file() and p.endswith(".py") and p.rsplit("/", 1)[-1] not in K.PROTECTED_NAMES, p
+
+
+def test_a_fix_may_touch_every_open_file(tmp_path):
+    r = Repo(tmp_path, {p: "A = 1\n" for p in F.OPEN})
+    assert r.change({**{p: "A = 2\n" for p in F.OPEN if p < "core/p"}, TEST: GOOD_TEST}).check(auto_open=True) is None
+    r.change({p: "A = 1\n" if p < "core/p" else "A = 2\n" for p in F.OPEN})  # the rest: FILES_MAX is 5, the list holds 6
+    assert r.check(auto_open=True) is None
+
+
+@TIER
+@pytest.mark.parametrize("path,letters,want", [
+    *[(p, "MADT", "protected_path") for p in ("core/settings/service.py", "core/code/fix_checks.py", "core/discord/fix_commands.py")],
+    ("core/projects/runner.py", "M", None), ("core/agents/engine.py", "M", None),
+    ("core/projects/runner.py", "A", "protected_path"), ("core/agents/engine.py", "DT", "fix_path_refused"),
+    ("core/tasks/repo.py", "DT", "fix_path_refused"),
+    *[(f"tools/analysis/{n}/child.py", "MAD", "fix_path_refused") for n in ("docs", "data", "PDF", "code")],
+])
+def test_guarded_entries_in_every_status(path, letters, want, auto_open):
+    for letter in letters:
+        got = F.fix_path(path, letter, TEST, auto_open)
+        # a deleted or retyped file is refused by its letter before the folder is looked at
+        assert got == ("fix_path_refused" if letter in "DT" and want else want), (path, letter)
+
+
+@TIER
+@pytest.mark.parametrize("old,new", [
+    ("core/code/x.py", "core/tasks/moved.py"), ("core/agents/engine.py", "core/tasks/moved.py"),
+    ("core/tasks/repo.py", "core/code/moved.py"), ("core/tasks/repo.py", "core/tasks/moved.py"),
+])
+def test_rename_and_delete_are_refused(tmp_path, old, new, auto_open):
+    r = Repo(tmp_path, {old: "A = 1\n"})
+    os.makedirs(os.path.dirname(f"{r.p.wt}/{new}"), exist_ok=True)
+    os.rename(f"{r.p.wt}/{old}", f"{r.p.wt}/{new}")
+    assert r.change({TEST: GOOD_TEST}).check(auto_open=auto_open) in ("fix_path_refused", "protected_path")
+    r.change({new: None})  # now a plain delete
+    assert r.check(auto_open=auto_open) == "fix_path_refused"
+
+
+@TIER
+@pytest.mark.parametrize("name", ["__init__.py", "conftest.py", "pytest.ini", ".pytest.ini", "tox.ini", "setup.cfg",
+                                  "pyproject.toml", "x.so", "x.pyd", "x.pth", "x.dylib"])
+def test_names_refused_at_any_depth(name, auto_open):
+    for folder in ("", "core/", "core/tasks/", "core/voice/", "core/agents/", "core/projects/", "core/a/b/c/"):
+        for letter in "AM":
+            assert F.fix_path(folder + name, letter, TEST, auto_open), (folder + name, letter)
+
+
+def test_open_file_modes_hold_with_the_tier_on():
+    assert F.path_check([("M", "100644", "100755", "", "", "core/tasks/repo.py")], TEST, True) == "fix_mode"

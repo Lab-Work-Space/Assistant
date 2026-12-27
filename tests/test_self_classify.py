@@ -542,3 +542,412 @@ def test_modes_reject_bad_env(tmp_path):
     assert sc.run_mode("decide", {"PR_NUMBER": "7;x", "REPO": REPO}, FakeApi()) == 1
     assert sc.run_mode("act", aenv(REPO="a b"), FakeApi()) == 1
     assert sc.run_mode("nope", {}, FakeApi()) == 1
+
+
+# ---- TASK-099 T99-20: the fix tier (spec 12.1) and the exact revert (spec 13). All reads are faked. ----
+import base64  # noqa: E402
+import difflib  # noqa: E402
+import inspect  # noqa: E402
+import re  # noqa: E402
+from datetime import datetime, timedelta, timezone  # noqa: E402
+
+from core.code import fix_checks as FC  # noqa: E402
+
+REPO = "Lab-Work-Space/Assistant"
+TEST = "tests/fixes/test_fg12_1.py"
+SRC = "core/discord/split.py"
+TEST_SRC = ("import unittest\n\nfrom core.discord import split\n\n\nclass T(unittest.TestCase):\n"
+            "    def test_fault(self):\n        self.assertTrue(split)\n")
+OLD = ("def cut(text):\n    try:\n        return text[0]\n    except IndexError:\n        log.warning('empty')\n"
+       "        return ''\n")
+NEW = OLD.replace("text[0]", "text[:1]")
+BRANCH = "ai/ct-dev-0001-fix-fg-12"
+
+
+def marker2(test=TEST, taint="clean", head=H, code="CT-DEV-0001"):
+    return (f"<!-- employee-self v2 kind=fix code={code} run=1 taint={taint} head={head} "
+            f"test={test} qa=accept sec=accept -->")
+
+
+def sha1(text):
+    import hashlib
+    return hashlib.sha1(text.encode()).hexdigest()
+
+
+def patch_of(old, new):
+    out = list(difflib.unified_diff(old.split("\n")[:-1], new.split("\n")[:-1], lineterm="", n=3))[2:]
+    return "\n".join(out)
+
+
+class Fix:
+    """A fix PR: `paths` maps a path to (old or None, new)."""
+
+    def __init__(self, **paths):
+        self.paths = {TEST: (None, TEST_SRC), SRC: (OLD, NEW)}
+        self.paths.update(paths.get("paths", {}))
+
+    def parts(self, body=None, **over):
+        files, facts = [], {"compare": [], "head": {}, "base": {}, "text": {}}
+        for path, (old, new) in self.paths.items():
+            patch = patch_of(old or "", new)
+            status = "added" if old is None else "modified"
+            signs = [ln[:1] for ln in patch.split("\n")]
+            files.append({"filename": path, "status": status, "sha": sha1(new), "patch": patch,
+                          "additions": signs.count("+"), "deletions": signs.count("-")})
+            facts["compare"].append((path, status, sha1(new)))
+            facts["head"][path] = {"mode": "100644", "type": "blob", "sha": sha1(new), "size": len(new)}
+            if old is not None:
+                facts["base"][path] = {"mode": "100644", "type": "blob", "sha": sha1(old), "size": len(old)}
+            facts["text"][path] = (old or "", new)
+        pr = mkpr(changed_files=len(files), body=body or "Fix.\n" + marker2(),
+                  head={"sha": H, "ref": BRANCH, "repo": {"full_name": sc.FORK}}, **over)
+        return pr, files, facts
+
+
+def judge(pr, files, facts, amo=True):
+    return sc.decide(pr, files, {}, None, None, amo, facts)
+
+
+def founder(token, parts, **kw):
+    v, r = judge(*parts, **kw)
+    assert v == "founder" and token in r, (v, r)
+
+
+def test_fix_happy_is_auto():
+    assert judge(*Fix().parts()) == ("auto", [])
+    with_log = Fix(paths={"CHANGELOG.md": ("# Log\n", "# Log\n- A fix.\n")})
+    assert judge(*with_log.parts()) == ("auto", [])
+
+
+def test_fix_pending():
+    assert judge(*Fix().parts(body=marker2(head="b" * 40))) == ("pending", ["marker_stale"])
+    assert judge(*Fix().parts(), amo=None) == ("pending", ["auto_merge_off"])
+    assert judge(*Fix().parts(), amo="true") == ("pending", ["auto_merge_off"])
+
+
+@pytest.mark.parametrize("token,body", [
+    ("tainted", marker2(taint="tainted")),
+    ("marker_branch", marker2(code="CT-DEV-0002")),
+    ("marker_dup", marker2() + "\n" + marker2()),
+    ("marker_dup", "employee-self\n" + marker2()),
+    ("marker_invalid", marker2().replace("qa=accept", "qa=reject")),
+    ("marker_invalid", marker2().replace(" sec=accept", "")),
+    ("marker_invalid", marker2().replace("test_fg12_1", "test_fg12_01")),
+    ("marker_invalid", marker2() + "\ntrailing"),
+    ("marker_invalid", marker2().replace("kind=fix", "kind=other")),
+])
+def test_fix_marker(token, body):
+    founder(token, Fix().parts(body=body))
+
+
+@pytest.mark.parametrize("token,over", [
+    ("draft", {"draft": True}), ("base_not_master", {"base": {"ref": "dev"}}),
+    ("not_bot_fork", {"user": {"login": "someone"}}),
+])
+def test_fix_pr_fields(token, over):
+    pr, files, facts = Fix().parts()
+    pr.update(over)
+    founder(token, (pr, files, facts))
+
+
+@pytest.mark.parametrize("path", [
+    "core/code/service.py", "core/discord/commands.py", ".github/workflows/ci.yml", ".github/CODEOWNERS", "tests/test_x.py",
+    "tests/fixes/conftest.py", "core/discord/__init__.py", "core/discord/split.py/x.py", "Core/discord/split.py",
+    "core/discord/Split.py", "core/discord/../discord/split.py", "core/discord/split.py\n", "tools/self/echo/tool.py",
+])
+def test_fix_tier_guarded_paths(path):
+    founder("fix_path", Fix(paths={path: ("a = 1\n", "a = 2\n")}).parts())
+
+
+def test_fix_new_or_renamed_or_removed_file():
+    founder("fix_status", Fix(paths={"core/tasks/repo.py": (None, "a = 1\n")}).parts())
+    for status in ("removed", "renamed", "copied", "changed", "unchanged"):
+        pr, files, facts = Fix().parts()
+        files[1]["status"] = status
+        facts["compare"][1] = (SRC, status, files[1]["sha"])
+        founder("fix_status", (pr, files, facts))
+    pr, files, facts = Fix().parts()
+    files[1]["previous_filename"] = "core/code/service.py"
+    founder("fix_status", (pr, files, facts))
+
+
+def test_fix_needs_exactly_the_marked_test():
+    founder("fix_test_missing", Fix().parts(body=marker2(test="tests/fixes/test_fg12_2.py")))
+    founder("fix_test_missing", Fix(paths={"tests/fixes/test_fg13_1.py": (None, TEST_SRC)}).parts())
+    founder("fix_test_missing", Fix(paths={TEST: (TEST_SRC, TEST_SRC + "\n\nX = 1\n")}).parts())
+
+
+def test_fix_file_count():
+    five = {p: ("a = 1\n", "a = 2\n") for p in sorted(sc.OPEN - {SRC})[:3]}
+    assert judge(*Fix(paths=five).parts()) == ("auto", [])
+    six = {p: ("a = 1\n", "a = 2\n") for p in sorted(sc.OPEN - {SRC})[:4]}
+    founder("fix_files", Fix(paths=six).parts())
+    pr, files, facts = Fix().parts()
+    founder("fix_files", (pr, files[:1], facts))
+    founder("fix_files", ({**pr, "changed_files": "2"}, files, facts))
+    founder("fix_files", (pr, [files[1], files[1]], facts))
+
+
+@pytest.mark.parametrize("change", [
+    lambda c: c.pop(), lambda c: c.append(("core/code/service.py", "modified", "9" * 40)),
+    lambda c: c.__setitem__(1, (SRC, "modified", "9" * 40)),
+])
+def test_fix_file_list_is_bound_to_the_head(change):
+    pr, files, facts = Fix().parts()
+    change(facts["compare"])
+    founder("fix_files", (pr, files, facts))
+
+
+def test_fix_patch_must_be_whole():
+    for key, value in [("patch", None), ("additions", "1"), ("deletions", True), ("additions", 2),
+                       ("patch", "@@ -1,6 +1,6 @@\n x"), ("patch", "diff"),
+                       ("patch", "@@ -0,0 +0,0 @@\ndiff --git a/x b/x")]:
+        pr, files, facts = Fix().parts()
+        files[1][key] = value
+        founder("fix_patch", (pr, files, facts))
+
+
+def test_fix_tier_symlink_founder():
+    for where, mode, typ in [("head", "120000", "blob"), ("head", "100755", "blob"), ("head", "040000", "tree"),
+                             ("base", "120000", "blob"), ("base", "100755", "blob")]:
+        pr, files, facts = Fix().parts()
+        facts[where][SRC].update(mode=mode, type=typ)
+        founder("fix_mode", (pr, files, facts))
+    for where in ("head", "base"):
+        pr, files, facts = Fix().parts()
+        facts[where][SRC] = None
+        founder("fix_mode", (pr, files, facts))
+
+
+def test_fix_line_limits():
+    def grown(n, width=1):
+        return Fix(paths={SRC: (OLD, OLD + ("#" + "a" * (width - 1) + "\n") * n)}).parts()
+
+    used = TEST_SRC.count("\n")
+    assert judge(*grown(200 - used))[0] == "auto"
+    founder("fix_lines", grown(201 - used))
+    assert judge(*grown(1, 400))[0] == "auto"
+    founder("fix_lines", grown(1, 401))
+    founder("fix_lines", grown(110, 399))  # over 40,000 characters of patch
+
+
+@pytest.mark.parametrize("text", ["x\u2039", "x\u200b", "x\u202e", "x\r", "x\u2028", "\uff1c"])
+def test_fix_hidden_text(text):
+    founder("fix_hidden_text", Fix(paths={SRC: (OLD, OLD + f"# {text}\n")}).parts())
+
+
+@pytest.mark.parametrize("token,new", [
+    ("fix_log_removed", NEW.replace("        log.warning('empty')\n", "")),
+    ("fix_log_removed", NEW.replace("log.warning", "log.debug")),
+    ("fix_silenced", NEW + "\n\ndef g():\n    try:\n        cut('')\n    except ValueError:\n        return None\n"),
+    ("fix_silenced", NEW + "log.fix = None\n"),
+    ("fix_silenced", NEW + "import contextlib as c\nQ = c.suppress\n"),
+    ("fix_silenced", NEW + "++ log.setLevel(50)\n"),
+    ("fix_silenced", "# coding: utf-7\n" + NEW),
+    ("fix_silenced", NEW + "def (:\n"),
+])
+def test_fix_tier_no_weakening(token, new):
+    founder(token, Fix(paths={SRC: (OLD, new)}).parts())
+
+
+def test_fix_widened_quiet_handler():
+    old = "def cut(t):\n    try:\n        return t[0]\n    except IndexError:\n        return ''\n"
+    founder("fix_silenced", Fix(paths={SRC: (old, old.replace("IndexError", "Exception"))}).parts())
+
+
+def test_fix_dropped_raise():
+    founder("fix_silenced", Fix(paths={SRC: (OLD + "raise ValueError\n", NEW + "pass\n")}).parts())
+
+
+@pytest.mark.parametrize("src", [
+    TEST_SRC + "import os\n", TEST_SRC.replace("self.assertTrue(split)", "self.skipTest('x')"),
+    TEST_SRC.replace("self.assertTrue(split)", "pass"), "x = 1\n", TEST_SRC + "X = '_pytest.unittest'\n",
+])
+def test_fix_test_shape(src):
+    founder("fix_test_shape", Fix(paths={TEST: (None, src)}).parts())
+
+
+def test_fix_missing_blob_or_facts():
+    pr, files, facts = Fix().parts()
+    for path in (TEST, SRC):
+        bad = {**facts, "text": {**facts["text"], path: ("", None)}}
+        founder("fix_blob", (pr, files, bad))
+    for broken in (None, {}, {"compare": facts["compare"]}):
+        assert judge(pr, files, broken) == ("founder", ["decide_error"])
+
+
+def test_fix_v1_marker_never_reaches_fix_rules():
+    pr, files, facts = Fix().parts(body=marker())
+    v, r = judge(pr, files, facts)
+    assert v == "founder" and "outside_zone" in r and not any(x.startswith(("fix_", "revert_")) for x in r)
+
+
+def test_fix_rules_agree():
+    for name in ("_const", "_name", "_log_call", "_loud", "_count", "silence_rule", "_exits", "drop_rule", "_plain",
+                 "test_shape", "parse_patch", "_added", "log_rule"):
+        assert inspect.getsource(getattr(sc, name)) == inspect.getsource(getattr(FC, name)), name
+    for name in ("LOG_FUNCS", "LOUD_FUNCS", "LOUD", "HOOKS", "FILES_MAX", "LINES_MAX", "LINE_MAX", "PATCH_MAX", "OPEN",
+                 "TEST_MODS", "TEST_BASES", "TEST_BAD"):
+        assert getattr(sc, name) == getattr(FC, name), name
+    for name in ("CODING", "LOG_RE", "HUSH_RE", "_PASS", "_HUNK"):
+        a, b = getattr(sc, name), getattr(FC, name)
+        assert (a.pattern, a.flags) == (b.pattern, b.flags), name
+    hidden = re.search(r'any\(c in "(.+?)".*?"Zp"\)', inspect.getsource(FC.check_fix), re.S)
+    assert hidden and hidden.group(1) in inspect.getsource(sc.hidden_text).encode().decode("unicode_escape")
+
+
+# ---- revert (spec 13) ----
+OF, P0, TIP = "c" * 40, "d" * 40, "e" * 40
+
+
+def marker_revert(head=H, of=OF):
+    return f"<!-- employee-self v2 kind=revert code=CT-DEV-0002 run=1 taint=clean head={head} of={of} -->"
+
+
+def blob(c, mode="100644"):
+    return {"mode": mode, "type": "blob", "sha": c * 40, "size": 9}
+
+
+def revert():
+    origin = {"number": 5, "merge_commit_sha": OF, "merged_at": (datetime.now(timezone.utc) - timedelta(days=1)).strftime(
+        "%Y-%m-%dT%H:%M:%SZ"), "base": {"ref": "master"}, "user": {"login": sc.BOT},
+        "head": {"sha": "f" * 40, "repo": {"full_name": sc.FORK}}, "body": "Fix.\n" + marker2(head="f" * 40)}
+    review = {"state": "APPROVED", "body": "self-classify: auto tier", "commit_id": "f" * 40,
+              "user": {"type": "Bot", "login": sc.APP_LOGIN, "id": sc.APP_BOT_ID}}
+    files = [{"filename": TEST, "status": "removed", "sha": "1" * 40},
+             {"filename": SRC, "status": "modified", "sha": "2" * 40}]
+    facts = {
+        "compare": [(f["filename"], f["status"], f["sha"]) for f in files],
+        "commit": {"parents": [{"sha": P0}], "files": [{"filename": TEST, "status": "added"},
+                                                       {"filename": SRC, "status": "modified"}]},
+        "pulls": [origin], "reviews": [review], "now": datetime.now(timezone.utc),
+        "tip": {TEST: blob("1"), SRC: blob("3")}, "of": {TEST: blob("1"), SRC: blob("3")},
+        "parent": {TEST: None, SRC: blob("2")}, "head": {TEST: None, SRC: blob("2")},
+    }
+    pr = mkpr(changed_files=2, body="Revert.\n" + marker_revert(),
+              head={"sha": H, "ref": "ai/ct-dev-0002-revert-fg-12", "repo": {"full_name": sc.FORK}})
+    return pr, files, facts
+
+
+def test_revert_exact_inverse_auto():
+    assert judge(*revert()) == ("auto", [])
+    assert judge(*revert(), amo=False) == ("pending", ["auto_merge_off"])
+    pr, files, facts = revert()
+    pr["body"] = marker_revert(head="b" * 40)
+    assert judge(pr, files, facts) == ("pending", ["marker_stale"])
+
+
+def _set(*path):
+    def change(pr, files, facts, value):
+        d = {"pr": pr, "files": files, "facts": facts}
+        for k in path[:-1]:
+            d = d[k]
+        d[path[-1]] = value
+    return change
+
+
+ORIGIN = ("facts", "pulls", 0)
+REVIEW = ("facts", "reviews", 0)
+
+
+@pytest.mark.parametrize("token,path,value", [
+    ("revert_content", ("facts", "head", SRC), blob("9")),
+    ("revert_content", ("facts", "head", TEST), blob("1")),
+    ("fix_mode", ("facts", "head", SRC), blob("2", "120000")),
+    ("fix_mode", ("facts", "head", SRC), None),
+    ("revert_base", ("facts", "tip", SRC), blob("9")),
+    ("revert_base", ("facts", "tip", TEST), None),
+    ("revert_files", ("facts", "commit", "parents"), [{"sha": P0}, {"sha": P0}]),
+    ("revert_files", ("facts", "commit", "files"), [{"filename": TEST, "status": "added"},
+                                                    {"filename": "core/code/service.py", "status": "modified"}]),
+    ("revert_files", ("facts", "commit", "files"), [{"filename": TEST, "status": "added"},
+                                                    {"filename": SRC, "status": "removed"}]),
+    ("revert_files", ("facts", "commit", "files"), [{"filename": TEST, "status": "added"}]),
+    ("revert_files", ("facts", "compare"), []),
+    ("revert_origin", ("facts", "pulls"), []),
+    ("revert_origin", ORIGIN + ("merge_commit_sha",), "9" * 40),
+    ("revert_origin", ORIGIN + ("merged_at",), None),
+    ("revert_origin", ORIGIN + ("base",), {"ref": "dev"}),
+    ("revert_origin", ORIGIN + ("user",), {"login": "Pakawat-Tan"}),  # a person's merge
+    ("revert_origin", ORIGIN + ("head", "repo"), {"full_name": "x/Assistant"}),
+    ("revert_origin", ORIGIN + ("body",), marker()),
+    ("revert_origin", ORIGIN + ("body",), marker_revert(head="f" * 40)),  # revert of a revert
+    ("revert_origin", REVIEW + ("state",), "DISMISSED"),
+    ("revert_origin", REVIEW + ("body",), "LGTM"),
+    ("revert_origin", REVIEW + ("commit_id",), "9" * 40),
+    ("revert_origin", REVIEW + ("user", "login"), "lw-praw[bot]"),
+    ("revert_origin", REVIEW + ("user", "id"), 1),
+    ("revert_origin", REVIEW + ("user", "type"), "User"),
+    ("revert_age", ORIGIN + ("merged_at",), "2020-01-01T00:00:00Z"),
+    ("revert_age", ORIGIN + ("merged_at",), "2999-01-01T00:00:00Z"),
+    ("not_bot_fork", ("pr", "user"), {"login": "x"}),
+    ("marker_branch", ("pr", "head", "ref"), "ai/ct-dev-0009-x"),
+    ("marker_invalid", ("pr", "body"), marker_revert().replace("run=1", "run=2")),
+    ("marker_invalid", ("pr", "body"), marker_revert().replace("taint=clean", "taint=tainted")),
+    ("revert_files", ("files", 0, "status"), "modified"),
+])
+def test_revert_refused(token, path, value):
+    pr, files, facts = revert()
+    _set(*path)(pr, files, facts, value)
+    founder(token, (pr, files, facts))
+
+
+def test_fix_marker_never_reaches_revert_rules():
+    pr, files, facts = revert()
+    pr["body"] = marker2()
+    v, r = judge(pr, files, facts)
+    assert v == "founder" and not any(x.startswith("revert_") for x in r)
+
+
+# ---- the API reads of a v2 body ----
+class RepoApi:
+    """Commits map path -> (mode, text); trees are built from them."""
+
+    def __init__(self, pr, files, base, head):
+        self.pr, self.files, self.blobs, self.trees, self.calls = pr, files, {}, {}, []
+        self.mb, self.head = "7" * 40, pr["head"]["sha"]
+        self.roots = {self.mb: self._tree(base), self.head: self._tree(head)}
+
+    def _tree(self, paths):
+        kids = {}
+        for path, (mode, text) in paths.items():
+            top, _, rest = path.partition("/")
+            if rest:
+                kids.setdefault(top, {})[rest] = (mode, text)
+            else:
+                self.blobs[sha1(text)] = text
+                kids[top] = {"path": top, "mode": mode, "type": "blob", "sha": sha1(text), "size": len(text)}
+        out = [v if "path" in v else {"path": k, "mode": "040000", "type": "tree", "sha": self._tree(v)}
+               for k, v in kids.items()]
+        sha = sha1(json.dumps(out, sort_keys=True))
+        self.trees[sha] = out
+        return sha
+
+    def __call__(self, method, path, body=None):
+        assert method == "GET"
+        self.calls.append(path)
+        path = path.split("?")[0]
+        tail = path.removeprefix(f"repos/{REPO}/")
+        if tail == "pulls/7":
+            return 200, self.pr
+        if tail == "pulls/7/files":
+            return 200, self.files if len([c for c in self.calls if "pulls/7/files" in c]) == 1 else []
+        if tail.startswith("compare/"):
+            assert tail == f"compare/{self.pr['base']['sha']}...{self.head}"
+            return 200, {"merge_base_commit": {"sha": self.mb},
+                         "files": [{k: f[k] for k in ("filename", "status", "sha")} for f in self.files]}
+        kind, sha = tail.rsplit("/", 1)
+        if kind == "git/trees":
+            return 200, {"tree": self.trees[self.roots.get(sha, sha)]}
+        if kind == "git/blobs":
+            return 200, {"content": base64.b64encode(self.blobs[sha].encode()).decode()}
+        return 404, {}
+
+
+def test_decide_mode_reads_a_fix(tmp_path):
+    pr, files, _ = Fix().parts()
+    pr["base"] = {"ref": "master", "sha": "6" * 40}
+    api = RepoApi(pr, files, {SRC: ("100644", OLD)}, {SRC: ("100644", NEW), TEST: ("100644", TEST_SRC)})
+    out = tmp_path / "o"
+    assert sc.run_mode("decide", {"PR_NUMBER": "7", "REPO": REPO, "GITHUB_OUTPUT": str(out)}, api) == 0
+    assert out.read_text() == f"verdict=auto\nhead={H}\nreasons=none\n"

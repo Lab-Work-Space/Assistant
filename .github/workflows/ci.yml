@@ -49,4 +49,27 @@ jobs:
           ln -s /opt/ci-venv .venv
           .venv/bin/pip install --only-binary=:all: --require-hashes -r constraints/requirements.lock -r constraints/dev.lock
       - name: Tests
-        run: /opt/ci-venv/bin/python -m pytest -q -rs -p no:cacheprovider  # real venv path: sandbox_linux tests exec sys.executable inside bwrap, /home is not mounted
+        run: |  # real venv path: sandbox_linux tests exec sys.executable inside bwrap, /home is not mounted
+          rm -f "$RUNNER_TEMP"/main.xml "$RUNNER_TEMP"/test_fg*.xml
+          /opt/ci-venv/bin/python -m pytest -q -rs -p no:cacheprovider --ignore=tests/fixes --junitxml="$RUNNER_TEMP/main.xml"
+      - name: Tests of automatic fixes (own process, so they cannot turn the suite green)
+        run: |
+          shopt -s nullglob  # one process per file, so one fix test cannot hide another's failure (G1T099-19)
+          for f in tests/fixes/test_fg*.py; do
+            /opt/ci-venv/bin/python -m pytest -q -rs -p no:cacheprovider "$f" --junitxml="$RUNNER_TEMP/$(basename "$f" .py).xml"
+          done
+      - name: Test reports exist, are green and are large enough
+        run: |
+          python3 -I - "$RUNNER_TEMP" 5000 <<'PY'
+          import glob, os, sys
+          import xml.etree.ElementTree as ET
+          d, bad = sys.argv[1], []
+          for name, floor in [("main", int(sys.argv[2]))] + [(os.path.basename(f)[:-3], 1) for f in sorted(glob.glob("tests/fixes/test_fg*.py"))]:
+              try:
+                  s = ET.parse(os.path.join(d, name + ".xml")).getroot().find("testsuite").attrib
+                  ok = int(s["failures"]) == int(s["errors"]) == 0 and int(s["tests"]) - int(s["skipped"]) >= floor
+              except (OSError, ET.ParseError, AttributeError, KeyError, ValueError):
+                  ok = False
+              bad += [] if ok else [name]
+          sys.exit("test report missing, red or too small: " + ", ".join(bad) if bad else 0)
+          PY
