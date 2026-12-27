@@ -48,8 +48,9 @@ PRIVATE_BLOCKED = frozenset({  # model-written text to a task or brainstorm thre
     "pull_user", "image_generate", "artifact_request", "code_task", "gap_report", "gap_group", "approval_decide",
     "approval_escalate", "project_step", "project_findings", "project_plan", "cmd", "screen_capture", "discord_music"})
 # G2T100-02: after a words-only read the card's "not sent to Google" also covers a question that a tool takes to a
-# provider. `analysis_docs` does so only with `media`.
+# provider. The company web search does too (G2T100-08), and two tools only with one argument.
 WORDS_ONLY_BLOCKED = frozenset({"web_search", "analysis_image", "analysis_video", "browser_chrome", "image_generate"})
+WORDS_ONLY_ARGS = {"analysis_docs": "media", "analysis_audio": "hint"}
 PRIVATE_HINT = ("This run, or a recent one in this room, read a private document, so this tool is off here. Answer here; "
                 "a person can ask for this in another room, or here after a while with no persona answer here.")
 
@@ -126,8 +127,8 @@ class Registry:
         if spec is None or self._tools.get(spec.name) is not spec:
             return ToolResult(ok=False, error="tool_not_allowed")
         private = ctx.private_read and spec.name not in PRIVATE_SAFE and not spec.name.startswith(PRIVATE_SAFE_PREFIXES)
-        words = ctx.words_only_read and (spec.name in WORDS_ONLY_BLOCKED
-                                         or spec.name == "analysis_docs" and "media" in call.arguments)
+        words = ctx.words_only_read and (spec.name in WORDS_ONLY_BLOCKED or spec.name.startswith("mcp_search_")
+                                         or WORDS_ONLY_ARGS.get(spec.name) in call.arguments)
         if private or words:
             self._log.write_log("tools", "agent.tool_denied", "WARNING", id=ctx.agent.id, tool=spec.name)
             return ToolResult(ok=False, error="private_source", content=PRIVATE_HINT)

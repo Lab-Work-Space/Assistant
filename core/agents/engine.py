@@ -103,6 +103,8 @@ class Engine:
     def _recall(self, tctx: ToolContext, since: float) -> None:
         """An answer of this room that used a private document may be in this run's context, or may be about to be.
         `since`: when that context was taken; a mark that has ended since then still counts."""
+        if tctx.trigger == "approval_review":  # its text is the approval, not the room (G2T100-09)
+            return
         private, words = self._marks.get(tctx.thread_id or tctx.channel_id, (0, 0))
         tctx.private_read |= since < private
         tctx.words_only_read |= since < words
