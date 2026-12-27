@@ -32,7 +32,7 @@ class Chan(Channel):
         THREADS[th.id] = th
         return th
 
-    async def send(self, content=None, embed=None, view=None, file=None, allowed_mentions=None, suppress_embeds=None):
+    async def send(self, content=None, embed=None, view=None, file=None, allowed_mentions=None, suppress_embeds=None, nonce=None, enforce_nonce=None):
         m = await super().send(content, embed, view, file, allowed_mentions)
         m.id = next(IDS)
         MSGS[m.id] = self.uid
@@ -191,6 +191,27 @@ async def test_human_followup_in_task_thread_counts_a_turn(w):
     assert texts(w.tek.threads[th.id])[-1] == "tek:human_message"
     b = await w.ctx.db.fetchrow("SELECT turns_used, tokens_used FROM brainstorm_threads WHERE thread_id=?1", th.id)
     assert (b["turns_used"], b["tokens_used"]) == (2, 200)  # counted exactly once
+
+
+async def test_a_message_starts_a_stopped_task_again_with_its_card(w):
+    from core.discord.threads import task_followup
+    from core.interfaces import AgentResult, Usage
+    r = await delegate(w)
+    th, db = THREADS[r["thread_id"]], w.ctx.db
+    status = lambda: db.fetchrow("SELECT status, title FROM tasks WHERE thread_id=?1", th.id)  # noqa: E731
+    m = types.SimpleNamespace(channel=th, guild=types.SimpleNamespace(id=G), webhook_id=None, mentions=[], content="go on",
+                              type=None, reference=None, author=types.SimpleNamespace(id=HUMAN, bot=False, display_name="h"))
+    await db.execute("UPDATE tasks SET status='open' WHERE thread_id=?1", th.id)
+    assert await task_followup(w.app, m)
+    t, q = await status(), w.ctx.engine.reqs[-1]
+    ((who, card),) = q.context
+    assert t["status"] == "in_progress" and who == "task" and t["title"] in card and "already done" in card
+
+    async def run(q):
+        return AgentResult(False, "", [], Usage(), [], "r", "provider_unavailable")
+    w.ctx.engine.run = run
+    await db.execute("UPDATE tasks SET status='open' WHERE thread_id=?1", th.id)
+    assert await task_followup(w.app, m) and (await status())["status"] == "open"
 
 
 async def test_setup_registers_budget_group_and_task_cancel_at_boot(w):

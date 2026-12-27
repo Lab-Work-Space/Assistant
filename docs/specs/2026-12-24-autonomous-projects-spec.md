@@ -1246,7 +1246,7 @@ Also decided by the owner: unattended searches may carry company facts, never pe
 These replace what the sections above say.
 - 3.3: `stuck` -> `reviewing` is legal. Try again takes it when the last step is `done` and the stop came from the check.
 - 6.4, 6.5: every round after a return gets the check's note until a check accepts. `need_owner` saves its note.
-- 6.6: `run_timeout` counts as provider trouble for checks, reports and rounds without text. A round with text still continues.
+- 6.6: `run_timeout` counts as provider trouble for checks, reports and rounds with neither text nor a tool call. Any other round still continues.
 - 6.7: the answer is stored in the question card. Makers, checkers and lenses get question and answer pairs, wrapped as untrusted, because the questions are model text (G1T094-02).
 - 4.2, 4.8, 9.x: the report run gets the tasks of the approved plan with the founder's words; `owner_words` is copied to a new version.
 - 5.3: `budget_usd` in the plan lowers the budget of the first version only. A number typed by a founder is never changed. Add budget returns `revise_open` during a revise.

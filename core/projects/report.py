@@ -41,7 +41,7 @@ class Report:
         else:
             words = WORDS if p["status"] in ("active", "paused") else None
             if asked := (await px.repo.open_version(p["id"]) or {}).get("change_request"):  # the founder's open request stays
-                words = asked if not words or words in asked else f"{asked}\n{words}"
+                words = asked if not words or words in asked else f"{asked[:2000 - len(words) - 1]}\n{words}"  # the column holds 2000
             if not normal or await self._new(p["id"], "agent:praw", words, None) != "ok":
                 return
         await db.execute("INSERT INTO audit_log (scope, ref, action, field, new_value, actor)"
@@ -175,8 +175,9 @@ class Report:
 
     async def no_summary(self, thread_id) -> bool:
         """The last meeting in this thread closed without its summary."""
-        r = await self.px.ctx.db.fetchrow("SELECT status, summary_message_id AS mid FROM brainstorm_threads WHERE thread_id=?1 ORDER BY rowid DESC LIMIT 1", thread_id)
-        return bool(r and r["status"] == "closed" and r["mid"] is None)
+        r = await self.px.ctx.db.fetchrow("SELECT status, (SELECT new_value FROM audit_log WHERE scope='task' AND field='summary' AND ref=b.id"
+                                          " ORDER BY id DESC LIMIT 1) AS summary FROM brainstorm_threads b WHERE thread_id=?1", thread_id)
+        return bool(r and r["status"] == "closed" and r["summary"] == "missing")
 
     async def file(self, pid: int, n: int) -> tuple[str, bytes]:
         """The report of version n, rendered from the stored plan now (G1T094-01); the card always carries it."""

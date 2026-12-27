@@ -29,7 +29,7 @@ class StreamWriter:
         self.text, self.msgs, self.sent = "", [], []
         self.last, self.ok, self.stopped = float("-inf"), 0, False
         self._lock = asyncio.Lock()
-        self.failed, self.chunks = None, []
+        self.failed, self.unsure, self.chunks = None, False, []
 
     def adopt(self, msg, content: str) -> None:
         self.msgs.append(msg)
@@ -68,15 +68,19 @@ class StreamWriter:
                 except SEND_ERRORS as e:
                     if getattr(e, "status", None) == 429:
                         self.interval, self.ok = min(self.interval * 2, MAX_INTERVAL_S), 0
-                    self.failed = e
+                    self.failed, self.unsure = e, True
                     if self.on_error:
                         self.on_error(e)
                     return  # retry on the next flush
 
     async def _put(self, i: int, c: str) -> None:
         if i >= len(self.msgs):
-            self.adopt(await self.send(c), c)
-            return
+            m = await self.send(c)
+            old = getattr(m, "content", None) if self.unsure else None  # after a lost reply this can be the first, shorter message
+            self.adopt(m, c)
+            if not isinstance(old, str) or old.strip() == c.strip():
+                return
+            self.sent[i] = old
         try:
             await self.edit(self.msgs[i], c)
         except discord.NotFound:  # G2B1-02: a moderator deleted it; respect that, stop this run's stream

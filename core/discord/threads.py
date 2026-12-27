@@ -156,17 +156,25 @@ async def task_followup(app, message) -> bool:
         if await repo.reserve_turn(row["id"]) is None:  # G2B1-01: atomic open check BEFORE the run
             app.log.write_log("tasks", "task.followup_closed", "INFO", thread=ch.id)
             return True
-        used = 0
+        used, why, svc = 0, None, app.ctx.task_service
+        task = await repo.task_by_thread(ch.id)
+        again = task and await repo.set_task(task["id"], "in_progress", only_from=("open",)) is not None  # stopped by an error: starts again
+        card = [("task", f"{task['code']} ({'stopped by an error; check what is already done' if again else task['status']}): "
+                         f"{task['title']}\n{task['description']}")] if task else []
         try:
             res = await app.ctx.engine.run(AgentRequest(
                 agent_id=persona.id, trigger="human_message", guild_id=message.guild.id if message.guild else None,
-                channel_id=ch.id, thread_id=ch.id, human_user_id=message.author.id, text=message.content, origin="discord",
+                channel_id=ch.id, thread_id=ch.id, human_user_id=message.author.id, text=message.content, origin="discord", context=card,
                 human_actor=Actor("discord", str(message.author.id), message.author.display_name),
                 author_name=message.author.display_name, sink=app.ctx.sinks.for_channel(ch, persona),
                 thread_record_id=str(row["id"]), attachments=(att := refs(message)), link_previews=await previews(message, images=(img := [])),
                 preview_refs=tuple(img), start_tainted=bool(att)))
             used = res.usage.input_tokens + res.usage.output_tokens
+            why = None if res.ok or res.error == "max_tool_rounds" else res.error or "run_failed"
         except Exception as e:
+            why = type(e).__name__
             app.log.write_log("tasks", "task.followup_failed", "ERROR", exc_type=type(e).__name__)
-        await app.ctx.task_service.orch.after_task_turn(ch.id, used)
+        await svc.orch.after_task_turn(ch.id, used)
+        if again and why is not None:
+            await svc.reopen(task["id"], ch.id, persona, why)
     return True

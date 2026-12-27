@@ -8,6 +8,7 @@ import pytest
 import core.agents.engine as E
 from core.agents import messages as strings
 from core.discord.sinks import DiscordReplySink, _Bot
+from core.discord.streaming import StreamWriter
 from core.interfaces import ChatMessage, ProviderError, StreamEvent
 from core.provider.google.adapter import GoogleAdapter
 from tests.test_agent_engine import Sink, T, U, make, req
@@ -49,6 +50,40 @@ async def test_a_network_error_while_posting_keeps_the_text_in_the_result(exc):
     eng, *_ = make([[T("the whole answer"), U()]])
     r = await eng.run(req(s))
     assert r.text == "the whole answer"
+
+
+async def test_a_reply_lost_after_discord_stored_it_is_not_posted_twice():
+    """Discord answers a repeated nonce with the first message."""
+    s, ch = sink()
+    stored, n = {}, [0]
+
+    async def send(content, nonce, enforce_nonce, **k):
+        n[0] += 1
+        m = stored.setdefault(nonce, NS(id=len(stored) + 1, content=content))
+        if n[0] <= 2:
+            raise aiohttp.ServerDisconnectedError()
+        return m
+    ch.send = send
+    eng, *_ = make([[T("the whole answer"), U()]])
+    r = await eng.run(req(s))
+    assert r.message_ids == [1] and [m.content for m in stored.values()] == ["the whole answer"]
+
+
+async def test_after_a_lost_reply_a_shorter_first_message_is_completed():
+    first, edits, n = NS(id=1, content="half "), [], [0]
+
+    async def send(c):
+        n[0] += 1
+        if n[0] == 1:
+            raise aiohttp.ServerDisconnectedError()
+        return first
+
+    async def edit(m, c):
+        edits.append(c)
+    w = StreamWriter(send, edit, None, interval=0, max_messages=5)
+    await w.write("half ")
+    await w.write("and whole")
+    assert await w.finish() == [1] and edits[-1] == "half and whole"
 
 
 async def test_an_unknown_error_is_told_and_typing_stops():
@@ -95,6 +130,13 @@ async def test_the_first_event_may_take_longer_than_the_later_ones():
         await asyncio.sleep(0.5)
     eng, *_ = make([[wait, T("late but fine"), U()]], cfg_over={"provider_idle_timeout_s": 0.2})
     assert (await eng.run(req(Sink()))).text == "late but fine"
+
+
+@pytest.mark.parametrize("code,billed", [("rate_limited", False), ("unavailable", True)])
+async def test_only_a_refusal_is_free(code, billed):
+    eng, ctx, *_ = make([[ProviderError(code)], [ProviderError(code)]])
+    await eng.run(req(Sink()))
+    assert bool(ctx.budget.rec) is billed
 
 
 def google(*chunks):

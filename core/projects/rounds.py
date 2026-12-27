@@ -112,6 +112,8 @@ class Rounds:
         try:
             res = await ctx.engine.run(req)
             err, text = (None, res.text or "") if res.ok else (res.error or "run_failed", res.text or "")
+            if err == "run_timeout" and (kind == "check" or not text.strip() and not res.tool_calls):
+                err = "provider_timeout"  # nothing came out: a slow service. A maker that was busy with tools used a round
         except Exception as e:
             err = "exception"
             px.log("project.state", "ERROR", project=p["id"], task=tid, error=type(e).__name__)
@@ -184,8 +186,6 @@ class Rounds:
         if not p:
             return
         kind, step = r["kind"], r["step"]
-        if error == "run_timeout" and (kind == "check" or not text.strip()):
-            error = "provider_timeout"  # nothing came out: a slow service, not a round of the persona
         if step is None and error not in NOT_STARTED and error not in TRANSIENT and kind == "round":
             step = {"action": "continue", "note": _txt(text, 2000)}  # ended without the call: counts as continue
         a = step["action"] if step else None

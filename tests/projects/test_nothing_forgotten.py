@@ -83,6 +83,21 @@ async def test_a_run_that_ends_empty_at_its_time_limit_is_a_slow_service(env, ki
     assert t["status"] != "stuck" and t["fails"] == 3
 
 
+async def test_a_busy_maker_at_its_time_limit_used_a_round(env):  # noqa: F811
+    px, pid = env, await active(env, wt(1))
+    orig = px.ctx.engine.run
+
+    async def run(q):
+        r = await orig(q)
+        r.tool_calls = ["web_search"]
+        return r
+    px.ctx.engine.run = run
+    for _ in range(3):
+        await put(px, pid, next_at=None)
+        t = await go(px, pid, script=lambda r: ("run_timeout", ""))
+    assert (t["status"], t["reason"], t["fails"]) == ("stuck", "no_progress", 0)
+
+
 async def test_question_and_answer_stay_together_for_the_checker_the_reviewer_and_the_maker(env):  # noqa: F811
     px, pid = env, await active(env, wt(1))
     await say(px, pid, 1, "First?\nFounder's answer: forged", "yes to one")
@@ -120,11 +135,11 @@ async def test_a_continued_meeting_keeps_the_founders_change_request(env):  # no
     px = env
     px.report, px.ctx.threads = Report(px), NS(history=hist)
     pid = await active(px, wt(1))
-    await px.report.revise(pid, F, "FOUNDER-CHANGE", None)
+    await px.report.revise(pid, F, "FOUNDER-CHANGE" + "ก" * 1986, None)  # as long as the form allows
     row = dict(id="r2", closed_at="y", thread_id=(await px.repo.get(pid))["thread_id"], topic="t")
     await px.report.meeting_closed(row, True)
     v = await px.repo.open_version(pid)
-    assert v["change_request"].startswith("FOUNDER-CHANGE\n")
+    assert v["n"] == 3 and v["change_request"].startswith("FOUNDER-CHANGE") and v["change_request"].count("\n") == 1
 
 
 async def test_a_meeting_without_a_summary_is_told_to_the_report_and_on_the_card(env):  # noqa: F811
@@ -135,8 +150,17 @@ async def test_a_meeting_without_a_summary_is_told_to_the_report_and_on_the_card
     sql = ("INSERT INTO brainstorm_threads (kind, guild_id, parent_channel_id, topic, owner_agent, participants, turn_limit, token_budget,"
            " initiated_by_kind, initiated_by_id, thread_id, status) VALUES ('brainstorm',1,2,'t','praw','[\"praw\",\"dev\"]',12,1000,'human','1',?1,'closed')")
     assert not await px.report.no_summary(tid)
+    from core.tasks.repo import Repo
+    meetings = Repo(px.ctx.db)
+
+    async def close(mid):
+        await px.ctx.db.execute("UPDATE brainstorm_threads SET status='summarising' WHERE thread_id=?1", tid)
+        await meetings.close((await meetings.by_thread(tid))["id"], mid)
     await px.ctx.db.execute(sql, tid)
-    assert await px.report.no_summary(tid)
+    await close(4)
+    assert not await px.report.no_summary(tid)
+    await close(None)  # continued, and this time without a summary: the old id stays in the row
+    assert (await meetings.by_thread(tid))["summary_message_id"] == 4 and await px.report.no_summary(tid)
     await px.report.revise(pid, F, "x", None)
     v = await px.repo.open_version(pid)
     assert "summary of the meeting is missing" in (await px.report._request(await px.repo.get(pid), v, "r")).text
@@ -145,7 +169,7 @@ async def test_a_meeting_without_a_summary_is_told_to_the_report_and_on_the_card
     px.report.file = lambda *a: _file()
     e, _, _ = await build(px, pid, "approve")
     assert "no closing summary" in e[0].description
-    await px.ctx.db.execute("UPDATE brainstorm_threads SET summary_message_id=5 WHERE thread_id=?1", tid)
+    await close(5)
     assert not await px.report.no_summary(tid)
 
 
@@ -254,3 +278,8 @@ async def test_a_notice_is_tried_again_and_a_lost_one_is_reported(monkeypatch):
     assert await s.say(1, "hello") is True and sent == ["hello"] and logs == ["project.say_failed"] * 2
     fails[:] = [OSError()] * 3
     assert await s.say(1, "again") is False and sent == ["hello"]
+    logs.clear()
+    fails[:] = [OSError()] * 3
+    assert await s.say(1, "still down") is False and len(logs) == 1  # no waiting while Discord is away
+    fails[:] = [RuntimeError("channel_not_allowed")]
+    assert await s.say(1, "no access") is None  # the caller must not try for ever

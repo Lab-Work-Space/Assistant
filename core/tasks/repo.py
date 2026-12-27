@@ -97,9 +97,13 @@ class Repo:
             " RETURNING *", row_id, reason)
 
     async def close(self, row_id, summary_message_id=None):
-        await self.db.execute(
-            "UPDATE brainstorm_threads SET status='closed', closed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),"
-            " summary_message_id=COALESCE(?2, summary_message_id) WHERE id=?1 AND status='summarising'", row_id, summary_message_id)
+        """An older session's summary id stays (the next session starts from it), so the audit row says whether this one has its own."""
+        async with self.db.transaction() as tx:
+            if await tx.execute(
+                    "UPDATE brainstorm_threads SET status='closed', closed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),"
+                    " summary_message_id=COALESCE(?2, summary_message_id) WHERE id=?1 AND status='summarising'", row_id, summary_message_id):
+                await tx.execute("INSERT INTO audit_log (scope, ref, action, field, new_value, actor) VALUES ('task',?1,'set','summary',?2,'agent:praw')",
+                                 str(row_id), "posted" if summary_message_id else "missing")
 
     async def abort(self, row_id, reason):
         return await self.db.fetchrow(

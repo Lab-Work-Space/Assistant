@@ -85,14 +85,20 @@ class TaskService:
             why = type(e).__name__
             self.ctx.log.write_log("tasks", "task.run_failed", "ERROR", task=t["code"], exc_type=type(e).__name__)
         await self.orch.after_task_turn(thread_id, used)
-        if why is not None and (t := await self.repo.set_task(t["id"], "open", only_from=("in_progress",))) is not None:
+        if why is not None:
+            await self.reopen(t["id"], thread_id, persona, why)
+
+    async def reopen(self, task_id, thread_id, persona, why: str) -> None:
+        port = self.orch._port()
+        if (t := await self.repo.set_task(task_id, "open", only_from=("in_progress",))) is not None:
             # nobody works on it now: say so, instead of a task that looks busy for ever
             self.ctx.log.write_log("tasks", "task.reopened", "WARNING", task=t["code"], error=why)
             await self._refresh(t)
             try:
                 await port.sink_for(thread_id, persona).send_embed(self.embed(
-                    f"{t['code']} open", "The work stopped because of an error. Write in this thread to start it again. / "
-                    "งานหยุดเพราะเกิดข้อผิดพลาด พิมพ์ในเธรดนี้เพื่อเริ่มใหม่", []))
+                    f"{t['code']} open", "The work stopped because of an error. Some steps may already be done. "
+                    "Write in this thread to start it again. / "
+                    "งานหยุดเพราะเกิดข้อผิดพลาด บางขั้นตอนอาจทำไปแล้ว พิมพ์ในเธรดนี้เพื่อเริ่มใหม่", []))
             except Exception as e:
                 self.ctx.log.write_log("tasks", "task.update_embed_failed", "WARNING", exc_type=type(e).__name__)
 

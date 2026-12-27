@@ -214,9 +214,11 @@ class Runner:
             if (r["id"], r["n"], why) in self.told:
                 continue
             self.told.add((r["id"], r["n"], why))
-            await px.surface.say(r["thread_id"], "Writing the project report. / กำลังเขียนรายงานโปรเจค" if why is None else
+            said = await px.surface.say(r["thread_id"], "Writing the project report. / กำลังเขียนรายงานโปรเจค" if why is None else
                                  "The model service does not answer; the report is tried again. / บริการโมเดลไม่ตอบ กำลังลองเขียนรายงานใหม่"
                                  if why == "retry" else f"The project report waits. / รายงานโปรเจคกำลังรอ: {GATE.get(why, why)}")
+            if said is False:
+                self.told.discard((r["id"], r["n"], why))
 
     # ---- pick and start (5.2) -------------------------------------------------------------------------------
     async def _start(self, act) -> None:

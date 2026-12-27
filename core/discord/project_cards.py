@@ -3,6 +3,8 @@ Model text goes through esc_card; nothing here logs card text; only the approver
 import asyncio
 import io
 import json
+import secrets
+import time
 from decimal import Decimal, InvalidOperation
 
 import discord
@@ -124,7 +126,7 @@ def _findings_md(rows: list[dict]) -> bytes:
 # ---- surface ---------------------------------------------------------------------------------------------------
 class DiscordSurface:
     def __init__(self, app):
-        self.app = app
+        self.app, self._down = app, 0.0
 
     @property
     def px(self):
@@ -237,6 +239,7 @@ class DiscordSurface:
         embeds, btns, file = await self._build(card, p, t)
         kw = self._ping("", True)
         kw["content"] = kw["content"].strip() or None
+        kw.update(nonce=str(card["id"]).replace("-", "")[:25], enforce_nonce=True)  # the next tick posts again after a lost reply
         if btns:
             kw["view"] = build_view([(lb, make_custom_id("proj", act, card["id"]), None, st) for lb, act, st in btns])
         if file:
@@ -280,15 +283,20 @@ class DiscordSurface:
         except Exception as e:  # noqa: BLE001
             self.app.log.write_log("projects", "project.status_failed", "WARNING", project=project_id, error=type(e).__name__)
 
-    async def _send(self, thread_id: int, make) -> bool:
-        """Three tries: a notice is said once, so one lost connection must not swallow it. False: nobody saw it."""
-        for wait in (*SAY_WAITS, None):
+    async def _send(self, thread_id: int, make) -> bool | None:
+        """Three tries: a notice is said once, so one lost connection must not swallow it.
+        False: not posted, the caller may try later. None: this room cannot be reached."""
+        nonce = secrets.token_hex(12)  # a lost reply must not post the notice twice
+        for wait in (*(SAY_WAITS if time.monotonic() >= self._down else ()), None):  # during an outage: one try, no waiting
             try:
-                await (await self._chan(thread_id)).send(**make())
+                await (await self._chan(thread_id)).send(**make(), nonce=nonce, enforce_nonce=True)
                 return True
             except Exception as e:  # noqa: BLE001
                 self.app.log.write_log("projects", "project.say_failed", "WARNING", thread=thread_id, error=type(e).__name__)
-                if wait is None or isinstance(e, (discord.Forbidden, discord.NotFound, RuntimeError)):
+                if isinstance(e, (discord.Forbidden, discord.NotFound, RuntimeError)):
+                    return None  # no access: trying again changes nothing
+                if wait is None:
+                    self._down = time.monotonic() + 300
                     return False
                 await asyncio.sleep(wait)
 

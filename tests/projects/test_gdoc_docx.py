@@ -114,6 +114,13 @@ def test_a_bare_address_ends_before_the_sentence_does():
     assert rels == ["https://a.co/x", "https://a.co/y", "https://z.co/w_(b)"] and t.endswith("https://a.co/yดูต่อ https://z.co/w_(b)")
 
 
+def test_the_shown_address_is_the_opened_one():
+    from html import unescape
+    for f in (esc, esc_model, str):
+        t, rels = shown(f(r"https://good.example/\@evil.example/x"))
+        assert unescape(rels[0]) in t
+
+
 def test_a_line_that_starts_with_code_does_not_swallow_the_rest():
     assert "**" not in shown("```x``` is code\n\n**bold**")[0]
 

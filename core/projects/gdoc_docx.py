@@ -71,7 +71,7 @@ class _Doc:
                     bare = _address(bare)
                     end = m.start() + len(bare)
                     bare = _plain(bare)
-                self.links.append(_ents(_plain(href or bare)))
+                self.links.append(_ents(bare or _plain(href)))
                 out.append(f'<w:hyperlink r:id="link{len(self.links)}">'
                            + _run(label or href or bare, props + '<w:color w:val="1155CC"/><w:u w:val="single"/>') + "</w:hyperlink>")
             elif bold is not None:

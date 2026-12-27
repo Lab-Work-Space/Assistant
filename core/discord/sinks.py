@@ -1,6 +1,7 @@
 """DiscordReplySink and SinkFactory (spec 3.3, 10.11.2, 12.7 S12-01, 12.10).
 A persona speaks through its own client; a disabled persona (no token, login failed) is routed through the intake client (S1210-07, no webhooks)."""
 import asyncio
+import secrets
 import io
 import os
 import re
@@ -30,8 +31,9 @@ class _Bot:
     def __init__(self, channel):
         self.channel = channel
 
-    async def send(self, content):
-        return await self.channel.send(content=content, allowed_mentions=NONE, suppress_embeds=True)  # G061-05: no unfurl of persona-written URLs
+    async def send(self, content, nonce=None):
+        once = {"nonce": nonce, "enforce_nonce": True} if nonce else {}  # a lost reply: Discord returns the first message instead of a second one
+        return await self.channel.send(content=content, **once, allowed_mentions=NONE, suppress_embeds=True)  # G061-05: no unfurl of persona-written URLs
 
     async def edit(self, m, content):
         await m.edit(content=content, suppress_embeds=True)
@@ -64,7 +66,8 @@ class DiscordReplySink:
     async def start(self) -> None:
         t = await self._ensure()
         live = getattr(self.cfg, "stream_mode", "typing") == "edit"
-        self._w = StreamWriter(t.send, t.edit, t.delete, interval=self.cfg.stream_edit_interval_s,
+        key = secrets.token_hex(8)
+        self._w = StreamWriter(lambda c: t.send(c, f"{key}-{len(self._w.msgs)}"), t.edit, t.delete, interval=self.cfg.stream_edit_interval_s,
                                max_messages=self.cfg.stream_max_messages, prefix=self._prefix, live=live,
                                on_deleted=lambda: self._log and self._log.write_log("discord", "stream.target_deleted", "WARNING"),
                                on_error=lambda e: self._log and self._log.write_log("discord", "stream.send_failed", "WARNING",
