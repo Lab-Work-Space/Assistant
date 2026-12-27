@@ -343,7 +343,7 @@ VALUE_RE = re.compile(r"(?!.*[0-9]{7})(?:_?[A-Za-z][A-Za-z0-9_]{0,39}(?::[A-Za-z
 ```
   It keeps `KeyError`, `_Refused`, `tool_error:KeyError`, `provider_timeout`, `http_404`, `429` and `CT-DEV-0001`. It drops dotted or dashed text, phone numbers (also behind a letter or `tel:`), addresses and names with a dot.
 - **`tool`, `provider`, `service`** are judged by name, not by `VALUE_RE`, because a model or another company's server can choose them (`agent.tool_denied` logs the name the model called). `FixService.on_signal`, which has the context, keeps the value only when it is exactly: for `tool`, a tool registered in `ctx.tools` that does not come from the MCP gateway; for `provider`, a key of `ctx.providers` or the configured `stt_provider`; for `service`, a server configured in `ctx.mcp.host`. Otherwise it becomes `<text>` before anything is stored.
-- `MaskingHandler.emit` passes `_rec=record`.
+- `MaskingHandler.emit` passes `_rec=record`. For a logger under `core.` or `tools.` the hook replaces the event `lib.log` by the first word of the record's template (`record.msg`, never the filled-in text) when it is lower case with a dot (`gap.init_failed`), else by the name of the logging function. Only the record knows both, so this is done here and not in `key_of`. The rendered log line does not change.
 - `core/discord/client.py`, `on_cmd_error` (line 410): the library wraps the real error and calls the handler outside the `except` block, so every command fault would be one group without a place. Change to:
 ```python
     async def on_cmd_error(c, e):
@@ -351,12 +351,12 @@ VALUE_RE = re.compile(r"(?!.*[0-9]{7})(?:_?[A-Za-z][A-Za-z0-9_]{0,39}(?::[A-Za-z
             err = getattr(e, "original", None) or e
             app.log.write_log("discord", "command.failed", "ERROR", error=type(err).__name__, _exc=err)
 ```
-- `FixService.on_signal(sig)` runs on any thread. It returns at once when `sig.event` starts with `fix.`, or when the log field `run` is the id of one of its own runs (`_signal` passes `run` separately in `fields["run"]` only if it is 32 hex; it is removed before storage). It appends to a `deque(maxlen=2000)` under a lock and wakes the loop with `call_soon_threadsafe` for a key not seen in this process. `shortcut: up to one tick of counts is lost on a crash, store at once if counts ever matter.`
+- `FixService.on_signal(sig)` runs on any thread. It returns at once when `sig.event` starts with `fix.`, or when the log field `run` is the id of one of its own runs (`_signal` passes `run` separately in `fields["run"]` only if it is 32 hex; it is removed before storage; code runs use `code:<code>:<n>`, and their events are settled by rule R-1). It appends to a `deque(maxlen=2000)` under a lock and wakes the loop with `call_soon_threadsafe` for a key not seen in this process. `shortcut: up to one tick of counts is lost on a crash, store at once if counts ever matter.`
 
 ### 4.2 The key
 Pure functions in `core/growth/fix_rules.py`: `key_of(sig) -> tuple[str, str, str]`, `rule_of(sig, base) -> tuple[str, str] | None`, `line_of(sig) -> str`.
 1. `system`: lower case, characters outside `[a-z0-9_.-]` replaced by `_`, cut at 60.
-2. `event`: `sig.event` when it matches `[A-Za-z0-9_.]{1,64}`, else `other`. For `lib.log` from a logger under `core.` or `tools.`: the first word of the log template when it matches `[a-z][a-z0-9_.]{0,63}` and contains a dot, else the name of the logging function.
+2. `event`: `sig.event` when it matches `[A-Za-z0-9_.]{1,64}`, else `other`. Lines of our own loggers already carry their real event (4.1).
 3. `base`: the first of the fields `error`, `exc_type`, `reason`, `code` whose kept value (4.1) is not a number and not a `CT-` code, with `:` written as `.` (`tool_error.KeyError`), else `-`. So every token that 4.1 keeps can be a base, and a `:` in the stored token always starts the place.
 4. `token`: `base`, or `base:<file stem>:<function>` when a frame exists, for example `OperationalError:repo:open_in_channel`. The function name keeps two faults with the same exception apart, and does not change when lines move. Over 160 characters: `base` alone.
 5. At most 10 tokens per (system, event); a further one becomes `other`.
@@ -369,7 +369,7 @@ First match wins and is judged on `base`; the stored token is `base` without the
 
 | Rule | Match | Verdict |
 | :--- | :--- | :--- |
-| R-1 own pipeline | event prefix `code.`, `selfpr.`, `gap.`, `growth.self_grow.`, `self_tool.`; or `lib.log` from `core.code.*`, `core.growth.*` | notice |
+| R-1 own pipeline | event prefix `code.`, `selfpr.`, `gap.`, `growth.self_grow.`, `self_tool.`; or a system that starts with `core.code.` or `core.growth.` (our own loggers) | notice |
 | R-2 settings | `settings.changed`, `settings.denied` | notice |
 | R-3 MCP | `mcp.tool_changed`, `mcp.tool_unpinned`, `mcp.tool_missing`, `mcp.tool_invalid`, `mcp.tool_unclassified` | notice |
 | R-3b MCP | `mcp.session_ended`, `mcp.server_down`, `mcp.auth_required` | outside |
