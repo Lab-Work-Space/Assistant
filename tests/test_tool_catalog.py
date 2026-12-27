@@ -139,8 +139,7 @@ async def test_google_stable_in_system_instruction_tail_first_part():
             seen.update(contents=contents, config=config)
 
             async def it():
-                if False:
-                    yield None
+                yield NS(usage_metadata=None, candidates=[NS(finish_reason="STOP", content=None)])
             return it()
 
     g = GoogleAdapter(client=NS(aio=NS(models=Models())), tts_client=object())

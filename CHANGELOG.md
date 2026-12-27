@@ -19,6 +19,8 @@ All notable changes. Versions are git tags; full release notes are on the GitHub
 - [0.1.0](#010) — core engine
 
 ## Unreleased
+- **Fix: finished answers are not lost.** A network error while posting to Discord keeps the text. An empty, blocked or unfinished model answer is an error, not a success, and a cut one says so. The first word of a model may take five times the idle limit. Permanent provider errors are not retried and refused calls are not billed. Typing stops after every kind of failure.
+- **Fix: meetings, tasks and voice notes survive one failed run.** The closing summary gets a second try, and without one the last notes are posted. One failed history read no longer ends a meeting. A task whose run failed is open again and says so in its thread. A voice transcript is saved also when its summary fails.
 - **Fix: a refused link says what to do next.** `analysis_link` refused PDF and Office links without naming the tool that reads them, so sources were dropped.
 - **Fix: the checker and the QA reviewers see the founder's answers.** Only the maker got them, so a check could return work twice for something the founder had already answered. The planner is told not to write a criterion the team cannot check.
 - **Fix: project documents in Google Docs really use Angsana New.** Google turned the font into Arial when the document came as HTML; it now goes in as a Word file, which keeps the font.

@@ -20,8 +20,18 @@ _STOP = {"end_turn": "end", "stop_sequence": "end", "tool_use": "tool_use", "max
          "refusal": "safety", "pause_turn": "end"}
 
 
+# an error event inside a 200 stream carries only its type; a request that cannot succeed must not be repeated for an hour
+_PERMANENT = {"invalid_request_error": "bad_request", "request_too_large": "bad_request", "authentication_error": "auth",
+              "permission_error": "auth", "billing_error": "auth", "not_found_error": "model_not_found",
+              400: "bad_request", 402: "auth", 413: "bad_request", 422: "bad_request"}
+
+
 def map_error(e: Exception) -> ProviderError:
-    """Error text is never copied (it may echo prompt content); only the class decides the code."""
+    """Error text is never copied (it may echo prompt content); only the class, the type and the status decide the code."""
+    if isinstance(e, anthropic.APIStatusError):
+        code = _PERMANENT.get(e.type) or _PERMANENT.get(e.status_code)
+        if code:
+            return ProviderError(code)
     if isinstance(e, (anthropic.APITimeoutError, httpx2.TimeoutException)):
         return ProviderError("timeout", retryable=True)
     if isinstance(e, anthropic.RateLimitError):
@@ -146,10 +156,12 @@ class AnthropicAdapter:
             u = Usage(fu.input_tokens or 0, fu.output_tokens or 0, getattr(fu, "cache_read_input_tokens", None) or 0,
                       getattr(fu, "cache_creation_input_tokens", None) or 0)
             yield StreamEvent("usage", usage=u)
+            if final.stop_reason is None:  # the stream ended without its last event: half an answer is not an answer
+                raise ProviderError("unavailable", retryable=True)
             yield StreamEvent("done", stop_reason=_STOP.get(final.stop_reason, "end"))
         except ProviderError:
             raise
-        except (anthropic.AnthropicError, httpx2.HTTPError) as e:  # the SDK does not wrap a connection lost mid-stream
+        except Exception as e:  # the SDK lets raw errors through: a connection lost mid-stream, a stream without events
             raise map_error(e) from None
 
     async def complete(self, *, model: str, system: str = "", prompt: str, max_output_tokens: int,
@@ -158,10 +170,10 @@ class AnthropicAdapter:
             r = await self._c.messages.create(model=model, max_tokens=max_output_tokens, timeout=timeout_s,
                                               output_config={"effort": "low"},
                                               messages=[{"role": "user", "content": prompt}])
-        except anthropic.AnthropicError as e:
+            return ("".join(b.text for b in r.content if b.type == "text"),
+                    Usage(r.usage.input_tokens or 0, r.usage.output_tokens or 0))
+        except Exception as e:
             raise map_error(e) from None
-        text = "".join(b.text for b in r.content if b.type == "text")
-        return text, Usage(r.usage.input_tokens or 0, r.usage.output_tokens or 0)
 
     async def describe_image(self, *, model: str, image: bytes, mime: str, prompt: str, timeout_s: float) -> tuple[str, Usage]:
         """Vision: one base64 image block + text block. Returns (text, usage); empty text = blocked."""
@@ -169,12 +181,12 @@ class AnthropicAdapter:
         try:
             r = await self._c.messages.create(model=model, max_tokens=1500, timeout=timeout_s,
                                               messages=[{"role": "user", "content": [blk, {"type": "text", "text": prompt}]}])
-        except anthropic.AnthropicError as e:
+            return "".join(b.text for b in r.content if b.type == "text"), Usage(r.usage.input_tokens or 0, r.usage.output_tokens or 0)
+        except Exception as e:
             raise map_error(e) from None
-        return "".join(b.text for b in r.content if b.type == "text"), Usage(r.usage.input_tokens or 0, r.usage.output_tokens or 0)
 
     async def list_models(self) -> set[str]:
         try:
             return {m.id async for m in self._c.models.list()}
-        except anthropic.AnthropicError as e:
+        except Exception as e:
             raise map_error(e) from None

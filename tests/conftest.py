@@ -15,6 +15,11 @@ def _reset_masking():
     masking.set_exact([])
 
 
+@pytest.fixture(autouse=True)
+def _no_summary_wait(monkeypatch):
+    monkeypatch.setattr("core.tasks.brainstorm.SUMMARY_WAIT_S", 0)
+
+
 def make_db_path(base) -> str:
     d = os.path.join(str(base), "data")
     os.makedirs(d, mode=0o700, exist_ok=True)

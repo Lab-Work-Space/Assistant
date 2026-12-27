@@ -55,6 +55,7 @@ class Fake:
                 if isinstance(x, BaseException):
                     raise x
                 yield x
+            yield NS(usage_metadata=None, candidates=[NS(finish_reason="STOP", content=None)])  # how a whole answer ends
         return it()
 
 

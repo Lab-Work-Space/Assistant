@@ -71,7 +71,7 @@ class TaskService:
             await port.edit_embed(t["origin_channel_id"], t["embed_message_id"] or 0, self._embed(t))
         except Exception:
             pass
-        used = 0
+        used, why = 0, None
         await self.orch.reserve_turn(thread_id)  # the assignment run is turn 1
         try:
             res = await self.ctx.engine.run(AgentRequest(
@@ -80,9 +80,21 @@ class TaskService:
                 text=f"{t['title']}\n{t['description']}", sink=port.sink_for(thread_id, persona),
                 thread_record_id=str(row["id"])))
             used = res.usage.input_tokens + res.usage.output_tokens
+            why = None if res.ok or res.error == "max_tool_rounds" else res.error or "run_failed"
         except Exception as e:
+            why = type(e).__name__
             self.ctx.log.write_log("tasks", "task.run_failed", "ERROR", task=t["code"], exc_type=type(e).__name__)
         await self.orch.after_task_turn(thread_id, used)
+        if why is not None and (t := await self.repo.set_task(t["id"], "open", only_from=("in_progress",))) is not None:
+            # nobody works on it now: say so, instead of a task that looks busy for ever
+            self.ctx.log.write_log("tasks", "task.reopened", "WARNING", task=t["code"], error=why)
+            await self._refresh(t)
+            try:
+                await port.sink_for(thread_id, persona).send_embed(self.embed(
+                    f"{t['code']} open", "The work stopped because of an error. Write in this thread to start it again. / "
+                    "งานหยุดเพราะเกิดข้อผิดพลาด พิมพ์ในเธรดนี้เพื่อเริ่มใหม่", []))
+            except Exception as e:
+                self.ctx.log.write_log("tasks", "task.update_embed_failed", "WARNING", exc_type=type(e).__name__)
 
     async def update(self, ctx, a: dict) -> dict:
         t = await self.repo.task_by_thread(ctx.thread_id) if ctx.thread_id else None

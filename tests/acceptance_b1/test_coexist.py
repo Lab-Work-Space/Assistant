@@ -21,6 +21,7 @@ async def settle(n=0.15):
 # ---- non-allowlisted channel: no reply, zero provider calls, no content anywhere (AC-1, 12.6) -----------------------------
 async def test_non_allowlisted_channel_silent_no_provider_no_content(tmp_path, monkeypatch):
     r = await launch(tmp_path, monkeypatch, SMALL)
+    await settle(1.5)                                      # the start-up jobs write their own lines, late on a busy machine
     rows_before = len(r.log_text().splitlines())
     assert rows_before > 0                                 # non-empty log: the grep below is not vacuous
     out = r.ch(OUTSIDE)

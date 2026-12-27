@@ -66,7 +66,9 @@ class DiscordReplySink:
         live = getattr(self.cfg, "stream_mode", "typing") == "edit"
         self._w = StreamWriter(t.send, t.edit, t.delete, interval=self.cfg.stream_edit_interval_s,
                                max_messages=self.cfg.stream_max_messages, prefix=self._prefix, live=live,
-                               on_deleted=lambda: self._log and self._log.write_log("discord", "stream.target_deleted", "WARNING"))
+                               on_deleted=lambda: self._log and self._log.write_log("discord", "stream.target_deleted", "WARNING"),
+                               on_error=lambda e: self._log and self._log.write_log("discord", "stream.send_failed", "WARNING",
+                                                                                    error=type(e).__name__))
         if live:
             self._w.adopt(await t.send(strings.PLACEHOLDER), strings.PLACEHOLDER)
         elif hasattr(t, "typing"):
@@ -90,6 +92,10 @@ class DiscordReplySink:
         if self._w is None:
             await self.start()
         await self._w.write(delta)
+
+    def abort(self) -> None:
+        """The run ended without a reply (error or cancel): 'is typing…' must not stay on."""
+        self._stop_typing()
 
     async def finish(self) -> list[int]:
         self._stop_typing()
