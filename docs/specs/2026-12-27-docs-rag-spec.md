@@ -361,7 +361,7 @@ Any one of these gives words only: paid tier not confirmed; no Google provider; 
 2. **Lists** for each phrasing:
    - `en`: words `\w+` that are not Thai and not in a list of 30 common English words, at most 32, each quoted, joined with `OR`. `... WHERE parts_en MATCH ?1 AND p.ver IN (SELECT value FROM json_each(?2)) ORDER BY bm25(parts_en, 6, 4, 1) LIMIT 50`.
    - `th`: every run of 3 or more Thai characters cut into sliding groups of 3, no repeats, at most 60, quoted, joined with `OR`, on `parts_th` with the same weights and limit.
-   - `vec`: compare the query bits with every visible part that has a vector (`(q ^ b).bit_count()`), take the best 200, score again with `math.sumprod(q, v8) / norm(v8)`, keep 50. Below `MIN_COS = 0.65` a part is dropped (`assumed`, set in P-2).
+   - `vec`: compare the query bits with every visible part that has a vector (`(q ^ b).bit_count()`), take the best 200, score again with `math.sumprod(q, v8) / norm(v8)`, keep 50. Below `MIN_COS = 0.65` a part is dropped (measured, P-2).
 3. **Merge:** `score = sum(1 / (60 + rank))` over all lists, rank from 1, every list with weight 1. Ties: lower part id.
 4. At most 2 parts per page and **8 parts** in all. One extract each: 600 characters around the first query word found, else the start.
 5. The query vectors of all phrasings are fetched together with 12 s in all. On any failure or gate the search goes on with words and the result says so.
@@ -465,7 +465,7 @@ NOT_READY  = "ดัชนีเอกสารยังไม่พร้อม
 States in `LINE`: `proposed` รออนุมัติ, `indexing` กำลังทำดัชนี, `live` ใช้งานได้, `failed` ล้มเหลว. A held copy adds ` (มีเวอร์ชันใหม่รออนุมัติ)`. Titles go through `esc_card`.
 
 ### 10.2 The card
-`core/discord/docs_cards.py`. Posted by the intake bot in the approval channel (HQ), from a `docs_posts` row with `place='card'` and `enforce_nonce=True`. Only the approver role may be pinged, as in `DiscordSurface._ping`.
+`core/discord/docs_cards.py`. Posted by the intake bot in the approval channel (HQ), from a `docs_posts` row with `place='card'` and `enforce_nonce=True`. The card pings nobody, like the other approval cards.
 `core/discord/buttons.py`, three places: `docs` in `CUSTOM_ID`; `"docs": "SELECT message_id AS m FROM docs_versions WHERE card_id=?1"` in `_RECORD`; `docs` in the intake-only kinds of `_bound`.
 
 PASTE VERBATIM:
@@ -487,8 +487,8 @@ SEEN_PRIVATE = "only the private room <#{room}> / เฉพาะห้องส
 SEEN_GROUP   = "the private category of <#{room}> / หมวดส่วนตัวของ <#{room}>"
 HELD  = "The old copy stays in use until you decide. / ระบบยังใช้สำเนาเดิมจนกว่าคุณจะตัดสิน"
 LATER = "Approval also covers later versions from this address when half or less changes. / การอนุมัตินี้ครอบคลุมเวอร์ชันต่อไปจากที่อยู่เดิม หากเปลี่ยนไม่เกินครึ่ง"
-PRIV  = "Approve searches by words only and sends nothing to Google. Approve with vectors sends the text to Google. / ปุ่มอนุมัติจะค้นด้วยคำเท่านั้นและไม่ส่งข้อมูลให้ Google ส่วนปุ่มอนุมัติพร้อมเวกเตอร์จะส่งข้อความในเอกสารให้ Google"
-BUTTONS = "Approve / อนุมัติ" (approve), "Approve with vectors / อนุมัติพร้อมเวกเตอร์" (vectors), "Refuse / ไม่อนุมัติ" (refuse)
+PRIV  = "Approve: words only, the document is not sent to Google to make vectors. Approve with vectors: the whole text is sent to Google. In both cases a persona that answers from it sends the parts it reads to its own AI provider (Anthropic or Google), and an encrypted backup of an uploaded file is kept in Google Drive. / อนุมัติ: ค้นด้วยคำเท่านั้น ไม่ส่งเอกสารให้ Google ทำเวกเตอร์ อนุมัติพร้อมเวกเตอร์: ส่งข้อความทั้งหมดให้ Google ทั้งสองแบบ พนักงาน AI ที่ตอบจากเอกสารนี้จะส่งส่วนที่อ่านให้ผู้ให้บริการ AI ของตน (Anthropic หรือ Google) และไฟล์ที่อัปโหลดมีสำเนาสำรองแบบเข้ารหัสใน Google Drive"
+BUTTONS = "Approve / อนุมัติ" (approve), "Approve with vectors / อนุมัติพร้อมเวกเตอร์" (vectors), "Refuse / ไม่อนุมัติ" (refuse), "Read / อ่านข้อความ" (read)
 OK_APPROVED = "Approved. Indexing starts now. / อนุมัติแล้ว กำลังทำดัชนี"
 OK_REFUSED  = "Refused. / ไม่อนุมัติแล้ว"
 OLD_CARD    = "This card is old or already decided. / การ์ดนี้เก่าแล้วหรือถูกตัดสินไปแล้ว"
@@ -506,7 +506,7 @@ HQ_FAILS     = "D{id} {title}: could not be checked 3 times ({token}). The copy 
 HQ_INDEX     = "D{id} {title}: indexing failed ({token}). Use /docs refresh. / ทำดัชนีไม่สำเร็จ ใช้ /docs refresh"
 HQ_EMBED     = "D{id} {title}: vectors stopped ({token}); words still work. Use /docs refresh. / หยุดทำเวกเตอร์ แต่ยังค้นด้วยคำได้ ใช้ /docs refresh"
 ```
-Room notices go to the room of the proposal through `sinks.for_channel(..., fallback=True)`. Failed posts are tried again after 60, 300 and 3,600 s; no access means `gone`. Sent and gone rows are deleted after 14 days.
+Room notices go to the room of the proposal through the intake bot. Failed posts are tried again after 60, 300 and 3,600 s; no access means `gone`. Sent and gone rows are deleted after 14 days.
 
 ## 11 States, runner, restart, automatic starts
 ```mermaid
@@ -731,7 +731,7 @@ AuthN and AuthZ: `actor_from_interaction`, then `is_owner` at the time of the cl
 - data and core chapters: add the module after the merge. No stale statement was found.
 
 Skipped on purpose: a file swap, a new backup kind, a new usage purpose, a separate job process, project and brainstorm access.
-Main risks: recall and `MIN_COS` are unmeasured until L-3, and the 100,000-part numbers are an estimate until P-3.
+Main risks: recall is exactly at the mark (section 21), and the 100,000-part numbers are an estimate until P-3.
 
 ## 21 Gate 1 conditions (binding)
 From `docs/security/2026-12-27-gate1-task100.md`. Sections 3 to 5 of that file hold the attack, the exact fix and the replacement texts for each condition. **They win over every earlier section of this spec and over the plan.** A task is not done without the tests named here.
@@ -764,4 +764,11 @@ Measured on the server, 2026-12-27 (six live calls, public sentences):
 - `gemini-embedding-2` gives one normalised vector of 768 numbers per call; four calls at once worked; 0.35 to 0.66 s each (P-4 holds for a small run).
 - Cosine: a Thai question and the right English document 0.73, an English paraphrase 0.80, wrong documents 0.56 to 0.62, a question about something else 0.52 to 0.58. So `MIN_COS` starts at 0.65, not 0.55. The question set of section 15 decides the final value (P-2).
 - 100,000 parts and four phrasings: 77 ms for the comparison alone, without the 200 rescored rows (P-3 holds so far).
-- P-1 is still open.
+- P-1, measured 2026-12-28 with `count_tokens` on 60 random parts of each source: 4.6 bytes per token (OWASP), 3.77 (Claude docs), so bytes / 3 is safe for English. Thai is not measured.
+
+Measured on the server, 2026-12-28 (P-2, L-3 before the release: a scratch index outside the bot, OWASP 3,319 parts and Claude docs 14,042 parts, the frozen question set):
+- **Full mode: PASS, 40 of 44 in the first 5; the mark is 40, so there is no margin.** Thai 20/22, English 20/22; OWASP 22/22, Claude docs 18/22. Misses: q12, q22, q39, q41, all Claude docs with words that the page does not use. Words only: 31 of 44.
+- `MIN_COS = 0.65` stays: the lowest best score of a hit was 0.71, the highest of a question without an answer 0.63. Those six questions still return parts through the word search, so the persona must judge the parts (section 9).
+- Time per search: 408 ms in the middle, 603 ms at most, the query calls included. Word search alone: 34 ms, 76 ms at most (P-3, 17,361 parts).
+- Build: 17,351 calls in 11 min 21 s with 12 calls at once, no error. Cost by the counted tokens: about 1.24 USD.
+- The question set holds the phrasings. How well a persona writes them is measured only in the live test.

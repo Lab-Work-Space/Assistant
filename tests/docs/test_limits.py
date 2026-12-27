@@ -5,11 +5,16 @@ from datetime import datetime, timezone
 import pytest
 
 from core.db.sqlite import open_database
+from core.discord import docs_cards as C
+from core.discord import docs_commands as D
 from core.docs import embed, search as S
 from core.docs.service import DocsService
 from core.docs.split import split_page
 from core.tools_builtin.service import ToolErr
 from tests.conftest import make_db_path
+from tests.discord.test_docs_cards import card, w  # noqa: F401  (w is a fixture)
+from tests.discord.test_docs_commands import run
+from tests.docs._service_env import doc
 from tests.docs.test_search import add, find, one, svc  # noqa: F401  (svc is a fixture)
 
 TH = "การเก็บรหัสผ่านของผู้ใช้อย่างปลอดภัย"
@@ -67,3 +72,29 @@ async def test_thai_notice_fits(tmp_path):
     row = types.SimpleNamespace(**await db.fetchrow("SELECT text FROM docs_posts"))
     assert row.text == thai(1800)
     await db.close()
+
+
+async def test_thai_card_fits(w):
+    url = "https://docs.example.com/" + "_*" * 230
+    w.web[url] = doc(("หัวข้อ", "*_[การเก็บรหัสผ่าน]" * 400), title="*ก" * 100)
+    _, _, m = await card(w, url)
+    stored = (await w.ctx.db.fetchrow("SELECT address, title FROM docs_sources"))
+    e = m.kw["embeds"][0]
+    assert f"`{stored['address']}`" in e.description  # the final address is never cut
+    assert len(e.description) <= 4000 and len(e.title) <= 256 and e.description.index(C.LATER) > 0  # nothing fell off the end
+    first = e.description.split("บรรทัดแรก ยังไม่ได้ตรวจ:\n")[1].split("\n")[0]
+    assert len(first) <= 300
+
+
+async def test_thai_list_fits(w, monkeypatch):
+    rows = [{"id": n, "title": "ก*" * 60, "state": "live", "held": True, "parts": 99999, "have": 99999, "want": 99999,
+             "date": "2026-12-27"} for n in range(1, 21)]
+
+    async def listing(scopes=None):
+        return rows
+    monkeypatch.setattr(w.svc, "listing", listing)
+    i = await run(w, D.docs_list)
+    msgs = [c for c, _ in i.followup.said]
+    assert all(len(m) <= 2000 for m in msgs)
+    lines = "\n".join(msgs).split("\n")
+    assert len(lines) == 20 and all(x.startswith("D") and x.endswith("(มีเวอร์ชันใหม่รออนุมัติ)") for x in lines)

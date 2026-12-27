@@ -410,3 +410,5 @@ def register_commands(app) -> None:
     register_fix_commands(app)
     from core.discord.project_commands import register_project_commands
     register_project_commands(app)
+    from core.discord.docs_commands import register_docs_commands
+    register_docs_commands(app)
