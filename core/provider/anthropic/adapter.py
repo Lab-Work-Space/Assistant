@@ -4,6 +4,7 @@ import base64
 import json
 
 import anthropic
+import httpx2
 
 from core.interfaces import ChatMessage, Effort, ProviderError, StreamEvent, ToolCall, ToolSpec, Usage
 
@@ -21,7 +22,7 @@ _STOP = {"end_turn": "end", "stop_sequence": "end", "tool_use": "tool_use", "max
 
 def map_error(e: Exception) -> ProviderError:
     """Error text is never copied (it may echo prompt content); only the class decides the code."""
-    if isinstance(e, anthropic.APITimeoutError):
+    if isinstance(e, (anthropic.APITimeoutError, httpx2.TimeoutException)):
         return ProviderError("timeout", retryable=True)
     if isinstance(e, anthropic.RateLimitError):
         return ProviderError("rate_limited", retryable=True)
@@ -148,7 +149,7 @@ class AnthropicAdapter:
             yield StreamEvent("done", stop_reason=_STOP.get(final.stop_reason, "end"))
         except ProviderError:
             raise
-        except anthropic.AnthropicError as e:
+        except (anthropic.AnthropicError, httpx2.HTTPError) as e:  # the SDK does not wrap a connection lost mid-stream
             raise map_error(e) from None
 
     async def complete(self, *, model: str, system: str = "", prompt: str, max_output_tokens: int,
