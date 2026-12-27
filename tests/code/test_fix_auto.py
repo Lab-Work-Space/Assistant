@@ -173,7 +173,7 @@ async def test_switch_off_strips_on_the_next_watcher_tick_and_the_marker_never_r
     assert (await fix.svc.start_fix(TEK, {"task": CODE, "goal": "Fix FG-1 attempt 1\nCI is red"}, FixStart(1, True))).ok
     await fix.s.settle()
     fix.engine.script = [OK, OK]
-    res = await fix.job(writes({"core/tasks/repo.py": FIXED + "# two\n"}))
+    res = await fix.job(writes({"core/tasks/ports.py": FIXED + "# two\n"}))
     assert res["status"] == "committed", res
     await steps(fix, 4)
     assert len(reviews(fix)) == 4 and "employee-self v1 " in h.bodies[7] and "v2" not in h.bodies[7]
@@ -327,7 +327,7 @@ async def test_revert_with_the_switch_on_has_the_revert_marker_and_a_stop_keeps_
 # ---- a new error with no frame of ours: stop and ping, no revert (owner, 2026-12-27, G2T099-08)
 ONLY = ("หยุดการแก้อัตโนมัติแล้ว เหตุผล: มีข้อผิดพลาดใหม่ภายใน 30 นาทีหลังอัปเดต (FG-1) ข้อผิดพลาดใหม่ไม่ได้ชี้ไปที่โค้ดของระบบ "
         "จึงไม่ได้ย้อนโค้ด การแก้นี้ยังใช้งานอยู่ เปิดใหม่ได้ด้วย /fix resume")
-OURS = (Frame("core/tasks/repo.py", "add", 2),)
+OURS = (Frame("core/tasks/ports.py", "add", 2),)
 
 
 async def refused(env, **kw):

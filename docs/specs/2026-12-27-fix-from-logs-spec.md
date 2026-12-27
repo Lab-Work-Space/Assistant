@@ -591,6 +591,9 @@ def test_shape(src: str) -> str | None:
         for n in ast.walk(tree):
             if isinstance(n, ast.Constant) and isinstance(n.value, str) and "pytest" in n.value:
                 return bad  # mock.patch("_pytest...") could hide another test's failure
+            if (isinstance(n, ast.Constant) and isinstance(n.value, str) and re.fullmatch(r"[\w.:]+", n.value)
+                    and set(re.split(r"[.:]", n.value)) & TEST_BAD):
+                return bad  # a dotted name: mock.patch("os.system") hands out the real function (G2T099B-11)
             if isinstance(n, ast.Import):
                 mods = [a.name for a in n.names]
             elif isinstance(n, ast.ImportFrom):
@@ -618,9 +621,9 @@ def test_shape(src: str) -> str | None:
         return bad
     return None if proves else bad
 ```
-Test files import the module (`fix_checks.test_shape`), never the name: pytest would collect it as a test. `test_shape` allows `unittest.mock`. The old refusals (skips, `sys.modules`, `pytest`) stay; a string that contains `pytest` and a coding line are refused as well (G1T099-18, 19). The names `os`, `sys` and `subprocess` are refused as well, so a test cannot reach them through a module of `core`. So are names that open files, use the network, start programs or reach a refused name another way (G2T099B-06). Names inside strings are not seen, and `sqlite3.connect` on a file or a `core` function that opens files or starts programs for its caller still passes: with 12.2 this makes a forgery harder, it does not isolate the test. Until a sandbox does, run the whole suite on a developer machine with `--ignore=tests/fixes`.
+Test files import the module (`fix_checks.test_shape`), never the name: pytest would collect it as a test. `test_shape` allows `unittest.mock`. The old refusals (skips, `sys.modules`, `pytest`) stay; a string that contains `pytest` and a coding line are refused as well (G1T099-18, 19). The names `os`, `sys` and `subprocess` are refused as well, so a test cannot reach them through a module of `core`. So are names that open files, use the network, start programs or reach a refused name another way (G2T099B-06). A string that reads as a dotted name and holds a refused part is refused too (G2T099B-11), so a plain string such as `"open"` is; a name joined from pieces is not seen. And `sqlite3.connect` on a file or a `core` function that opens files or starts programs for its caller still passes: with 12.2 this makes a forgery harder, it does not isolate the test. Until a sandbox does, run the whole suite on a developer machine with `--ignore=tests/fixes`.
 
-- **Reach (G2T099B-02):** `reach_rule(old, new)` below, after `drop_rule`, on every changed `.py` file except the test. It gives `fix_reach` when the new file has something that the old one did not: an import, a reach name, a dunder other than `__name__` and `__init__`, something taken from `ctx`, an attribute set on another object, a SQL table, or a query that is built and not written out. The host applies it only when every changed path is in `OPEN` (else a Founder reads the change anyway); the classifier applies it always.
+- **Reach (G2T099B-02):** `reach_rule(old, new)` below, after `drop_rule`, on every changed `.py` file except the test. It gives `fix_reach` when the new file has something that the old one did not: an import, a reach name, a dunder other than `__name__` and `__init__`, something taken from `ctx`, an attribute set on another object, an attribute name on another object that is not a method of a plain value, a database method that is not called directly, a SQL table, or a query that is built and not written out (G2T099B-10). The host applies it only when every changed path is in `OPEN` (else a Founder reads the change anyway); the classifier applies it always.
 ```python
 # What a file can touch (G2T099B-02): a new entry sends the fix to a Founder. A cheap rule in front of the reviews, not isolation.
 REACH = {"os", "sys", "subprocess", "socket", "urllib", "http", "ctypes", "importlib", "builtins", "open", "eval", "exec", "compile",
@@ -635,6 +638,10 @@ _SQL = re.compile(r"\b(delete\s+from|from|into|update(?:\s+or\s+\w+)?|join|table
                   r"|pragma|trigger|view)\b\s*((?:[\w.]+(?:\s+(?:as\s+)?\w+)?\s*,\s*)*[\w.]*)")
 
 
+# methods of plain values; `format` can read attributes
+SAFE = {a for t in (str, bytes, list, dict, set, tuple, int, float) for a in dir(t)} - {"format", "format_map"} | {"__name__"}
+
+
 def _sql(s):
     """"keyword table" for each table of a string that reads as SQL, "?" where no name can be read. A sentence with "from" does not."""
     low = s.lower()
@@ -647,8 +654,17 @@ def _sql(s):
 
 def _reach(src):
     """Imports, reach names, dunders, what is taken from ctx, attributes set on others, SQL tables, and each query that is built."""
-    out = set()
-    for n in ast.walk(ast.parse(src)):
+    out, tree = set(), ast.parse(src)
+    called = {id(n.func) for n in ast.walk(tree) if isinstance(n, ast.Call)}
+    for n in ast.walk(tree):
+        # G2T099B-10: a method reached by another name or on another object
+        if isinstance(n, ast.Attribute):
+            if n.attr not in SAFE and _name(n.value) != "self":
+                out.add("." + n.attr)
+            if n.attr in DB_CALLS and id(n) not in called:
+                out.add("alias ." + n.attr)
+        elif isinstance(n, ast.MatchClass):
+            out |= {"." + a for a in n.kwd_attrs}
         if isinstance(n, ast.Import):
             out |= {a.name for a in n.names}
         elif isinstance(n, ast.ImportFrom):
@@ -673,7 +689,7 @@ def reach_rule(old: str, new: str) -> str | None:
     """Runs after silence_rule, which refused what does not parse."""
     return "fix_reach" if _reach(new) - _reach(old) else None
 ```
-It is not isolation. These pass: SQL joined from pieces outside a database call (`'UPD' + 'ATE settings'` kept in a name), a database method called through another name, a new column or value in a table that the file already uses, `ctx` given another name, a dictionary item set on an object passed in, a method call on an object passed in (`x.settings.set(...)`), a `match` class pattern, a new use of something the file already imports (`sys.path.append` in `pcm.py`).
+It is not isolation. These pass: SQL joined from pieces that no database call in the file receives, a new column or value in a table that the file already uses, a dictionary item set on an object passed in, a method that the file already uses on another object or that a plain value also has (`x.update(...)`, `x.add(...)`), a new use of something the file already imports. `core/tasks/repo.py` is not open for this reason: it holds the database, and a value in a known table cannot be judged by a filter.
 
 **Limits.** `log_rule` wants every removed log line back unchanged, so a fault inside a log call's own arguments cannot be fixed automatically: it ends as `fix_log_removed` and a Founder looks at it. A log call or `raise` that is moved behind a false condition or below an early `return` is not caught here; the QA prompt asks for it (16.3). `test_shape` lowers the chance that a test stops the test run; the control for that is 12.2.
 
@@ -995,7 +1011,7 @@ The host writes `MARKER2_REVERT` only while `fixes.auto_merge` is on. A stop doe
 So the pull request holds only content that was on `master` at most 8 days before. It is exact when it is judged: if `master` changes the same file between the judgement and the merge, git combines both changes (G2T099B-07). It is the single exception to "no test deleted" and "no log line removed". Probes A-6 and A-8 must pass first. A revert that is not `auto` waits for a Founder, with the post `revert_founder`.
 
 ## 14 File table (Q-9)
-An exact allowlist. **A file that is not listed as open is guarded, including every new file.** Files marked "read" were read in full. Six code files are open, all under `core/`; nothing under `tools/` is (G1T099-07).
+An exact allowlist. **A file that is not listed as open is guarded, including every new file.** Files marked "read" were read in full. Five code files are open, all under `core/`; nothing under `tools/` is (G1T099-07).
 
 ### 14.1 Open
 | File | Why |
@@ -1004,7 +1020,6 @@ An exact allowlist. **A file that is not listed as open is guarded, including ev
 | `core/discord/split.py` | splits long text, no decision (read) |
 | `core/provider/registry.py` | parses model names, holds no key (read) |
 | `core/tasks/ports.py` | interface and a plain embed (read) |
-| `core/tasks/repo.py` | parameterised SQL for tasks and meetings, no access decision (read) |
 | `core/voice/pcm.py` | audio arithmetic (read) |
 | `CHANGELOG.md` | text |
 | new `tests/fixes/test_fg<group>_<seq>.py` | the one test of a fix |
@@ -1013,6 +1028,7 @@ An exact allowlist. **A file that is not listed as open is guarded, including ev
 | Files | Why the whole row has one answer |
 | :--- | :--- |
 | everything in D-5's guarded list | D-5 |
+| `core/tasks/repo.py` | holds the whole database; a new value in a known table cannot be judged by a filter (G2T099B-10) |
 | all `core/*.py`; every `__init__.py` and `ext.py` | start-up and import code: wires hooks, keys and permissions |
 | `core/agent_tools/`: `approval`, `brainstorm`, `knowledge`, `project`, `pull_user`, `task`, `respond`, `image` | each decides who may do what; `respond` holds the target rule and DM limit, `image` the paid-tier check |
 | `core/agents/`: `engine`, `persona`, `prompt_builder`, `untrusted` | taint, tool lists, trust boundary of prompts |
@@ -1277,7 +1293,7 @@ Gate 1 gave CONDITIONAL_APPROVE on the first version. This text carries all 16 c
 - **Trusted fields and their only writers.** v2 marker: `selfpr`, after a database check of both accepts. Verdicts: `FixService._review`, compare-and-set on the head. Stop flag: `stop` and `/fix resume`; read only through `fix_stopped`, which fails closed. `fix_tasks` rows: only `start_fix` and `start_revert`; nobody else can follow up on such a row (6.2). Taint: `_request`; `max()` keeps it once set.
 - **Marker forging.** Anyone who can edit the PR body can write a v2 marker without reviews. They still meet the paths, modes, size, test and log rules and CI, only on a PR from the bot's fork. With a revert marker they can only bring back content of the last 8 days (section 13). This is D-5's stated limit.
 - **Outside text.** A log value is one identifier of at most 40 characters, or two joined by `:`, from a named field (4.1). An exception class or a one-word `reason` can still be chosen by an outside service. It cannot reach the PR text, and 7.2 keeps it out of the diff.
-- **Model code runs in the bot process,** on the server, and on the CI runner, unread by a person (owner-accepted). `core/tasks/repo.py` and the other open `core/` files run beside the tokens; code there could do anything the process can. The controls are the reviews, the size and the revert, not isolation. `core/tasks/repo.py` is the widest: it writes who created a task.
+- **Model code runs in the bot process,** on the server, and on the CI runner, unread by a person (owner-accepted). The open `core/` files run beside the tokens; code there could do anything the process can. The controls are the reviews, the size and the revert, not isolation.
 - **The proof can be forged** by the test it runs (7.3).
 - **CI can still be forged** by code that writes the report file itself (12.2).
 - **Silencing** behind a false condition or below an early `return` is left to the QA run (7.2).

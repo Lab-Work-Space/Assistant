@@ -237,7 +237,7 @@ async def test_one_return_reworks_with_every_finding(env):
     assert row["goal"].startswith("Fix FG-1 attempt 1\n") and "ค่าติดลบ" in row["goal"] and "ค่าจากภายนอก" in row["goal"]
     (p,) = await env.posts("1:back:%")
     assert p["ping"] == 0 and p["text"].startswith("ผู้ตรวจส่งงานกลับไปแก้: ")
-    second = await env.job(writes({"core/tasks/repo.py": FIXED + "# both signs\n"}))
+    second = await env.job(writes({"core/tasks/ports.py": FIXED + "# both signs\n"}))
     assert second["head_sha"] != first["head_sha"]
     await assert_never_shipped(env, h)
     env.engine.script = [OK, OK]
@@ -253,7 +253,7 @@ async def test_refused_code_is_in_no_pushed_history(env):
     await steps(env, 3)
 
     async def rework(text):
-        res = await env.job(writes({"core/tasks/repo.py": FIXED + text}))
+        res = await env.job(writes({"core/tasks/ports.py": FIXED + text}))
         assert res["status"] == "committed", res
     await rework("# good one\n")
     env.engine.script = [OK, OK]
@@ -296,12 +296,12 @@ async def test_second_rejection_cancels_the_row(env):
     async def rework(text):
         assert (await env.svc.start_fix(TEK, {"task": CODE, "goal": "Fix FG-1 attempt 1\nCI is red"}, FixStart(1, True))).ok
         await env.s.settle()
-        return await env.job(writes({"core/tasks/repo.py": FIXED + text}))
+        return await env.job(writes({"core/tasks/ports.py": FIXED + text}))
     second = await rework("# two\n")
     env.engine.script = [BACK, OK]
     await steps(env, 3)  # the reviews, then the one send-back
     assert (await env.group())["status"] == "building"
-    await env.job(writes({"core/tasks/repo.py": FIXED + "# three\n"}))
+    await env.job(writes({"core/tasks/ports.py": FIXED + "# three\n"}))
     env.engine.script = [BACK, OK]
     await steps(env, 4)
     g = await env.group()
@@ -317,7 +317,7 @@ async def test_rework_of_an_open_pr_updates_its_body(env):
     await steps(env, 4)
     assert (await env.svc.start_fix(TEK, {"task": CODE, "goal": "Fix FG-1 attempt 1\nCI is red"}, FixStart(1, True))).ok
     await env.s.settle()
-    second = await env.job(writes({"core/tasks/repo.py": FIXED + "# two\n"}))
+    second = await env.job(writes({"core/tasks/ports.py": FIXED + "# two\n"}))
     env.engine.script = [OK, OK]
     await steps(env, 4)
     row = await env.row()
@@ -458,7 +458,7 @@ async def test_ship_judges_the_paths_between_base_and_head(env):
     h = hub(env)
     await proven(env, OK, OK)
     await steps(env, 2)
-    assert await env.svc.fix_paths(CODE) == ["core/tasks/repo.py", "tests/fixes/test_fg1_1.py"]
+    assert await env.svc.fix_paths(CODE) == ["core/tasks/ports.py", "tests/fixes/test_fg1_1.py"]
     # the row now names another test: the one in the commit is a touched test, which the range check alone can see here
     await env.db.execute("UPDATE fix_tasks SET seq=2, test_path='tests/fixes/test_fg1_2.py'")
     await env.step()

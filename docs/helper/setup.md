@@ -56,12 +56,12 @@ referenced_plan: "docs/plans/2026-11-23-phase1-plan.md"
   - 12.5 Turn it off — L626
   - 12.6 Accepted residuals — L632
   - 12.7 Self-change prerequisites and probes (TASK-088) — L645
-- 13. Round 2-3 tools (Phase 3B) — L795
-  - 13.y Reminders and appointments (TASK-066) — L821
-  - 13.z Loop breaker (TASK-067) — L837
-  - 13.v Autonomous projects (TASK-094) — L875
-  - 13.u QA lenses (TASK-098) — L1006
-- 14. Related documents — L1184
+- 13. Round 2-3 tools (Phase 3B) — L798
+  - 13.y Reminders and appointments (TASK-066) — L824
+  - 13.z Loop breaker (TASK-067) — L840
+  - 13.v Autonomous projects (TASK-094) — L878
+  - 13.u QA lenses (TASK-098) — L1009
+- 14. Related documents — L1187
 
 > Status (v0.2.0 release candidate): the owner pivoted to SQLite and a native systemd service on the Hostinger VPS (spec §11, `docs/specs/2026-11-23-phase1-spec-s11-sqlite-vps.md`). There is no Docker, Compose or Postgres. Deploy files live in `deploy/`. The Discord layer (one client per persona, System log bot, approvals routing) is built in code. It is not live on the VPS; the service is enabled only at B1-ENABLE.
 
@@ -672,10 +672,11 @@ The bot can change its own code (`target:"self"`): a fork `Labworkspace309/Assis
 
 #### Before automatic merge of fixes (TASK-099)
 
-`fixes.auto_merge` is `off` and the repository variable `FIX_AUTO` is unset. The classifier answers `auto` for a fix only while `FIX_AUTO` is exactly `on`, and no fix merges by itself while its files still have a Founder owner. Do these in order (spec `docs/specs/2026-12-27-fix-from-logs-spec.md` 12.4).
+`fixes.auto_merge` is `off` and the repository variable `FIX_AUTO` is unset or `off`. The classifier answers `auto` for a fix only while `FIX_AUTO` is exactly `on`, and no fix merges by itself while its files still have a Founder owner. Do these in order (spec `docs/specs/2026-12-27-fix-from-logs-spec.md` 12.4).
 
 Before the last change (the CODEOWNERS lines without owner) is merged:
 
+0. The main branch of TASK-099 part 2 is merged and installed by hand: without it neither `FIX_AUTO` nor the rules exist. Then create `FIX_AUTO` as a repository variable with the value `off` (Settings, Secrets and variables, Actions, Variables). While it is unset, an organisation variable of the same name would count. Whoever has write can probably change it, so it is a real switch only after step 1.
 1. Organisation: set the base permission from Write to **Read**. First give explicit write to people who need it on other repositories.
 2. Set the bot account to **Triage** on this repository. It is a member, not an owner, and in no team with write. Then probe A-11: token C opens a PR from the fork, edits its body and closes it. If it fails, stop.
 3. Remove every App with write on contents or pull requests here except the classifier App: uninstall it and delete its private keys in the App's settings. Deleting a key file alone is not enough.
@@ -685,11 +686,13 @@ Before the last change (the CODEOWNERS lines without owner) is merged:
 Then merge the last change and deploy it by hand (`.github/` is a held path). Before `FIX_AUTO` and `fixes.auto_merge` go on:
 
 6. `codeowners/errors` is empty; P-SC3b steps 1, 2, 5 and 6 pass with the new file.
-7. One real fix has gone through a Founder's merge and is live.
-8. Probe A-7 with a throwaway PR: arm it, remove the marker while CI runs, note how long GitHub needs to disarm it. Repeat with a push after the approval. Neither may merge.
-9. Set the repository variable `FIX_AUTO` to `on` (Settings, Secrets and variables, Actions, Variables), then `/setting set fixes.auto_merge on`.
+7. One real fix has gone through a Founder's merge and is live. Probes A-2 and A-4 are recorded.
+8. Probe A-7 with a throwaway PR: arm it, remove the marker while CI runs, note how long GitHub needs to disarm it, and check that `auto_merge.enabled_by` names the App while it is armed (the bot closes a stripped PR by that field). Repeat with a push after the approval. Neither may merge.
+9. Check that findings G2T099B-10 and 11 (`docs/security/2026-12-27-gate2-task099-pr2.md`) are closed in the installed code. Set `FIX_AUTO` to `on`, then `/setting set fixes.auto_merge on`.
 
 To stop: set `FIX_AUTO` to anything else (it does not reach a PR that is already armed) and `fixes.auto_merge` off (the bot strips the marker, and closes a PR that stays armed).
+
+A test of an automatic fix is written by a model and read by nobody. On a Mac, run the suite with `--ignore=tests/fixes`.
 
 #### O-4 Repo settings and labels
 
@@ -720,7 +723,7 @@ Also: `/setting set code.self_enabled off` strips the marker from every open sel
 
 | Probe | What it proves |
 | :--- | :--- |
-| P-SC1 (run first) | Token C opens a PR with head `Labworkspace309:<branch>` at the final write role. Fine-grained PATs may fail here; a failure stops the feature (no fallback approved). |
+| P-SC1 (run first) | Token C opens a PR with head `Labworkspace309:<branch>` at the triage role. Fine-grained PATs may fail here; a failure stops the feature (no fallback approved). |
 | P-SC2 | End to end on a throwaway self tool: an App approval counts, auto-merge fires after `test`, the push run on master passes, auto-deploy ships it. Re-run after P-SC3b. |
 | P-SC3 | `collaborators/Labworkspace309/permission` has `role_name` `triage` (documented, not probed); role `member`; ruleset read-back shows `bypass_mode: pull_request` and no App in the bypass list; tokens A, B, C cannot merge, approve, push master or edit the ruleset. |
 | P-SC3b | CODEOWNERS works (six steps): `codeowners/errors` is empty; a `core/` fork PR approved by the account stays BLOCKED until a Founder approves; a zone-only PR is mergeable (documented residual); App approval still satisfies the rule on a bot PR; a rename `core/a.py` to `tools/self/x/tool.py` stays BLOCKED; a PR editing `.github/CODEOWNERS` needs a Founder. If step 1, 2, 4, 5 or 6 fails the control is absent and the feature stays off. |

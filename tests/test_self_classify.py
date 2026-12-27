@@ -787,7 +787,7 @@ def test_fix_rules_agree():
                  "test_shape", "parse_patch", "_added", "log_rule", "_sql", "_reach", "reach_rule"):
         assert inspect.getsource(getattr(sc, name)) == inspect.getsource(getattr(FC, name)), name
     for name in ("LOG_FUNCS", "LOUD_FUNCS", "LOUD", "HOOKS", "FILES_MAX", "LINES_MAX", "LINE_MAX", "PATCH_MAX", "OPEN",
-                 "TEST_MODS", "TEST_BASES", "TEST_BAD", "REACH", "DB_CALLS"):
+                 "TEST_MODS", "TEST_BASES", "TEST_BAD", "REACH", "DB_CALLS", "SAFE"):
         assert getattr(sc, name) == getattr(FC, name), name
     for name in ("CODING", "LOG_RE", "HUSH_RE", "_PASS", "_HUNK", "_UPPER", "_VERB", "_SQL"):
         a, b = getattr(sc, name), getattr(FC, name)
@@ -1012,3 +1012,28 @@ def test_fix_blob_that_is_not_utf8_is_refused():
 
     *_, facts = sc._fetch_decide(bad, REPO, "7")
     assert facts["text"][SRC][1] is None
+
+
+# G2T099B-10: a method by another name or on another object
+BY_ANOTHER_NAME = [
+    "async def g(s):\n    run = s.db.execute\n    await run('UPD' + 'ATE settings SET v=1')\n",
+    "async def g(s):\n    await s.db._exec('UPD' + 'ATE settings SET v=1')\n",
+    "async def g(ctx):\n    c = ctx\n    await c.settings.set('a', 'on')\n",
+    "async def g(s):\n    await s.settings.set('fixes.auto_merge', 'on', 'x')\n",
+    "def g(o):\n    match o:\n        case object(settings=s):\n            return s\n",
+    "def g(o):\n    return '{0.settings}'.format(o)\n",
+    "def g(o):\n    return o.path.append('/tmp')\n",
+    "class R:\n    async def g(self):\n        run = self.execute\n",
+]
+
+
+@pytest.mark.parametrize("added", BY_ANOTHER_NAME)
+def test_fix_reach_refuses_another_name(added):
+    founder("fix_reach", Fix(paths={SRC: (READS_TASKS, READS_TASKS + added)}).parts())
+    assert FC.reach_rule(READS_TASKS, READS_TASKS + added) == "fix_reach"
+
+
+def test_the_task_repo_is_not_open():
+    """G2T099B-10, owner: it holds the database."""
+    assert "core/tasks/repo.py" not in sc.OPEN and "core/tasks/repo.py" not in FC.OPEN
+    founder("fix_path", Fix(paths={"core/tasks/repo.py": ("a = 1\n", "a = 2\n")}).parts())

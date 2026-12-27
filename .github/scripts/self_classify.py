@@ -125,6 +125,10 @@ _SQL = re.compile(r"\b(delete\s+from|from|into|update(?:\s+or\s+\w+)?|join|table
                   r"|pragma|trigger|view)\b\s*((?:[\w.]+(?:\s+(?:as\s+)?\w+)?\s*,\s*)*[\w.]*)")
 
 
+# methods of plain values; `format` can read attributes
+SAFE = {a for t in (str, bytes, list, dict, set, tuple, int, float) for a in dir(t)} - {"format", "format_map"} | {"__name__"}
+
+
 def _sql(s):
     """"keyword table" for each table of a string that reads as SQL, "?" where no name can be read. A sentence with "from" does not."""
     low = s.lower()
@@ -137,8 +141,17 @@ def _sql(s):
 
 def _reach(src):
     """Imports, reach names, dunders, what is taken from ctx, attributes set on others, SQL tables, and each query that is built."""
-    out = set()
-    for n in ast.walk(ast.parse(src)):
+    out, tree = set(), ast.parse(src)
+    called = {id(n.func) for n in ast.walk(tree) if isinstance(n, ast.Call)}
+    for n in ast.walk(tree):
+        # G2T099B-10: a method reached by another name or on another object
+        if isinstance(n, ast.Attribute):
+            if n.attr not in SAFE and _name(n.value) != "self":
+                out.add("." + n.attr)
+            if n.attr in DB_CALLS and id(n) not in called:
+                out.add("alias ." + n.attr)
+        elif isinstance(n, ast.MatchClass):
+            out |= {"." + a for a in n.kwd_attrs}
         if isinstance(n, ast.Import):
             out |= {a.name for a in n.names}
         elif isinstance(n, ast.ImportFrom):
@@ -166,7 +179,7 @@ def reach_rule(old: str, new: str) -> str | None:
 
 FILES_MAX, LINES_MAX, LINE_MAX, PATCH_MAX = 5, 200, 400, 40000
 OPEN = frozenset({"core/agents/messages.py", "core/discord/split.py", "core/provider/registry.py",
-                  "core/tasks/ports.py", "core/tasks/repo.py", "core/voice/pcm.py"})
+                  "core/tasks/ports.py", "core/voice/pcm.py"})
 LOG_RE = re.compile(r"write_log|_log\(|\.log\(|_glog\(|\blog(?:ger)?\.(?:debug|info|warning|error|exception|critical)\("
                     r"|[\"'](?:DEBUG|INFO|WARNING|ERROR|CRITICAL)[\"']|\blevel\s*=")
 HUSH_RE = re.compile(r"\bsuppress\(|setLevel|filterwarnings|logging\.disable|\.disabled\s*=|except[^\n:]*:\s*pass\b")
@@ -204,6 +217,9 @@ def test_shape(src: str) -> str | None:
         for n in ast.walk(tree):
             if isinstance(n, ast.Constant) and isinstance(n.value, str) and "pytest" in n.value:
                 return bad  # mock.patch("_pytest...") could hide another test's failure
+            if (isinstance(n, ast.Constant) and isinstance(n.value, str) and re.fullmatch(r"[\w.:]+", n.value)
+                    and set(re.split(r"[.:]", n.value)) & TEST_BAD):
+                return bad  # a dotted name: mock.patch("os.system") hands out the real function (G2T099B-11)
             if isinstance(n, ast.Import):
                 mods = [a.name for a in n.names]
             elif isinstance(n, ast.ImportFrom):

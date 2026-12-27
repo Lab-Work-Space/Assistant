@@ -160,7 +160,7 @@ class GitApi:
 
 def seed(env):
     """Files on master that the broken cases need. Before the fix task clones."""
-    commit(env, {MSG: LOG_SRC, SPLIT: "a = 1\n", "core/provider/registry.py": "a = 1\n", "core/tasks/ports.py": "a = 1\n",
+    commit(env, {MSG: LOG_SRC, SPLIT: "a = 1\n", "core/provider/registry.py": "a = 1\n",
                  "core/voice/pcm.py": "a = 1\n", CHANGELOG: "# Log\n", "tests/test_old.py": OLD_TEST,
                  "core/code/service.py": "a = 1\n"})
 
@@ -351,10 +351,10 @@ async def test_one_condition_auto_merge_off_is_only_pending(fix):  # noqa: F811
 
 
 async def test_five_and_six_files_host_and_classifier_agree(fix):  # noqa: F811
-    h, api = await built(fix)  # two files: the test and core/tasks/repo.py
-    push_more(fix, h, {SPLIT: "a = 2\n", "core/provider/registry.py": "a = 2\n", "core/tasks/ports.py": "a = 2\n"})
+    h, api = await built(fix)  # two files: the test and core/tasks/ports.py
+    push_more(fix, h, {SPLIT: "a = 2\n", "core/provider/registry.py": "a = 2\n", "core/voice/pcm.py": "a = 2\n"})
     assert api.judge() == ("auto", []) and FC.size_check(diff_of(fix, h)) is None
-    push_more(fix, h, {"core/voice/pcm.py": "a = 2\n"})
+    push_more(fix, h, {MSG: LOG_SRC + "A = 2\n"})
     assert api.judge() == ("founder", ["fix_files"]) and FC.size_check(diff_of(fix, h)) == "fix_too_large"
 
 

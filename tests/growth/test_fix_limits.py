@@ -191,12 +191,12 @@ async def test_one_send_back_per_reviewer(fix):
     h = hub(fix)
     await proven(fix, BACK, OK)
     await steps(fix, 3)
-    await fix.job(writes({"core/tasks/repo.py": FIXED + "# two\n"}))
+    await fix.job(writes({"core/tasks/ports.py": FIXED + "# two\n"}))
     fix.engine.script = [OK, BACK]  # Anan's first return still reworks
     await steps(fix, 3)
     (t,) = await fix.tasks()
     assert ((await fix.group())["status"], t["qa_back"], t["sec_back"]) == ("building", 1, 1)
-    await fix.job(writes({"core/tasks/repo.py": FIXED + "# three\n"}))
+    await fix.job(writes({"core/tasks/ports.py": FIXED + "# three\n"}))
     fix.engine.script = [OK, BACK]
     await steps(fix, 4)
     g = await fix.group()
