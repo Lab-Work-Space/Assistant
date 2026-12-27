@@ -38,11 +38,24 @@ _spawn = _stdio._create_platform_compatible_process  # AttributeError at import 
 
 
 async def _spawn_hook(*a, **k):
-    proc = await _spawn(*a, **k)
-    sink = _PID_SINK.get()
-    if sink is not None and getattr(proc, "pid", None):
-        sink(proc.pid)
-    return proc
+    # The SDK closes its four streams after a failed spawn only for OSError, so a cancel (stop, remove_artifact) raised
+    # in here leaks them. Let the spawn finish, then cancel again: the SDK's own cleanup then closes them and ends the child.
+    spawn, cancelled = asyncio.ensure_future(_spawn(*a, **k)), False
+    try:
+        while not spawn.done():
+            try:
+                await asyncio.wait([spawn])  # unlike awaiting spawn, this does not cancel it
+            except asyncio.CancelledError:
+                asyncio.current_task().uncancel()  # re-armed below
+                cancelled = True
+        proc = spawn.result()
+        sink = _PID_SINK.get()
+        if sink is not None and getattr(proc, "pid", None):
+            sink(proc.pid)
+        return proc
+    finally:
+        if cancelled:
+            asyncio.current_task().cancel()
 
 
 _stdio._create_platform_compatible_process = _spawn_hook
