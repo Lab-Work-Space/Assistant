@@ -458,6 +458,20 @@ async def _submit(app, interaction, action: str, cid: str, *values) -> None:
             pass
 
 
+def make_unhide(app):
+    """Anyone with Manage Messages can close the box of a card with one wrong click, and then nobody sees what the buttons
+    decide. An open card shows its box again."""
+    async def on_edit(ev) -> None:
+        if not int((ev.data or {}).get("flags") or 0) & 4:  # SUPPRESS_EMBEDS
+            return
+        c = await app.ctx.projects.repo.open_card_at(ev.message_id)
+        if c:
+            p = await app.ctx.projects.repo.get(c["project_id"])
+            ch = await app.ctx.projects.surface._chan(p["thread_id"])
+            await ch.get_partial_message(ev.message_id).edit(suppress=False, allowed_mentions=NONE)
+    return on_edit
+
+
 def make_project_handler(app):
     async def handler(interaction, action: str, cid: str) -> None:
         if action in FORMS:  # not deferred (spec X6); the submit is the check that counts

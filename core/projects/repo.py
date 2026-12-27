@@ -410,6 +410,12 @@ class ProjectRepo:
         s = json.loads(s) if s else {}
         return s.get("note") or "" if s.get("action") == "return" else ""
 
+    async def done_note(self, tid) -> str:
+        """The maker's words to the checker about the result in hand (model text: the caller wraps it)."""
+        s = await self.db.fetchval("SELECT step FROM project_runs WHERE task_id=?1 AND kind='round' AND step IS NOT NULL ORDER BY rowid DESC LIMIT 1", tid)
+        s = json.loads(s) if s else {}
+        return s.get("note") or "" if s.get("action") == "done" else ""
+
     # ---- cards ----------------------------------------------------------------------------------------------
     async def add_card(self, tx, pid, kind, *, tid=None, version=None, payload=None) -> str:
         return await tx.fetchval("INSERT INTO project_cards (project_id, version, task_id, kind, payload) VALUES (?1,?2,?3,?4,?5) RETURNING id",
@@ -417,6 +423,9 @@ class ProjectRepo:
 
     async def card(self, cid) -> dict | None:
         return await self.db.fetchrow("SELECT * FROM project_cards WHERE id=?1", cid)
+
+    async def open_card_at(self, message_id) -> dict | None:
+        return await self.db.fetchrow("SELECT * FROM project_cards WHERE message_id=?1 AND status='open'", message_id)
 
     async def decide(self, cid, by, outcome, to="done") -> dict | None:
         """open -> done or closed; one winner."""

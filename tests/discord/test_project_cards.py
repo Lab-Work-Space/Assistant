@@ -231,6 +231,23 @@ async def test_the_longest_question_and_answers_fit():
     assert len(app.px.rounds.calls[0][1][2]) <= 2000
 
 
+async def test_a_closed_box_of_an_open_card_comes_back():
+    app = mk()
+    app.px.surface = PC.DiscordSurface(app)
+
+    async def at(mid): return app.px.repo.cards[CID] if mid == 1001 and app.px.repo.cards[CID]["status"] == "open" else None
+    app.px.repo.open_card_at = at
+    fn = PC.make_unhide(app)
+    for mid, data in ((1001, {"flags": 0}), (1001, {}), (7, {"flags": 4})):
+        await fn(NS(message_id=mid, data=data))
+    assert app.ch.edits == []
+    await fn(NS(message_id=1001, data={"flags": 4}))
+    assert [(m, kw["suppress"]) for m, kw in app.ch.edits] == [(1001, False)]
+    app.px.repo.cards[CID]["status"] = "done"
+    await fn(NS(message_id=1001, data={"flags": 4}))
+    assert len(app.ch.edits) == 1
+
+
 async def test_double_click_approve_acts_once_and_wakes():
     app = mk()
     a, b = await click(app, "approve"), await click(app, "approve")

@@ -48,7 +48,7 @@ def _init(ctx) -> None:
         await orig()
         if not first:  # a Discord reconnect runs this again
             return
-        from core.discord.project_cards import FORMS, DiscordSurface, make_project_handler
+        from core.discord.project_cards import FORMS, DiscordSurface, make_project_handler, make_unhide
         app = ctx.sinks.app
         try:
             px.surface = DiscordSurface(app)
@@ -58,5 +58,6 @@ def _init(ctx) -> None:
             px.log("project.init_failed", "ERROR", step="recover", error=type(e).__name__)
             return
         app.router.register("proj", make_project_handler(app), FORMS)
+        app.listen("on_raw_message_edit", make_unhide(app))
 
     ctx.approvals.recover = recover

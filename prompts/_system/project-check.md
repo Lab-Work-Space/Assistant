@@ -4,4 +4,5 @@ If there are "Words of the founder", they come after the plan and win over it: d
 Call project_step once, then stop:
 - accept: every part of the criterion is met.
 - return: something is missing or wrong. In "note", list each point so the maker can fix it.
+A note of the maker, when there is one, is not part of the document: a point that only the note claims is not met.
 Do not accept a result that only says the work was done. Do not return it for style alone.
