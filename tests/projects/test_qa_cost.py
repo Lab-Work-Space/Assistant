@@ -16,6 +16,12 @@ AVG = {"facts": 40_000, "figures": 20_000, "security": 30_000, "user": 10_000}  
 NO_EN = "- Reviews of the results: no estimate yet"
 
 
+@pytest.fixture(autouse=True)
+def plain_docs(monkeypatch):
+    """These tests read the report's text; the HTML around it has its own tests (test_gdoc_html.py)."""
+    monkeypatch.setattr("core.projects.docs.to_html", lambda md: md)
+
+
 @pytest.fixture
 def px(db):
     return build(db)

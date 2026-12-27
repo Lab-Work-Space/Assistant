@@ -18,6 +18,12 @@ SECRET = "ZQXW-closing-secret"
 F = "discord:1"
 
 
+@pytest.fixture(autouse=True)
+def plain_docs(monkeypatch):
+    """These tests read the report's text; the HTML around it has its own tests (test_gdoc_html.py)."""
+    monkeypatch.setattr("core.projects.docs.to_html", lambda md: md)
+
+
 class Engine:
     def __init__(self):
         self.reqs, self.script = [], [lambda: "Made the thing."]
@@ -101,7 +107,7 @@ async def test_finishes_with_links_skips_and_costs_from_the_database(env):
     assert (p["status"], p["result_link"]) == ("finished", LINK)
     md = px.ctx.mcp.calls[-1][1]["content"]
     assert "https://x.test/1" in md and "skipped_by_owner" in md and "Planned budget: $20.00" in md and "Actual cost: $1.50" in md
-    assert px.ctx.mcp.calls[-1][1]["file_name"] == f"P-{pid} result.md"
+    assert px.ctx.mcp.calls[-1][1]["file_name"] == f"P-{pid} result.html"
     assert px.surface.said == [(p["thread_id"], f"P-{pid} is finished. Result report: {LINK} / P-{pid} เสร็จแล้ว รายงานผล: {LINK}")]
     assert px.surface.files == [] and px.surface.statuses == [pid]
 

@@ -483,7 +483,7 @@ class Gateway:
         root = await self._st.get("library.drive_founder")
         tgt = args[DRIVE_TARGET[tool]]
         if tool == "import_to_google_doc":
-            ok = args["source_format"] == "md" and len(args["content"].encode()) <= PROJECT_DOC_MAX and root != "none" and await self.ctx.db.fetchval(
+            ok = args["source_format"] in ("md", "html") and len(args["content"].encode()) <= PROJECT_DOC_MAX and root != "none" and await self.ctx.db.fetchval(
                 "SELECT 1 FROM projects WHERE id=?1 AND drive_folder_id=?2 AND drive_root=?3", project_id, tgt, root)
         else:
             ok = root != "none" and tgt == root

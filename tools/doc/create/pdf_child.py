@@ -13,7 +13,10 @@ from fpdf import FPDF
 
 FONTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts")
 MARGIN, BODY_PT, INDENT, CELL_LINES = 20.0, 12.0, 7.0, 28
-SIZES = {1: 18.0, 2: 15.0, 3: 13.0}
+SIZES = {1: 18.0, 2: 15.0, 3: 13.0, 4: 13.0}
+# with the owner's Angsana New files (2026-12-27): title and H1 20 bold, H2 18 bold, H3, H4 and body 16; its glyphs are small, so lines are closer
+OWNER = {"title": 20.0, "body": 16.0, "sizes": {1: 20.0, 2: 18.0, 3: 16.0, 4: 16.0}, "bold": (1, 2), "lead": 0.47}
+PLAIN = {"title": 22.0, "body": BODY_PT, "sizes": SIZES, "bold": (1, 2, 3, 4), "lead": 0.62}
 CLUSTER_MARKS = {0x0E31, *range(0x0E34, 0x0E3B), *range(0x0E47, 0x0E4F)}
 NO_BEFORE = CLUSTER_MARKS | {0x0E30, 0x0E32, 0x0E33, 0x0E45, 0x0E46}
 LEADING = range(0x0E40, 0x0E45)
@@ -83,6 +86,12 @@ def build(req: dict) -> FPDF:
     pdf.doc_hash = hashlib.sha256(json.dumps({k: v for k, v in req.items() if k != "out"}, sort_keys=True).encode()).hexdigest()[:32].upper()
     pdf.add_font("Sarabun", "", os.path.join(FONTS, "Sarabun-Regular.ttf"))
     pdf.add_font("Sarabun", "B", os.path.join(FONTS, "Sarabun-Bold.ttf"))
+    st, fam = PLAIN, "Sarabun"
+    if req.get("fonts"):
+        st, fam = OWNER, "Angsana"
+        pdf.add_font(fam, "", os.path.join(req["fonts"], "angsa.ttf"))
+        pdf.add_font(fam, "B", os.path.join(req["fonts"], "angsab.ttf"))
+        pdf.set_fallback_fonts(["Sarabun"], exact_match=False)
     pdf.set_text_shaping(use_shaping_engine=True, script="thai", language="THA")
     pdf.set_creation_date(datetime(2000, 1, 1, tzinfo=timezone.utc))
     pdf.set_producer("employee doc_create")
@@ -92,8 +101,8 @@ def build(req: dict) -> FPDF:
     width = pdf.w - 2 * MARGIN
 
     def lines(text, size, style="", indent=0.0, label=""):
-        pdf.set_font("Sarabun", style, size)
-        lh = size * 0.62
+        pdf.set_font(fam, style, size)
+        lh = size * st["lead"]
         for i, ln in enumerate(wrap(pdf, text, width - indent)):
             pdf.set_x(MARGIN)
             if indent:
@@ -102,23 +111,24 @@ def build(req: dict) -> FPDF:
         pdf.ln(1.5)
 
     if req.get("title"):
-        lines(req["title"], 22.0, "B")
+        lines(req["title"], st["title"], "B")
     for b in req["blocks"]:
         t = b["type"]
         if t == "heading":
             pdf.ln(2)
-            lines(b["text"], SIZES[b.get("level", 1)], "B")
+            lv = b.get("level", 1)
+            lines(b["text"], st["sizes"][lv], "B" if lv in st["bold"] else "")
         elif t == "paragraph":
-            lines(b["text"], BODY_PT)
+            lines(b["text"], st["body"])
         elif t in ("bullets", "numbered"):
             for i, it in enumerate(b["items"], 1):
-                lines(it, BODY_PT, indent=INDENT, label="•" if t == "bullets" else f"{i}.")
+                lines(it, st["body"], indent=INDENT, label="•" if t == "bullets" else f"{i}.")
         elif t == "table":
             rows = b["rows"]
             n = max((len(r) for r in rows), default=1) or 1
-            pdf.set_font("Sarabun", "", BODY_PT)
+            pdf.set_font(fam, "", st["body"])
             inner = width / n - 2 * pdf.c_margin - 0.5
-            with pdf.table(col_widths=tuple([1] * n), line_height=BODY_PT * 0.62, first_row_as_headings=bool(b.get("header")), text_align="LEFT") as tb:
+            with pdf.table(col_widths=tuple([1] * n), line_height=st["body"] * st["lead"], first_row_as_headings=bool(b.get("header")), text_align="LEFT") as tb:
                 for r in rows:
                     row = tb.row()
                     for c in r + [""] * (n - len(r)):
