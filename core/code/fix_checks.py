@@ -1,6 +1,7 @@
 """The host's checks of a fix (TASK-099 spec 7.1, 7.2, 7.3). Pure: git output in, tokens out (None means passed)."""
 import json
 import posixpath
+import unicodedata
 from collections import namedtuple
 
 from core.code import checks as K
@@ -66,6 +67,28 @@ def silence_rule(old: str, new: str) -> str | None:
     if ol - nl:
         return "fix_log_removed"
     return "fix_silenced" if nq - oq or nh > oh else None
+
+
+def _exits(src):
+    """(raise statements, other ways to drop an error)."""
+    raises, drops = 0, Counter()
+    for n in ast.walk(ast.parse(src)):
+        raises += isinstance(n, ast.Raise)
+        if isinstance(n, (ast.Try, ast.TryStar)):  # a jump out of `finally` drops the error
+            drops["finally"] += sum(isinstance(x, (ast.Return, ast.Break, ast.Continue)) for b in n.finalbody for x in ast.walk(b))
+        elif isinstance(n, ast.keyword):
+            drops["gather"] += n.arg == "return_exceptions"
+        elif isinstance(n, ast.alias):
+            drops["alias"] += n.name == "suppress" and n.asname is not None
+        elif isinstance(n, (ast.Name, ast.Attribute)):
+            drops["suppress"] += _name(n) == "suppress"
+    return raises, drops
+
+
+def drop_rule(old: str, new: str) -> str | None:
+    """Runs after silence_rule, which refused what does not parse."""
+    (r0, d0), (r1, d1) = _exits(old), _exits(new)
+    return "fix_silenced" if r1 < r0 or d1 - d0 else None
 
 
 FILES_MAX, LINES_MAX, LINE_MAX, PATCH_MAX = 5, 200, 400, 40000
@@ -227,7 +250,7 @@ def log_rule(diff: str) -> str | None:
 
 def held_values(patch: str, values) -> list[str]:
     """The values that an added line holds, each once."""
-    added = [t for _, lines, _ in parse_patch(patch) for t in _added(lines)]
+    added = [t for path, lines, _ in parse_patch(patch) for t in (path, *_added(lines))]
     return [v for v in dict.fromkeys(values) if v and any(v in t for t in added)]
 
 
@@ -247,12 +270,16 @@ def check_fix(diff: FixDiff, test_path: str, auto_open: bool) -> str | None:
     try:
         if len(diff.entries) > FILES_MAX or size_check(diff.patch):
             return "fix_too_large"
+        # a reviewer reads `<` as `‹` (fixes._wrap), and an invisible character can hide a statement
+        if any(c in "‹＜﹤" or c != "\t" and unicodedata.category(c) in ("Cc", "Cf", "Zl", "Zp")
+               for _, lines, _ in parse_patch(diff.patch) for tag, t in lines if tag != " " for c in t):
+            return "fix_hidden_text"
         if [e[0] for e in diff.entries if e[5] == test_path] != ["A"]:
             return "fix_test_missing"
         if token := test_shape(diff.texts[test_path][1]) or log_rule(diff.patch):
             return token
         for path, (old, new) in diff.texts.items():
-            if path != test_path and (token := silence_rule(old, new)):
+            if path != test_path and (token := silence_rule(old, new) or drop_rule(old, new)):
                 return token
     except ValueError:
         return "fix_too_large"  # a patch the parser cannot account for is one the host cannot judge

@@ -3,6 +3,7 @@ and open the pull request. Real SQLite, git, checks and proof; fake model, worke
 import asyncio
 import importlib.util
 import json
+import os
 import re
 from datetime import date, timedelta
 from pathlib import Path
@@ -507,10 +508,10 @@ async def test_review_wait_readers(env, monkeypatch):
 
 
 # ---- PROPOSE: a Founder reads and merges
-async def propose(env, tmp_path):
+async def propose(env, tmp_path, name="core/projects/rounds.py"):
     work = str(tmp_path / "propose")
     sh("clone", "-q", "-b", "master", env.remote, work)
-    for rel, text in {"core/projects/__init__.py": "", "core/projects/rounds.py": "def add(a, b):\n    return a - b\n"}.items():
+    for rel, text in {os.path.dirname(name) + "/__init__.py": "", name: "def add(a, b):\n    return a - b\n"}.items():
         Path(work, rel).parent.mkdir(parents=True, exist_ok=True)
         Path(work, rel).write_text(text)
     sh("add", "-A", cwd=work)
@@ -520,9 +521,9 @@ async def propose(env, tmp_path):
     await env.fault()
     await env.start()
     test = env.payload()["fix"]["test_path"]
-    body = ("import unittest\n\nfrom core.projects import rounds\n\n\nclass T(unittest.TestCase):\n    def test_add(self):\n"
+    body = (f"import unittest\n\nfrom {os.path.dirname(name).replace('/', '.')} import {Path(name).stem} as rounds\n\n\nclass T(unittest.TestCase):\n    def test_add(self):\n"
             "        self.assertEqual(rounds.add(1, 2), 3)\n")
-    res = await env.job(writes({"core/projects/rounds.py": "def add(a, b):\n    return a + b\n", test: body}))
+    res = await env.job(writes({name: "def add(a, b):\n    return a + b\n", test: body}))
     assert res["status"] == "committed", res
     await steps(env, 4)
 
@@ -535,6 +536,14 @@ async def test_propose_opens_founder_pr(env, tmp_path):
     assert p["ping"] == 1 and p["text"] == ("PR #7 แตะส่วนที่คุ้มครองไว้ ต้องให้ Founder ตรวจและ merge: "
                                             "https://github.com/Lab-Work-Space/Assistant/pull/7")
     assert await env.posts("1:founder:%") == []
+
+
+async def test_a_file_outside_open_pings_a_founder(env, tmp_path):
+    """G2T099-09: core/tasks/access.py decides who may do what; its PR must not read like a change to split.py."""
+    hub(env)
+    env.engine.script = []
+    await propose(env, tmp_path, "core/tasks/access.py")
+    assert [p["ping"] for p in await env.posts("1:guarded_pr:%")] == [1] and await env.posts("1:founder:%") == []
 
 
 async def test_propose_never_auto(env, tmp_path):

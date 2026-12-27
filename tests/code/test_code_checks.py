@@ -120,7 +120,8 @@ def test_secret_found():
         assert c.secret_found(["x"], [b"..." + form + b"..."], key)
     assert not c.secret_found(["x"], [b"zzz"], key)
     assert c.secret_found(["ok " + key], [], key)
-    assert c.added_lines(b"+++ b/a\n+one\n two\n-gone\n+two") == ["one", "two"]
+    assert c.added_lines(b"+++ b/a\n+one\n two\n-gone\n+two") == ["++ b/a", "one", "two"]
+    assert c.secret_found(c.added_lines(b"+++ b/a\n+++ ghp_" + b"a" * 36), [])  # an added line that starts with "++"
 
 
 def test_read_nofollow(tmp_path):

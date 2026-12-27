@@ -666,8 +666,8 @@ class CodeService:
         payload["grow"] = bool(await self.ctx.db.fetchval("SELECT 1 FROM gap_tasks WHERE code=?1 AND origin='self_grow'", code))  # also follow-ups
         if payload["grow"] or await self._is_gap_build(code):  # locked: trusted tool folders a staff-driven row may not rewrite (spec 3.13)
             payload["locked"] = await self._locked(code)
-        t = await self.ctx.db.fetchrow("SELECT t.group_id, t.attempt, t.seq, t.test_path, t.base_sha, g.lines FROM fix_tasks t "
-                                       "JOIN fix_groups g ON g.id=t.group_id WHERE t.code=?1", code)
+        t = await self.ctx.db.fetchrow("SELECT t.group_id, t.attempt, t.seq, t.test_path, t.base_sha, g.lines, c.goal FROM fix_tasks t "
+                                       "JOIN code_tasks c ON c.code=t.code JOIN fix_groups g ON g.id=t.group_id WHERE t.code=?1", code)
         if t:
             # what GitHub already has: _prepare has just fetched the branch of a pushed row
             onto = await G.rev_parse(code, "FETCH_HEAD") if row["pushed_sha"] else t["base_sha"]
@@ -681,8 +681,10 @@ class CodeService:
 
         prompt = (PROJECT_ROOT / self.ctx.config.prompts_dir / "_system" / "fix-task.md").read_text(encoding="utf-8")
         note = prompt.split("=== WORKER ===\n", 1)[1].replace("{test_path}", t["test_path"]).replace("{python}", sys.executable)
+        # the stored lines roll while the clone runs: the worker reads those of the goal (only its tail, the cause is model text)
+        lines = json.loads(t["lines"]) + t["goal"].rsplit("log lines:\n", 1)[-1].split("\n")
         return {"group": t["group_id"], "attempt": t["attempt"], "seq": t["seq"], "test_path": t["test_path"], "base_sha": t["base_sha"],
-                "note": note, "auto_open": False, "values": log_values(json.loads(t["lines"]))}  # auto_open: PR 2
+                "note": note, "auto_open": False, "values": log_values(lines)}  # auto_open: PR 2
 
     async def _grow_info(self, code):
         """(group_id, kind, gap_ids) of a grow row, or None (spec 3.4.10; PR text, C-12)."""

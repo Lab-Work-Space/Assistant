@@ -78,13 +78,21 @@ async def prove(be, code: str, base_sha: str, test_path: str, *, timeout: float 
     script = os.path.realpath(__file__)
     async with G.export_trees(code, base_sha, test_path) as (new, old):
         reads = tuple(dict.fromkeys(runtime_reads(sys.executable) + py_reads(sys.executable) + (script, new, old)))
-        for tree, judge in ((new, FC.judge_new), (old, FC.judge_old)):
-            for d, name in ((p.home, "home"), (p.tmp, "tmp")):  # fresh for each run: one run cannot leave a mark for the next
+        def fresh():  # one run cannot leave a mark, or files on the disk, for the next
+            for d, name in ((p.home, "home"), (p.tmp, "tmp")):
                 W._rm_child(d, p.ws, name)
                 os.mkdir(d, 0o700)
+
+        for tree, judge in ((new, FC.judge_new), (old, FC.judge_old)):
+            fresh()
             spec = SandboxSpec(label="code-task", read=reads, write=(p.home, p.tmp), hosts=(), cpu_s=int(timeout) + 10)
             env = {"PATH": "/usr/bin:/bin", "HOME": p.home, "TMPDIR": p.tmp, "LANG": "C.UTF-8"}
-            r = await _sh(be, spec, sys.executable, ["-I", "-B", script, tree, test_path], env, cwd=p.tmp, timeout=timeout)
+            try:
+                r = await _sh(be, spec, sys.executable, ["-I", "-B", script, tree, test_path], env, cwd=p.tmp, timeout=timeout, watch=p.ws)
+            finally:
+                fresh()
+            if r.oversize:
+                return "proof_broken"
             if r.timed_out:
                 return "proof_timeout"
             if token := judge(FC.proof_result(r.out) if r.rc == 0 else None):

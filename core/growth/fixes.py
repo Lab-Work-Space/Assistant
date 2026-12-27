@@ -27,6 +27,8 @@ TICK_S = 30
 RETENTION_DAYS = 90
 _NAMED = ("tool", "provider", "service")
 _NOW = "strftime('%Y-%m-%dT%H:%M:%fZ','now')"
+_PLACES = ("SELECT count(*) FROM fix_groups WHERE system=?1 AND event=?2 AND token NOT IN ('other','other.settled') "
+           "AND (settled_by IS 'rule')=?3")
 _FIND = "SELECT id, lines, site FROM fix_groups WHERE system=?1 AND event=?2 AND token=?3"
 
 TRIAGE_HOUR_MAX = 6
@@ -42,6 +44,7 @@ SLOT_HELD = (
     "UNION ALL SELECT 1 WHERE (SELECT count(*) FROM fix_groups g JOIN fix_tasks t ON t.code=g.code WHERE g.id != ?1 AND g.status='pr' AND t.founder=1) "
     f">= {FOUNDER_OPEN_MAX} LIMIT 1")
 RECUR_S = 604800  # spec 10.2: the same key this long after the deploy is a recurrence
+WATCH_TRIES = 5  # ticks in which one signal may fail to be judged, for example on a locked database
 CI_ASK_S, LIVE_ASK_S = 120, 3600  # between two reads of the CI of an open fix PR; of a hand deploy
 BUDGET_MICRO = 5_000_000
 TRIES_MAX, WAITS = 3, (60, 300)  # spec 5.3: failed runs; a reply off the pattern gets one more run
@@ -183,7 +186,7 @@ class FixService:
         self.own_runs: set = set()  # run ids of this service's own model runs; their log lines are not signals
         self._buf: deque = deque(maxlen=R.BUFFER_MAX)  # shortcut: up to one tick of counts is lost on a crash, store at once if counts ever matter
         self._seen: OrderedDict = OrderedDict()
-        self._lock, self._tick_lock = threading.Lock(), asyncio.Lock()
+        self._lock, self._tick_lock = threading.RLock(), asyncio.Lock()  # RLock: a collection inside the lock can log an error
         self._wake = asyncio.Event()
         self._loop = self._task = None
         self.surface = self._posting = None  # FixSurface, set by register_fix_commands
@@ -194,6 +197,7 @@ class FixService:
         # after the start, and its windows are judged again from these (start-up errors)
         self._first: dict = {}
         self._new: dict = {}
+        self._again: list = []  # (signal, try): the watch failed on it
         self._asked: dict = {}  # group id -> not before (reads of CI and of a hand deploy)
         self._refused: dict = {}  # merge sha -> (count, token) of revert refusals that left no row
 
@@ -260,11 +264,16 @@ class FixService:
                 signals = list(self._buf)
                 self._buf.clear()
             # the watch of spec 10.2 reads `signals` here, before intake, whether the switch is on or off
-            for s in sorted(signals, key=lambda s: s.at):
+            todo, self._again, signals = self._again + [(s, 1) for s in sorted(signals, key=lambda s: s.at)], [], []
+            for s, n in todo:
                 try:
                     await self._watch(s)
                 except Exception as e:  # "fix." events are no signals: the watch cannot stop fixing by failing
                     self._log("fix.tick_failed", "WARNING", error=type(e).__name__)
+                    if n < WATCH_TRIES:  # judged again next tick; intake waits, because its row would make a new error look known
+                        self._again.append((s, n + 1))
+                        continue
+                signals.append(s)
             if signals and await self.ctx.settings.self_enabled(SWITCH):
                 await self._intake(signals)
             await self._follow()
@@ -299,9 +308,7 @@ class FixService:
         async with self.ctx.db.transaction() as tx:
             row = await tx.fetchrow(_FIND, system, event, token)
             # rule-settled rows have their own cap and overflow row: they must neither use up the places of real faults nor swallow them
-            if row is None and await tx.fetchval(
-                    "SELECT count(*) FROM fix_groups WHERE system=?1 AND event=?2 AND token NOT IN ('other','other.settled') "
-                    "AND (settled_by IS 'rule')=?3", system, event, int(bool(rule))) >= R.TOKENS_MAX:
+            if row is None and await tx.fetchval(_PLACES, system, event, int(bool(rule))) >= R.TOKENS_MAX:
                 token = "other.settled" if rule else "other"
                 row = await tx.fetchrow(_FIND, system, event, token)
             if row is None:
@@ -338,11 +345,16 @@ class FixService:
     async def _watch(self, s) -> None:
         """Before intake and also while the switch is off. Judged by the signal's own time, so a restart changes nothing."""
         key = R.key_of(s)
+        rule = R.rule_of(s, key[2].partition(":")[0])
+        find = ("SELECT g.id, g.status, t.deployed_at FROM fix_groups g LEFT JOIN fix_tasks t ON t.code=g.code "
+                "WHERE g.system=?1 AND g.event=?2 AND g.token=?3")
+        g = await self.ctx.db.fetchrow(find, *key)
+        if g is None and rule is None and await self.ctx.db.fetchval(_PLACES, *key[:2], 0) >= R.TOKENS_MAX:
+            over = await self.ctx.db.fetchrow(find, *key[:2], "other")  # where `_store` counts this token
+            if over is not None:
+                key, g = (*key[:2], "other"), over
         if len(self._first) < R.BUFFER_MAX:
             self._first.setdefault(key, s.at)
-        g = await self.ctx.db.fetchrow(
-            "SELECT g.id, g.status, t.deployed_at FROM fix_groups g LEFT JOIN fix_tasks t ON t.code=g.code "
-            "WHERE g.system=?1 AND g.event=?2 AND g.token=?3", *key)
         if g is not None:
             if g["status"] != "live" or not g["deployed_at"] or s.at < g["deployed_at"]:
                 return
@@ -351,10 +363,10 @@ class FixService:
             await self.ctx.db.execute(  # seen again after 7 days: a fault like any new one
                 f"UPDATE fix_groups SET status='new', attempts=0, cause=NULL, verdict=NULL, settled_by=NULL, reason=NULL, next_at=NULL, "
                 f"updated_at={_NOW} WHERE id=?1 AND status='live'", g["id"])
-        elif s.level != "WARNING" and key not in self._new and R.rule_of(s, key[2].partition(":")[0]) is None:
-            if len(self._new) < R.BUFFER_MAX:
-                self._new[key] = s.at
+        elif s.level != "WARNING" and key not in self._new and rule is None:
             await self._new_error(s.at)
+            if len(self._new) < R.BUFFER_MAX:  # after the stop: a failed one is tried again
+                self._new[key] = s.at
 
     async def _new_error(self, at) -> None:
         """A new fault within 30 minutes of a deploy stops fixing; the newest live fix of that window is the bad one."""
@@ -705,13 +717,14 @@ class FixService:
 
     async def _pr_opened(self, g, row) -> None:
         """The code task is open: the group goes to `pr` (spec 8.1, 9.4). PR 1 writes the v1 marker, so a Founder merges every fix."""
-        from core.code.fix_checks import PROPOSE
+        from core.code.fix_checks import OPEN, PROPOSE
 
         try:
             paths = await self.ctx.code.fix_paths(g["code"])
         except Exception:
             paths = None  # unreadable: tell the Founder as for a guarded part
-        guarded = paths is None or any(p.startswith(PROPOSE) for p in paths)
+        test = await self.ctx.db.fetchval("SELECT test_path FROM fix_tasks WHERE code=?1", g["code"])
+        guarded = paths is None or any(p.startswith(PROPOSE) or p not in OPEN and p not in (test, "CHANGELOG.md") for p in paths)
         gid, said = g["id"], {"n": row["pr_number"], "url": row["pr_url"]}
         async with self.ctx.db.transaction() as tx:
             if not await tx.fetchval(f"UPDATE fix_groups SET status='pr', next_at=NULL, updated_at={_NOW} "

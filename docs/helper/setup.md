@@ -61,7 +61,7 @@ referenced_plan: "docs/plans/2026-11-23-phase1-plan.md"
   - 13.z Loop breaker (TASK-067) — L816
   - 13.v Autonomous projects (TASK-094) — L854
   - 13.u QA lenses (TASK-098) — L985
-- 14. Related documents — L1091
+- 14. Related documents — L1163
 
 > Status (v0.2.0 release candidate): the owner pivoted to SQLite and a native systemd service on the Hostinger VPS (spec §11, `docs/specs/2026-11-23-phase1-spec-s11-sqlite-vps.md`). There is no Docker, Compose or Postgres. Deploy files live in `deploy/`. The Discord layer (one client per persona, System log bot, approvals routing) is built in code. It is not live on the VPS; the service is enabled only at B1-ENABLE.
 
@@ -1087,6 +1087,78 @@ Or restore the backup from step 1 instead of running the SQL (8.5).
 ### Live test
 
 Plan section 12.1 has the steps QL-0 to QL-7. Copy that table into the test report and write the results there. Do not fill in the table here. The owner agrees the test channel in chat, not in this file.
+
+## 13.t Fixes from the logs (TASK-099, part 1)
+
+The switch `fixes.enabled` is **off** after the install, and only a Founder can turn it on. In part 1 a Founder merges every pull request of a fix, also the one that undoes a fix. Automatic merging comes in part 2.
+
+Specs and gates: `docs/specs/2026-12-27-fix-from-logs-spec.md`, `docs/plans/2026-12-27-fix-from-logs-plan.md` (live test, section 12.1), `docs/security/2026-12-27-gate2-task099-pr1.md` and `docs/test-reports/2026-12-27-task099-pr1.md`.
+
+### What it does
+
+1. The bot reads its own WARNING, ERROR and CRITICAL log lines and puts equal ones in one group (`FG-1`, `FG-2`). Known harmless lines are settled by rule, without a model run.
+2. Phupha sorts the rest: a fault in our code, an outside service, a setting, or a notice.
+3. Tek states the cause of a fault. One code task then writes the fix and a test. The host checks the change, and that the test fails without the fix and passes with it.
+4. Qew (quality) and Anan (security) read the change. Both must accept it.
+5. The bot opens a pull request. A Founder reads and merges it. Auto-deploy installs it.
+6. The bot watches the fix: 7 days for the same fault, 30 minutes for a new error. If either comes, it stops all fixing, tells the Founders, and opens a pull request that undoes the fix.
+
+### The switch and the commands
+
+```text
+/setting set key:fixes.enabled value:on
+/setting set key:fixes.enabled value:off
+```
+
+`code.enabled` and `code.self_enabled` must be on as well (12.8). Without them a fault waits.
+
+| Command (Founders only) | What it does |
+| :--- | :--- |
+| `/fix status` | Switch, stop, fixes and spend of today, and the open groups |
+| `/fix stop` | Stops fixing at once; works while the switch is off too |
+| `/fix resume` | Allows fixing again after a stop |
+| `/fix retry` | Looks at a parked or settled group again |
+| `/fix dismiss` | Closes a group. For a merged or live fix this also ends its watch |
+
+While a bad fix is being undone, `retry` and `dismiss` say so and change nothing.
+
+### When a Founder is pinged
+
+| Message | What to do |
+| :--- | :--- |
+| The pull request touches a guarded part | Read it with care: it changes a file outside the short open list. Merge it or close it |
+| Fixing was stopped, with a reason | Read the group's thread. Merge the pull request that undoes the fix. Then `/fix resume` |
+| The fix cannot be undone by the bot | Undo the named commit by hand |
+| The team does not fix this itself | The cause is in a guarded file or two tries failed. A person fixes it |
+
+### Limits
+
+- One fix at a time, 5 fixes a day, 2 tries for each group, 6 sorting runs an hour, 5 USD a day inside the global ceiling.
+- A fix changes at most 5 files and 200 lines, only Python files under `core/` and the changelog. It may not remove or lower a log line, or hide an error.
+- **Reviewers are models, like the author.** Read the change before you merge it.
+- An event with ten kinds of error counts further kinds together. A new kind in such an event does not stop fixing.
+- One refused request of a user within 30 minutes after a fix is installed can look like a new error. Fixing then stops and a pull request to undo the fix is opened. Close it if the fix is good, then `/fix resume`.
+
+### Install (one time, after 13.u)
+
+Migration 0020 is a held path. Auto-deploy does not run it. The database must be at schema 19 first.
+
+1. **Back up.** Run `systemctl start employee-backup.service`. Check that a new `daily-*.db` file is in `/var/lib/employee/backups/`.
+2. **Install by hand, under the deploy lock,** as in 13.u step 2, with the commit whose head migration is 0020. The bot applies the migration when it starts.
+3. **Check the schema is at 20:**
+   ```text
+   sqlite3 /var/lib/employee/employee.db "SELECT MAX(version) FROM schema_version;"
+   ```
+4. **Before the switch:** the open probes of section 7 of the Gate 2 note must have passed.
+5. **Turn the switch on, then restart the bot once,** before the first fix. The restart records errors that happen at every start. Without it, such an error looks new after the first fix is installed, and that fix is undone.
+
+### Rollback
+
+Use this only if the feature must go. Turning the switch off is enough to stop it.
+
+1. Run `systemctl stop employee.service`, then `systemctl start employee-backup.service`. Check the new backup.
+2. Run the SQL of the spec, section 2.2, on a copy of the database first, then on the live one.
+3. In the same step, deploy a commit whose head migration is 0019. Otherwise the bot refuses to start (`schema_not_head`).
 
 ## 14. Related documents
 

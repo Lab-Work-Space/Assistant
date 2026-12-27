@@ -195,6 +195,21 @@ async def test_cause_run_and_request(env):
     assert env.payload()["review"] is None and env.payload()["self_target"] is True and env.payload()["grow"] is False
 
 
+async def test_values_are_those_the_worker_reads(env, monkeypatch):
+    """G2T099-01: the stored lines roll while the clone runs; the value in the goal stays on the list."""
+    await env.fault()
+    real = G.clone
+
+    async def rolling(*x, **kw):
+        await env.db.execute("UPDATE fix_groups SET lines=?1", json.dumps(["2027-01-10T02:01:00Z ERROR tasks add.failed error=KeyError"]))
+        return await real(*x, **kw)
+    monkeypatch.setattr(G, "clone", rolling)
+    await env.start()
+    assert SENTINEL in (await env.row())["goal"] and set(env.payload()["fix"]["values"]) == {"KeyError", SENTINEL}
+    res = await env.job(env.worker(product=FIXED + f"# {SENTINEL}\n"))
+    assert res["error"] == "fix_private_text" and await env.s.audit("push") == []
+
+
 async def test_retry_round_reads_the_error_and_runs_tek_again(env):
     await env.fault()
     await env.start()

@@ -480,6 +480,7 @@ Letters `D` and `T` are refused outside rule 1 with `fix_path_refused`. Every ad
 The text checks read `git diff --cached -U3 --no-color --no-renames <base_sha>`. **Patches are parsed by the counts in each `@@` line**, in both copies, never by the prefixes `+++` and `---`: an added line that starts with `++` is otherwise taken for a header and skipped (G1T099-08).
 
 - More than 5 files, or added plus deleted lines over 200, or a binary file, or an added line over 400 characters, or more than 40,000 characters of patch text together: `fix_too_large`.
+- `fix_hidden_text` when an added or removed line holds `‹`, `＜`, `﹤`, or a control, format or line-separator character other than a tab (G2T099-03): the reviewers read `<` as `‹`, and an invisible character can hide a statement.
 - Exactly one file added at `test_path`, else `fix_test_missing`.
 - **Test shape:** `test_shape` below, an allowlist (G1T099-01), else `fix_test_shape`.
 - **Log lines, by pattern:** `def log_rule(diff: str) -> str | None`. For each removed line outside the test that matches `LOG_RE`, the same stripped line must be added in the same file, else `fix_log_removed`:
@@ -489,8 +490,8 @@ LOG_RE = re.compile(r"write_log|_log\(|\.log\(|_glog\(|\blog(?:ger)?\.(?:debug|i
 HUSH_RE = re.compile(r"\bsuppress\(|setLevel|filterwarnings|logging\.disable|\.disabled\s*=|except[^\n:]*:\s*pass\b")
 ```
   An added line that matches `HUSH_RE`, or an added `except` line directly followed by an added line `pass`, gives `fix_silenced`.
-- **Log lines and errors, by parsing:** `silence_rule(old, new)` below, on the old and new text of each changed `.py` file except the test (G1T099-04).
-- **Log values:** `fix_private_text` when an added line, in any file, holds one of `payload["fix"]["values"]` that occurs nowhere in the tree of `base_sha` (G1T099-16). The host asks `git grep -l -F -e <value> <base_sha>` once per value that an added line holds, called with `ok=(0, 1)`; empty output means private (G1T099-20). A value that is already in the public repository, such as `OperationalError`, is not private; without this a test could not name the exception it is about. There is no general number scan.
+- **Log lines and errors, by parsing:** `silence_rule(old, new)` below, on the old and new text of each changed `.py` file except the test (G1T099-04). Then `drop_rule(old, new)`, which gives `fix_silenced` for fewer `raise` statements in the file, a new `return`, `break` or `continue` inside `finally`, a new `return_exceptions`, and a new or renamed `suppress` (G2T099-02). A fix whose right answer is to remove a `raise` therefore ends at a Founder.
+- **Log values:** `fix_private_text` when an added line or the path of a changed file holds one of `payload["fix"]["values"]` that occurs nowhere in the tree of `base_sha` (G1T099-16). The host asks `git grep -l -F -e <value> <base_sha>` once per value that an added line holds, called with `ok=(0, 1)`; empty output means private (G1T099-20). The values come from the stored lines and from the log lines in the goal, because the stored ones roll while the clone runs (G2T099-01). A value that is already in the public repository, such as `OperationalError`, is not private; without this a test could not name the exception it is about. There is no general number scan.
 
 **PASTE VERBATIM** in `core/code/fix_checks.py`, and copied into the classifier:
 ```python
@@ -622,7 +623,7 @@ Pytest is not in the server's runtime lock, so the test uses `unittest`; CI's py
    - Both folders and the temporary index are deleted through `W._rm_child` in a `finally`; `W.rm` also deletes them. `git archive` is not used, because `export-ignore` can drop files.
 2. `core/code/proof_main.py <tree> <test_path>` runs under `sys.executable -I` through `_sh`, with `SandboxSpec(label="code-task", read=<runtime venv, the runner, the two trees>, write=(ws/home, ws/tmp), hosts=())`, no API forward, 120 s, a temporary working directory. The environment is fixed: `PATH`, `HOME`, `TMPDIR`, `LANG`, and no key. It adds the tree to `sys.path`, loads the file, runs it, and prints one last line: `{"ran": n, "skipped": n, "bad": ["assert"|"repo"|"broken", ...]}`.
 3. A failing test is `assert` for an `AssertionError`, `repo` when the innermost frame inside the tree is not in the test file, else `broken`. So an import error of the test itself is `broken`, while a `NameError` raised by the faulty code is `repo`.
-4. New tree: `ran >= 1`, no skips, no failures, else `proof_fails_after`. Old tree: at least one failure (`proof_passes_before`) and none `broken` (`proof_broken`). No valid last line: `proof_broken`; timeout: `proof_timeout`.
+4. New tree: `ran >= 1`, no skips, no failures, else `proof_fails_after`. Old tree: at least one failure (`proof_passes_before`) and none `broken` (`proof_broken`). No valid last line, or more disk used than the workspace limit: `proof_broken`; timeout: `proof_timeout`. The home and temporary folders are emptied after each run (G2T099-04).
 
 **Limit:** test code shares a process with the runner and could print a false result. The shape rule, two reviews and CI (12.2) lower this.
 
@@ -735,7 +736,7 @@ For rows in `fix_tasks`, `_post` and `_hq_embed` return without sending; section
 
 | Seen by the runner | Action |
 | :--- | :--- |
-| `tier='founder'`, or v1 marker | `founder=1`. Post `guarded_pr`, with the ping, when the PR touches a `PROPOSE` path, in PR 1 as well (G1T099-11), or touches any path outside `OPEN` while auto-merge is on. Otherwise post `founder`, without a ping |
+| `tier='founder'`, or v1 marker | `founder=1`. Post `guarded_pr`, with the ping, when the PR touches a `PROPOSE` path (G1T099-11) or any path outside `OPEN` other than the test and `CHANGELOG.md`, in PR 1 as well (G2T099-09). Otherwise post `founder`, without a ping |
 | tier still empty 30 minutes after the push, or `auto` and not merged after 2 hours | `founder=1`, post without ping |
 | CI `failed` (`grow_ci`) | rework once (`ci_back`), then close the PR; the attempt is used |
 | PR closed without merge | parked `pr_closed`, ping |
@@ -752,6 +753,8 @@ The paths come from `CodeService.fix_paths(code) -> list[str]`, the same read of
 For every signal, before intake and also when the switch is off:
 1. **Recurrence:** its key is a group in `live` and `at` is between `deployed_at` and 7 days later, inclusive: stop, reason `recurred`.
 2. **New fault:** level ERROR or CRITICAL, no rule settles it, its key has no row, and `at` is within 30 minutes after any fix's `deployed_at`, inclusive: stop, reason `new_error`. The newest fix that is `live` and whose window holds `at` is the one reverted.
+
+A token that intake would count in the row `other` (4.2) is judged by that row: the fix of `other` recurs with any such token, and none of them is a new fault. So a new kind of error in an event that already has ten is not seen by rule 2. A signal whose judgement fails, for example on a locked database, is judged again in the next ticks, five times at most, and reaches intake only then.
 
 Both rules act in the same way while fixing is off or already stopped (10.4).
 
@@ -1095,8 +1098,8 @@ return: <one sentence in plain Thai, at most 400 characters, that says what must
 
 `AppContext` gains `fixes: Any | None = None`. A failed `FixService` start leaves `ctx.fixes = None`, and the bot runs as today.
 
-**New refusal and failure codes:** `fixes_off`, `fix_limit_day`, `fix_busy`, `fix_group_state`, `fix_path_refused`, `fix_test_touched`, `fix_test_missing`, `fix_test_shape`, `fix_too_large`, `fix_log_removed`, `fix_silenced`, `fix_mode`, `fix_private_text`, `proof_passes_before`, `proof_fails_after`, `proof_broken`, `proof_timeout`, `review_wait` (not a failure, 6.4), `revert_conflict`, `already_reverted`. New classifier tokens: those of the table in 12.1, and `revert_files`, `revert_origin`, `revert_age`, `revert_base`, `revert_content`.
-**New log events** (system `fixes`): `fix.group_new`, `fix.triaged`, `fix.started`, `fix.reviewed`, `fix.parked`, `fix.live`, `fix.stopped`, `fix.resumed`, `fix.reverted` at INFO; `fix.tick_failed`, `fix.post_failed`, `fix.run_failed` at WARNING. Fields: ids, counts and tokens only.
+**New refusal and failure codes:** `fixes_off`, `fix_limit_day`, `fix_busy`, `fix_group_state`, `fix_path_refused`, `fix_test_touched`, `fix_test_missing`, `fix_test_shape`, `fix_too_large`, `fix_hidden_text`, `fix_log_removed`, `fix_silenced`, `fix_mode`, `fix_private_text`, `proof_passes_before`, `proof_fails_after`, `proof_broken`, `proof_timeout`, `review_wait` (not a failure, 6.4), `revert_conflict`, `already_reverted`. New classifier tokens: those of the table in 12.1, and `revert_files`, `revert_origin`, `revert_age`, `revert_base`, `revert_content`.
+**New log events** (system `fixes`): `fix.group_new`, `fix.triaged`, `fix.started`, `fix.reviewed`, `fix.parked`, `fix.live`, `fix.stopped`, `fix.resumed`, `fix.reverted` at INFO; `fix.tick_failed`, `fix.post_failed`, `fix.run_failed` at WARNING. In other systems: `fix.init_failed` at WARNING when the service cannot start (`gaps`), and `code.review_wait` at INFO when a proven fix waits for its reviews (`code`). Fields: ids, counts and tokens only.
 
 ## 18 Tests
 ### 18.1 Automatic starts

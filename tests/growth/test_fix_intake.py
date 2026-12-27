@@ -307,6 +307,17 @@ def test_on_signal_never_raises_and_bounds(env):
     env.fixes.on_signal(sig(error="AfterClose"))
 
 
+def test_a_signal_inside_the_lock_does_not_hang(env):
+    """G2T099-05: a garbage collection inside the locked block can log an error on the same thread."""
+    def nested():
+        with env.fixes._lock, env.log._lock:
+            env.log.write_log("tasks", "a.b", "ERROR", error="KeyError")
+    t = threading.Thread(target=nested, daemon=True)
+    t.start()
+    t.join(10)
+    assert not t.is_alive() and len(env.fixes._buf) == 1
+
+
 async def test_threads_wake_the_loop_at_once(env, monkeypatch):
     await on(env)
     monkeypatch.setattr("core.growth.fixes.TICK_S", 3600)

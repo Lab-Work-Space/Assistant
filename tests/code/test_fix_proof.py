@@ -191,3 +191,12 @@ def test_real_proof_timeout(tmp_path, repo):
     repo.change({TEST: t("while True:\n            pass")})
     assert prove(tmp_path, repo, timeout=5) == "proof_timeout"
     assert trees(repo) == []
+
+
+def test_real_proof_disk_limit(tmp_path, repo):
+    """G2T099-04: a test that fills the disk is stopped, and its files are gone afterwards."""
+    body = ("import unittest\n\nfrom core.tasks import repo\n\n\nclass T(unittest.TestCase):\n    def test_a(self):\n        for i in range(12):\n"
+            "            with open(f'f{i}', 'wb') as f:\n                f.truncate(100 << 20)\n        while True:\n            pass\n")
+    repo.change({"core/tasks/repo.py": FIXED, TEST: body})
+    assert prove(tmp_path, repo, timeout=30) == "proof_broken"
+    assert os.listdir(repo.p.tmp) == [] and os.listdir(repo.p.home) == [] and trees(repo) == []

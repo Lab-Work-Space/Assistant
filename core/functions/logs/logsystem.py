@@ -111,7 +111,7 @@ def _signal(system, message, level: str, fields: dict, exc, rec) -> Signal:
 class Log:
     def __init__(self, log_file: str, stdout: bool = True):
         self.log_file, self.stdout = log_file, stdout  # stdout=False: file only (CLI); True stays default for containers
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()  # a garbage collection inside write_log can log again on the same thread
         self.tap = None  # 12.14.4: (level, rendered line) hook for the System forwarder; set only by core/__main__
         self.signal = None  # TASK-089: (system, event) hook for GapService, ERROR and CRITICAL only; separate from tap
         self.fix = None  # TASK-099: (Signal) hook for FixService, WARNING and above

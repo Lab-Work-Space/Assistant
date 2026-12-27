@@ -199,8 +199,9 @@ def check_index(entries, read_blob, sizes, self_row: bool = False, grow: bool = 
 
 
 def added_lines(diff: bytes) -> list[str]:
+    # the `+++` headers stay in: an added line that starts with `++` looks the same, and file names are worth a scan too
     return [ln[1:].decode("utf-8", "replace") for ln in diff.split(b"\n")
-            if ln.startswith(b"+") and not ln.startswith(b"+++")]
+            if ln.startswith(b"+")]
 
 
 def secret_found(added: list[str], blobs, api_key: str = "") -> bool:

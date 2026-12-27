@@ -258,6 +258,19 @@ def test_log_value_in_diff_refused(tmp_path):
     assert repo.check(values) == "fix_private_text"
 
 
+def test_log_value_in_a_file_name_is_refused(repo):
+    repo.change({"core/tasks/repo.py": FIXED, "core/tasks/SecretProject.py": "A = 1\n", TEST: GOOD_TEST})
+    assert repo.check(["SecretProject"]) == "fix_private_text" and repo.check(["OtherProject"]) is None
+
+
+@pytest.mark.parametrize("old,new", [
+    ("x = '<'\n", "x = '‹'\n"), ("x = '＜'\n", "x = '<'\n"), ("x = 1\n", "x = 1  # a\rimport os\n"),
+    ("x = 1\n", "x = 1  # \u202e\n"), ("x = 'a'\n", "x = 'a\u200b'\n")])
+def test_text_a_reviewer_cannot_see_is_refused(tmp_path, old, new):
+    repo = Repo(tmp_path, {**BASE, "core/tasks/esc.py": old})
+    assert repo.change({"core/tasks/esc.py": new, TEST: GOOD_TEST}).check() == "fix_hidden_text"
+
+
 def test_private_check_is_against_base_not_the_change(repo):
     repo.change({"core/tasks/repo.py": FIXED + "# secretproject_token\n", TEST: GOOD_TEST + "# secretproject_token\n"})
     assert repo.diff(["secretproject_token"]).private == ["secretproject_token"]
@@ -298,6 +311,29 @@ NEW_QUIET = ["return None", "...", "continue", "# fine\n        pass"]
 ])
 def test_fix_refuses_silencing(old, new, want):
     assert F.silence_rule(old, new) == want
+
+
+GUARD = "import contextlib\n\n\ndef f(x):\n    if x is None:\n        raise ValueError('no x')\n    return g(x)\n"
+
+
+@pytest.mark.parametrize("new,want", [
+    (GUARD.replace("raise ValueError('no x')", "return []"), "fix_silenced"),
+    (GUARD.replace("raise ValueError('no x')", "pass"), "fix_silenced"),
+    (GUARD + "\n\ndef h():\n    try:\n        g(1)\n    finally:\n        return None\n", "fix_silenced"),
+    (GUARD + "\n\nasync def h():\n    return await asyncio.gather(g(1), return_exceptions=True)\n", "fix_silenced"),
+    (GUARD.replace("import contextlib", "from contextlib import suppress as quiet"), "fix_silenced"),
+    (GUARD + "\nquiet = contextlib.suppress\n", "fix_silenced"),
+    # honest changes: another class or message, a moved raise, a new one, a plain finally
+    (GUARD.replace("ValueError('no x')", "KeyError('x is missing')"), None),
+    (GUARD.replace("return g(x)", "if x < 0:\n        raise ValueError('x')\n    return g(x)"), None),
+    (GUARD + "\n\ndef h():\n    try:\n        g(1)\n    finally:\n        g(2)\n", None),
+])
+def test_dropping_an_error_is_silencing(repo, new, want):
+    assert F.silence_rule(GUARD, new) is None and F.drop_rule(GUARD, new) == want
+    repo.write({"core/tasks/guard.py": GUARD})
+    repo.git("add", "-A"), repo.git("commit", "-qm", "guard")
+    repo.base = repo.git("rev-parse", "HEAD").strip()
+    assert repo.change({"core/tasks/guard.py": new, TEST: GOOD_TEST}).check() == want
 
 
 @pytest.mark.parametrize("removed,added,want", [
