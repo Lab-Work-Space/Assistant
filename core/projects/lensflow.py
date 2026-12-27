@@ -213,6 +213,8 @@ class LensFlow:
         block = task_block(t)
         link = f"\nLinks: {t['result_link']}" if t["result_link"] else ""
         text = wrap_untrusted(f"{t['result_title'] or ''}\n{(t['result_text'] or '')[:20000]}{link}", "project")
+        if asked := await self.px.repo.asked(t["id"]):
+            text += "\n\n" + wrap_untrusted(asked, "project")
         if last := await self._last_findings(t, lens):
             text += "\n\n" + wrap_untrusted(f"Your findings of the last pass; check these first:\n{last}", "project")
         return AgentRequest(

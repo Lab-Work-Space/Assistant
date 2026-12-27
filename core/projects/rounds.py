@@ -139,11 +139,8 @@ class Rounds:
         else:
             link = f"\nLinks: {t['result_link']}" if t["result_link"] else ""
             text = wrap_untrusted(f"{t['result_title'] or ''}\n{(t['result_text'] or '')[:20000]}{link}", "project")
-            asked = await self.px.ctx.db.fetch("SELECT json_extract(payload, '$.question') AS q FROM project_cards WHERE task_id=?1 AND kind='question'"
-                                               " AND outcome='answered' ORDER BY created_at DESC LIMIT 3", t["id"])
-            if asked:  # the maker's own words: wrapped, never in the trusted block (G1T094-02)
-                text += "\n\n" + wrap_untrusted("Questions the maker asked the founder, oldest first; the answers are under Words of the founder:\n"
-                                                + "\n---\n".join(r["q"] or "" for r in reversed(asked)), "project")
+            if asked := await self.px.repo.asked(t["id"]):  # the maker's own words: wrapped, never in the trusted block (G1T094-02)
+                text += "\n\n" + wrap_untrusted(asked, "project")
             human, tools = (), ("project_step",)
         return AgentRequest(
             agent_id=who, trigger="project_task", guild_id=p["guild_id"], channel_id=thread, thread_id=thread,
@@ -154,13 +151,15 @@ class Rounds:
     async def _round_text(self, p: dict, t: dict) -> str:
         pieces = [f"Topic: {p['topic']}"]
         found = must_fix(await self.px.repo.lens_rows(t["id"], t["lens_pass"])) if t["lens_pass"] else []
+        back = await self.px.repo.last_return(t["id"])
         for label, v in (("Your last note", t["note"]), ("Feedback", t["feedback"]),
-                         ("Your last result, returned by the check",
-                          t["result_text"] if t["returns"] or t["lens_returns"] else None),
+                         ("What the check asked for when it returned your result", back if back != t["feedback"] else None),
+                         ("Your last result, not accepted yet", t["result_text"]),
                          ("Findings of the reviewers", "\n".join(f"- {LENSES[k][0]} | {f['place']}: {f['problem']} (checked: {f['how']})"
                                                                  for k, fs in found for f in fs))):
             if v:
                 pieces.append(f"{label}:\n{v}")
+        pieces += [x for x in (await self.px.repo.asked(t["id"]), await self.px.repo.calls(t["id"])) if x]
         if self.px.toolbuild and (tools := await self.px.toolbuild.known(p["thread_id"])):
             pieces.append(f"Tools built for this project:\n{tools}")
         left, needs = ALL, set(json.loads(t["deps"]))
@@ -168,7 +167,8 @@ class Rounds:
             body = d["result_text"] or ""
             take = body[:min(EACH, max(left, 0))]
             left -= len(take)
-            pieces.append(f"T{d['num']} {d['title']} ({d['result_link'] or '-'})\n{take}{chr(10) + '[cut]' if len(take) < len(body) else ''}")
+            pieces.append(f"T{d['num']} {d['title']} ({d['result_link'] or '-'})\n{take}{chr(10) + '[cut]' if len(take) < len(body) else ''}"
+                          + (f"\nThe founder said about T{d['num']}:\n{d['owner_words']}" if d["owner_words"] else ""))
         return f"Round {t['rounds'] + 1} of {ROUNDS_MAX}. Tool turns in this round: {self.px.ctx.config.agent_max_tool_rounds}\n\n" + "\n\n".join(wrap_untrusted(x, "project") for x in pieces)
 
     # ---- 6.6: settle ------------------------------------------------------------------------------------------
@@ -184,6 +184,8 @@ class Rounds:
         if not p:
             return
         kind, step = r["kind"], r["step"]
+        if error == "run_timeout" and (kind == "check" or not text.strip()):
+            error = "provider_timeout"  # nothing came out: a slow service, not a round of the persona
         if step is None and error not in NOT_STARTED and error not in TRANSIENT and kind == "round":
             step = {"action": "continue", "note": _txt(text, 2000)}  # ended without the call: counts as continue
         a = step["action"] if step else None
@@ -297,7 +299,7 @@ class Rounds:
             return "reviewing" if await repo.move(tx, tid, frm, "reviewing", stale=0, result_title=_txt(step.get("title"), 200) or t["title"],
                                                   result_text=_txt(step["result"], 20000) or "-", **c) else None
         if a == "need_owner":
-            if not await repo.move(tx, tid, frm, "waiting_owner", stale=0, **c):
+            if not await repo.move(tx, tid, frm, "waiting_owner", stale=0, note=_txt(step.get("note"), 4000) or t["note"], **c):
                 return None
             await repo.add_card(tx, t["project_id"], "question", tid=tid, version=t["version"],
                                 payload={"question": _txt(step["question"], 1500)})
@@ -349,8 +351,8 @@ class Rounds:
         try:
             async with px.ctx.db.transaction() as tx:
                 c = await tx.fetchrow(
-                    f"UPDATE project_cards SET status='done', outcome='answered', decided_by=?2, decided_at={NOW}"
-                    " WHERE id=?1 AND kind='question' AND status='open' RETURNING *", cid, by)
+                    f"UPDATE project_cards SET status='done', outcome='answered', decided_by=?2, decided_at={NOW},"
+                    " payload=json_set(payload, '$.answer', ?3) WHERE id=?1 AND kind='question' AND status='open' RETURNING *", cid, by, words)
                 if not c:
                     return "old_card"
                 t = await tx.fetchrow("SELECT * FROM project_tasks WHERE id=?1", c["task_id"])

@@ -108,9 +108,11 @@ class Closing:
         body, left = [f"Topic: {p['topic']}", f"Language: {'Thai' if p['lang'] == 'th' else 'English'}",
                       f"Date: {datetime.now().date().isoformat()}", f"What finished means: {plan.get('finished', '')}"], ALL
         for t in await repo.tasks(p["id"]):
-            s = (f"T{t['num']} {t['status']}: {t['title']}\nDone when: {t['done_when']}\n"
-                 f"Result: {t['result_text'] or t['result_title'] or t['reason'] or '-'}")[:min(EACH, max(left, 0))]
-            body.append(s)
+            full = (f"T{t['num']} {t['status']}: {t['title']}\nDone when: {t['done_when']}\n"
+                    + (f"The founder said: {t['owner_words'][-1000:]}\n" if t["owner_words"] else "")
+                    + f"Result: {t['result_text'] or t['result_title'] or t['reason'] or '-'}")
+            s = full[:min(EACH, max(left, 0))]
+            body.append(s + ("\n[cut]" if len(s) < len(full) else ""))
             left -= len(s)
         root = Path(ctx.config.prompts_dir)
         prompt = ((root if root.is_absolute() else PROJECT_ROOT / root) / "_system" / "project-closing.md").read_text(encoding="utf-8")

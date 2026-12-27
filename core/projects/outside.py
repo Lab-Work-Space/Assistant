@@ -1,6 +1,6 @@
 """Outside steps (spec 7, 9.9): a proposed company-tool call becomes a card; after a Founder's click Praw makes exactly that call.
 The Founder check and the card texts belong to the Discord layer. Nothing here logs arguments, answers or project text: ids and tokens only."""
-from core.projects.repo import NOW, _Abort
+from core.projects.repo import NOW, _Abort, call_unknown
 from core.projects.service import CALLS_MAX, REJECTS_MAX, ROUNDS_MAX
 
 FEEDBACK = {"sent": "Call done", "failed": "The service answered with an error"}
@@ -52,7 +52,7 @@ class Outside:
                 if not await tx.execute("UPDATE project_cards SET status='done', outcome=?2 WHERE id=?1 AND status='claimed'",
                                         cid, outcome[:80]):
                     raise _Abort("old_card")
-                await self._back(tx, card, t, feedback if out != "unknown" else None, out == "unknown")
+                await self._back(tx, card, t, feedback if out != "unknown" else call_unknown(m), out == "unknown")
                 await px.repo._audit(tx, card["project_id"], "decide", by, "call", "approved", t["num"])
             px.log("project.call", project=card["project_id"], task=t["id"], status=outcome)
             return "unknown" if out == "unknown" else "ok"
@@ -63,7 +63,8 @@ class Outside:
         """The task leaves waiting_owner: back to ready with the result, or stuck (never sent again / out of rounds)."""
         repo = self.px.repo
         if unknown or t["rounds"] >= ROUNDS_MAX:
-            row = await repo.move(tx, t["id"], ("waiting_owner",), "stuck", reason="call_unknown" if unknown else "round_limit")
+            row = await repo.move(tx, t["id"], ("waiting_owner",), "stuck", reason="call_unknown" if unknown else "round_limit",
+                                  feedback=feedback)
             if row:
                 await repo.add_card(tx, card["project_id"], "stuck", tid=t["id"])
         else:
@@ -76,7 +77,8 @@ class Outside:
                 if not await tx.execute("UPDATE project_cards SET status='done', outcome='unknown' WHERE id=?1 AND status='claimed'",
                                         card["id"]):
                     return False
-                await self._back(tx, card, await tx.fetchrow("SELECT * FROM project_tasks WHERE id=?1", card["task_id"]), None, True)
+                await self._back(tx, card, await tx.fetchrow("SELECT * FROM project_tasks WHERE id=?1", card["task_id"]),
+                                 call_unknown(card["payload"]), True)
             self.px.log("project.call", "ERROR", project=card["project_id"], task=card["task_id"], status="unknown")
         except Exception:
             return True
@@ -109,8 +111,8 @@ class Outside:
         px.log("project.call", project=c["project_id"], task=t["id"], status="rejected")
         return "ok"
 
-    async def owner_done(self, cid: str, by: str) -> str:
-        """7.5: the Founder did the step; the task is done and its dependents may start."""
+    async def owner_done(self, cid: str, by: str, words: str = "") -> str:
+        """7.5: the Founder did the step; the task is done and its dependents may start. `words`: what came out of it."""
         px = self.px
         try:
             async with px.ctx.db.transaction() as tx:
@@ -118,7 +120,7 @@ class Outside:
                                       " WHERE id=?1 AND kind='owner' AND status='open' RETURNING *", cid, by)
                 if not c:
                     return "old_card"
-                t = await px.repo.move(tx, c["task_id"], ("waiting_owner",), "done")
+                t = await px.repo.move(tx, c["task_id"], ("waiting_owner",), "done", owner_words=(words or "").strip()[:2000] or None)
                 if not t:
                     raise _Abort("bad_state")
                 await px.repo.promote(tx, c["project_id"], t["version"])

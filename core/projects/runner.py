@@ -181,8 +181,9 @@ class Runner:
             if await px.ctx.db.fetchval("UPDATE project_cards SET reminded_at=?2 WHERE id=?1 AND reminded_at IS NULL RETURNING 1",
                                         c["id"], _iso(now)):  # claimed first: once
                 n = c["project_id"]
-                await px.surface.say(c["thread_id"], f"Reminder: the report of P-{n} waits for your approval. / "
-                                                     f"เตือน: รายงาน P-{n} รอคุณอนุมัติ", True)
+                if await px.surface.say(c["thread_id"], f"Reminder: the report of P-{n} waits for your approval. / "
+                                                        f"เตือน: รายงาน P-{n} รอคุณอนุมัติ", True) is False:
+                    await px.ctx.db.execute("UPDATE project_cards SET reminded_at=NULL WHERE id=?1", c["id"])  # not sent: next tick
 
     async def _needed(self, act) -> None:
         """5.1 step 5: nothing can move and a person must act: say what, once a day."""
@@ -200,8 +201,9 @@ class Runner:
             if who and await px.ctx.db.fetchval(
                     "UPDATE projects SET needed_at=?2 WHERE id=?1 AND (needed_at IS NULL OR needed_at<=?3) RETURNING 1",
                     p["id"], _iso(now), _iso(now - DAY)):
-                await px.surface.say(p["thread_id"], f"P-{p['id']} waits for you: {who}. Nothing else can move. / "
-                                                     f"P-{p['id']} รอคุณอยู่: {who} งานอื่นไปต่อไม่ได้", True)
+                if await px.surface.say(p["thread_id"], f"P-{p['id']} waits for you: {who}. Nothing else can move. / "
+                                                        f"P-{p['id']} รอคุณอยู่: {who} งานอื่นไปต่อไม่ได้", True) is False:
+                    await px.ctx.db.execute("UPDATE projects SET needed_at=NULL WHERE id=?1", p["id"])
 
     async def _reports(self, act) -> None:
         """T1: no other card or status speaks while a report is written or held back. Each line once per version."""

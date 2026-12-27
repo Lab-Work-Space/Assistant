@@ -92,9 +92,9 @@ class Cost:
                     self.px.wake()
         elif lv == 80 and await self.px.ctx.db.fetchval("UPDATE projects SET notice=80 WHERE id=?1 AND notice<80 RETURNING 1", pid):
             b = usd(p["budget_micro"])
-            if self.px.surface:
-                await self.px.surface.say(p["thread_id"], f"P-{pid} used 80% of its budget ({usd(spent)} of {b}). / "
-                                                           f"P-{pid} ใช้งบไปแล้ว 80% ({usd(spent)} จาก {b})")
+            if self.px.surface and await self.px.surface.say(p["thread_id"], f"P-{pid} used 80% of its budget ({usd(spent)} of {b}). / "
+                                                           f"P-{pid} ใช้งบไปแล้ว 80% ({usd(spent)} จาก {b})") is False:
+                await self.px.ctx.db.execute("UPDATE projects SET notice=0 WHERE id=?1 AND notice=80", pid)  # not sent: next time
 
     async def add_budget(self, cid, by, micro: int) -> str:
         """Add 1 to 1000 USD to the project of a `budget` card: ok | bad_usd | old_card | bad_state."""
@@ -105,6 +105,8 @@ class Cost:
             c = await tx.fetchrow("SELECT * FROM project_cards WHERE id=?1", cid)
             if not c or c["kind"] != "budget" or c["status"] != "open":
                 return "old_card"
+            if await tx.fetchval("SELECT 1 FROM projects WHERE id=?1 AND pause_reason IN ('revise','revise_held')", c["project_id"]):
+                return "revise_open"  # Approve writes the budget of the new version over it: the added money would be lost
             p = await tx.fetchrow("UPDATE projects SET budget_micro=budget_micro+?2, updated_at=" + NOW +
                                   " WHERE id=?1 AND status IN ('active','paused') RETURNING *", c["project_id"], micro)
             if not p:

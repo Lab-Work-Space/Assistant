@@ -195,7 +195,7 @@ class CodeWatch:
                     moved = await px.repo.move(tx, t["id"], ("waiting_owner",), "ready", goal=text)
                 else:
                     moved = await px.repo.move(tx, t["id"], ("waiting_owner",), "stuck", reason="goal_rejected",
-                                               feedback=_clean(reason or "").strip()[:1000] or None)
+                                               owner_words=_clean(reason or "").strip()[:1000] or None)
                     if moved:
                         await px.repo.add_card(tx, t["project_id"], "stuck", tid=t["id"])
                 if not moved:

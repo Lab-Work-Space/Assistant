@@ -54,4 +54,5 @@ def task_block(t: dict) -> str:
     the criterion, so everyone who judges the result must see them (live 2026-12-27: a check kept asking for a test the founder had answered)."""
     return (f"## Approved task\n{t['title']}\n{t['what']}\nDone when: {t['done_when']}"
             + (f"\nPlanned outside step ({t['step_kind']}): {t['step_what']}" if t["step_kind"] else "")
-            + (f"\n\n## Words of the founder\n{t['owner_words']}" if t["owner_words"] else ""))
+            + ("\n\n## Words of the founder\n" + ("[older words cut]\n" if len(t["owner_words"]) >= 4000 else "") + t["owner_words"]
+               if t["owner_words"] else ""))

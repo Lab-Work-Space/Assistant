@@ -8,13 +8,17 @@ import re
 import zipfile
 from xml.sax.saxutils import escape
 
-_HEAD = re.compile(r" {0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
+_HEAD = re.compile(r" {0,3}(#{1,6})\s+(\S.*)$")
 _ITEM = re.compile(r"(\s*)(?:([-*+])|(\d{1,9})[.)])\s+(.*)$")
 _RULE = re.compile(r" {0,3}([-*_])(?:\s*\1){2,}\s*$")
-_FENCE = re.compile(r" {0,3}(```|~~~)")
+_FENCE = re.compile(r" {0,3}(```(?=`*[^`]*$)|~~~)")  # text with a later backtick is a line, not a fence
 _SEP = re.compile(r"\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$")
 # bounded lengths: hostile text cannot make the search slow
-_INLINE = re.compile(r"`([^`\n]{1,500})`|!?\[([^\[\]\n]{0,300})\]\((https://[^\s()<>\"]{1,2000})\)|(https://[^\s<>\"|]+)|\*\*(?=\S)(.{1,1000}?)(?<=\S)\*\*|(?<![\w*])\*(?=[^\s*])([^*\n]{1,1000}?)(?<=\S)\*(?![\w*])")
+_MARK = r"[!-/:-@\[-`{-~]"
+# an escaped mark comes first: it is that character and never starts a link (G1T094-13: the address of a model's link stays visible)
+_INLINE = re.compile(r"\\(" + _MARK + r")|`([^`\n]{1,500})`|!?\[([^\[\]\n]{0,300})\]\((https://[^\s()<>\"]{1,2000})\)|(https://(?:(?!&[lg]t;)[^\s<>\"|\u0e00-\u0e7f])+)"
+                     r"|\*\*(?=\S)(.{1,1000}?)(?<=[^\s\\])\*\*|(?<![\w*])\*(?=[^\s*])([^*\n]{1,1000}?)(?<=[^\s\\])\*(?![\w*])")
+_ENT, _ENTS = re.compile("&(amp|lt|gt);"), {"amp": "&", "lt": "<", "gt": ">"}
 _BAD = re.compile("[^\t\n\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")  # characters XML 1.0 does not allow
 
 _HDR = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
@@ -26,7 +30,25 @@ _FONT = '<w:rFonts w:ascii="Angsana New" w:hAnsi="Angsana New" w:cs="Angsana New
 _SIZES = {1: (40, True), 2: (36, True), 3: (32, False), 4: (32, False)}  # half-points: H1 20 bold, H2 18 bold, H3, H4 and body 16
 
 
+def _ents(s: str) -> str:
+    """The text went through `esc` or `esc_model` (render.py): undo their HTML escapes, once."""
+    return _ENT.sub(lambda m: _ENTS[m[1]], s)
+
+
+def _plain(s: str) -> str:
+    """Code, fences and addresses: no marks are read there, so only the escaping is undone."""
+    return re.sub(r"\\(" + _MARK + ")", r"\1", s)
+
+
+def _address(s: str) -> str:
+    """A bare address without the punctuation of the sentence around it."""
+    while s[-1] in ".,;:!?\\*" or s[-1] == ")" and s.count(")") > s.count("("):
+        s = s[:-1]
+    return s
+
+
 def _run(text: str, props: str = "") -> str:
+    text = _ents(text)
     return f'<w:r><w:rPr>{props}</w:rPr><w:t xml:space="preserve">{escape(text)}</w:t></w:r>' if text else ""
 
 
@@ -38,18 +60,25 @@ class _Doc:
         out, at = [], 0
         for m in _INLINE.finditer(text):
             out.append(_run(text[at:m.start()], props))
-            code, label, href, bare, bold, ital = m.groups()
-            if code is not None:
-                out.append(_run(code, props))
+            mark, code, label, href, bare, bold, ital = m.groups()
+            end = m.end()
+            if mark:
+                out.append(_run(mark, props))
+            elif code is not None:
+                out.append(_run(_plain(code), props))
             elif href or bare:
-                self.links.append(href or bare)
+                if bare:
+                    bare = _address(bare)
+                    end = m.start() + len(bare)
+                    bare = _plain(bare)
+                self.links.append(_ents(_plain(href or bare)))
                 out.append(f'<w:hyperlink r:id="link{len(self.links)}">'
                            + _run(label or href or bare, props + '<w:color w:val="1155CC"/><w:u w:val="single"/>') + "</w:hyperlink>")
             elif bold is not None:
                 out.append(self.inline(bold, "<w:b/><w:bCs/>"))
             else:
-                out.append(_run(ital, props + "<w:i/><w:iCs/>"))
-            at = m.end()
+                out.append(self.inline(ital, props + "<w:i/><w:iCs/>"))
+            at = end
         return "".join(out) + _run(text[at:], props)
 
     def para(self, runs: str, props: str = "") -> None:
@@ -69,7 +98,8 @@ class _Doc:
 def _cells(line: str) -> list[str]:
     s = line.strip().removeprefix("|")
     s = s[:-1] if s.endswith("|") and not s.endswith("\\|") else s
-    return [c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", s)][:60]  # Word allows 63 columns
+    out = [c.strip() for c in re.split(r"(?<!\\)\|", s)]
+    return out if len(out) <= 60 else [*out[:59], " / ".join(out[59:])]  # Word allows 63 columns
 
 
 def _parse(md: str) -> _Doc:
@@ -89,21 +119,22 @@ def _parse(md: str) -> _Doc:
             lists.clear()
             code = []
             while i < len(lines) and not lines[i].lstrip().startswith(f[1]):
-                code.append(_run(lines[i]))
+                code.append(_run(_plain(lines[i])))
                 i += 1
             i += 1
             d.para(br.join(code))
         elif not ln.strip():
             flush()
-        elif h := _HEAD.match(ln):
+        elif h := _HEAD.match(ln.rstrip()):
             flush()
             lists.clear()
-            d.para(d.inline(h[2]), f'<w:pStyle w:val="Heading{min(len(h[1]), 4)}"/>')
+            t = h[2].rstrip("#")  # closing marks count only after a space
+            d.para(d.inline(t.rstrip() if t[-1:].isspace() else h[2]), f'<w:pStyle w:val="Heading{min(len(h[1]), 4)}"/>')
         elif _RULE.match(ln):
             flush()
             lists.clear()
             d.para("", '<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="808080"/></w:pBdr>')
-        elif "|" in ln and i < len(lines) and "|" in lines[i] and _SEP.match(lines[i]):
+        elif "|" in ln and i < len(lines) and "|" in lines[i] and len(lines[i]) <= 1000 and _SEP.match(lines[i]):
             flush()
             lists.clear()
             rows = [_cells(ln)]

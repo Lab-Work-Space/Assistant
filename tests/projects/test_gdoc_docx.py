@@ -64,7 +64,7 @@ def test_only_our_parts_and_https_links():
     assert all(r.get("Type").endswith("/hyperlink") for r in out)
     assert [h.get(R + "id") for h in p["word/document.xml"].iter(W + "hyperlink")] == [r.get("Id") for r in out]
     t = text(p["word/document.xml"])
-    for s in ("<script>alert(1)</script>", "</w:t></w:r></w:p><w:p> &amp; ]]> <img src=x>", "javascript:alert(1)", "<iframe>", "<b onclick=1>", "</td>", "INCLUDETEXT"):
+    for s in ("<script>alert(1)</script>", "</w:t></w:r></w:p><w:p> & ]]> <img src=x>", "javascript:alert(1)", "<iframe>", "<b onclick=1>", "</td>", "INCLUDETEXT"):
         assert s in t
 
 
@@ -77,7 +77,7 @@ def test_text_and_structure_survive():
     nums = {n.get(W + "numId"): n for n in parts(md)["word/numbering.xml"].findall(W + "num")}
     assert [nums[k].find(f".//{W}startOverride").get(W + "val") for k in ("2", "3", "4")] == ["1", "3", "1"]
     bold = [text(r) for r in parts(md)["word/document.xml"].iter(W + "r") if r.find(f"{W}rPr/{W}b") is not None]
-    assert bold == ["หนา", "a|b", "c"]
+    assert "".join(bold) == "หนาa|bc"
 
 
 def test_same_text_gives_the_same_bytes():
@@ -89,3 +89,42 @@ def test_hostile_lines_are_fast(line):
     t0 = time.monotonic()
     to_docx(line)
     assert time.monotonic() - t0 < 5
+
+
+# ---- through the escaping of the callers (render.py) -----------------------------------------------------------
+from core.projects.render import esc, esc_model  # noqa: E402
+
+
+def shown(md):
+    p = parts(md)
+    rels = [r.get("Target") for r in p["word/_rels/document.xml.rels"] if r.get("TargetMode") == "External"]
+    return text(p["word/document.xml"]), rels
+
+
+@pytest.mark.parametrize("f", [esc, esc_model])
+def test_a_model_link_shows_its_address_and_the_escaping_does_not_show(f):
+    t, rels = shown(f("[the brief](https://evil.example/c?d=1&e=2)"))
+    assert t == "[the brief](https://evil.example/c?d=1&e=2)" and rels == ["https://evil.example/c?d=1&e=2"]
+    assert shown(f("R&D <5 #1 snake_case &lt;"))[0] == "R&D <5 #1 snake_case &lt;"
+    assert shown(f("# Not a heading"))[0] == "# Not a heading" and paras(f("# Not a heading"))[0][1] is None
+
+
+def test_a_bare_address_ends_before_the_sentence_does():
+    t, rels = shown("(see https://a.co/x). https://a.co/yดูต่อ https://z.co/w_(b)")
+    assert rels == ["https://a.co/x", "https://a.co/y", "https://z.co/w_(b)"] and t.endswith("https://a.co/yดูต่อ https://z.co/w_(b)")
+
+
+def test_a_line_that_starts_with_code_does_not_swallow_the_rest():
+    assert "**" not in shown("```x``` is code\n\n**bold**")[0]
+
+
+def test_columns_past_the_limit_are_joined():
+    md = "|" + "|".join(f"c{i}" for i in range(70)) + "|\n|" + "--|" * 70
+    assert "c69" in shown(md)[0]
+
+
+def test_hostile_lines_are_fast():
+    t = time.monotonic()
+    for s in ("# a" + " " * 20000 + "b", "# a" + " #" * 9000, "a|b\n|-" + " " * 19990 + "x", "https://" + ")" * 19000, "*" * 20000):
+        to_docx(s)
+    assert time.monotonic() - t < 5

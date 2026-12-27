@@ -1058,6 +1058,7 @@ Up: [docs index](../_index.md)
   - [11 Security notes for Gate 1](2026-12-24-autonomous-projects-spec.md#11-security-notes-for-gate-1)
   - [12 Tests per task](2026-12-24-autonomous-projects-spec.md#12-tests-per-task)
   - [13 Decided questions](2026-12-24-autonomous-projects-spec.md#13-decided-questions)
+    - [13.1 Changes after the audit of 2026-12-27](2026-12-24-autonomous-projects-spec.md#131-changes-after-the-audit-of-2026-12-27)
   - [14 Gate 1 conditions](2026-12-24-autonomous-projects-spec.md#14-gate-1-conditions)
 - [Department staff and specialist QA — design (TASK-098)](2026-12-26-head-staff-and-qa-design.md) — Owner request 2026-12-26 (translated): every department head can ask HR to create and prepare staff for the department, so that a head has m
   - [Facts (2026-12-26, master 8d2d93b)](2026-12-26-head-staff-and-qa-design.md#facts-2026-12-26-master-8d2d93b)

@@ -209,7 +209,7 @@ async def test_old_custom_ids_still_route_and_proj_binding():
 
 async def test_unknown_card_or_wrong_action_and_tokens():
     app = mk()
-    assert "old or already decided" in answers(await click(app, "done"))[0]  # approve card has no `done`
+    assert "old or already decided" in answers(await click(app, "skip"))[0]  # approve card has no `skip`
     app.px.repo.cards[CID]["kind"] = "call"
     for tok, text in [("unsent", "not reachable"), ("disabled", "not available"), ("plan_stale", "Finished tasks"), ("bad_usd", "1 to 1000"),
                       ("not_found", "No such project"), ("revise_open", "new version is open"), ("old_card", "old or already"),

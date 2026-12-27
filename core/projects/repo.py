@@ -14,7 +14,7 @@ LEGAL = {("waiting", "ready"), ("ready", "running"), ("ready", "waiting_owner"),
          ("running", "ready"), ("running", "reviewing"), ("running", "waiting_owner"), ("running", "stuck"),
          ("reviewing", "done"), ("reviewing", "waiting_owner"), ("reviewing", "ready"), ("reviewing", "stuck"),
          ("waiting_owner", "ready"), ("waiting_owner", "running"), ("waiting_owner", "done"),
-         ("waiting_owner", "stuck"), ("waiting_owner", "reviewing"), ("stuck", "ready"), ("stuck", "skipped"), ("stuck", "done"),
+         ("waiting_owner", "stuck"), ("waiting_owner", "reviewing"), ("stuck", "ready"), ("stuck", "reviewing"), ("stuck", "skipped"), ("stuck", "done"),
          *((s, "skipped") for s in ("waiting", "ready", "waiting_owner")),
          *((s, "cancelled") for s in OPEN_T)}
 COLS = frozenset({"reason", "note", "owner_words", "feedback", "goal", "result_title", "result_text", "result_link",
@@ -24,7 +24,7 @@ COUNTERS = ("rounds", "stale", "returns", "rejects", "ci_followups", "fails", "l
 SPENT = ("SELECT coalesce(sum(u.cost_micro_usd), 0) FROM project_runs r JOIN usage_events u "
          "ON u.ref >= r.ref AND u.ref < r.ref || ';' AND (u.ref = r.ref OR substr(u.ref, length(r.ref) + 1, 1) = ':') "
          "WHERE r.project_id = ?1")
-_COPY = "num, kind, title, what, done_when, maker, checker, deps, repo, use_results, step_kind, step_what"
+_COPY = "num, kind, title, what, done_when, maker, checker, deps, repo, use_results, step_kind, step_what, owner_words"
 
 
 def dumps(x) -> str:
@@ -35,6 +35,11 @@ def dumps(x) -> str:
     except UnicodeEncodeError:
         return json.dumps(x)
     return s
+
+
+def call_unknown(payload: dict) -> str:
+    return (f"It is not known whether the call {payload.get('service')}.{payload.get('tool')} went out. "
+            "Check with a reading tool before you propose it again.")
 
 
 class Inc(int):
@@ -154,6 +159,12 @@ class ProjectRepo:
     async def open_version(self, pid) -> dict | None:
         return await self.db.fetchrow("SELECT * FROM project_versions WHERE project_id=?1 AND status IN ('drafting','waiting')", pid)
 
+    async def name_budget(self, pid, n, micro: int) -> bool:
+        """A budget said in the meeting: lowers the default of the first plan only. A number typed by a founder is never changed."""
+        return bool(await self.db.execute(
+            "UPDATE project_versions SET budget_micro=?3 WHERE project_id=?1 AND n=?2 AND status='drafting' AND budget_micro>?3"
+            " AND NOT EXISTS (SELECT 1 FROM project_versions x WHERE x.project_id=?1 AND x.n<?2 AND x.plan IS NOT NULL)", pid, n, micro))
+
     async def store_plan(self, pid, n, plan, sha) -> bool:
         return bool(await self.db.execute(
             "UPDATE project_versions SET plan=?3, plan_sha256=?4, error=NULL WHERE project_id=?1 AND n=?2 AND status='drafting'",
@@ -188,7 +199,8 @@ class ProjectRepo:
         async with self.db.transaction() as tx:
             if not await tx.execute(
                     f"UPDATE projects SET updated_at={NOW}, status=CASE WHEN pause_reason='revise' THEN 'active' ELSE 'paused' END,"
-                    " pause_reason=CASE WHEN pause_reason='revise' THEN NULL ELSE 'command' END"
+                    " pause_reason=CASE WHEN pause_reason='revise' THEN NULL ELSE 'command' END,"
+                    " fails=0, next_at=NULL"  # the failures of the dropped report must not use up the closing's tries
                     " WHERE id=?1 AND status='paused' AND pause_reason IN ('revise','revise_held')", pid):
                 return "bad_state"
             await tx.execute("UPDATE project_versions SET status='replaced' WHERE project_id=?1 AND status IN ('drafting','waiting')", pid)
@@ -370,6 +382,34 @@ class ProjectRepo:
         except _Abort as a:
             return a.token
 
+    # ---- what a run must know about earlier decisions -------------------------------------------------------
+    async def asked(self, tid) -> str:
+        """The maker's answered questions with the founder's answers, oldest first ('' when none). The questions are model text:
+        the caller wraps this (G1T094-02)."""
+        out, size = [], 0
+        for r in await self.db.fetch("SELECT payload FROM project_cards WHERE task_id=?1 AND kind='question' AND outcome='answered'"
+                                     " ORDER BY decided_at DESC, rowid DESC", tid):
+            q, a = (" ".join(str(r["payload"].get(k) or "").split()) for k in ("question", "answer"))
+            s = f"Question: {q}\nFounder's answer: {a or '(under Words of the founder)'}"
+            if size + len(s) > 12000:
+                break
+            out.append(s)
+            size += len(s)
+        return "Questions of the maker and the founder's answers, oldest first:\n" + "\n\n".join(out[::-1]) if out else ""
+
+    async def calls(self, tid) -> str:
+        """Calls of this task that a founder decided, so that a sent one is not proposed again."""
+        rows = await self.db.fetch("SELECT payload, outcome FROM project_cards WHERE task_id=?1 AND kind='call' AND status='done'"
+                                   " ORDER BY decided_at DESC, rowid DESC LIMIT 10", tid)
+        return "Calls decided so far; never repeat one that was sent:\n" + "\n".join(
+            f"- {r['payload'].get('service')}.{r['payload'].get('tool')}: {r['outcome']}" for r in rows[::-1]) if rows else ""
+
+    async def last_return(self, tid) -> str:
+        """What the check wanted, while its latest verdict is a return: the one `feedback` field survives a single round only."""
+        s = await self.db.fetchval("SELECT step FROM project_runs WHERE task_id=?1 AND kind='check' AND step IS NOT NULL ORDER BY rowid DESC LIMIT 1", tid)
+        s = json.loads(s) if s else {}
+        return s.get("note") or "" if s.get("action") == "return" else ""
+
     # ---- cards ----------------------------------------------------------------------------------------------
     async def add_card(self, tx, pid, kind, *, tid=None, version=None, payload=None) -> str:
         return await tx.fetchval("INSERT INTO project_cards (project_id, version, task_id, kind, payload) VALUES (?1,?2,?3,?4,?5) RETURNING id",
@@ -421,7 +461,12 @@ class ProjectRepo:
                                   " WHERE id=?1 AND kind='stuck' AND status='open' RETURNING *", cid, by)
             if not c:
                 return "old_card"
-            t = await self.move(tx, c["task_id"], ("stuck",), "ready", rounds=0, stale=0, returns=0, rejects=0,
+            # finished work whose check gave no verdict goes back to the check, not to the maker
+            last = await tx.fetchrow("SELECT t.reason, r.kind, r.step FROM project_tasks t JOIN project_runs r ON r.task_id=t.id"
+                                     " WHERE t.id=?1 AND r.kind IN ('round','check') AND r.step IS NOT NULL ORDER BY r.rowid DESC LIMIT 1", c["task_id"])
+            checked = last and last["reason"] in ("check_failed", "run_failed", "persona_unavailable") and last["kind"] == "round" \
+                and json.loads(last["step"])["action"] == "done"
+            t = await self.move(tx, c["task_id"], ("stuck",), "reviewing" if checked else "ready", rounds=0, stale=0, returns=0, rejects=0,
                                 ci_followups=0, fails=0, lens_returns=0, next_at=None, goal=None, owner_words=(hint or "").strip()[:1000] or None)
             if not t:
                 raise _Abort("bad_state")  # the task is not stuck: roll the card back
@@ -464,8 +509,8 @@ class ProjectRepo:
             await tx.execute(f"UPDATE project_tasks SET status='ready', updated_at={NOW} WHERE status='running' AND kind='work'"
                              " AND NOT EXISTS (SELECT 1 FROM project_runs r WHERE r.task_id=project_tasks.id AND r.status='running')")
             for c in await tx.fetch("UPDATE project_cards SET status='done', outcome='unknown' WHERE status='claimed' RETURNING *"):
-                if await tx.execute(f"UPDATE project_tasks SET status='stuck', reason='call_unknown', updated_at={NOW}"
-                                    " WHERE id=?1 AND status='waiting_owner'", c["task_id"]):
+                if await tx.execute(f"UPDATE project_tasks SET status='stuck', reason='call_unknown', feedback=?2, updated_at={NOW}"
+                                    " WHERE id=?1 AND status='waiting_owner'", c["task_id"], call_unknown(c["payload"])):
                     await self.add_card(tx, c["project_id"], "stuck", tid=c["task_id"])
             return [r["ref"] for r in await tx.fetch("SELECT ref FROM project_runs WHERE status='running' AND step IS NOT NULL")]
 

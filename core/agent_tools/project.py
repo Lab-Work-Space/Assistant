@@ -28,6 +28,7 @@ _PLAN = {"type": "object", "additionalProperties": False,
          "required": ["about", "structure", "decisions", "tasks", "risks", "unknowns", "finished", "sources"], "properties": {
     "about": {"type": "string", "minLength": 20, "maxLength": 6000}, "structure": _STR, "decisions": _STR,
     "risks": {"type": "string", "minLength": 1, "maxLength": 6000}, "unknowns": {"type": "string", "minLength": 1, "maxLength": 6000},
+    "budget_usd": {"type": "number", "minimum": 1, "maximum": 1000},
     "finished": {"type": "string", "minLength": 5, "maxLength": 3000}, "sources": {"type": "string", "minLength": 1, "maxLength": 4000},
     "tasks": {"type": "array", "maxItems": 40, "items": {
         "type": "object", "additionalProperties": False, "required": ["num", "title", "kind", "what", "done_when", "maker"],
@@ -132,6 +133,9 @@ def make_project_tools(ctx) -> list[ToolSpec]:
             lines = "\n".join(f"{e.token} task={e.num}: {e.hint}" for e in errs)
             return _no(f"project_plan_refused\n{lines}\nFix these and call project_plan again. Tries left: {3 - tries}.")
         out["carried"] = sorted(carried)  # before the hash: approve compares it
+        named = int((a.get("budget_usd") or 0) * 1_000_000)
+        if named and await repo.name_budget(pid, v["n"], named):  # it can only lower the budget, and the card names it
+            v["budget_micro"] = out["budget_named"] = named
         sha = P.plan_sha(pid, v["n"], v["budget_micro"], out)
         if not await repo.store_plan(pid, v["n"], out, sha):
             return _no("already_accepted")

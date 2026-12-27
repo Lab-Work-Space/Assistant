@@ -85,6 +85,19 @@ async def test_every_failure_gives_none_and_a_log_without_text(px, how):
     assert "Secret" not in str(px.ctx.log.lines) and "BODYTEXT" not in str(px.ctx.log.lines)
 
 
+async def test_a_refused_word_file_goes_as_markdown_but_never_after_a_timeout(px):
+    p, gw = await project(px), px.ctx.mcp
+    orig, err = gw.drive_project, ["service_error"]
+
+    async def drive(persona, tool, args, pid):
+        r = await orig(persona, tool, args, pid)
+        return (False, "", err[0]) if args.get("source_format") == "docx" else r
+    gw.drive_project = drive
+    assert await px.docs.save(p, "a.md", "- a") == LINK
+    err[0], n = "tool_timeout", len(gw.calls)
+    assert await px.docs.save(await px.repo.get(p["id"]), "a.md", "- a") is None and len(gw.calls) == n + 1
+
+
 async def test_too_long_as_word_goes_as_markdown(px, monkeypatch):
     p = await project(px)
     monkeypatch.setattr("core.projects.docs.PROJECT_DOC_MAX", 100)

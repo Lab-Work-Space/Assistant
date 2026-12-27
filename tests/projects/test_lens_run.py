@@ -11,6 +11,7 @@ from test_step_tool import env, project, tc  # noqa: F401  (env is a fixture)
 from core.agent_tools.registry import GRANTABLE, NOT_GRANTABLE, Registry
 from core.config import PROJECT_ROOT
 from core.interfaces import ToolCall, ToolContext, ToolResult, ToolSpec
+from core.projects.repo import ProjectRepo
 from core.projects.lensflow import MODEL, LensFlow, LensUnavailable
 from core.tools_builtin import loader
 from core.tools_builtin.service import BuiltinTools, ToolErr
@@ -148,7 +149,7 @@ def flow(db, builtin=(*ALL_ON, "cmd", "data_analyze"), disabled=(), deny=(), pra
     ctx = NS(db=db, surface="discord", sinks=NS(null=lambda: "null"), tools_builtin=NS(initial=initial),
              personas=NS(get=lambda i: who if praw and i == "praw" else None), settings=NS(is_disabled=lambda i: i in disabled),
              config=NS(prompts_dir=str(prompts or PROJECT_ROOT / "prompts")))
-    return LensFlow(NS(ctx=ctx))
+    return LensFlow(NS(ctx=ctx, repo=ProjectRepo(db, 90)))
 
 
 async def built(db, repo, lens="facts", num=1, deps=(), **kw):
