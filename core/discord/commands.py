@@ -406,5 +406,7 @@ def register_commands(app) -> None:
     register_code_commands(app)
     from core.discord.gap_commands import register_gap_commands
     register_gap_commands(app)
+    from core.discord.fix_commands import register_fix_commands
+    register_fix_commands(app)
     from core.discord.project_commands import register_project_commands
     register_project_commands(app)
