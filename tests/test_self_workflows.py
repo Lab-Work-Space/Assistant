@@ -18,6 +18,14 @@ LINES = [
     "/tools/self/*/manifest.toml",
     "/tools/self/*/tool.py",
     "/tools/self/*/cases.json",
+    "/core/agents/messages.py",
+    "/core/discord/split.py",
+    "/core/provider/registry.py",
+    "/core/tasks/ports.py",
+    "/core/tasks/repo.py",
+    "/core/voice/pcm.py",
+    "/CHANGELOG.md",
+    "/tests/fixes/test_fg*.py",
 ]
 FOUNDERS = ["@Pakawat-Tan", "@bhubadinn"]
 RULES = [(ln.split()[0], ln.split()[1:]) for ln in LINES]
@@ -45,21 +53,19 @@ def test_codeowners_exact():
                  "docs/CHANGELOG.md", "tests/fixes/conftest.py", "tests/fixes/x/test_fg1_1.py", "tests/test_fg1_1.py",
                  "core/discord/commands.py", "core/tasks/service.py", "core/voice/notice.py"):
         assert _owners(rules, path) == FOUNDERS, path
-    # no folder pattern, and the only unowned patterns are the self-tool zone: the fix tier's open files still have an owner, so
-    # GitHub asks a Founder for every one of them (the safe direction)
-    assert all(p == "*" or (ROOT / p[1:]).is_file() for p, _ in RULES[:1] + RULES[4:])
+    # one line per file: no folder pattern, and the only wildcards are the fix tests and the self-tool zone
+    assert all(p == "*" or "*" not in p and (ROOT / p[1:]).is_file() for p, _ in RULES[:1] + RULES[4:-1])
+    # the unowned set is exactly the classifier's open set
+    assert {p[1:] for p, o in RULES[4:-1] if not o} == sc.OPEN | {"CHANGELOG.md"}
 
 
 def test_every_guarded_file_has_founder_owners():
     files = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, check=True, capture_output=True, text=True).stdout.split("\0")
     assert len(files) > 500
-    zone = re.compile(r"tools/self/[^/]+/(manifest\.toml|tool\.py|cases\.json)")
+    zone = re.compile(r"tools/self/[^/]+/(manifest\.toml|tool\.py|cases\.json)|tests/fixes/test_fg[^/]*\.py")
     for path in filter(None, files):
-        may_be_unowned = path in sc.LISTED or bool(sc.FIX_TEST_RE.fullmatch(path))
-        if zone.fullmatch(path):
-            assert _owners(RULES, path) == [], path
-        else:
-            assert _owners(RULES, path) == FOUNDERS or may_be_unowned and _owners(RULES, path) == [], path
+        unowned = path in sc.OPEN or path == "CHANGELOG.md" or bool(zone.fullmatch(path))
+        assert _owners(RULES, path) == ([] if unowned else FOUNDERS), path
 
 
 # ---- T88-31: self-classify.yml (spec 5.6; G1R2-01, 02, 06) ----
