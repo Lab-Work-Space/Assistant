@@ -474,9 +474,14 @@ class StaffService:
                                  "ON CONFLICT(id) DO UPDATE SET status='fired', updated_by=excluded.updated_by, "
                                  "updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')", pid, actor.ref)
                 await self._audit(tx, "persona", pid, "fire", "status", "active", note, actor)
+                if p.member:  # TASK-098 6.6: a removal is marked HR-made, by /fire as by the button
+                    await StaffRepo(self.ctx.db).audit(pid, "fire", mask_secrets(note), actor.ref, tx=tx)
             await self.reg.reload()
             await self._clear_head(DEPT_CODES.get(p.dept, "HQ"), pid, actor)
             self.ctx.log.write_log("growth", "persona.fired", "NOTICE", id=pid, by=actor.ref)
+            if p.member:
+                self.ctx.log.write_log("staff", "staff.removed", "NOTICE", persona=pid,
+                                       request=(await StaffRepo(self.ctx.db).member(pid))["request_id"])
 
     async def move(self, pid, dept, head: bool, actor) -> tuple[str, str]:
         async with self._lock:

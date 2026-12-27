@@ -8,6 +8,7 @@ from pathlib import Path
 from core.functions.logs.masking import mask_secrets
 from core.interfaces import AgentRequest
 from core.projects.render import report_md
+from core.staff.members import can_work
 from core.tasks.brainstorm import PROJECT_ROOT
 
 WORDS = "The meeting was continued. Use its new conclusions."
@@ -16,6 +17,12 @@ TRANSIENT = frozenset({"provider_timeout", "provider_unavailable", "rate_limited
                        "unknown_agent", "exception"})  # 6.6; every other error is a run that ended without a plan
 FAILS_MAX, TRIES_MAX = 8, 3
 USD_MICRO = (1_000_000, 1_000_000_000)
+
+
+def _staff_line(x) -> str:
+    """A member adds its field; its name, role and field are model text, so the line is masked and at most 230."""
+    line = f"{x.id} | {x.name} | {x.role} | {x.dept}"
+    return mask_secrets(f"{line} | field: {x.skill}")[:230] if getattr(x, "member", False) else line
 
 
 class Report:
@@ -38,15 +45,26 @@ class Report:
                 owner_agent=row["owner_agent"], topic=topic, lang="th" if any("\u0e00" <= c <= "\u0e7f" for c in topic) else "en",
                 status="reporting" if normal else "report_failed", budget_micro=await self._default_budget())
             px.log("project.created", project=p["id"], status=p["status"])
+            if normal:
+                await self._staff(p["id"])
         else:
             words = WORDS if p["status"] in ("active", "paused") else None
             if asked := (await px.repo.open_version(p["id"]) or {}).get("change_request"):  # the founder's open request stays
                 words = asked if not words or words in asked else f"{asked[:2000 - len(words) - 1]}\n{words}"  # the column holds 2000
-            if not normal or await self._new(p["id"], "agent:praw", words, None) != "ok":
+            if not normal or await self._new(p["id"], "agent:praw", words, None, staff=True) != "ok":
                 return
         await db.execute("INSERT INTO audit_log (scope, ref, action, field, new_value, actor)"
                          " VALUES ('task', ?1, 'set', 'meeting', ?2, 'agent:praw')", f"P-{p['id']}", key)
         px.wake()
+
+    async def _staff(self, pid) -> None:
+        """TASK-098 6.1: a meeting or a new report asks the heads first. Before the wake, so that the runner sees the step."""
+        try:
+            if (st := getattr(self.px, "staffing", None)) is not None:
+                if (v := await self.px.repo.open_version(pid)) and v["status"] == "drafting":
+                    await st.open(pid, v["n"])
+        except Exception as e:  # a failure means a report without staffing
+            self.px.log("project.tick_failed", "ERROR", project=pid, step="staffing", error=type(e).__name__)
 
     async def _default_budget(self) -> int:
         return int(await self.px.ctx.settings.get("projects.default_budget_usd")) * 1_000_000
@@ -147,7 +165,7 @@ class Report:
         owner = p["owner_agent"] if ctx.personas.get(p["owner_agent"]) and not ctx.settings.is_disabled(p["owner_agent"]) else "praw"
         lines = [f"Topic: {p['topic']}", f"Language: {'Thai' if p['lang'] == 'th' else 'English'}",
                  f"Date: {datetime.now().date().isoformat()}", "Personas (id | name | role | department):",
-                 *(f"{x.id} | {x.name} | {x.role} | {x.dept}" for x in ctx.personas.all() if not ctx.settings.is_disabled(x.id))]
+                 *(_staff_line(x) for x in ctx.personas.all() if can_work(ctx, x.id))]
         if v["n"] > 1 and (prev := await ctx.db.fetchval(
                 "SELECT plan FROM project_versions WHERE project_id=?1 AND n<?2 AND plan IS NOT NULL ORDER BY n DESC LIMIT 1", p["id"], v["n"])):
             lines += ["Previous plan:", prev]
@@ -189,7 +207,7 @@ class Report:
         return f"P-{pid}-v{n}.md", md.encode("utf-8")
 
     # ---- 4.8: owner actions, each returns a token of 10.4 -----------------------------------------------------
-    async def _new(self, pid, by, words, budget_micro, cid=None, outcome=None) -> str:
+    async def _new(self, pid, by, words, budget_micro, cid=None, outcome=None, staff=False) -> str:
         px, repo = self.px, self.px.repo
         if budget_micro is not None and not USD_MICRO[0] <= budget_micro <= USD_MICRO[1]:
             return "bad_usd"
@@ -203,6 +221,8 @@ class Report:
         v = await repo.new_version(pid, words=words, budget_micro=budget_micro, by=by, card=(cid, outcome) if cid else None)
         if v is None:
             return "old_card" if cid else "bad_state"  # another click won, or the project is final (its cards are closed too)
+        if staff:
+            await self._staff(pid)
         await self._close_buttons(pid, old)
         px.log("project.version", project=pid, version=v["n"])
         px.wake()
@@ -220,7 +240,7 @@ class Report:
             return "old_card"
         last = await self.px.ctx.db.fetchval("SELECT change_request FROM project_versions WHERE project_id=?1 ORDER BY n DESC LIMIT 1",
                                              c["project_id"])  # the founder's words of the failed version are kept
-        return await self._new(c["project_id"], by, last, None, cid, "made")
+        return await self._new(c["project_id"], by, last, None, cid, "made", staff=True)
 
     async def revise(self, pid: int, by: str, words: str, budget_micro: int | None) -> str:
         p = await self.px.repo.get(pid)
@@ -228,7 +248,7 @@ class Report:
             return "not_found"
         if p["status"] not in ("active", "paused"):
             return "bad_state"
-        return await self._new(pid, by, (words or "").strip()[:2000] or None, budget_micro)
+        return await self._new(pid, by, (words or "").strip()[:2000] or None, budget_micro, staff=True)
 
     async def keep(self, pid: int, by: str) -> str:
         old = await self._plan_cards(pid)

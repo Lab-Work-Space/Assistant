@@ -350,3 +350,27 @@ async def test_a_member_proposes_no_lesson(db):
     assert await lessons.propose(task) == [] and not called and not await rows(db, "lessons")
     await lessons.propose({**task, "assignee_agent": "thara"})  # a normal persona still reaches the model
     assert called
+
+
+async def test_a_member_is_open_at_the_member_sites_and_closed_as_head(db, tmp_path):
+    """Spec 6.5: the three sites that `is_disabled` or the job name had wrong."""
+    from core.gate.reply_gate import ReplyGate
+    from core.settings.service import SettingsError
+    from core.tools_builtin.service import BuiltinTools as Service
+    from core.voice.talk import _names
+    ctx, _, _, rid = await hired(db)
+    assert await ctx.hr.create(rid) == "hired"
+    pid = f"legal-s{rid}"
+    p = ctx.personas.get(pid)
+    ctx.settings.is_disabled = lambda i: i == pid  # no bot of its own (F-1)
+    svc = types.SimpleNamespace(access={"calc": {"*"}}, _specs={"calc": None}, ctx=ctx)
+    assert Service.allowed(svc, p, "calc") and not Service.allowed(svc, dataclasses.replace(p, member=False), "calc")
+
+    gate = types.SimpleNamespace(cfg=types.SimpleNamespace(persona_name_suffix=""), ctx=ctx)
+    assert pid not in [i for i, _ in ReplyGate.tier1(gate, p.name)]
+    assert pid in [i for i, _ in ReplyGate.tier1(gate, f"{pid} help")]
+    assert [n for n, i in _names(ctx.personas, "") if i == pid] == [pid]
+
+    with pytest.raises(SettingsError):
+        ctx.settings.is_disabled = lambda i: False  # the CLI has no disabled list
+        ctx.settings.validate("approval.head.leg", pid)

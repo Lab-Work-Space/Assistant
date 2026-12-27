@@ -147,7 +147,7 @@ class Engine:
         try:
             return await self.ctx.hr.cut(persona)
         except Exception as e:
-            self._log("agent.member_cut_failed", "WARNING", agent=persona.id, error=type(e).__name__)
+            self._log("agent.member_cut_failed", "ERROR", agent=persona.id, error=type(e).__name__)
             return dataclasses.replace(persona, deny=DenyAllBut(tuple(persona.deny), ("respond", *MEMBER_TURN)))
 
     async def drain(self, timeout_s: float) -> None:
@@ -258,6 +258,9 @@ class Engine:
                 allowed += await self.ctx.selftools.initial(persona, req.text)
             if getattr(self.ctx, "gaps", None):  # TASK-089: gap_report (override_only; every persona; deny filter below)
                 allowed += await self.ctx.gaps.initial(persona, req.text)
+            if req.trigger == "human_message" and getattr(self.ctx, "hr", None) is not None:  # TASK-098: staff_request
+                from core.staff.request import offer  # lazy: the staff modules import the project ones
+                allowed += await offer(self.ctx, persona)
         if deny:  # G1T087-01b: in place (tctx.offered aliases `allowed`); covers module initial() and message-matched tools
             allowed[:] = [t for t in allowed if t.name not in deny]
             rctx = [t for t in rctx if t.name not in deny]

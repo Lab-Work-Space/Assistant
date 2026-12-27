@@ -17,6 +17,8 @@ from core.projects.repo import NOW, _Abort
 from core.projects.report import NOT_STARTED, TRANSIENT
 from core.projects.toolbuild import LATE
 from core.projects.service import FAILS_MAX, ROUNDS_MAX, RETURNS_MAX, STALE_MAX
+from core.staff.members import can_work
+from core.staff.remove import takeover
 from core.tasks.brainstorm import PROJECT_ROOT
 from core.tools_builtin.service import clean_text
 
@@ -89,6 +91,13 @@ class Rounds:
             return
         if kind == "check" and t["lens_open"]:  # `reviewing` for a QA pass, not for a check
             return
+        moved = 0  # TASK-098 6.7: a plan approved after a removal still names the member
+        for i in (t["maker"], t["checker"]):
+            if i and ctx.personas.get(i) is None:
+                moved += (await takeover(ctx, i))[0]
+        if moved:
+            px.wake()  # the next tick picks the run with the new names
+            return
         if await px.cost.can_start(p, kind):
             return
         who = self._who(p, t, kind)
@@ -123,7 +132,7 @@ class Rounds:
         ctx = self.px.ctx
         names = (t["maker"], "praw") if kind == "round" else (t["checker"], "praw", p["owner_agent"])
         for i in names:
-            if i and (kind == "round" or i != t["maker"]) and ctx.personas.get(i) and not ctx.settings.is_disabled(i):
+            if i and (kind == "round" or i != t["maker"]) and can_work(self.px.ctx, i):
                 return i
         return None
 

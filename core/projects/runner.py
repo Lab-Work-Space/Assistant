@@ -10,6 +10,11 @@ from core.projects.render import GATE, esc_card
 
 TICK_S, MAX_SLOTS, MAX_SERVED, GAP_S = 15, 3, 2, 2
 DAY = timedelta(hours=24)
+# TASK-098: a young open staffing step holds its report. The age is here, so a missing or raising staff module can
+# delay a report by 10 minutes at most.
+HELD = (" AND NOT EXISTS (SELECT 1 FROM staff_steps s WHERE s.project_id=v.project_id AND s.version=v.n"
+        " AND s.ended_at IS NULL AND s.started_at>?1)")
+STAFF_WAIT = timedelta(seconds=600)
 LIVE = ("active", "paused")
 
 
@@ -109,7 +114,7 @@ class Runner:
             except Exception as e:
                 px.log("project.tick_failed", "ERROR", step="load", error=type(e).__name__)
                 act = []
-            for step in (self._limits, self._lost, self._post_cards, self._poll, self._remind, self._needed, self._reports, self._close_passes, self._start, self._status):
+            for step in (self._limits, self._lost, self._post_cards, self._poll, self._remind, self._needed, self._staffing, self._reports, self._close_passes, self._start, self._status):
                 try:
                     await step(act)
                 except asyncio.CancelledError:
@@ -133,6 +138,10 @@ class Runner:
                     await self.px.rounds.settle(r["ref"], "exception", "")
                 except Exception as e:  # one run that cannot be settled (unreadable switch) must not hold back the rest
                     self.px.log("project.tick_failed", "ERROR", step="lost", error=type(e).__name__)
+
+    async def _staffing(self, act) -> None:
+        if st := getattr(self.px, "staffing", None):
+            await st.tick(self.clock())
 
     async def _close_passes(self, act) -> None:
         """4.6: a pass with every verdict set that no lens run is going to close (restart, Accept unchecked)."""
@@ -209,7 +218,7 @@ class Runner:
         """T1: no other card or status speaks while a report is written or held back. Each line once per version."""
         px, now = self.px, _iso(self.clock())
         for r in await px.ctx.db.fetch("SELECT p.id, p.thread_id, p.next_at, v.n FROM project_versions v JOIN projects p ON p.id=v.project_id"
-                                       " WHERE v.status='drafting' AND p.status IN ('reporting','paused')"):
+                                       " WHERE v.status='drafting' AND p.status IN ('reporting','paused')" + HELD, _iso(self.clock() - STAFF_WAIT)):
             why = await px.cost.can_start(None, "report") or ("retry" if r["next_at"] and r["next_at"] > now else None)
             if (r["id"], r["n"], why) in self.told:
                 continue
@@ -226,9 +235,16 @@ class Runner:
         if getattr(px.ctx.engine, "_draining", False) or not await px.enabled():
             return
         now, free = _iso(self.clock()), self._slots() - len(self.flight)
-        jobs = [(("report", r["id"]), r["id"], px.report.run, r["id"]) for r in await db.fetch(  # (1) reports, oldest version first
+        st = getattr(px, "staffing", None)  # (0) staffing runs, before the reports
+        try:
+            jobs = [(key, pid, fn, arg) for key, pid, fn, arg, r in (await st.jobs() if st else ()) if self._due(r, now, key)]
+        except Exception as e:  # staffing must never block a report, a check or a round
+            px.log("project.tick_failed", "ERROR", step="staffing", error=type(e).__name__)
+            jobs = []
+        jobs += [(("report", r["id"]), r["id"], px.report.run, r["id"]) for r in await db.fetch(  # (1) reports, oldest version first
             "SELECT p.id, p.next_at FROM project_versions v JOIN projects p ON p.id=v.project_id WHERE v.status='drafting'"
-            " AND p.status IN ('reporting','paused') ORDER BY v.created_at, v.n") if self._due(r, now, ("report", r["id"]))]
+            " AND p.status IN ('reporting','paused')" + HELD + " ORDER BY v.created_at, v.n", _iso(self.clock() - STAFF_WAIT))
+            if self._due(r, now, ("report", r["id"]))]
         jobs += [(("closing", r["id"]), r["id"], px.closing.run, r["id"]) for r in await db.fetch(  # (2) closings
             f"SELECT id, next_at FROM projects WHERE status='active' AND {DONE} ORDER BY approved_at, id")
             if self._due(r, now, ("closing", r["id"]))]

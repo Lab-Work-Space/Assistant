@@ -220,7 +220,8 @@ class SettingsService:
         if raw.lower() == "none":
             return "none"
         p = self.personas.get(raw) if self.personas is not None else None
-        if p is None or code_of(p.dept) != code.upper() or p.dept in HQ_ONLY or self.is_disabled(p.id):
+        if p is None or code_of(p.dept) != code.upper() or p.dept in HQ_ONLY or self.is_disabled(p.id) \
+                or getattr(p, "member", False):  # TASK-098: a member is never a head
             raise bad
         return p.id
 

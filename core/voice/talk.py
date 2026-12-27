@@ -29,7 +29,7 @@ def _names(personas, suffix: str) -> list[tuple[str, str]]:
     suf = normalise(suffix or "")
     out = set()
     for p in personas.all():
-        for n in (p.name, *p.aliases):
+        for n in p.call_names:
             n = normalise(n).replace(suf, "").strip() if suf else normalise(n)
             if not n or n in ROLE_WORDS:
                 continue

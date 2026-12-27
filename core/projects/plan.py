@@ -27,6 +27,7 @@ _HINT = {
     "repo_not_allowed": "This repository is not allowed here, or repo is set on a work task.",
     "code_outside": "A code task cannot have an outside step.",
     "goal_too_long": "Title, what and done_when together are too long for a code goal.",
+    "member_no_call": "A member made by HR cannot make a task with an outside step of kind call; give it to the department head",
 }
 
 
@@ -61,7 +62,7 @@ def _repo_key(r: str) -> str:
 
 
 def check(raw: dict, *, personas: set[str], owner: str, carried: set[int],
-          own_repos: set[str]) -> tuple[dict | None, list[PlanError]]:
+          own_repos: set[str], members: frozenset = frozenset()) -> tuple[dict | None, list[PlanError]]:
     plan, errs = _clean(raw), []
     own = {_repo_key(r) for r in own_repos}
 
@@ -118,6 +119,8 @@ def check(raw: dict, *, personas: set[str], owner: str, carried: set[int],
                 bad("checker_needed", n)
             elif not checker:
                 t["checker"] = owner
+            if maker in members and o and o.get("kind") == "call":
+                bad("member_no_call", n)
         out.append(t)
     known = {t["num"] for t in out if type(t.get("num")) is int} | carried
     for t in out:

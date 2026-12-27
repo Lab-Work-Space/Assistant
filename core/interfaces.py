@@ -10,7 +10,7 @@ if TYPE_CHECKING:
 Effort = Literal["low", "medium", "high"]
 Trigger = Literal["human_message", "task_assigned", "brainstorm_turn", "brainstorm_summary",
                   "approval_decided", "voice_note", "approval_review", "self_grow", "project_report", "project_task",
-                  "log_fix"]
+                  "log_fix", "staff"]
 GateRule = Literal["dm", "mention", "reply_to_agent", "active_conversation", "name_tier1",
                    "name_tier2", "silent", "ignored"]
 

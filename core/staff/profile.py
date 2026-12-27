@@ -85,7 +85,7 @@ class Profiles:
             error = None if res.ok else res.error or "run_failed"
         except Exception as e:
             error = "exception"
-            ctx.log.write_log("staff", "staff.tick_failed", "WARNING", step="profile", error=type(e).__name__)
+            ctx.log.write_log("staff", "staff.tick_failed", "ERROR", step="profile", error=type(e).__name__)
         await self._settle(repo, req["tries"], rid, error)
 
     async def _settle(self, repo, tries_before: int, rid: int, error: str | None) -> None:

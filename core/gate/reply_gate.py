@@ -133,7 +133,7 @@ class ReplyGate:
             text = text.replace(suf, "")
         out = []
         for p in self.ctx.personas.all():
-            names = {normalise(n).replace(suf, "").strip() if suf else normalise(n) for n in (p.name, *p.aliases)}
+            names = {normalise(n).replace(suf, "").strip() if suf else normalise(n) for n in p.call_names}
             clear, hit = False, False
             for n in filter(None, names):
                 for i, j in _pos(text, n):
@@ -230,7 +230,7 @@ class ReplyGate:
         full = self.buffer.read_full(ch.id)
         context = [(n, t) for _, n, t, _ in full]
         self.buffer.push(ch.id, m.author.id, m.author.display_name, m.content)
-        if app.client_for(pid) is None:  # S1210-07: disabled persona's work goes to Praw
+        if app.client_for(pid) is None and not getattr(self.ctx.personas.get(pid), "member", False):  # S1210-07: disabled persona's work goes to Praw; a member has no bot
             pid = app.intake_persona
         persona = self.ctx.personas.get(pid)
         if persona is None:

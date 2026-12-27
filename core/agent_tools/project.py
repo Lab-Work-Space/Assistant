@@ -7,6 +7,7 @@ from core.code.git import UPSTREAM
 from core.interfaces import ToolResult, ToolSpec
 from core.mcp.gateway import SERVICES
 from core.projects import plan as P
+from core.staff.members import can_work
 from core.tasks.brainstorm import KNOWLEDGE_TOOLS
 from core.tools_builtin.net import urls_in
 from core.tools_builtin.service import clean_text
@@ -79,6 +80,8 @@ def make_project_tools(ctx) -> list[ToolSpec]:
         need = (_ROUND if r["kind"] == "round" else _CHECK).get(a["action"])
         if need is None:
             return _no("project_step_refused:wrong_action")
+        if a["action"] in ("propose", "need_tool") and getattr(getattr(tctx, "agent", None), "member", False):
+            return _no("project_step_refused:member_action")  # TASK-098 6.5: both lead to company writes or a build
         for f in need:
             if not (a.get(f) or "").strip():
                 return _no(f"project_step_refused:missing_field field={f}")
@@ -123,9 +126,10 @@ def make_project_tools(ctx) -> list[ToolSpec]:
         if v["plan"] is not None:
             return _no("already_accepted")
         carried = {t["num"] for t in await repo.tasks(pid) if t["status"] == "done"}
-        enabled = {x.id for x in ctx.personas.all() if not ctx.settings.is_disabled(x.id)}
+        enabled = {x.id for x in ctx.personas.all() if can_work(ctx, x.id)}
         out, errs = P.check(a, personas=enabled, owner=p["owner_agent"] if p["owner_agent"] in enabled else "praw", carried=carried,
-                            own_repos={UPSTREAM[1], "/".join(UPSTREAM)})
+                            own_repos={UPSTREAM[1], "/".join(UPSTREAM)},
+                            members=frozenset(x.id for x in ctx.personas.all() if getattr(x, "member", False)))
         if errs:
             tries = await repo.plan_failed_try(pid, v["n"], errs[0].token)
             if tries >= 3:

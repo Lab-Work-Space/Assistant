@@ -316,7 +316,7 @@ async def test_messages_have_no_link_preview_and_cards_stay_visible():  # G2T094
 
 async def test_old_custom_ids_still_route_and_proj_binding():
     from core.discord.buttons import CUSTOM_ID
-    for k in ("task", "appr", "rec", "proj"):
+    for k in ("task", "appr", "rec", "proj", "staff"):
         assert CUSTOM_ID.fullmatch(make_custom_id(k, "approve", CID))
 
 

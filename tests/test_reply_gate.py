@@ -320,3 +320,24 @@ async def test_typed_turn_still_posts_and_speaks(tmp_path, db):
     ctx.voice = types.SimpleNamespace(can_speak=lambda t: True, after_reply=after_reply)
     await g.dispatch(app, M("พราว ช่วยหน่อย"), "praw", "name_tier1")
     assert ("write", "answer") in logs and spoken == [None]
+
+
+async def test_a_member_without_a_bot_answers_and_praw_does_not(tmp_path, db):  # TASK-098 6.5
+    gate, app, ctx, _, eng = make(tmp_path, db)
+    p = dataclasses.replace(persona("legal-s1", "Contract Reviewer"), member=True)
+    get = ctx.personas.get
+    ctx.personas.get = lambda i: p if i == p.id else get(i)
+    app.client_for = lambda i: None
+    await gate.dispatch(app, M("legal-s1 help"), "legal-s1", "name_tier1")
+    assert eng.runs[-1].agent_id == "legal-s1"
+
+
+async def test_a_member_is_called_by_its_id_through_the_whole_gate(tmp_path, db):  # TASK-098 6.5
+    gate, app, ctx, _, eng = make(tmp_path, db)
+    p = dataclasses.replace(persona("legal-s1", "Contract Reviewer"), member=True)
+    ps, get = ctx.personas.all(), ctx.personas.get
+    ctx.personas.all = lambda: [*ps, p]
+    ctx.personas.get = lambda i: p if i == p.id else get(i)
+    app.client_for = lambda i: None if i == p.id else object()
+    await gate.handle(app, M("legal-s1 please check this"))
+    assert [r.agent_id for r in eng.runs] == ["legal-s1"]

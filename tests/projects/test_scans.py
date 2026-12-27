@@ -10,11 +10,13 @@ from core.agent_tools import project as PT
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 LOG_FILES = [*sorted((ROOT / "core/projects").glob("*.py")), ROOT / "core/discord/project_cards.py", ROOT / "core/discord/project_commands.py",
-             ROOT / "core/agent_tools/project.py", ROOT / "core/mcp/project_call.py"]
+             ROOT / "core/agent_tools/project.py", ROOT / "core/mcp/project_call.py",
+             *sorted((ROOT / "core/staff").glob("*.py")), ROOT / "core/agent_tools/staff.py", ROOT / "core/discord/staff_notices.py"]
 LOG_NAMES = {"log", "write_log", "_log", "_deny_log"}
 # keyword names a log call of the projects code may carry: ids, states, counters, tokens
 OK_KEYS = {"project", "task", "version", "n", "status", "step", "error", "reason", "effect", "state", "doc", "text", "card", "kind", "action",
-           "thread", "agent", "run", "service", "tool", "ms", "lens"}
+           "thread", "agent", "run", "service", "tool", "ms", "lens",
+           "request", "persona", "notice", "code", "dept"}
 # columns and names that hold project text (titles, results, notes, questions, arguments, topics)
 TEXT_KEYS = {"title", "what", "done_when", "topic", "note", "result_text", "result_title", "feedback", "goal", "owner_words", "question", "payload",
              "plan", "change_request", "args", "why", "step_what", "result", "args_json", "summary"}

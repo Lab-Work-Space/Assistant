@@ -192,7 +192,7 @@ async def test_switch_off_while_the_run_writes_drops_the_answer(db):
 
 async def test_hand_in_outside_a_profile_run(db):
     ctx, ad, repo, prof = await world(db)
-    (spec,) = make_staff_tools(ctx)
+    spec = next(s for s in make_staff_tools(ctx) if s.name == "staff_profile")
     await add(repo, run_ref="b" * 32)
     tc = lambda trigger, run: types.SimpleNamespace(trigger=trigger, run_id=run, agent=persona())  # noqa: E731
     for t, run in (("human_message", "b" * 32), ("staff", "c" * 32)):

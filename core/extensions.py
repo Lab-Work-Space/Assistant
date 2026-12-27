@@ -20,6 +20,7 @@ EXTENSIONS = [
     "core.selftools.offer",
     "core.growth.gaps_ext",
     "core.projects.ext",
+    "core.staff.ext",
     "core.voice.ext",
     "core.agent_tools.knowledge",
     "core.agent_tools.image",
@@ -27,10 +28,11 @@ EXTENSIONS = [
     "core.agent_tools.brainstorm",
     "core.agent_tools.approval",
     "core.agent_tools.pull_user",
+    "core.agent_tools.staff",
     "core.gate.ext",
 ]
 REQUIRED = {"core.budget.ext", "core.agents.ext"}
-DISCORD_ONLY = {"core.voice.ext", "core.reminders.ext", "core.agent_tools.pull_user", "core.gate.ext", "core.projects.ext"}
+DISCORD_ONLY = {"core.voice.ext", "core.reminders.ext", "core.agent_tools.pull_user", "core.gate.ext", "core.projects.ext", "core.staff.ext"}
 
 
 def init_core(ctx: AppContext) -> list[str]:

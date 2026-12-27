@@ -28,4 +28,4 @@ class DenyAllBut(tuple):
 def can_work(ctx, pid: str) -> bool:
     """Active, and either a member (no bot of its own) or not disabled."""
     p = ctx.personas.get(pid)
-    return p is not None and (p.member or not ctx.settings.is_disabled(p.id))
+    return p is not None and (getattr(p, "member", False) or not ctx.settings.is_disabled(p.id))
