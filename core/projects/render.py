@@ -2,6 +2,7 @@
 import re
 
 from core.functions.logs.masking import mask_secrets
+from core.projects.lenses import LENSES
 from core.projects.plan import waves
 
 T20 = ("The attached file is what runs. The Drive document is a copy that others can edit. Changes made in it, "
@@ -23,14 +24,20 @@ _L = {  # host labels
                budget="Budget", spent="Spent so far", est="Estimate", waves="Waves", noest="No estimate yet.",
                time="about {m} min, not counting waiting for people", code="Code tasks that leave the team",
                nocode="none", version="version", result="Result report", made="What was made, and what is left",
-               planned="Planned budget", actual="Actual cost"),
+               planned="Planned budget", actual="Actual cost",
+               reviews="Reviews of the results: {low} to {high} for one pass; a rework adds another pass",
+               noreviews="Reviews of the results: no estimate yet",
+               accept="Reviewed", waived="Accepted without a review"),
     "th": dict(kind="ชนิด", what="รายละเอียด", done="เสร็จเมื่อ", maker="ผู้ทำ", checker="ผู้ตรวจ", needs="ต้องรอ",
                repo="Repository", use="ผลงานก่อนหน้าเข้าเป้าหมาย", outside="ขั้นตอนนอกทีม", yes="ใช่", no="ไม่",
                none="ไม่มี", carried="เสร็จแล้วจากเวอร์ชันก่อน", wave="รอบ", same="ทำพร้อมกันได้",
                budget="งบ", spent="ใช้ไปแล้ว", est="ประมาณการ", waves="จำนวนรอบ", noest="ยังไม่มีประมาณการ",
                time="ประมาณ {m} นาที ไม่รวมเวลารอคน", code="งานโค้ดที่ออกนอกทีม", nocode="ไม่มี",
                version="เวอร์ชัน", result="รายงานผล", made="สิ่งที่ทำได้ และสิ่งที่เหลือ",
-               planned="งบที่วางไว้", actual="ค่าใช้จ่ายจริง"),
+               planned="งบที่วางไว้", actual="ค่าใช้จ่ายจริง",
+               reviews="ค่าตรวจผลงาน: {low} ถึง {high} ต่อการตรวจหนึ่งรอบ หากต้องแก้งานจะมีรอบเพิ่ม",
+               noreviews="ค่าตรวจผลงาน: ยังไม่มีประมาณการ",
+               accept="ตรวจแล้ว", waived="รับงานโดยไม่ได้ตรวจ"),
 }
 _BODY = re.compile(r"([\\`*_\[\]#|!~])")
 IN_LINE = "In line behind other projects. / รอคิวโปรเจคอื่น"
@@ -42,13 +49,13 @@ _CARD = re.compile(r"([\\`*_~|\[\]#><])")
 
 
 def esc(s: str) -> str:
-    """Plan fields: no HTML, every Markdown mark is plain text."""
-    return _BODY.sub(r"\\\1", s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
+    """Plan fields: no HTML, every Markdown mark is plain text. Masked first: a backslash inside a key would hide it from the mask."""
+    return _BODY.sub(r"\\\1", mask_secrets(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
 
 
 def esc_model(s: str) -> str:
     """Model text: no HTML, no link with friendly words (the URL stays visible), no heading that could pass as a host chapter."""
-    s = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    s = mask_secrets(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
     return _HEAD.sub(r"\1\\\2", s.replace("\\", "\\\\").replace("[", "\\["))
 
 
@@ -67,6 +74,26 @@ def esc_card(s: str, cap: int) -> str:
 
 def usd(micro: int) -> str:
     return f"${micro / 1e6:.4f}" if 0 < micro < 10_000 else f"${micro / 1e6:.2f}"
+
+
+def review_text(rng: tuple[int, int] | None, lang: str | None = None) -> str:
+    """L10/L11, the report line of `lang`; without a language L12/L13, the sentence of the approval card."""
+    low, high = map(usd, rng) if rng else ("", "")
+    if lang:
+        return "- " + _L[lang]["reviews" if rng else "noreviews"].format(low=low, high=high)
+    if not rng:
+        return "Reviews: no estimate yet. / ค่าตรวจผลงาน: ยังไม่มีประมาณการ"
+    return f"Reviews: {low} to {high} per pass. / ค่าตรวจผลงาน: {low} ถึง {high} ต่อรอบ"
+
+
+def _review_lines(reviews: dict, L: dict, i: int) -> list[str]:
+    """reviews: {task number: {lens: verdict}}; i picks the English or Thai lens name."""
+    out = []
+    for verdict in ("accept", "waived"):
+        for num, got in sorted(reviews.items()):
+            if names := [n[i] for k, n in LENSES.items() if got.get(k) == verdict]:
+                out.append(f"- {L[verdict]}: T{num} ({', '.join(names)})")
+    return out
 
 
 def code_lines(tasks: list[dict]) -> list[str]:
@@ -93,7 +120,7 @@ def _task_md(t: dict, L: dict) -> str:
     return f"### T{t['num']} {_line(t['title'])}\n" + "\n".join(f"- {k}: {v}" for k, v in f)
 
 
-def report_md(project, version, plan, carried, estimate, spent_micro) -> str:
+def report_md(project, version, plan, carried, estimate, spent_micro, review_line=None) -> str:
     lang = project["lang"]
     L, tasks = _L[lang], plan["tasks"]
     ws = waves(tasks, set(carried))
@@ -110,6 +137,7 @@ def report_md(project, version, plan, carried, estimate, spent_micro) -> str:
             f"- {L['waves']}: {len(ws)}",
             f"- {L['est']}: " + (L["noest"] if estimate is None else
                                  f"{usd(estimate[0])}, {L['time'].format(m=round(estimate[1] / 60))}"),
+            *([review_line] if review_line else []),
             f"- {L['code']}:" + ("" if code_lines(tasks) else f" {L['nocode']}"), *(f"  - {x}" for x in code_lines(tasks))]),
     }
     out = head
@@ -118,11 +146,13 @@ def report_md(project, version, plan, carried, estimate, spent_micro) -> str:
     return "\n".join(out)
 
 
-def result_md(project, tasks, spent_micro, model_text: str) -> str:
+def result_md(project, tasks, spent_micro, model_text: str, reviews=None) -> str:
     L = _L[project["lang"]]
     rows = [f"- T{t['num']} {t['status']}: {_line(t['title'])}"
             + (f" {t['result_link']}" if t.get("result_link") else "") + (f" ({t['reason']})" if t.get("reason") else "")
             for t in tasks]
+    if checks := _review_lines(reviews or {}, L, 0 if project["lang"] == "en" else 1):
+        rows += ["", *checks]
     return "\n".join([f"# {L['result']}: {_line(project['topic'])} (P-{project['id']})", "", *rows, "",
                       f"{L['planned']}: {usd(project['budget_micro'])}", f"{L['actual']}: {usd(spent_micro)}", "",
                       f"## {L['made']}", "", esc_model(model_text), ""])

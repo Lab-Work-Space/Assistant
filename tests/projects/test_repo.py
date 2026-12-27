@@ -375,12 +375,12 @@ async def test_question_never_enters_owner_words(repo, db):
 async def test_retry_resets_every_cap_and_adds_the_hint(repo, db):
     pid = await active(repo, wt(1, kind="code"))
     tid = (await by_num(repo, pid))[1]["id"]
-    await force(db, tid, "stuck", rounds=12, stale=3, returns=2, rejects=2, ci_followups=2, fails=8, goal="g" * 20,
+    await force(db, tid, "stuck", rounds=12, stale=3, returns=2, rejects=2, ci_followups=2, fails=8, lens_returns=2, goal="g" * 20,
                 next_at="2026-01-01T00:00:00.000Z", owner_words="old")
     c = await card_of(repo, db, pid, tid, "stuck")
     assert await repo.retry(c["id"], F, " try the other way ") == "ok"
     t = await repo.task(tid)
-    assert (t["status"], t["rounds"], t["stale"], t["returns"], t["rejects"], t["ci_followups"], t["fails"]) == ("ready", 0, 0, 0, 0, 0, 0)
+    assert (t["status"], t["rounds"], t["stale"], t["returns"], t["rejects"], t["ci_followups"], t["fails"], t["lens_returns"]) == ("ready", 0, 0, 0, 0, 0, 0, 0)
     assert (t["next_at"], t["reason"], t["goal"]) == (None, None, None) and t["owner_words"] == "old\ntry the other way"
     assert await repo.retry(c["id"], F, "again") == "old_card" and (await repo.task(tid))["owner_words"] == "old\ntry the other way"
     assert (await repo.card(c["id"]))["outcome"] == "retried"

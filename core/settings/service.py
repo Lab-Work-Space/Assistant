@@ -33,7 +33,7 @@ _TOOL_SEEDS = {k: "off" for k in ("tools.link.enabled", "tools.pdf.enabled", "to
 _ART_SEEDS = {"artifact.enabled": "on",
               "artifact.build_timeout_s": "1800", "artifact.worker_max_turns": "60"}
 _LOOP_SEEDS = {"loop.repeat_max": "3", "loop.human_gap_turns": "0", "loop.spend_10min_cents": "1000"}
-_PROJ_SEEDS = {"projects.enabled": "off", "projects.default_budget_usd": "20"}  # TASK-094: only a Founder turns it on (command layer)
+_PROJ_SEEDS = {"projects.enabled": "off", "projects.default_budget_usd": "20", "qa.lenses": "off"}  # TASK-094, 098: only a Founder turns these on (command layer)
 _REM_SEEDS = {"reminders.enabled": "off", "reminders.task_due": "on", "reminders.digest_channel": "none"}  # TASK-066
 _SPEND_SEEDS = {"spend.report_channel": "admin", "spend.alert_cents": "2000",
                 "spend.daily_ceiling_cents": "3000"}  # TASK-082, RT-B-06
@@ -41,7 +41,7 @@ _LIB_SEEDS = {"library.drive_general": "none", "library.drive_founder": "none"} 
 _DRIVE_ID = re.compile(r"^[A-Za-z0-9_-]{10,128}$")
 _CODES = tuple(DEPT_CODES[s].lower() for s in DEPT_SLUGS)
 # a list: register_dept extends it in place, so every importer sees new departments (TASK-033 R21)
-KEYS = [*_INTS, "approval.ai_enabled", "mcp.enabled", "artifact.enabled", "code.enabled", *_SELF_SEEDS, "growth.self_grow.enabled", "projects.enabled", *_TOOL_SEEDS, *_REM_SEEDS, "spend.report_channel", *_LIB_SEEDS, *(f"approval.channel.{c}" for c in _CODES), *(f"approval.head.{c}" for c in _CODES),
+KEYS = [*_INTS, "approval.ai_enabled", "mcp.enabled", "artifact.enabled", "code.enabled", *_SELF_SEEDS, "growth.self_grow.enabled", "projects.enabled", "qa.lenses", *_TOOL_SEEDS, *_REM_SEEDS, "spend.report_channel", *_LIB_SEEDS, *(f"approval.channel.{c}" for c in _CODES), *(f"approval.head.{c}" for c in _CODES),
         *(f"dept.channel.{c}" for c in _CODES)]  # dept.channel: TASK-068 huddle chat channel
 
 
@@ -181,7 +181,7 @@ class SettingsService:
             if not _INT.fullmatch(s) or not lo <= int(s) <= hi or (key == "loop.repeat_max" and int(s) == 1):  # G067-04
                 raise bad
             return str(int(s))
-        if key in ("approval.ai_enabled", "mcp.enabled", "artifact.enabled", "code.enabled", "reminders.enabled", "reminders.task_due", "growth.self_grow.enabled", "projects.enabled", *_SELF_SEEDS, *_TOOL_SEEDS):
+        if key in ("approval.ai_enabled", "mcp.enabled", "artifact.enabled", "code.enabled", "reminders.enabled", "reminders.task_due", "growth.self_grow.enabled", "projects.enabled", "qa.lenses", *_SELF_SEEDS, *_TOOL_SEEDS):
             if raw.lower() not in ("on", "off"):
                 raise bad
             return raw.lower()

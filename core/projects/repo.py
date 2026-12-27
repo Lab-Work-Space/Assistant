@@ -14,12 +14,13 @@ LEGAL = {("waiting", "ready"), ("ready", "running"), ("ready", "waiting_owner"),
          ("running", "ready"), ("running", "reviewing"), ("running", "waiting_owner"), ("running", "stuck"),
          ("reviewing", "done"), ("reviewing", "waiting_owner"), ("reviewing", "ready"), ("reviewing", "stuck"),
          ("waiting_owner", "ready"), ("waiting_owner", "running"), ("waiting_owner", "done"),
-         ("waiting_owner", "stuck"), ("stuck", "ready"), ("stuck", "skipped"), ("stuck", "done"),
+         ("waiting_owner", "stuck"), ("waiting_owner", "reviewing"), ("stuck", "ready"), ("stuck", "skipped"), ("stuck", "done"),
          *((s, "skipped") for s in ("waiting", "ready", "waiting_owner")),
          *((s, "cancelled") for s in OPEN_T)}
 COLS = frozenset({"reason", "note", "owner_words", "feedback", "goal", "result_title", "result_text", "result_link",
-                  "rounds", "stale", "returns", "rejects", "ci_followups", "fails", "next_at", "code", "thread_id"})
-COUNTERS = ("rounds", "stale", "returns", "rejects", "ci_followups", "fails")
+                  "rounds", "stale", "returns", "rejects", "ci_followups", "fails", "next_at", "code", "thread_id",
+                  "lens_returns", "lens_open", "lens_pass"})
+COUNTERS = ("rounds", "stale", "returns", "rejects", "ci_followups", "fails", "lens_returns")
 SPENT = ("SELECT coalesce(sum(u.cost_micro_usd), 0) FROM project_runs r JOIN usage_events u "
          "ON u.ref >= r.ref AND u.ref < r.ref || ';' AND (u.ref = r.ref OR substr(u.ref, length(r.ref) + 1, 1) = ':') "
          "WHERE r.project_id = ?1")
@@ -309,9 +310,9 @@ class ProjectRepo:
             pid, version)
 
     # ---- runs -----------------------------------------------------------------------------------------------
-    async def begin_run(self, run_id, pid, kind, tid=None) -> bool:
-        return bool(await self.db.execute("INSERT INTO project_runs (ref, project_id, task_id, kind) VALUES (?1,?2,?3,?4)"
-                                          " ON CONFLICT (ref) DO NOTHING", run_id, pid, tid, kind))
+    async def begin_run(self, run_id, pid, kind, tid=None, lens=None, n=None) -> bool:
+        return bool(await self.db.execute("INSERT INTO project_runs (ref, project_id, task_id, kind, lens, pass) VALUES (?1,?2,?3,?4,?5,?6)"
+                                          " ON CONFLICT (ref) DO NOTHING", run_id, pid, tid, kind, lens, n))
 
     async def set_step(self, run_id, step: dict) -> bool:
         return bool(await self.db.execute("UPDATE project_runs SET step=?2 WHERE ref=?1 AND status='running' AND step IS NULL",
@@ -327,6 +328,47 @@ class ProjectRepo:
         if status not in ("ok", "failed", "cut"):
             raise ValueError("status")
         return bool(await tx.execute(f"UPDATE project_runs SET status=?2, finished_at={NOW} WHERE ref=?1 AND status='running'", run_id, status))
+
+    # ---- QA lenses (TASK-098) -------------------------------------------------------------------------------
+    async def open_pass(self, tx, tid, lenses: tuple) -> bool:
+        """The check accepted: the task stays `reviewing`, `lens_open` marks the pass."""
+        n = await tx.fetchval(f"UPDATE project_tasks SET lens_open=1, lens_pass=lens_pass+1, stale=0, fails=0, next_at=NULL, updated_at={NOW}"
+                              " WHERE id=?1 AND status='reviewing' AND lens_open=0 RETURNING lens_pass", tid)
+        for lens in lenses if n else ():
+            await tx.execute("INSERT INTO project_lenses (task_id, pass, lens) VALUES (?1,?2,?3)", tid, n, lens)
+        return n is not None
+
+    async def lens_rows(self, tid, n=None, tx=None) -> list[dict]:
+        """Rows of one pass, or of all passes, in the order they were opened; `findings` parsed."""
+        rows = await (tx or self.db).fetch("SELECT * FROM project_lenses WHERE task_id=?1 AND pass=coalesce(?2, pass) ORDER BY pass, rowid", tid, n)
+        return [{**r, "findings": json.loads(r["findings"])} for r in rows]
+
+    async def again(self, cid, by) -> str:
+        """Try again on an `unchecked` card (4.9): ok | old_card | bad_state."""
+        return await self._unchecked(cid, by, "retried", f"verdict=NULL, tries=0, next_at=NULL, updated_at={NOW}",
+                                     ("edit", "again"), lens_returns=0)
+
+    async def waive(self, cid, by) -> str:
+        """Accept unchecked (4.9): ok | old_card | bad_state. The tick closes the pass."""
+        return await self._unchecked(cid, by, "accepted", f"verdict='waived', decided_by=?3, updated_at={NOW}",
+                                     ("decide", "accepted_unchecked"))
+
+    async def _unchecked(self, cid, by, outcome, sets, audit, **cols) -> str:
+        try:
+            async with self.db.transaction() as tx:
+                c = await tx.fetchrow(f"UPDATE project_cards SET status='done', outcome=?3, decided_by=?2, decided_at={NOW}"
+                                      " WHERE id=?1 AND kind='unchecked' AND status='open' RETURNING *", cid, by, outcome)
+                if not c:
+                    return "old_card"
+                t = await self.move(tx, c["task_id"], ("waiting_owner",), "reviewing", **cols)
+                if not t or t["lens_pass"] != c["payload"].get("pass"):
+                    raise _Abort("bad_state")
+                args = (t["id"], t["lens_pass"], *((by,) if "?3" in sets else ()))
+                await tx.execute(f"UPDATE project_lenses SET {sets} WHERE task_id=?1 AND pass=?2 AND verdict='unchecked'", *args)
+                await self._audit(tx, c["project_id"], audit[0], by, "lens", audit[1], t["num"])
+                return "ok"
+        except _Abort as a:
+            return a.token
 
     # ---- cards ----------------------------------------------------------------------------------------------
     async def add_card(self, tx, pid, kind, *, tid=None, version=None, payload=None) -> str:
@@ -380,7 +422,7 @@ class ProjectRepo:
             if not c:
                 return "old_card"
             t = await self.move(tx, c["task_id"], ("stuck",), "ready", rounds=0, stale=0, returns=0, rejects=0,
-                                ci_followups=0, fails=0, next_at=None, goal=None, owner_words=(hint or "").strip()[:1000] or None)
+                                ci_followups=0, fails=0, lens_returns=0, next_at=None, goal=None, owner_words=(hint or "").strip()[:1000] or None)
             if not t:
                 raise _Abort("bad_state")  # the task is not stuck: roll the card back
             await self._audit(tx, c["project_id"], "edit", by, "retry", None, t["num"])

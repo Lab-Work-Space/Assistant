@@ -76,7 +76,7 @@ def test_0017_on_0016_with_rows(db):
     db, n0, _ = db
     names = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert TABLES <= names
-    assert db.execute("SELECT count(*) FROM sqlite_master WHERE type='table'").fetchone()[0] == n0 + 10
+    assert db.execute("SELECT count(*) FROM sqlite_master WHERE type='table'").fetchone()[0] == n0 + 15
     assert db.execute("SELECT code,target,tainted FROM code_tasks").fetchall() == [(CODE, "repo", 0)]
     assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
     assert db.execute("PRAGMA foreign_key_check").fetchall() == []

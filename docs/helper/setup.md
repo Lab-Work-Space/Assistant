@@ -12,55 +12,56 @@ referenced_plan: "docs/plans/2026-11-23-phase1-plan.md"
 
 ## Contents
 
-- 1. Before you start — L69
-- 2. Secrets (environment only) — L75
-- 3. Process-only flag (CLI dev mode) — L87
-- 4. Required configuration (spec §5.7) — L100
-- 4.1 Runtime settings (TASK-031) — L135
-- 4.2 Reply streaming (STREAM_MODE) — L156
-- 5. Retention settings (spec §10.0) — L159
-- 6. Startup checks you will hit — L166
-  - 6.1 Live-test fixes you may hit (TASK-033 era) — L177
-- 7. Local run (CLI) — L180
-- 8. Native VPS deploy (spec §11.11, §11.18) — L196
-  - 8.1 Accounts (owner checklist, spec §11.18.2) — L200
-  - 8.2 Deploy or upgrade — L222
-  - 8.2.2 Auto-deploy from GitHub (TASK-085) — L259
-  - 8.3 Editing the env file — L294
-  - 8.4 Weekly dependency scan (dev account) — L310
-  - 8.5 Restore a backup (spec §11.18.3) — L322
-  - 8.6 Restore the knowledge directory (spec §11.19.9) — L367
-  - 8.7 Restoring a Hostinger backup (spec §11.19.10) — L383
-- 9. Checks for a new environment — L393
-- 10. Company tools (Phase 2A, MCP) — L399
-  - 10.1 Install the pinned servers — L403
-  - 10.2 Env names (names only) — L417
-  - 10.3 Least privilege per service — L430
-  - 10.4 Google login (one time) — L437
-  - 10.5 Fill tool hashes into policy.toml — L448
-  - 10.6 Department scopes (`mcp/access.toml`, OWN-05) — L459
-  - 10.7 Status and kill switch — L468
-  - 10.8 Rate limits — L473
-  - 10.9 Web search (SearXNG, TASK-074) — L486
-- 11. Self-built artifacts (Phase 2B, v0.5.0) — L498
-  - 11.1 Install the worker — L502
-  - 11.2 Env names (names only) — L515
-  - 11.3 Settings — L526
-  - 11.4 Approve and manage artifacts — L537
-  - 11.5 Known limits — L547
-- 12. Code tasks (Phase 3) — L553
-  - 12.1 Pre-enable checklist — L557
-  - 12.2 Env names (names only) — L588
-  - 12.3 Settings and limits — L599
-  - 12.4 Usage: who starts a task, the pull request and merge — L612
-  - 12.5 Turn it off — L625
-  - 12.6 Accepted residuals — L631
-  - 12.7 Self-change prerequisites and probes (TASK-088) — L644
-- 13. Round 2-3 tools (Phase 3B) — L773
-  - 13.y Reminders and appointments (TASK-066) — L797
-  - 13.z Loop breaker (TASK-067) — L813
-  - 13.v Autonomous projects (TASK-094) — L851
-- 14. Related documents — L982
+- 1. Before you start — L70
+- 2. Secrets (environment only) — L76
+- 3. Process-only flag (CLI dev mode) — L88
+- 4. Required configuration (spec §5.7) — L101
+- 4.1 Runtime settings (TASK-031) — L136
+- 4.2 Reply streaming (STREAM_MODE) — L157
+- 5. Retention settings (spec §10.0) — L160
+- 6. Startup checks you will hit — L167
+  - 6.1 Live-test fixes you may hit (TASK-033 era) — L178
+- 7. Local run (CLI) — L181
+- 8. Native VPS deploy (spec §11.11, §11.18) — L197
+  - 8.1 Accounts (owner checklist, spec §11.18.2) — L201
+  - 8.2 Deploy or upgrade — L223
+  - 8.2.2 Auto-deploy from GitHub (TASK-085) — L260
+  - 8.3 Editing the env file — L295
+  - 8.4 Weekly dependency scan (dev account) — L311
+  - 8.5 Restore a backup (spec §11.18.3) — L323
+  - 8.6 Restore the knowledge directory (spec §11.19.9) — L368
+  - 8.7 Restoring a Hostinger backup (spec §11.19.10) — L384
+- 9. Checks for a new environment — L394
+- 10. Company tools (Phase 2A, MCP) — L400
+  - 10.1 Install the pinned servers — L404
+  - 10.2 Env names (names only) — L418
+  - 10.3 Least privilege per service — L431
+  - 10.4 Google login (one time) — L438
+  - 10.5 Fill tool hashes into policy.toml — L449
+  - 10.6 Department scopes (`mcp/access.toml`, OWN-05) — L460
+  - 10.7 Status and kill switch — L469
+  - 10.8 Rate limits — L474
+  - 10.9 Web search (SearXNG, TASK-074) — L487
+- 11. Self-built artifacts (Phase 2B, v0.5.0) — L499
+  - 11.1 Install the worker — L503
+  - 11.2 Env names (names only) — L516
+  - 11.3 Settings — L527
+  - 11.4 Approve and manage artifacts — L538
+  - 11.5 Known limits — L548
+- 12. Code tasks (Phase 3) — L554
+  - 12.1 Pre-enable checklist — L558
+  - 12.2 Env names (names only) — L589
+  - 12.3 Settings and limits — L600
+  - 12.4 Usage: who starts a task, the pull request and merge — L613
+  - 12.5 Turn it off — L626
+  - 12.6 Accepted residuals — L632
+  - 12.7 Self-change prerequisites and probes (TASK-088) — L645
+- 13. Round 2-3 tools (Phase 3B) — L774
+  - 13.y Reminders and appointments (TASK-066) — L798
+  - 13.z Loop breaker (TASK-067) — L814
+  - 13.v Autonomous projects (TASK-094) — L852
+  - 13.u QA lenses (TASK-098) — L983
+- 14. Related documents — L1089
 
 > Status (v0.2.0 release candidate): the owner pivoted to SQLite and a native systemd service on the Hostinger VPS (spec §11, `docs/specs/2026-11-23-phase1-spec-s11-sqlite-vps.md`). There is no Docker, Compose or Postgres. Deploy files live in `deploy/`. The Discord layer (one client per persona, System log bot, approvals routing) is built in code. It is not live on the VPS; the service is enabled only at B1-ENABLE.
 
@@ -978,6 +979,112 @@ Before the test: the install is done, the switch is on, and the test Drive folde
 - **Call cards do not expire.** A call card can still be approved while its project is active. Read `args.json` before you approve.
 - **A claimed call can still go out** if the project is cancelled in the same moment.
 - **Gate 2 is `APPROVED`** after the re-check of 2026-12-24. All findings are fixed. No live call to Discord, Google or GitHub was part of it; the live test below covers that.
+
+## 13.u QA lenses (TASK-098)
+
+The switch is **off** after the install, and only a Founder can turn it on. Read this section before you install. This section is the owner guide for the lenses. The project guide is 13.v.
+
+Specs and gates: `docs/specs/2026-12-26-head-staff-and-qa-spec.md` (section 4 lenses, section 5 cost, section 7 switches), `docs/plans/2026-12-26-head-staff-and-qa-plan.md` (live test, section 12.1), `docs/security/2026-12-26-gate1-task098-staff-qa.md` and `docs/security/2026-12-26-gate2-task098-qa-lenses.md`.
+
+### What it does
+
+- A work task first passes the normal check. With `qa.lenses` on, it then goes through the QA lenses. Each lens is one model run. It reads the result against its own checklist.
+- There are four lenses:
+  - **Facts and sources:** every work task.
+  - **The user's view:** every work task.
+  - **Figures and money:** when the task text has numbers or money words.
+  - **Security, privacy and law:** when the task text has personal data, customers, contracts, passwords, access or law words.
+- The findings of all lenses go back to the maker together, in one list.
+- A task goes back at most 2 times. If the reviewers still object after that, the task becomes stuck.
+- The reviews use the project budget. They share the 3 runs at once with the rest of the project work. Lens runs go first inside a project.
+
+### The switch
+
+| Setting | Default | Meaning |
+| :--- | :--- | :--- |
+| `qa.lenses` | `off` | Turns the lenses on. Only a Founder can turn it on. Anyone with the approver role can turn it off. |
+| `tools.search.enabled` | `off` | Web search. The facts review needs it. Without it, work tasks stop at "Not checked". Set it up as in 10.9. |
+
+Turn on, in the settings channel:
+
+```text
+/setting set key:tools.search.enabled value:on
+/setting set key:qa.lenses value:on
+```
+
+Turn off:
+
+```text
+/setting set key:qa.lenses value:off
+```
+
+A pass that is already open finishes, with its retries. If it sends the task back, the task is checked once, as before. With the switch off, a task that passes its check ends as before, and no review line is shown.
+
+### Install (one time, after 13.v)
+
+Migration 0019 is a held path. Auto-deploy does not run it. Install it by hand, as in 13.v. The database must be at schema 18 first (13.v step 3).
+
+1. **Back up.** Run `systemctl start employee-backup.service`. Check that a new `daily-*.db` file is in `/var/lib/employee/backups/`.
+2. **Install by hand, under the deploy lock.** Pin the commit whose head migration is 0019, as in 8.2. Then take the lock as in 8.2.2:
+   ```text
+   git -C /opt/employee/app fetch origin && git -C /opt/employee/app checkout --detach <sha>
+   flock /var/lib/employee-deploy/deploy.lock /opt/employee/app/deploy/install.sh <sha>
+   ```
+   The bot applies migration 0019 when it starts.
+3. **Check the schema is at 19.** The answer must be `19`:
+   ```text
+   sqlite3 /var/lib/employee/employee.db "SELECT MAX(version) FROM schema_version;"
+   ```
+   If it is not, leave the switches off and read `journalctl -u employee`.
+4. **Switches.** Leave `qa.lenses` off until the live test starts. Then turn on the two settings as in "The switch".
+5. **After the deploy.** Migration 0019 also adds the tables for staff made by HR. The lenses do not use them, and this section does not cover them. The Gate 2 security note has a one-time read-only query for the lesson keyword fix. Read its section 9 and run the query once.
+
+### Cards and what to press
+
+| Card | When it appears | Buttons | What to do |
+| :--- | :--- | :--- | :--- |
+| Not checked | A review failed 3 times. Or web search is off. | Try again / ลองใหม่; Accept unchecked / รับงานโดยไม่ตรวจ | The title is `Not checked: T{num} {title} (P-{id}) / ยังตรวจไม่ได้`. The body names the reviews that did not run. If search is off, it says `Web search is off or blocked; the review of facts needs it.` **Try again** runs those reviews again. **Accept unchecked** accepts the result without them. The result report lists it as "Accepted without a review". |
+| Stuck | The reviewers still object after two reworks | Try again / ลองใหม่; Skip / ข้าม; Cancel project / ยกเลิกโปรเจค | The reason is `The reviewers still object after two reworks / แก้สองครั้งแล้ว ผู้ตรวจยังไม่ผ่าน`. The card lists the open items. **Try again** resets the rework count. |
+
+When the work goes back, the thread shows: `T{num}: reviewers found {n} points to fix ({names}); it goes back once with all of them.`
+
+- A card that was decided does nothing when pressed again.
+
+### Cost
+
+- The report (chapter 6) shows `Reviews of the results: {low} to {high} for one pass; a rework adds another pass`. Without enough data it shows `Reviews of the results: no estimate yet`.
+- The approval card shows `Reviews: {low} to {high} per pass.` or `Reviews: no estimate yet.`
+- Low is the work tasks times facts and the user's view. High is the work tasks times all four lenses.
+- A range appears only after at least 3 good runs of each lens, over all projects. Until then the text is "no estimate yet".
+- Lens runs count in the project's spent amount in `/project show`.
+
+### Limits
+
+- **Reviewers are models.** A reviewer can miss a mistake.
+- **A hostile result can still persuade a reviewer.** The reviewers have no write tool. One reviewer that obeys cannot finish a task while another objects. If all of them are persuaded, the task can pass.
+- **The facts review opens only** its own search results and the web addresses that the runs of this task, or of the tasks it needs, had already seen.
+- **Web search must be on.** Without it, work tasks stop at "Not checked".
+- **The budget still applies.** At 100 % of the project budget no new lens starts. A run in progress is not cut.
+- **Shared runs.** Lenses and other project work share up to 3 runs at once. With one free run, the reviews run one after the other.
+- **No range yet.** The cost range shows only after 3 good runs of each lens.
+
+### Rollback
+
+Use this only if the feature must go. Stop the bot first.
+
+1. Run `systemctl stop employee.service`, then `systemctl start employee-backup.service`. Check the new backup.
+2. Run the SQL of the spec, section 2.2, on a copy of the database first. Check the copy, then run it on the live database. It:
+   - deletes the lens and staff run rows, so the shown spend drops by their cost;
+   - sets a task that waits on a "Not checked" card back to `reviewing`, where it is checked once as before;
+   - sets members made by HR to `fired`;
+   - drops the lens and staff tables, removes the three lens columns, deletes the settings `qa.lenses` and `staff.auto_hire`, and removes migration row 19.
+3. In the same step, deploy a commit whose head migration is 0018, as in 13.v step 2. Otherwise the bot refuses to start (`schema_not_head`).
+
+Or restore the backup from step 1 instead of running the SQL (8.5).
+
+### Live test
+
+Plan section 12.1 has the steps QL-0 to QL-7. Copy that table into the test report and write the results there. Do not fill in the table here. The owner agrees the test channel in chat, not in this file.
 
 ## 14. Related documents
 

@@ -1321,7 +1321,67 @@ async def test_8_stuck_reason(w, reason, outcome):
 
 def test_8_every_card_reason_is_covered():
     # reasons the code can produce for a stuck task; code_missing is a record deleted behind the system's back
-    assert set(PC.STUCK) - set(SC) == {"code_missing", "goal_too_long"}  # the second has its own test below
+    assert set(PC.STUCK) - set(SC) == {"code_missing", "goal_too_long", "lens_open"}  # the last two have their own tests below
+
+
+async def lens_world(w, findings):
+    """QA on, one task. The lens hook hands in `findings` or fails; a failed try is made due at once."""
+    await on(w)
+    await w.db.execute("INSERT OR REPLACE INTO settings (key, value, updated_by) VALUES ('qa.lenses','on','cli:test')")
+    w.plan = trio(wt(1))
+
+    async def lens(x):
+        if findings is None:
+            return "provider_timeout", ""
+        await x.call("project_findings", {"findings": findings})
+        return None, ""
+
+    async def due():
+        while True:
+            await w.db.execute("UPDATE project_lenses SET next_at=NULL WHERE next_at IS NOT NULL")
+            await asyncio.sleep(0.05)
+    w.hooks = {"lens": lens}
+    s = await w.boot()
+    return s, await approved(w, s), asyncio.ensure_future(due())
+
+
+async def test_8_lens_open_stuck_card_shows_the_findings_and_try_again_resets(w):
+    bad = {"level": "must_fix", "place": "Row 1", "problem": "Wrong sum", "how": "Added it"}
+    s, pid, bg = await lens_world(w, [bad])
+    try:
+        c = await until(lambda: card(s, pid, "stuck"), timeout=30, what="stuck card for lens_open")
+        text = w.msgs[c["message_id"]].text
+        assert PC.STUCK["lens_open"][0] in text and "Row 1: Wrong sum" in text
+        assert (await s.px.repo.task(c["task_id"]))["lens_returns"] == 2
+        w.ceiling = True  # nothing new starts, so the reset value can be read
+        assert (await press(s, c, "retry", ""))[0].startswith("Done.")
+        assert (await s.px.repo.task(c["task_id"]))["lens_returns"] == 0
+    finally:
+        bg.cancel()
+        await asyncio.gather(bg, return_exceptions=True)
+
+
+async def test_8_unchecked_card_try_again_then_accept_unchecked(w):
+    s, pid, bg = await lens_world(w, None)
+    try:
+        c = await until(lambda: card(s, pid, "unchecked"), timeout=30, what="unchecked card")
+        assert "Facts and sources" in w.msgs[c["message_id"]].text
+        assert "Only founders" in (await press(s, c, "accept", uid=OTHER))[0]
+        await w.db.execute("UPDATE project_tasks SET lens_returns=1 WHERE id=?1", c["task_id"])
+        w.ceiling = True  # nothing new starts, so the reset value can be read
+        assert (await press(s, c, "again"))[0].startswith("Done.")
+        assert (await s.px.repo.task(c["task_id"]))["lens_returns"] == 0
+        assert "old or already decided" in (await press(s, c, "accept", force=True))[0]
+        w.ceiling = False
+        c2 = await until(lambda: s.ctx.db.fetchrow("SELECT * FROM project_cards WHERE project_id=?1 AND kind='unchecked' AND status='open'"
+                                                   " AND message_id IS NOT NULL AND id<>?2 AND task_id=?3", pid, c["id"], c["task_id"]),
+                         timeout=30, what="second card of the same task")
+        assert (await press(s, c2, "accept"))[0].startswith("Done.")
+        num = (await s.px.repo.task(c["task_id"]))["num"]
+        await until(lambda: _eq(tasks(s, pid), num, "done"), timeout=30, what="done without the reviews")
+    finally:
+        bg.cancel()
+        await asyncio.gather(bg, return_exceptions=True)
 
 
 async def test_8_goal_too_long_after_a_hint_tells_why_and_skip_ends_it(w):

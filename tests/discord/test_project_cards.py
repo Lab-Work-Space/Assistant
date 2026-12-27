@@ -71,6 +71,8 @@ class Svc:
     async def file(self, pid, n): return ("P-1-v2.md", b"# report")
     async def spent(self, pid): return 1_000_000
     async def can_start(self, p, k): return None
+    review = None
+    async def review_text(self, tasks): return self.review
 
 
 class Surf:

@@ -41,7 +41,7 @@ class Closing:
                 if text is None and (await px.repo.get(pid))["fails"] < TRIES:
                     return  # tried again later; after the third failure the host part stands alone
             tasks = await px.repo.tasks(pid)
-            md = mask_secrets(result_md(p, tasks, await px.cost.spent(pid), text or MISSING))
+            md = mask_secrets(result_md(p, tasks, await px.cost.spent(pid), text or MISSING, await self._reviews(pid)))
             name = f"P-{pid} result.md"
             link = await px.docs.save(p, name, md)
             if not await px.ctx.db.fetchval(
@@ -53,6 +53,16 @@ class Closing:
             px.wake()
         finally:
             self.busy.discard(pid)
+
+    async def _reviews(self, pid) -> dict:
+        """{task number: {lens: last verdict}} of done tasks. By number, over all versions: a carried task is a new row
+        without the lens rows. Not tied to the switch: what was accepted unchecked stays named."""
+        out = {}
+        for r in await self.px.ctx.db.fetch(
+                "SELECT t.num, l.lens, l.verdict FROM project_lenses l JOIN project_tasks t ON t.id=l.task_id"
+                " WHERE t.project_id=?1 AND t.status='done' ORDER BY t.version, l.pass", pid):
+            out.setdefault(r["num"], {})[r["lens"]] = r["verdict"]
+        return out
 
     async def _post(self, p: dict, name: str, md: str, link: str | None) -> None:
         px, pid = self.px, p["id"]

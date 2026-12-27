@@ -1,16 +1,21 @@
 """Money of projects (spec 2.4, 5.3, 5.4): cost from usage rows, the gate before a run, the 80/100 notices, Add budget."""
+from core.projects.lenses import LENSES
 from core.projects.repo import NOW, SPENT
-from core.projects.render import usd
+from core.projects.render import review_text, usd
 
 # last 50 done tasks of one kind, over all projects (spec 2.4)
 _REF = ("FROM project_runs r JOIN usage_events u ON u.ref >= r.ref AND u.ref < r.ref || ';'"
         " AND (u.ref = r.ref OR substr(u.ref, length(r.ref) + 1, 1) = ':')")
 _AVG = (f"SELECT count(*) AS n, avg(c) AS cost_micro, avg(s) AS secs FROM (SELECT"
-        f" (SELECT coalesce(sum(u.cost_micro_usd), 0) {_REF} WHERE r.task_id = t.id) AS c,"
+        f" (SELECT coalesce(sum(u.cost_micro_usd), 0) {_REF} WHERE r.task_id = t.id AND r.kind <> 'lens') AS c,"
         " (SELECT coalesce(sum((julianday(r.finished_at) - julianday(r.started_at)) * 86400), 0) FROM project_runs r"
         " WHERE r.task_id = t.id AND r.kind IN ('round','check')) AS s"
         " FROM project_tasks t WHERE t.status = 'done' AND t.kind = ?1"
         " AND EXISTS (SELECT 1 FROM project_runs r WHERE r.task_id = t.id) ORDER BY t.done_at DESC LIMIT 50)")
+# mean cost of the last 50 good runs of one lens, over all projects (spec 5)
+_LENS = (f"SELECT count(*) AS n, avg(c) AS cost_micro FROM (SELECT (SELECT coalesce(sum(u.cost_micro_usd), 0) {_REF}"
+         " WHERE r.ref = x.ref) AS c FROM project_runs x WHERE x.kind = 'lens' AND x.lens = ?1 AND x.status = 'ok'"
+         " ORDER BY x.finished_at DESC LIMIT 50)")
 MIN_PAST = 3
 GATED = ("round", "check", "code")  # reports and the closing are not stopped by the project budget (5.3)
 
@@ -37,6 +42,22 @@ class Cost:
             k = sum(1 for t in tasks if t["kind"] == kind)
             micro, secs = micro + round(r["cost_micro"] * k), secs + round(r["secs"] * k)
         return micro, secs
+
+    async def lens_range(self, n: int) -> tuple[int, int] | None:
+        """Micro USD of one review pass over n work tasks: facts + user up to all lenses. None without data, never half invented."""
+        avg = {}
+        for lens in LENSES:
+            r = await self.px.ctx.db.fetchrow(_LENS, lens)
+            if not n or r["n"] < MIN_PAST:
+                return None
+            avg[lens] = r["cost_micro"]
+        return round(n * (avg["facts"] + avg["user"])), round(n * sum(avg.values()))
+
+    async def review_text(self, tasks: list[dict], lang: str | None = None) -> str | None:
+        """The review cost of a plan: the report line of `lang`, or without it the approval card sentence. None with the switch off."""
+        if await self.px.ctx.settings.get("qa.lenses") != "on":
+            return None
+        return review_text(await self.lens_range(sum(t["kind"] == "work" for t in tasks)), lang)
 
     async def can_start(self, project: dict | None, kind: str) -> str | None:
         """First reason not to start a run, or None (5.3). A run in progress is never cut by money."""

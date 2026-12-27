@@ -205,3 +205,17 @@ def test_result_md():
     md = R.result_md(PROJ, tasks, 2_000_000, "Made [x](http://evil)")
     assert "http://doc" in md and "skipped_by_owner" in md and "&lt;b&gt;" in md
     assert "$2.00" in md and "$5.00" in md and "Made \\[x](http://evil)" in md
+
+
+@pytest.mark.parametrize("key", ["ghp_" + "a1B2" * 9, "sk-ant-api03_" + "Ab1_" * 8, "GOCSPX-" + "ab_1" * 6, "AIza" + "Sy_1a" * 7])
+def test_a_key_in_a_topic_or_model_text_is_masked_before_the_escaping(key):
+    """TASK-098 Gate 2 G2T098-01: escaping puts a backslash into a key, and then no mask pattern matches it."""
+    p = {**PROJ, "topic": f"Rotate {key}"}
+    for md in (R.report_md(p, VER, plan(), [], None, 0), R.result_md(p, [], 0, f"Used {key}")):
+        assert "Rotate \\*\\*\\*" in md and not any(x in md for x in (key[-12:], R._BODY.sub(r"\\\1", key[-12:])))
+
+
+def test_an_exact_secret_with_a_bracket_is_masked_in_model_text(monkeypatch):
+    from core.functions.logs import masking
+    monkeypatch.setattr(masking, "_exact", ("Zz[made-up]&value",))
+    assert "made-up" not in R.esc_model("x Zz[made-up]&value y") and "made-up" not in R.esc("x Zz[made-up]&value y")

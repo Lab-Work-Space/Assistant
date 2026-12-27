@@ -1,5 +1,5 @@
 """Model-facing project tools (spec 6.2, 6.5, 9.8): `project_step` (rounds and checks), `project_plan` (report job),
-and the allowlist of a round. Both tools are override_only: no persona list reaches them. Never logs text."""
+`project_findings` (lens runs, TASK-098), and the allowlist of a round. All are override_only: no persona list reaches them. Never logs text."""
 import sqlite3
 
 from core.agent_tools.registry import _allows
@@ -8,6 +8,7 @@ from core.interfaces import ToolResult, ToolSpec
 from core.mcp.gateway import SERVICES
 from core.projects import plan as P
 from core.tasks.brainstorm import KNOWLEDGE_TOOLS
+from core.tools_builtin.net import urls_in
 from core.tools_builtin.service import clean_text
 
 READ_BUILTIN = ("web_search", "analysis_link", "analysis_pdf", "analysis_docs", "analysis_image", "data_analyze", "calc")
@@ -40,6 +41,25 @@ _PLAN = {"type": "object", "additionalProperties": False,
             "outside": {"type": "object", "additionalProperties": False, "required": ["kind", "what"], "properties": {
                 "kind": {"type": "string", "enum": ["call", "owner"]}, "what": {"type": "string", "maxLength": 600}}}}}}}}
 
+# the schema is wide on purpose: the handler checks the real limits, so one character too many gives a named code
+_WIDE = {"type": "string", "maxLength": 4000}
+_FINDINGS = {"type": "object", "additionalProperties": False, "required": ["findings"], "properties": {
+    "findings": {"type": "array", "maxItems": 40, "items": {
+        "type": "object", "additionalProperties": False, "required": ["level", "place", "problem", "how"], "properties": {
+            "level": {"type": "string", "enum": ["must_fix", "suggestion"]}, "place": _WIDE, "problem": _WIDE, "how": _WIDE}}}}}
+_FINDING_MAX = (("place", 120), ("problem", 500), ("how", 300))
+FINDINGS_MAX, SEEN_MAX, SEEN_CHARS = 8, 20, 8000
+
+
+def _seen(step: dict, allowed) -> list[str]:
+    """G1T098-01: addresses written in this round that the run itself could open."""
+    out, size = [], 0
+    for u in sorted(urls_in(step.get("note", ""), step.get("result", "")) & set(allowed)):
+        if len(out) < SEEN_MAX and size + len(u) <= SEEN_CHARS:
+            out.append(u)
+            size += len(u)
+    return out
+
 
 def _no(token: str) -> ToolResult:
     return ToolResult(ok=False, error=token)
@@ -62,12 +82,33 @@ def make_project_tools(ctx) -> list[ToolSpec]:
             if not (a.get(f) or "").strip():
                 return _no(f"project_step_refused:missing_field field={f}")
         # args_json stays raw: a lone surrogate is stored escaped and refused later by the call check (G1T094-11)
-        s = {k: (clean_text(v).strip() if k in _TEXT else v) for k, v in a.items()}
+        s = {k: (clean_text(v).strip() if k in _TEXT else v) for k, v in a.items() if k != "seen"}  # `seen` is the host's
+        if r["kind"] == "round" and (seen := _seen(s, getattr(tctx, "urls", ()))):
+            s["seen"] = seen
         try:
             if not await ctx.projects.repo.set_step(tctx.run_id, s):
                 return _no("project_step_refused:already_called")
         except sqlite3.IntegrityError:  # the 60000-character CHECK of the step column
             return _no("project_step_refused:too_large")
+        return ToolResult(ok=True, content="Recorded. Stop now.")
+
+    async def findings(tctx, a):
+        if await run_of(tctx, "project_task", ("lens",)) is None:
+            return _no("project_findings_refused:not_in_project")
+        if len(a["findings"]) > FINDINGS_MAX:
+            return _no(f"project_findings_refused:too_many max={FINDINGS_MAX}")
+        out = []
+        for i, f in enumerate(a["findings"], 1):
+            g = {"level": f["level"]}
+            for k, most in _FINDING_MAX:
+                g[k] = v = clean_text(P.hidden(f[k])).strip()  # G1T098-03
+                if not v:
+                    return _no(f"project_findings_refused:missing_field field={k} item={i}")
+                if len(v) > most:
+                    return _no(f"project_findings_refused:too_long field={k} item={i} max={most}")
+            out.append(g)
+        if not await ctx.projects.repo.set_step(tctx.run_id, {"action": "findings", "findings": out}):
+            return _no("project_findings_refused:already_called")
         return ToolResult(ok=True, content="Recorded. Stop now.")
 
     async def plan(tctx, a):
@@ -100,6 +141,8 @@ def make_project_tools(ctx) -> list[ToolSpec]:
                      "propose (a company-tool call for a Founder to approve), need_tool (a small calculation or conversion tool is missing), "
                      "or, in a check, accept or return.",
                      _STEP, step, timeout_s=10, override_only=True),
+            ToolSpec("project_findings", "Hand in the findings of your review with exactly one call. An empty list means that nothing is wrong.",
+                     _FINDINGS, findings, timeout_s=10, override_only=True),
             ToolSpec("project_plan", "Hand in the project plan. Call it once with the whole plan; fix refusals and call again.",
                      _PLAN, plan, timeout_s=10, override_only=True)]
 

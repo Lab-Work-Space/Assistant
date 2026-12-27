@@ -79,7 +79,7 @@ def test_0018_on_0017_with_rows(db):
     db, n0, _ = db
     names = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert TABLES <= names
-    assert db.execute("SELECT count(*) FROM sqlite_master WHERE type='table'").fetchone()[0] == n0 + 5
+    assert db.execute("SELECT count(*) FROM sqlite_master WHERE type='table'").fetchone()[0] == n0 + 10
     assert db.execute("SELECT code,target,tainted FROM code_tasks").fetchall() == [(CT, "repo", 0)]
     assert db.execute("SELECT 1 FROM sqlite_master WHERE name='usage_ref_idx'").fetchone()
     assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
@@ -168,8 +168,18 @@ def test_uniques_and_cascade(db):
         assert db.execute(f"SELECT count(*) FROM {t}").fetchone()[0] == 0
 
 
-def test_rollback_on_copy(db):
-    db, _, path = db
+def test_rollback_on_copy(tmp_path):  # the 0018 rollback is for a 0018 database; 0019 has its own rollback first
+    v = tmp_path / "v18"
+    v.mkdir()
+    for f in VERSIONS_DIR.glob("*.sql"):
+        if int(f.name[:4]) <= 18:
+            shutil.copy(f, v)
+    d = tmp_path / "data"
+    d.mkdir(mode=0o700)
+    path = str(d / "emp.db")
+    assert migrate(path, v) == 18
+    db = connect(path)
+    db.execute(OLD)
     db.execute(*proj())
     db.execute("INSERT INTO settings (key, value, updated_by) VALUES ('projects.enabled', 'true', 'discord:1')")
     db.commit()
@@ -180,3 +190,4 @@ def test_rollback_on_copy(db):
     assert db.execute("SELECT max(version) FROM schema_version").fetchone()[0] == 17
     assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
     assert db.execute("SELECT code FROM code_tasks").fetchall() == [(CT,)]
+    db.close()

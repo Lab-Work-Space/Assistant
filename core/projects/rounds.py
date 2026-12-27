@@ -10,6 +10,7 @@ from core.agents.untrusted import wrap_untrusted
 from core.functions.logs.masking import mask_secrets
 from core.interfaces import AgentRequest
 from core.projects import notes
+from core.projects.lenses import LENSES
 from core.projects.plan import hidden
 from core.projects.render import esc, esc_card, esc_model
 from core.projects.repo import NOW, _Abort
@@ -24,6 +25,37 @@ EACH, ALL = 12000, 40000
 
 def _txt(s, n: int) -> str:
     return clean_text(hidden(s or "")).strip()[:n]
+
+
+LENS_ROOM, CUT_NOTE = 3800, "[shortened; the full list follows]"  # 4.8
+
+
+def must_fix(rows: list[dict]) -> list[tuple[str, list[dict]]]:
+    """(lens, its must-fix findings) of one pass, only the lenses that have some."""
+    out = ((r["lens"], [f for f in r["findings"] if f["level"] == "must_fix"]) for r in rows)
+    return [(k, fs) for k, fs in out if fs]
+
+
+def digest(rows: list[dict]) -> str:
+    """4.8: every finding keeps its place and its problem in at most 4000 characters."""
+    found = must_fix(rows)
+    lines, cut = [f"Reviewers found {sum(len(fs) for _, fs in found)} points to fix."], False
+    for lens, fs in found:
+        lines.append(LENSES[lens][0])
+        room = LENS_ROOM // len(found) // len(fs)
+        for f in fs:
+            place, problem, how = (" ".join(f[k].split()) for k in ("place", "problem", "how"))
+            line = f"- {place}: {problem} (checked: {how})"
+            if len(line) > room:
+                cut, line = True, f"- {place}: {problem}…"
+                if len(line) > room:
+                    if len(place) > room // 3:
+                        place = place[:room // 3 - 1] + "…"
+                    line = f"- {place}: {problem}"
+                    if len(line) > room:
+                        line = line[:room - 1] + "…"
+            lines.append(line)
+    return "\n".join(lines + ([CUT_NOTE] if cut else []))
 
 
 def _at(secs: int) -> str:
@@ -54,6 +86,8 @@ class Rounds:
         p = await repo.get(t["project_id"]) if t else None
         want = "ready" if kind == "round" else "reviewing"
         if not p or p["status"] != "active" or t["kind"] != "work" or t["version"] != p["version"] or t["status"] != want:
+            return
+        if kind == "check" and t["lens_open"]:  # `reviewing` for a QA pass, not for a check
             return
         if await px.cost.can_start(p, kind):
             return
@@ -116,8 +150,12 @@ class Rounds:
 
     async def _round_text(self, p: dict, t: dict) -> str:
         pieces = [f"Topic: {p['topic']}"]
+        found = must_fix(await self.px.repo.lens_rows(t["id"], t["lens_pass"])) if t["lens_pass"] else []
         for label, v in (("Your last note", t["note"]), ("Feedback", t["feedback"]),
-                         ("Your last result, returned by the check", t["result_text"] if t["returns"] else None)):
+                         ("Your last result, returned by the check",
+                          t["result_text"] if t["returns"] or t["lens_returns"] else None),
+                         ("Findings of the reviewers", "\n".join(f"- {LENSES[k][0]} | {f['place']}: {f['problem']} (checked: {f['how']})"
+                                                                 for k, fs in found for f in fs))):
             if v:
                 pieces.append(f"{label}:\n{v}")
         if self.px.toolbuild and (tools := await self.px.toolbuild.known(p["thread_id"])):
@@ -134,6 +172,8 @@ class Rounds:
     async def settle(self, run_id: str, error: str | None, text: str) -> None:
         px, repo, db = self.px, self.px.repo, self.px.ctx.db
         r = await repo.run(run_id)
+        if r and r["kind"] == "lens":  # restart and `_lost` come here too
+            return await px.lensflow.settle(run_id, error)
         if not r or r["status"] != "running" or r["kind"] not in ("round", "check") or r["task_id"] is None:
             return
         t = await repo.task(r["task_id"])
@@ -145,29 +185,32 @@ class Rounds:
             step = {"action": "continue", "note": _txt(text, 2000)}  # ended without the call: counts as continue
         a = step["action"] if step else None
         want = "running" if kind == "round" else "reviewing"
-        extra = None  # work that needs the network goes before the transaction, and only when the task can still take it
-        if t["status"] == want and a == "propose":
+        takes = lambda t: t["status"] == want and not (kind == "check" and t["lens_open"])  # no check counts during a pass
+        extra = lenses = None  # work that needs the network goes before the transaction, and only when the task can still take it
+        if takes(t) and a == "propose":
             try:
                 extra = await px.outside.propose(t, step)
             except Exception as e:
                 px.log("project.state", "ERROR", project=p["id"], task=t["id"], error=type(e).__name__)
                 extra = (None, "propose_failed")
-        elif t["status"] == want and a == "need_tool":
+        elif takes(t) and a == "need_tool":
             try:
                 extra = await px.toolbuild.ask(t, step)
             except Exception as e:
                 px.log("project.state", "ERROR", project=p["id"], task=t["id"], error=type(e).__name__)
                 extra = (None, "it cannot be built now")
-        elif t["status"] == want and a == "accept":
-            name = f"P-{p['id']} T{t['num']} {t['title']}.md"
-            md = mask_secrets(f"# {esc(t['result_title'] or t['title'])}\n\n{esc_model(t['result_text'] or '')}\n")
-            extra = (name, md, await px.docs.save(p, name, md))
+        elif takes(t) and a == "accept":
+            # an unreadable switch raises: the run stays `running` and `_lost` settles it again, it is never read as off
+            if await px.ctx.settings.get("qa.lenses") == "on":
+                lenses = await px.lensflow.next_lenses(t)
+            else:
+                extra = await self._document(p, t)
         status = "ok" if step else "cut" if error in NOT_STARTED else "failed" if error in TRANSIENT else "ok"
         async with db.transaction() as tx:
             if not await repo.end_run(tx, run_id, status):
                 return  # another caller won
             t = await tx.fetchrow("SELECT * FROM project_tasks WHERE id=?1", t["id"])
-            tag = await self._apply(tx, t, kind, step, error, extra) if t and t["status"] == want else None
+            tag = await self._apply(tx, t, kind, step, error, extra, lenses) if t and takes(t) else None
         if tag:
             px.log("project.state", project=p["id"], task=t["id"], effect=tag)
         if tag == "note" and (note := _txt(step.get("note") or step.get("why"), 500)):
@@ -175,19 +218,43 @@ class Rounds:
         elif tag == "tool":
             await self._say(p, t, f"T{t['num']}: a tool is missing; I build it now and go on when it is ready. / "
                                   f"T{t['num']}: ขาดเครื่องมือ กำลังสร้างเอง เสร็จแล้วจะทำงานนี้ต่อ")
-        elif tag == "done":
-            name, md, link = extra
-            words = f"T{t['num']} done: {esc_card(t['title'], 180)} {link or name} / T{t['num']} เสร็จแล้ว: {esc_card(t['title'], 180)} {link or name}"
-            await self._say(p, t, words, None if link else (name, md))
-        elif tag == "owner" and not extra[2]:  # G2T094-10: Drive is down, the owner still needs the text
-            await self._say(p, t, f"T{t['num']}: the prepared document / เอกสารที่เตรียมไว้", extra[:2])
+        else:
+            await self._announce(p, t, tag, extra)
         try:
             await px.cost.notices(p["id"])
         except Exception as e:
             px.log("project.tick_failed", "ERROR", project=p["id"], error=type(e).__name__)
         px.wake()
 
-    async def _apply(self, tx, t: dict, kind: str, step: dict | None, err: str | None, extra) -> str | None:
+    # ---- an accepted result: also the close of a QA pass (lensflow) ----------------------------------------------
+    async def _document(self, p: dict, t: dict) -> tuple:
+        name = f"P-{p['id']} T{t['num']} {t['title']}.md"
+        md = mask_secrets(f"# {esc(t['result_title'] or t['title'])}\n\n{esc_model(t['result_text'] or '')}\n")
+        return name, md, await self.px.docs.save(p, name, md)
+
+    async def _finish(self, tx, t: dict, extra: tuple, **c) -> str | None:
+        """The owner step, or done and promote."""
+        repo, tid, link = self.px.repo, t["id"], extra[2]
+        if t["step_kind"] == "owner":
+            if not await repo.move(tx, tid, ("reviewing",), "waiting_owner", result_link=link, **c):
+                return None
+            await repo.add_card(tx, t["project_id"], "owner", tid=tid, version=t["version"],
+                                payload={"step": t["step_what"], "link": link})
+            return "owner"
+        if not await repo.move(tx, tid, ("reviewing",), "done", result_link=link, **c):
+            return None
+        await repo.promote(tx, t["project_id"], t["version"])
+        return "done"
+
+    async def _announce(self, p: dict, t: dict, tag: str | None, extra) -> None:
+        if tag == "done":
+            name, md, link = extra
+            words = f"T{t['num']} done: {esc_card(t['title'], 180)} {link or name} / T{t['num']} เสร็จแล้ว: {esc_card(t['title'], 180)} {link or name}"
+            await self._say(p, t, words, None if link else (name, md))
+        elif tag == "owner" and not extra[2]:  # G2T094-10: Drive is down, the owner still needs the text
+            await self._say(p, t, f"T{t['num']}: the prepared document / เอกสารที่เตรียมไว้", extra[:2])
+
+    async def _apply(self, tx, t: dict, kind: str, step: dict | None, err: str | None, extra, lenses=None) -> str | None:
         repo, tid, frm = self.px.repo, t["id"], (("running",) if kind == "round" else ("reviewing",))
         stick = lambda reason, **c: self._stick(tx, t, frm, reason, **c)
         if step is None:
@@ -212,17 +279,9 @@ class Rounds:
         if kind == "check":
             c["stale"] = 0
             if a == "accept":
-                name, md, link = extra
-                if t["step_kind"] == "owner":
-                    if not await repo.move(tx, tid, frm, "waiting_owner", result_link=link, **c):
-                        return None
-                    await repo.add_card(tx, t["project_id"], "owner", tid=tid, version=t["version"],
-                                        payload={"step": t["step_what"], "link": link})
-                    return "owner"
-                if not await repo.move(tx, tid, frm, "done", result_link=link, **c):
-                    return None
-                await repo.promote(tx, t["project_id"], t["version"])
-                return "done"
+                if lenses:
+                    return "lenses" if await repo.open_pass(tx, tid, lenses) else None
+                return await self._finish(tx, t, extra, **c)
             returns = t["returns"] + 1
             c.update(returns=returns, feedback=_txt(step["note"], 4000))
             if returns >= RETURNS_MAX:

@@ -173,6 +173,13 @@ Up: [docs index](../_index.md)
   - [Setup](2026-12-24-p-ct7-canary.md#setup)
   - [Results](2026-12-24-p-ct7-canary.md#results)
   - [Limits](2026-12-24-p-ct7-canary.md#limits)
+- [TASK-098 T98-10: QA lenses, test and acceptance report](2026-12-26-task098-qa-lenses.md) — **PASS.** No product defect found (no Critical, High, Medium or Low). Part B meets the request, the design and the
+  - [Verdict](2026-12-26-task098-qa-lenses.md#verdict)
+  - [What was tested](2026-12-26-task098-qa-lenses.md#what-was-tested)
+  - [Results](2026-12-26-task098-qa-lenses.md#results)
+  - [Acceptance against the request](2026-12-26-task098-qa-lenses.md#acceptance-against-the-request)
+  - [Defects](2026-12-26-task098-qa-lenses.md#defects)
+  - [Not covered](2026-12-26-task098-qa-lenses.md#not-covered)
 - [Phase 1 Slice A acceptance report (TASK-021A)](phase1-sliceA.md) — TASK-021A acceptance via CLI script; DEFECT-1..2 | test, phase1
   - [Results (all rc=0 unless noted)](phase1-sliceA.md#results-all-rc0-unless-noted)
   - [AC-10 secret grep](phase1-sliceA.md#ac-10-secret-grep)

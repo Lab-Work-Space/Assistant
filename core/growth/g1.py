@@ -55,6 +55,7 @@ def hq_reason(category: str, text: str) -> str | None:
     if category not in CATEGORIES or category in HQ_CATEGORIES:
         return f"category:{category}"[:64]
     t = normalise(clean(unicodedata.normalize("NFKC", clean(text))))
+    t = t.replace("\u0e4d\u0e32", "\u0e33")  # NFKC splits sara am; keywords holding it would never match
     if _ODD.search(t):
         return "keyword:charset"
     m = _KW.search(t)

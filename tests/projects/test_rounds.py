@@ -33,7 +33,8 @@ class Settings:
         self.off = set()
 
     async def get(self, key):
-        return {"projects.enabled": "on", "library.drive_founder": "r" * 12}[key]
+        return {"projects.enabled": "on", "library.drive_founder": "r" * 12,
+                "qa.lenses": "off"}[key]
 
     def is_disabled(self, pid):
         return pid in self.off

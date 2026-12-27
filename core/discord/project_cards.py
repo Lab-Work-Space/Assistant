@@ -13,7 +13,9 @@ from core.discord.buttons import build_view, make_custom_id
 from core.discord.commands import _deny_log
 from core.discord.embeds import build_embed
 from core.functions.logs.masking import mask_secrets
-from core.projects.render import GATE, IN_LINE, code_lines, esc_card, status_text, usd
+from core.projects.lenses import LENSES
+from core.projects.render import GATE, IN_LINE, code_lines, esc, esc_card, status_text, usd
+from core.projects.rounds import CUT_NOTE, digest
 
 FORMS = frozenset({"changes", "retry", "reject", "budget", "answer"})
 NONE = discord.AllowedMentions.none()
@@ -25,13 +27,20 @@ BTN = {"approve": [("Approve / อนุมัติ", "approve", S), ("Ask for 
        "stuck": [("Try again / ลองใหม่", "retry", S), ("Skip / ข้าม", "skip", P), ("Cancel project / ยกเลิกโปรเจค", "cancel", D)],
        "call": [("Approve / อนุมัติ", "approve", S), ("Reject / ไม่อนุมัติ", "reject", D)],
        "goal": [("Approve / อนุมัติ", "approve", S), ("Reject / ไม่อนุมัติ", "reject", D)],
-       "owner": [("Done / เสร็จแล้ว", "done", S)], "question": [("Answer / ตอบ", "answer", S)]}
+       "owner": [("Done / เสร็จแล้ว", "done", S)], "question": [("Answer / ตอบ", "answer", S)],
+       "unchecked": [("Try again / ลองใหม่", "again", S), ("Accept unchecked / รับงานโดยไม่ตรวจ", "accept", D)]}
 TITLE = {"approve": "Report ready: {topic} (P-{id} v{n}) / รายงานพร้อมให้อ่าน",
          "report": "No report for this meeting (P-{id}) / การประชุมนี้ยังไม่มีรายงาน",
          "budget": "Budget used up (P-{id}) / งบหมดแล้ว", "stuck": "Stuck: T{num} {title} (P-{id}) / งานติดอยู่",
          "call": "Approve this action? T{num} (P-{id}) / อนุมัติการทำรายการนี้ไหม",
          "goal": "Code goal to read: T{num} (P-{id}) / โปรดอ่านเป้าหมายงานโค้ด",
-         "owner": "Your step: T{num} {title} (P-{id}) / ขั้นตอนของคุณ", "question": "Question: T{num} {title} (P-{id}) / มีคำถาม"}
+         "owner": "Your step: T{num} {title} (P-{id}) / ขั้นตอนของคุณ", "question": "Question: T{num} {title} (P-{id}) / มีคำถาม",
+         "unchecked": "Not checked: T{num} {title} (P-{id}) / ยังตรวจไม่ได้"}
+SEARCH_OFF = ("Web search is off or blocked; the review of facts needs it. / "
+              "ปิดหรือบล็อกการค้นเว็บอยู่ การตรวจข้อเท็จจริงต้องใช้")
+STILL_OPEN = "\nStill open / ที่ยังค้าง:\n"
+ALL_IN_FILE = "\nAll findings are in the attached file. / ข้อที่พบทั้งหมดอยู่ในไฟล์แนบ"
+DIGEST_SHOWN, BODY_MAX = 2500, 4000  # build_embed cuts at 4000 without a word
 NO_WORK = "The meeting gave no work to do. / การประชุมนี้ไม่มีงานที่ต้องทำต่อ"
 CODE_TITLE = "Code tasks publish on approval / งานโค้ดจะเผยแพร่เมื่ออนุมัติ"
 CODE_TAIL = "งานโค้ดแต่ละงานจะ push branch และเผยแพร่ข้อความของงานใน pull request"
@@ -49,7 +58,8 @@ STUCK = {"no_progress": ("Three rounds without progress", "สามรอบแ
          "code_missing": ("The code task record is gone", "ไม่พบข้อมูลงานโค้ด"),
          "pr_closed": ("The pull request was closed without a merge", "pull request ถูกปิดโดยไม่ merge"),
          "ci_red": ("Checks still fail after two fixes", "แก้สองครั้งแล้ว checks ยังไม่ผ่าน"),
-         "persona_unavailable": ("No persona can do this now", "ไม่มีผู้รับงานที่พร้อม")}
+         "persona_unavailable": ("No persona can do this now", "ไม่มีผู้รับงานที่พร้อม"),
+         "lens_open": ("The reviewers still object after two reworks", "แก้สองครั้งแล้ว ผู้ตรวจยังไม่ผ่าน")}
 T = {"ok": "Done. / เรียบร้อย", "not_owner": "Only founders can do this. / เฉพาะ Founder เท่านั้นที่ทำได้",
      "old_card": "This card is old or already decided. / การ์ดนี้เก่าแล้วหรือถูกตัดสินไปแล้ว",
      "unsent": "The service is not reachable. Nothing was sent; press again later. / ติดต่อบริการไม่ได้ ยังไม่ได้ส่งอะไร กดใหม่ภายหลัง",
@@ -80,6 +90,32 @@ def _usd(s: str | None) -> int | None:
     except InvalidOperation:
         return -1
     return int(d * 1_000_000) if d.is_finite() and 0 < d <= 1_000_000 else -1  # bounded first: 1e999999 is a number too
+
+
+def _open_lines(digest: str, room: int) -> tuple[str, bool]:
+    """(the digest escaped line by line and cut to `room`, whether anything was cut here)."""
+    out: list[str] = []
+    for line in digest.split("\n"):
+        e = esc_card(line, BODY_MAX * 2)
+        if len(e) + 1 > room:
+            if room > 2:
+                out.append(esc_card(line, room - 1))
+            return "\n".join(out), True
+        out.append(e)
+        room -= len(e) + 1
+    return "\n".join(out), False
+
+
+def _findings_md(rows: list[dict]) -> bytes:
+    """Every finding of one pass. Model text: one line per field, masked before the escaping (which would split a key),
+    then Markdown escaped, so a masked link shows its address."""
+    out = ["# Findings of the reviewers / ข้อที่ผู้ตรวจพบ"]
+    for r in rows:
+        out += ["", f"## {' / '.join(LENSES[r['lens']])}"]
+        for f in r["findings"]:
+            place, problem, how = (esc(mask_secrets(" ".join(f[k].split()))) for k in ("place", "problem", "how"))
+            out.append(f"- [{f['level']}] {place}: {problem} (checked: {how})")
+    return ("\n".join(out) + "\n").encode("utf-8")
 
 
 # ---- surface ---------------------------------------------------------------------------------------------------
@@ -124,6 +160,8 @@ class DiscordSurface:
                     + (f"เอกสารใน Drive เป็นสำเนาที่คนอื่นแก้ได้: {link} " if link else "") + f"เวอร์ชัน {v['n']} รหัส {v['plan_sha256'][:12]}")
             if not tasks:
                 body, btns = NO_WORK, btns[1:]
+            elif line := await px.cost.review_text(tasks):
+                body += " " + line
             lines = code_lines(tasks)
             if lines:
                 embeds.append(build_embed(CODE_TITLE, "\n".join([*lines, CODE_TAIL])))
@@ -136,8 +174,18 @@ class DiscordSurface:
             body = f"Spent {s} of {b}. No new round starts. / ใช้ไป {s} จาก {b} จะไม่เริ่มรอบใหม่"
         elif k == "stuck":
             en, th = STUCK.get(t.get("reason"), (esc_card(str(t.get("reason") or ""), 60),) * 2)
-            note = esc_card(t.get("note") or "", 1500)
+            found = t.get("feedback") or ""
+            lens = t.get("reason") in ("lens_open", "round_limit") and bool(t.get("lens_pass"))
+            rows = await px.repo.lens_rows(t["id"], t["lens_pass"]) if lens else []
+            lens = lens and (t["reason"] == "lens_open" or found == digest(rows))  # G2T098-02: a checker's note may only look like the reviewers' digest
+            note = esc_card(t.get("note") or "", 500 if lens else 1500)  # the open findings need the room
             body = f"{en}. Last note: {note}. / {th} บันทึกล่าสุด: {note}"
+            if lens:
+                shown, cut = _open_lines(found, min(DIGEST_SHOWN, BODY_MAX - len(body) - len(STILL_OPEN) - len(ALL_IN_FILE)))
+                body += STILL_OPEN + shown
+                if cut or found.endswith(CUT_NOTE) or any(f["level"] != "must_fix" for r in rows for f in r["findings"]):
+                    body += ALL_IN_FILE
+                    file = ("findings.md", _findings_md(rows))
         elif k == "call":
             sv, tl, cl = esc_card(pl["service"], 60), esc_card(pl["tool"], 100), esc_card(pl["cls"], 30)
             ak, sh = esc_card(pl["asker"], 60), str(pl["args_sha256"])[:12]
@@ -157,6 +205,11 @@ class DiscordSurface:
             st, link = esc_card(t.get("step_what") or "", 600), pl.get("link") or t.get("result_link") or ""
             body = (f"{st}. Prepared: {esc_card(link, 400)}. Press Done when you have done it. / "
                     f"{st} เตรียมไว้แล้ว: {esc_card(link, 400)} กดเสร็จแล้วเมื่อทำเรียบร้อย")
+        elif k == "unchecked":
+            en, th = (", ".join(LENSES[x][i] for x in pl["lenses"]) for i in (0, 1))
+            body = (f"The work passed the first check, but these reviews could not run after 3 tries: {en}. "
+                    f"Try again, or accept the result without them. / งานผ่านการตรวจแรกแล้ว แต่การตรวจด้านนี้ทำไม่สำเร็จหลังลอง 3 ครั้ง: "
+                    f"{th} จะลองใหม่หรือรับงานโดยไม่ตรวจก็ได้" + (f"\n{SEARCH_OFF}" if pl.get("search_off") else ""))
         else:  # question
             body = esc_card(str(pl.get("question") or ""), 3000)
         if revise and k in ("approve", "report"):
@@ -279,6 +332,8 @@ _ACTIONS = {
     ("goal", "reject"): lambda px, c, by, r, *_: px.codewatch.goal_decide(c["id"], by, False, r or ""),
     ("owner", "done"): lambda px, c, by, *_: px.outside.owner_done(c["id"], by),
     ("question", "answer"): lambda px, c, by, a, *_: px.rounds.answer(c["id"], by, a or ""),
+    ("unchecked", "again"): lambda px, c, by, *_: px.repo.again(c["id"], by),
+    ("unchecked", "accept"): lambda px, c, by, *_: px.repo.waive(c["id"], by),
 }
 
 
