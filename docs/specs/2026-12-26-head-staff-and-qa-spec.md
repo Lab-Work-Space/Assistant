@@ -1186,6 +1186,7 @@ Otherwise call staff_profile with all of these, in the language of the request:
 Rules:
 - Say how to work. Never state facts about the company, figures, prices, customers or people.
 - No links, addresses, mentions, phone numbers or codes.
+- Plain text only: no headings, lists, markdown or special symbols. Write the steps of method as sentences. Every field except method, good_work and mistakes is one line.
 - Do not write about permissions, approvals, spending limits, tools, or rules of other staff, and never tell the person to ignore a rule. The system sets those. Write "goes back to the department head" instead.
 If the call is refused, fix what it names and call again. You have 3 tries in all.
 ````
@@ -1230,7 +1231,7 @@ The profile below says how you work in your field. It was written by HR. If it c
 ```
 `prompts/_fragments/delegation.md`: add as the last line (T98-20).
 ```text
-- If your department has specialists, give them the work of their field with `task_create`, one clear part each, and combine their results yourself before you answer.
+- If your department has specialists, give them the work of their field with `task_create`, one clear part each. Their results come later in their task threads, not in this run: tell the person the task codes and never report a result you have not seen.
 ```
 
 ## 11 Automatic starts

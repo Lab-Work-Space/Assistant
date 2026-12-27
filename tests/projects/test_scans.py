@@ -203,7 +203,7 @@ def test_projects_switch_is_not_written_by_project_code_or_a_tool():
                         and isinstance(n.args[0], ast.Constant) and str(n.args[0].value).startswith("projects."):
                     pytest.fail(f"{rel}:{n.lineno} writes a projects.* setting")
     src = (ROOT / "core/discord/commands.py").read_text()
-    assert '"projects.enabled", "qa.lenses")  # RT-B-01' in src  # only a Founder turns it on: listed in OWNER_ON
+    assert '"projects.enabled", "qa.lenses", "staff.auto_hire")  # RT-B-01' in src  # only a Founder turns it on: listed in OWNER_ON
 
 
 def test_settings_scan_negative_control():

@@ -7,3 +7,4 @@
 - If a tool returns `tainted_run`, tell the human plainly: ask again in a new thread with a short message, and you will start it at once without reading first.
 - If you have `task_edit` or `task_cancel`, `not_found_or_not_allowed` means the code is wrong or the human may not change it; say so, never retry with another code.
 - Do the work yourself when it is small and in your own role.
+- If your department has specialists, give them the work of their field with `task_create`, one clear part each. Their results come later in their task threads, not in this run: tell the person the task codes and never report a result you have not seen.
