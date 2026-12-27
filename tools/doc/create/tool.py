@@ -37,7 +37,7 @@ SPEC = {
         "filename": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,59}$", "default": "document"},
         "title": _S(200),
         "blocks": {"type": "array", "maxItems": 400, "items": {"type": "object", "additionalProperties": False, "required": ["type"], "properties": {
-            "type": {"type": "string", "enum": list(BLOCK_TYPES)}, "text": _S(5000), "level": {"type": "integer", "minimum": 1, "maximum": 3},
+            "type": {"type": "string", "enum": list(BLOCK_TYPES)}, "text": _S(5000), "level": {"type": "integer", "minimum": 1, "maximum": 4},
             "items": {"type": "array", "maxItems": 100, "items": _S(1000)},
             "rows": {"type": "array", "maxItems": 500, "items": {"type": "array", "maxItems": 20, "items": _S(1000)}}, "header": {"type": "boolean"}}}},
         "slides": {"type": "array", "maxItems": 50, "items": {"type": "object", "additionalProperties": False, "properties": {
@@ -85,7 +85,7 @@ def _doc(args: dict) -> tuple[str, dict]:
             if t in ("heading", "paragraph"):
                 o["text"] = clean(b.get("text"))
                 if t == "heading":
-                    o["level"] = b["level"] if b.get("level") in (1, 2, 3) else 1
+                    o["level"] = b["level"] if b.get("level") in (1, 2, 3, 4) else 1
             elif t in ("bullets", "numbered"):
                 o["items"] = [clean(i) for i in _strs(b.get("items"), 100)]
             elif t == "table":

@@ -371,3 +371,19 @@ def test_pdf_id_is_sha256_of_input(pdf_env):
 def test_reserved_history_sheet_name_refused(tmp_path):
     with pytest.raises(ToolErr, match="doc_bad_sheet_name"):
         go(tmp_path, format="xlsx", sheets=[{"name": "History", "rows": [["a"]]}])
+
+
+def test_docx_font_and_sizes_owner_2026_12_27(tmp_path):
+    levels = [{"type": "heading", "text": f"h{n}", "level": n} for n in (1, 2, 3, 4)]
+    fmt, doc = tool._doc({"format": "docx", "blocks": levels + [{"type": "paragraph", "text": "ข้อความ"}]})
+    asyncio.run(Svc(tmp_path).parse(None, D, fmt, "", {"doc": doc, "work": str(tmp_path)}))
+    data = (tmp_path / "out.docx").read_bytes()
+    tool.check_ooxml(data, fmt, doc)
+    z = zipfile.ZipFile(io.BytesIO(data))
+    styles, body = z.read("word/styles.xml").decode(), z.read("word/document.xml").decode()
+    assert set(re.findall(r'w:(?:ascii|hAnsi|cs|eastAsia)="([^"]+)"', styles)) == {"Angsana New"}
+    assert '<w:rPrDefault><w:rPr><w:rFonts' in styles and '<w:sz w:val="32"/><w:szCs w:val="32"/><w:lang' in styles  # body 16 pt
+    for n, half_points, bold in ((1, 40, True), (2, 36, True), (3, 32, False), (4, 32, False)):
+        s = re.search(rf'w:styleId="Heading{n}">.*?</w:style>', styles).group()
+        assert f'<w:sz w:val="{half_points}"/><w:szCs w:val="{half_points}"/>' in s and ("<w:b/><w:bCs/>" in s) is bold
+        assert f'<w:pStyle w:val="Heading{n}"/>' in body

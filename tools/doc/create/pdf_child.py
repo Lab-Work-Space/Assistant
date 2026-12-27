@@ -13,7 +13,7 @@ from fpdf import FPDF
 
 FONTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts")
 MARGIN, BODY_PT, INDENT, CELL_LINES = 20.0, 12.0, 7.0, 28
-SIZES = {1: 18.0, 2: 15.0, 3: 13.0}
+SIZES = {1: 18.0, 2: 15.0, 3: 13.0, 4: 13.0}
 CLUSTER_MARKS = {0x0E31, *range(0x0E34, 0x0E3B), *range(0x0E47, 0x0E4F)}
 NO_BEFORE = CLUSTER_MARKS | {0x0E30, 0x0E32, 0x0E33, 0x0E45, 0x0E46}
 LEADING = range(0x0E40, 0x0E45)

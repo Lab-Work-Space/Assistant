@@ -97,15 +97,18 @@ def docx(doc: dict) -> list:
                  + "".join(f'<w:num w:numId="{n}"><w:abstractNumId w:val="1"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="1"/></w:lvlOverride></w:num>' for n in nums)
                  + "</w:numbering>")
 
-    def style(sid, name, sz, extra=""):
+    def style(sid, name, sz, extra="", bold=True):  # owner 2026-12-27: Angsana New; H1 20 bold, H2 18 bold, H3, H4 and body 16 (sz is half-points)
+        b = "<w:b/><w:bCs/>" if bold else ""
         return (f'<w:style w:type="paragraph" w:styleId="{sid}"><w:name w:val="{name}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/>'
-                f'<w:pPr>{extra}<w:spacing w:before="240" w:after="120"/></w:pPr><w:rPr><w:b/><w:bCs/><w:sz w:val="{sz}"/><w:szCs w:val="{sz}"/></w:rPr></w:style>')
-    styles = (HDR + f'<w:styles xmlns:w="{W}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Tahoma" w:hAnsi="Tahoma" w:cs="Tahoma" w:eastAsia="Tahoma"/>'
-              '<w:sz w:val="22"/><w:szCs w:val="22"/><w:lang w:val="en-US" w:bidi="th-TH"/></w:rPr></w:rPrDefault>'
+                f'<w:pPr>{extra}<w:spacing w:before="240" w:after="120"/></w:pPr><w:rPr>{b}<w:sz w:val="{sz}"/><w:szCs w:val="{sz}"/></w:rPr></w:style>')
+    styles = (HDR + f'<w:styles xmlns:w="{W}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Angsana New" w:hAnsi="Angsana New" w:cs="Angsana New" w:eastAsia="Angsana New"/>'
+              '<w:sz w:val="32"/><w:szCs w:val="32"/><w:lang w:val="en-US" w:bidi="th-TH"/></w:rPr></w:rPrDefault>'
               '<w:pPrDefault><w:pPr><w:spacing w:after="120" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>'
               '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>'
-              + style("Title", "Title", 48) + style("Heading1", "heading 1", 36, '<w:keepNext/><w:outlineLvl w:val="0"/>')
-              + style("Heading2", "heading 2", 30, '<w:keepNext/><w:outlineLvl w:val="1"/>') + style("Heading3", "heading 3", 26, '<w:keepNext/><w:outlineLvl w:val="2"/>')
+              + style("Title", "Title", 40) + style("Heading1", "heading 1", 40, '<w:keepNext/><w:outlineLvl w:val="0"/>')
+              + style("Heading2", "heading 2", 36, '<w:keepNext/><w:outlineLvl w:val="1"/>')
+              + style("Heading3", "heading 3", 32, '<w:keepNext/><w:outlineLvl w:val="2"/>', bold=False)
+              + style("Heading4", "heading 4", 32, '<w:keepNext/><w:outlineLvl w:val="3"/>', bold=False)
               + "</w:styles>")
     return [("[Content_Types].xml", ctypes([("word/document.xml", CT + "wordprocessingml.document.main+xml"), ("word/styles.xml", CT + "wordprocessingml.styles+xml"),
                                             ("word/numbering.xml", CT + "wordprocessingml.numbering+xml")])),
