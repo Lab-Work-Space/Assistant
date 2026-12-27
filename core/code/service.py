@@ -139,6 +139,14 @@ def _err(e, fallback: str) -> str:
     return t if t in RUN_TOKENS else fallback
 
 
+async def fix_stopped(db) -> bool:
+    """TASK-099 (spec 10.4): the only reader of the stop flag of the fix pipeline."""
+    try:
+        return await db.fetchval("SELECT stopped FROM fix_state WHERE id=1") != 0
+    except Exception:
+        return True  # a failed read, a missing row or any other value means stopped
+
+
 class CodeService:
     def __init__(self, ctx, *, backend="auto", pin_check=None, environ=None, git_ok=None):
         self.ctx = ctx

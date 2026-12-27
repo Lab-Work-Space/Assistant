@@ -29,6 +29,13 @@ class Engine:
         raise AssertionError("intake must not call a model")
 
 
+@pytest.fixture(autouse=True)
+def _no_triage(monkeypatch):
+    async def off(self):
+        pass
+    monkeypatch.setattr(FixService, "_triage", off)  # intake alone; triage is in test_fix_triage.py
+
+
 @pytest.fixture
 def env(db, tmp_path):
     from core.agent_tools.registry import Registry
