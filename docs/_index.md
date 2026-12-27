@@ -1502,6 +1502,14 @@ Folder index: [security/_index.md](security/_index.md)
   - [8. Residual risks](security/2026-12-27-gate2-task099-pr2.md#8-residual-risks)
   - [9. What was run, and what was not](security/2026-12-27-gate2-task099-pr2.md#9-what-was-run-and-what-was-not)
   - [10. Audited files](security/2026-12-27-gate2-task099-pr2.md#10-audited-files)
+  - [11. Re-check of 2026-12-28](security/2026-12-27-gate2-task099-pr2.md#11-re-check-of-2026-12-28)
+    - [11.1 Two verdicts](security/2026-12-27-gate2-task099-pr2.md#111-two-verdicts)
+    - [11.2 Is the main branch safe with 01 open?](security/2026-12-27-gate2-task099-pr2.md#112-is-the-main-branch-safe-with-01-open)
+    - [11.3 State of the findings](security/2026-12-27-gate2-task099-pr2.md#113-state-of-the-findings)
+    - [11.4 What still passes the rules](security/2026-12-27-gate2-task099-pr2.md#114-what-still-passes-the-rules)
+    - [11.5 New findings](security/2026-12-27-gate2-task099-pr2.md#115-new-findings)
+    - [11.6 The last change and the setup guide](security/2026-12-27-gate2-task099-pr2.md#116-the-last-change-and-the-setup-guide)
+    - [11.7 What was run, and what was not](security/2026-12-27-gate2-task099-pr2.md#117-what-was-run-and-what-was-not)
 
 ## specs
 
