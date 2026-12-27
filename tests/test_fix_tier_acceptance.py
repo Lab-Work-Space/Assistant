@@ -160,7 +160,7 @@ class GitApi:
 
 def seed(env):
     """Files on master that the broken cases need. Before the fix task clones."""
-    commit(env, {MSG: LOG_SRC, SPLIT: "a = 1\n", "core/provider/registry.py": "a = 1\n", "core/tasks/ports.py": "a = 1\n",
+    commit(env, {MSG: LOG_SRC, SPLIT: "a = 1\n", "core/provider/registry.py": "a = 1\n",
                  "core/voice/pcm.py": "a = 1\n", CHANGELOG: "# Log\n", "tests/test_old.py": OLD_TEST,
                  "core/code/service.py": "a = 1\n"})
 
@@ -351,10 +351,10 @@ async def test_one_condition_auto_merge_off_is_only_pending(fix):  # noqa: F811
 
 
 async def test_five_and_six_files_host_and_classifier_agree(fix):  # noqa: F811
-    h, api = await built(fix)  # two files: the test and core/tasks/repo.py
-    push_more(fix, h, {SPLIT: "a = 2\n", "core/provider/registry.py": "a = 2\n", "core/tasks/ports.py": "a = 2\n"})
+    h, api = await built(fix)  # two files: the test and core/tasks/ports.py
+    push_more(fix, h, {SPLIT: "a = 2\n", "core/provider/registry.py": "a = 2\n", "core/voice/pcm.py": "a = 2\n"})
     assert api.judge() == ("auto", []) and FC.size_check(diff_of(fix, h)) is None
-    push_more(fix, h, {"core/voice/pcm.py": "a = 2\n"})
+    push_more(fix, h, {MSG: LOG_SRC + "A = 2\n"})
     assert api.judge() == ("founder", ["fix_files"]) and FC.size_check(diff_of(fix, h)) == "fix_too_large"
 
 
@@ -411,10 +411,10 @@ def test_open_lists_agree_on_every_tracked_file():
     wrong = []
     for path in paths:
         is_test = bool(sc.FIX_TEST_RE.fullmatch(path))
-        classifier = path in sc.LISTED or is_test
+        classifier = path in sc.LISTED or is_test  # the safe direction: unowned implies open; an open file may have an owner
         codeowners = _owners(rules, path) == [] and not sc.ZONE_RE.fullmatch(path)
         host = path in FC.OPEN or path == CHANGELOG or is_test
-        if not classifier == codeowners == host:
+        if classifier != host or codeowners and not classifier:
             wrong.append((path, classifier, codeowners, host))
         if classifier:
             assert FC.fix_path(path, "A" if is_test else "M", path if is_test else None, True) is None, path

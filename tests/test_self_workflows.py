@@ -18,14 +18,6 @@ LINES = [
     "/tools/self/*/manifest.toml",
     "/tools/self/*/tool.py",
     "/tools/self/*/cases.json",
-    "/core/agents/messages.py",
-    "/core/discord/split.py",
-    "/core/provider/registry.py",
-    "/core/tasks/ports.py",
-    "/core/tasks/repo.py",
-    "/core/voice/pcm.py",
-    "/CHANGELOG.md",
-    "/tests/fixes/test_fg*.py",
 ]
 FOUNDERS = ["@Pakawat-Tan", "@bhubadinn"]
 RULES = [(ln.split()[0], ln.split()[1:]) for ln in LINES]
@@ -53,19 +45,21 @@ def test_codeowners_exact():
                  "docs/CHANGELOG.md", "tests/fixes/conftest.py", "tests/fixes/x/test_fg1_1.py", "tests/test_fg1_1.py",
                  "core/discord/commands.py", "core/tasks/service.py", "core/voice/notice.py"):
         assert _owners(rules, path) == FOUNDERS, path
-    # one line per file: no folder pattern, and the only wildcards are the fix tests and the self-tool zone
-    assert all(p == "*" or "*" not in p and (ROOT / p[1:]).is_file() for p, _ in RULES[:1] + RULES[4:-1])
-    # the unowned set is exactly the classifier's open set
-    assert {p[1:] for p, o in RULES[4:-1] if not o} == sc.OPEN | {"CHANGELOG.md"}
+    # no folder pattern, and the only unowned patterns are the self-tool zone: the fix tier's open files still have an owner, so
+    # GitHub asks a Founder for every one of them (the safe direction)
+    assert all(p == "*" or (ROOT / p[1:]).is_file() for p, _ in RULES[:1] + RULES[4:])
 
 
 def test_every_guarded_file_has_founder_owners():
     files = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, check=True, capture_output=True, text=True).stdout.split("\0")
     assert len(files) > 500
-    zone = re.compile(r"tools/self/[^/]+/(manifest\.toml|tool\.py|cases\.json)|tests/fixes/test_fg[^/]*\.py")
+    zone = re.compile(r"tools/self/[^/]+/(manifest\.toml|tool\.py|cases\.json)")
     for path in filter(None, files):
-        unowned = path in sc.OPEN or path == "CHANGELOG.md" or bool(zone.fullmatch(path))
-        assert _owners(RULES, path) == ([] if unowned else FOUNDERS), path
+        may_be_unowned = path in sc.LISTED or bool(sc.FIX_TEST_RE.fullmatch(path))
+        if zone.fullmatch(path):
+            assert _owners(RULES, path) == [], path
+        else:
+            assert _owners(RULES, path) == FOUNDERS or may_be_unowned and _owners(RULES, path) == [], path
 
 
 # ---- T88-31: self-classify.yml (spec 5.6; G1R2-01, 02, 06) ----
@@ -131,13 +125,17 @@ TEST_STEPS = ["Tests", "Tests of automatic fixes (own process, so they cannot tu
               "Test reports exist, are green and are large enough"]
 
 
-def _run_ci(tmp, files):
+def _run_ci(tmp, files, git=True):
     """The three test steps of ci.yml on a scratch tree, each with `bash -e` as Actions runs them. -> all green."""
     for path, text in {"pytest.ini": "[pytest]\n", "tests/__init__.py": "", "core/__init__.py": "",
                        "core/x.py": "def one():\n    return 1\n", **files}.items():
         (tmp / path).parent.mkdir(parents=True, exist_ok=True)
         (tmp / path).write_text(text)
+    (tmp / ".gitignore").write_text("__pycache__/\nrt/\n")
     (tmp / "rt").mkdir()
+    if git:
+        for cmd in (["init", "-q"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "t"]):
+            subprocess.run(["git", *cmd], cwd=tmp, check=True, capture_output=True)
     steps = yaml.safe_load(CI.read_text())["jobs"]["test"]["steps"]
     env = {k: v for k, v in os.environ.items() if k != "PYTEST_ADDOPTS"} | {"RUNNER_TEMP": str(tmp / "rt")}
     for step in [s for s in steps if s.get("name") in TEST_STEPS]:
@@ -191,3 +189,42 @@ def test_ci_fix_tests_are_isolated(tmp_path):
             "lambda self: None).start()\n\n\nclass T(unittest.TestCase):\n    def test_a(self):\n        self.assertTrue(1)\n")
     assert not _run_ci(tmp_path, {"tests/test_guard.py": GOOD_GUARD, "tests/fixes/test_fg1_1.py": hide,
                                   "tests/fixes/test_fg2_1.py": HONEST.replace("x.one(), 1", "x.one(), 2")})
+
+
+# ---- G2T099B-06: a fix test cannot change the checkout for a later one
+def _rewrite(body, imports=""):
+    return (f"import unittest\n{imports}\n\nclass T(unittest.TestCase):\n    def test_a(self):\n        {body}\n"
+            "        self.assertTrue(1)\n")
+
+
+LATER = HONEST.replace("x.one(), 1", "x.one(), 2")  # fails on its own
+
+
+@pytest.mark.parametrize("target", ["tests/fixes/test_fg2_1.py", "core/new.py", "conftest.py"])
+def test_ci_a_fix_test_that_writes_a_file_is_red(tmp_path, target):
+    write = _rewrite(f"open({target!r}, 'w').write({HONEST!r})")
+    later = LATER if target.endswith("fg2_1.py") else HONEST  # else only the changed tree can turn it red
+    assert not _run_ci(tmp_path, {"tests/test_guard.py": GOOD_GUARD, "tests/fixes/test_fg1_1.py": write, "tests/fixes/test_fg2_1.py": later})
+
+
+def test_ci_a_second_write_of_an_already_changed_file_is_red(tmp_path):
+    main = "def test_main():\n    open('core/y.py', 'w').write('A = 2\\n')\n"
+    assert not _run_ci(tmp_path, {"tests/test_guard.py": GOOD_GUARD, "tests/test_main.py": main, "core/y.py": "A = 1\n",
+                                  "tests/fixes/test_fg1_1.py": _rewrite("open('core/y.py', 'w').write('A = 3\\n')")})
+
+
+def test_ci_a_planted_pyc_is_not_read_by_a_later_fix_test(tmp_path):
+    plant = ("open('/dev/null'); open('fake.src', 'w').write('def one():\\n    return 2\\n'); "
+             "py_compile.compile('fake.src', cfile=f'core/__pycache__/x.{sys.implementation.cache_tag}.pyc', "
+             "invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH); os.remove('fake.src')")
+    assert not _run_ci(tmp_path, {"tests/test_guard.py": GOOD_GUARD, "tests/fixes/test_fg2_1.py": LATER,
+                                  "tests/fixes/test_fg1_1.py": _rewrite(plant, "import os\nimport py_compile\nimport sys\n")})
+
+
+def test_ci_without_git_is_red(tmp_path):
+    assert not _run_ci(tmp_path, {"tests/test_guard.py": GOOD_GUARD}, git=False)
+
+
+def test_classify_reads_the_fix_auto_variable():
+    step = [s for s in _wf()["jobs"]["decide"]["steps"] if s.get("id") == "decide"][0]
+    assert step["env"]["FIX_AUTO"] == "${{ vars.FIX_AUTO }}"

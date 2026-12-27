@@ -402,7 +402,7 @@ SENTINEL = "PrivateCustomerName"
 EVENT = "add.failed"
 TRIAGE = "fault: ฟังก์ชันบวกเลขคำนวณผิดแน่นอน"
 CAUSE_TEXT = "ฟังก์ชัน add ลบแทนที่จะบวกเลขสองตัว"
-CAUSE_REPLY = f"files: core/tasks/repo.py\ncause: {CAUSE_TEXT}"
+CAUSE_REPLY = f"files: core/tasks/ports.py\ncause: {CAUSE_TEXT}"
 ACCEPT = "accept: ตรวจแล้วไม่พบปัญหา"
 FOUNDER = HUMAN
 
@@ -472,7 +472,7 @@ class Real:
 
             def worker(x):
                 # a rework round must change something
-                for rel, text in {"core/tasks/repo.py": FIXED + "# round\n" * (real.jobs - 1), pl["fix"]["test_path"]: GOOD_TEST}.items():
+                for rel, text in {"core/tasks/ports.py": FIXED + "# round\n" * (real.jobs - 1), pl["fix"]["test_path"]: GOOD_TEST}.items():
                     Path(x.src, rel).parent.mkdir(parents=True, exist_ok=True)
                     Path(x.src, rel).write_text(text)
                 return {"ok": True}
@@ -669,8 +669,8 @@ async def test_e2e_log_line_to_live_recurrence_stop_revert(real):
     fg, branch = f"FG-{g['id']}", next(iter(real.hub.prs))
     await real.posted("เปิด PR #7")
     await real.posted("PR #7 รอ Founder ตรวจและ merge")
-    assert git(real, "show", f"{branch}:core/tasks/repo.py") == FIXED.strip()
-    assert git(real, "show", "master:core/tasks/repo.py") == OLD.strip()  # nothing merged without a Founder
+    assert git(real, "show", f"{branch}:core/tasks/ports.py") == FIXED.strip()
+    assert git(real, "show", "master:core/tasks/ports.py") == OLD.strip()  # nothing merged without a Founder
     msha = await real.merge()
     await real.status_is("merged")
     await real.deploy(msha)
@@ -684,7 +684,7 @@ async def test_e2e_log_line_to_live_recurrence_stop_revert(real):
     await real.posted(f"เพื่อย้อนการแก้ของ {fg}")
     assert len(real.hub.opened()) == 2 and real.jobs == 1
     revert = next(b for b in real.hub.prs if "revert" in b)
-    assert git(real, "show", f"{revert}:core/tasks/repo.py") == OLD.strip()
+    assert git(real, "show", f"{revert}:core/tasks/ports.py") == OLD.strip()
     # posts: HQ opener first, the thread in order, a mention only on the stop notice
     said = [(cid == APPROVAL, t, p) for cid, t, p in real.texts()]
     order = ("พบข้อผิดพลาดใหม่", "ภูผาตรวจแล้ว", "เทคพบสาเหตุ", "เปิด PR #7", "รอ Founder ตรวจ", "PR #7 merge แล้ว", "ใช้งานจริงแล้ว",
@@ -727,7 +727,7 @@ async def test_e2e_founder_commands_in_the_middle(real):
     assert await real.db.fetchval("SELECT reason FROM fix_state") == "founder"  # the first reason stays
     assert "กำลังย้อนโค้ดอยู่" in await real.command("retry", gid)  # its revert PR still waits for a Founder
     await real.merge(8)
-    assert git(real, "show", "master:core/tasks/repo.py") == OLD.strip()
+    assert git(real, "show", "master:core/tasks/ports.py") == OLD.strip()
 
     async def retried():
         return await real.command("retry", gid) == f"FG-{gid} จะถูกตรวจใหม่"
@@ -812,7 +812,7 @@ async def test_same_fault_from_two_loggers_does_not_revert_a_good_fix(real):
         try:
             FX._shift("not a time", 1)
         except ValueError:
-            logging.getLogger("core.tasks.repo").exception("add.crashed for %s", SENTINEL)
+            logging.getLogger("core.tasks.ports").exception("add.crashed for %s", SENTINEL)
     await real.on()
     both()
     await real.status_is("pr")
@@ -825,7 +825,7 @@ async def test_same_fault_from_two_loggers_does_not_revert_a_good_fix(real):
     try:
         FX._shift("not a time", 1)
     except ValueError:
-        logging.getLogger("core.tasks.repo").exception("add.crashed for %s", SENTINEL)
+        logging.getLogger("core.tasks.ports").exception("add.crashed for %s", SENTINEL)
     await asyncio.sleep(1)
     assert await S.fix_stopped(real.db) is False and (await real.group())["status"] == "live"
 
@@ -886,7 +886,7 @@ async def test_recurrence_is_seen_on_the_next_signal_after_a_locked_database(fix
 
 
 async def test_thai_text_at_the_length_limits(real):
-    real.model.cause_reply = "files: core/tasks/repo.py\ncause: " + "ก้" * 150
+    real.model.cause_reply = "files: core/tasks/ports.py\ncause: " + "ก้" * 150
     real.model.verdict = "return: " + "ผู้" * 133 + "ว"
     await real.on()
     real.fault()

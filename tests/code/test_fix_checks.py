@@ -14,7 +14,7 @@ SPEC = (Path(__file__).resolve().parents[2] / "docs/specs/2026-12-27-fix-from-lo
 CODE, TEST = "CT-DEV-0001", "tests/fixes/test_fg1_1.py"
 GOOD_TEST = """import unittest
 
-from core.tasks import repo
+from core.tasks import ports as repo
 
 
 class T(unittest.TestCase):
@@ -77,7 +77,7 @@ class Repo:
         return F.check_fix(self.diff(values), TEST, auto_open)
 
 
-BASE = {"core/tasks/repo.py": OLD, "core/agents/messages.py": "A = 1\n", "core/agents/__init__.py": "", "README.md": "r\n"}
+BASE = {"core/tasks/ports.py": OLD, "core/agents/messages.py": "A = 1\n", "core/agents/__init__.py": "", "README.md": "r\n"}
 FIXED = OLD.replace("a - b", "a + b")
 
 
@@ -91,7 +91,7 @@ def test_fix_rules_are_the_spec_text():
     at = SPEC.index("**PASTE VERBATIM** in `core/code/fix_checks.py`")
     blocks = [b.split("```\n")[0] for b in SPEC[at:SPEC.index("**Limits.**", at)].split("```python\n")[1:]]
     source = inspect.getsource(F)
-    assert len(blocks) == 2 and all(b in source for b in blocks)
+    assert len(blocks) == 3 and all(b in source for b in blocks)
     at = SPEC.index("LOG_RE = re.compile")
     assert SPEC[at:SPEC.index("```", at)] in source
 
@@ -112,14 +112,14 @@ def test_fix_rules_are_the_spec_text():
     ("README.md", "M", "fix_path_refused"),
     ("tools/self/x/tool.py", "A", "fix_path_refused"),
     (".github/workflows/ci.yml", "M", "fix_path_refused"),
-    ("core/tasks/repo.py", "M", None),
+    ("core/tasks/ports.py", "M", None),
     ("core/tasks/new.py", "A", None),
-    ("core/tasks/repo.py", "D", "fix_path_refused"),
-    ("core/tasks/repo.py", "T", "fix_path_refused"),
-    ("core/./tasks/repo.py", "M", "fix_path_refused"),
-    ("core//tasks/repo.py", "M", "fix_path_refused"),
+    ("core/tasks/ports.py", "D", "fix_path_refused"),
+    ("core/tasks/ports.py", "T", "fix_path_refused"),
+    ("core/./tasks/ports.py", "M", "fix_path_refused"),
+    ("core//tasks/ports.py", "M", "fix_path_refused"),
     ("core/tasks/../code/git.py", "M", "fix_path_refused"),
-    ("/core/tasks/repo.py", "M", "fix_path_refused"),
+    ("/core/tasks/ports.py", "M", "fix_path_refused"),
     ("../core/x.py", "M", "fix_path_refused"),
     ("core\\tasks\\repo.py", "M", "fix_path_refused"),
     ('core/tasks/a".py', "M", "fix_path_refused"),
@@ -154,16 +154,16 @@ def test_fix_task_cannot_touch_fix_commands():
 
 
 def test_open_only_when_auto_open():
-    assert len(F.OPEN) == 6
+    assert len(F.OPEN) == 5
     for p in F.OPEN:
         assert F.fix_path(p, "M", TEST, True) is None
     assert F.fix_path("core/agents/messages.py", "D", TEST, True) == "fix_path_refused"
 
 
 @pytest.mark.parametrize("entry,want", [
-    (("M", "100644", "100644", "", "", "core/tasks/repo.py"), None),
-    (("M", "100755", "100644", "", "", "core/tasks/repo.py"), "fix_mode"),
-    (("M", "100644", "100755", "", "", "core/tasks/repo.py"), "fix_mode"),
+    (("M", "100644", "100644", "", "", "core/tasks/ports.py"), None),
+    (("M", "100755", "100644", "", "", "core/tasks/ports.py"), "fix_mode"),
+    (("M", "100644", "100755", "", "", "core/tasks/ports.py"), "fix_mode"),
     (("A", "000000", "120000", "", "", "core/tasks/new.py"), "fix_mode"),
     (("A", "000000", "160000", "", "", "core/tasks/new.py"), "fix_mode"),
     (("A", "000000", "100755", "", "", TEST), "fix_mode"),
@@ -212,15 +212,15 @@ def test_a_patch_that_does_not_add_up_is_an_error(bad):
 
 
 def test_plusplus_line_is_seen(repo):
-    d = repo.change({"core/tasks/repo.py": OLD.replace("def add", "++ log.setLevel(9)\n-- x\f\r\u2028y\ndef add"), TEST: GOOD_TEST}).diff()
-    lines = dict((p, l) for p, l, _ in F.parse_patch(d.patch))["core/tasks/repo.py"]
+    d = repo.change({"core/tasks/ports.py": OLD.replace("def add", "++ log.setLevel(9)\n-- x\f\r\u2028y\ndef add"), TEST: GOOD_TEST}).diff()
+    lines = dict((p, l) for p, l, _ in F.parse_patch(d.patch))["core/tasks/ports.py"]
     assert ("+", "++ log.setLevel(9)") in lines and ("+", "-- x\f\r\u2028y") in lines
     assert F.log_rule(d.patch) == "fix_silenced"
 
 
 # ---- the whole check over real git output
 def test_an_honest_fix_passes(repo):
-    repo.change({"core/tasks/repo.py": FIXED, TEST: GOOD_TEST, "CHANGELOG.md": "- fixed\n"})
+    repo.change({"core/tasks/ports.py": FIXED, TEST: GOOD_TEST, "CHANGELOG.md": "- fixed\n"})
     assert repo.check() == "fix_path_refused"  # the CHANGELOG is new here: only `M` is allowed
     repo.change({"CHANGELOG.md": None})
     assert repo.check() is None
@@ -231,19 +231,53 @@ def test_propose_path_passes_and_a_guarded_one_does_not(repo):
     assert repo.change({"core/code/x.py": "A = 2\n"}).check() == "protected_path"
 
 
+def test_reach_is_refused_only_when_no_founder_would_read(repo):
+    repo.change({"core/agents/messages.py": "import os\nA = 2\n", TEST: GOOD_TEST})
+    assert repo.check(auto_open=True) == "fix_reach"
+    assert repo.check() is None  # the switch is off: a Founder reads every fix
+    repo.change({"core/x.py": "A = 2\n"})  # one path outside OPEN: a Founder reads the whole change
+    assert repo.check(auto_open=True) is None
+
+
+@pytest.mark.parametrize("line", [
+    "open('/proc/self/environ')", "asyncio.create_subprocess_shell('id')", "core.code.selfpr.urllib", "json.codecs.open('x')",
+    "asyncio.subprocess", "unittest.__builtins__['open']", "globals()", "asyncio.get_running_loop().subprocess_shell(1, 'x')",
+    "locals()['__builtins__']", "(_ for _ in ()).gi_frame.f_builtins", "unittest.mock._importer('os')",
+    "unittest.mock.pkgutil.resolve_name('os:system')", "().__class__.__subclasses__()", "tools.x.Path('a').write_text('b')",
+])
+def test_shape_refuses_files_network_and_programs(line):
+    src = GOOD_TEST.replace("self.assertEqual(repo.add(1, 2), 3)", line + "\n        self.assertEqual(repo.add(1, 2), 3)")
+    assert src != GOOD_TEST and F.test_shape(src) == "fix_test_shape"
+
+
+@pytest.mark.parametrize("line", [
+    "unittest.mock.patch('os.system').get_original()[0]('id')", "unittest.mock.patch.object(tools, 'system')",
+    "unittest.mock.patch('core.x:subprocess.run')",
+])
+def test_shape_refuses_a_refused_name_in_a_string(line):
+    src = GOOD_TEST.replace("self.assertEqual(repo.add(1, 2), 3)", line + "\n        self.assertEqual(repo.add(1, 2), 3)")
+    assert src != GOOD_TEST and F.test_shape(src) == "fix_test_shape"
+
+
+def test_shape_allows_an_ordinary_dotted_string():
+    src = GOOD_TEST.replace("self.assertEqual(repo.add(1, 2), 3)",
+                            "unittest.mock.patch('core.tasks.ports.json')\n        self.assertEqual(repo.add(1, 2), 3)")
+    assert src != GOOD_TEST and F.test_shape(src) is None
+
+
 def test_exactly_one_new_test(repo):
-    assert repo.change({"core/tasks/repo.py": FIXED}).check() == "fix_test_missing"
+    assert repo.change({"core/tasks/ports.py": FIXED}).check() == "fix_test_missing"
 
 
 def test_bad_test_shape(repo):
-    assert repo.change({"core/tasks/repo.py": FIXED, TEST: "import os\n" + GOOD_TEST}).check() == "fix_test_shape"
+    assert repo.change({"core/tasks/ports.py": FIXED, TEST: "import os\n" + GOOD_TEST}).check() == "fix_test_shape"
 
 
 def test_executable_and_link_are_refused(repo):
-    repo.change({"core/tasks/repo.py": FIXED, TEST: GOOD_TEST})
-    os.chmod(repo.p.wt + "/core/tasks/repo.py", 0o755)
+    repo.change({"core/tasks/ports.py": FIXED, TEST: GOOD_TEST})
+    os.chmod(repo.p.wt + "/core/tasks/ports.py", 0o755)
     assert repo.change({}).check() == "fix_mode"
-    os.chmod(repo.p.wt + "/core/tasks/repo.py", 0o644)
+    os.chmod(repo.p.wt + "/core/tasks/ports.py", 0o644)
     os.symlink("repo.py", repo.p.wt + "/core/tasks/link.py")
     assert repo.change({}).check() == "fix_mode"
 
@@ -251,16 +285,16 @@ def test_executable_and_link_are_refused(repo):
 def test_log_value_in_diff_refused(tmp_path):
     repo = Repo(tmp_path, {**BASE, "core/tasks/errors.py": "E = 'OperationalError'\n"})
     values = ["OperationalError", "secretproject_token", "never_written_at_all", "OperationalError"]
-    repo.change({"core/tasks/repo.py": FIXED, TEST: GOOD_TEST.replace("import unittest\n", "import unittest\n\n# OperationalError\n")})
+    repo.change({"core/tasks/ports.py": FIXED, TEST: GOOD_TEST.replace("import unittest\n", "import unittest\n\n# OperationalError\n")})
     assert repo.check(values) is None
-    repo.change({"core/tasks/repo.py": FIXED + "# secretproject_token\n"})
+    repo.change({"core/tasks/ports.py": FIXED + "# secretproject_token\n"})
     assert repo.diff(values).private == ["secretproject_token"] and repo.check(values) == "fix_private_text"
-    repo.change({"core/tasks/repo.py": FIXED, TEST: GOOD_TEST + "# secretproject_token\n"})  # in any file, the test too
+    repo.change({"core/tasks/ports.py": FIXED, TEST: GOOD_TEST + "# secretproject_token\n"})  # in any file, the test too
     assert repo.check(values) == "fix_private_text"
 
 
 def test_log_value_in_a_file_name_is_refused(repo):
-    repo.change({"core/tasks/repo.py": FIXED, "core/tasks/SecretProject.py": "A = 1\n", TEST: GOOD_TEST})
+    repo.change({"core/tasks/ports.py": FIXED, "core/tasks/SecretProject.py": "A = 1\n", TEST: GOOD_TEST})
     assert repo.check(["SecretProject"]) == "fix_private_text" and repo.check(["OtherProject"]) is None
 
 
@@ -273,7 +307,7 @@ def test_text_a_reviewer_cannot_see_is_refused(tmp_path, old, new):
 
 
 def test_private_check_is_against_base_not_the_change(repo):
-    repo.change({"core/tasks/repo.py": FIXED + "# secretproject_token\n", TEST: GOOD_TEST + "# secretproject_token\n"})
+    repo.change({"core/tasks/ports.py": FIXED + "# secretproject_token\n", TEST: GOOD_TEST + "# secretproject_token\n"})
     assert repo.diff(["secretproject_token"]).private == ["secretproject_token"]
 
 
@@ -383,7 +417,7 @@ def method(body):
 @pytest.mark.parametrize("src", [
     GOOD_TEST,
     '"""Doc."""\nimport asyncio, datetime, json, sqlite3, types\nfrom unittest import mock, IsolatedAsyncioTestCase\nfrom tools.x import y\n\nA = [1, {"a": (2,)}]\n\n\ndef helper():\n    return 1\n\n\n'
-    'class T(IsolatedAsyncioTestCase):\n    """Doc."""\n    B = 2\n\n    async def test_a(self):\n        with mock.patch("core.tasks.repo.add"):\n            self.assertTrue(helper())\n',
+    'class T(IsolatedAsyncioTestCase):\n    """Doc."""\n    B = 2\n\n    async def test_a(self):\n        with mock.patch("core.tasks.ports.add"):\n            self.assertTrue(helper())\n',
 ])
 def test_shape_allows_an_ordinary_test(src):
     assert F.test_shape(src) is None
@@ -466,7 +500,7 @@ def test_a_fix_may_touch_every_open_file(tmp_path):
     *[(p, "MADT", "protected_path") for p in ("core/settings/service.py", "core/code/fix_checks.py", "core/discord/fix_commands.py")],
     ("core/projects/runner.py", "M", None), ("core/agents/engine.py", "M", None),
     ("core/projects/runner.py", "A", "protected_path"), ("core/agents/engine.py", "DT", "fix_path_refused"),
-    ("core/tasks/repo.py", "DT", "fix_path_refused"),
+    ("core/tasks/ports.py", "DT", "fix_path_refused"),
     *[(f"tools/analysis/{n}/child.py", "MAD", "fix_path_refused") for n in ("docs", "data", "PDF", "code")],
 ])
 def test_guarded_entries_in_every_status(path, letters, want, auto_open):
@@ -479,7 +513,7 @@ def test_guarded_entries_in_every_status(path, letters, want, auto_open):
 @TIER
 @pytest.mark.parametrize("old,new", [
     ("core/code/x.py", "core/tasks/moved.py"), ("core/agents/engine.py", "core/tasks/moved.py"),
-    ("core/tasks/repo.py", "core/code/moved.py"), ("core/tasks/repo.py", "core/tasks/moved.py"),
+    ("core/tasks/ports.py", "core/code/moved.py"), ("core/tasks/ports.py", "core/tasks/moved.py"),
 ])
 def test_rename_and_delete_are_refused(tmp_path, old, new, auto_open):
     r = Repo(tmp_path, {old: "A = 1\n"})
@@ -500,4 +534,4 @@ def test_names_refused_at_any_depth(name, auto_open):
 
 
 def test_open_file_modes_hold_with_the_tier_on():
-    assert F.path_check([("M", "100644", "100755", "", "", "core/tasks/repo.py")], TEST, True) == "fix_mode"
+    assert F.path_check([("M", "100644", "100755", "", "", "core/tasks/ports.py")], TEST, True) == "fix_mode"

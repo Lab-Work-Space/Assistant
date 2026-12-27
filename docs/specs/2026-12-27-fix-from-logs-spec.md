@@ -562,7 +562,14 @@ def silence_rule(old: str, new: str) -> str | None:
 TEST_MODS = {"unittest", "asyncio", "datetime", "json", "sqlite3", "types", "core", "tools"}
 TEST_BASES = {"unittest.TestCase", "unittest.IsolatedAsyncioTestCase", "TestCase", "IsolatedAsyncioTestCase"}
 TEST_BAD = {"getattr", "setattr", "eval", "exec", "compile", "__import__", "skip", "skipIf", "skipUnless", "skipTest", "SkipTest",
-            "expectedFailure", "load_tests", "setUpModule", "tearDownModule", "pytest", "conftest", "_exit", "modules", "os", "sys", "subprocess"}
+            "expectedFailure", "load_tests", "setUpModule", "tearDownModule", "pytest", "conftest", "_exit", "modules", "os", "sys", "subprocess",
+            # G2T099B-06: files, the network, programs, and the ways round a name. Names inside strings are not seen.
+            "open", "urllib", "socket", "http", "environ", "open_connection", "create_subprocess_exec", "create_subprocess_shell",
+            "subprocess_exec", "subprocess_shell", "globals", "locals", "vars", "__builtins__", "__dict__", "__globals__", "__subclasses__",
+            "__getattribute__", "__loader__", "__spec__", "builtins", "importlib", "import_module", "_importer", "pkgutil",
+            "resolve_name", "runpy", "codecs", "io", "pathlib", "Path", "shutil", "tempfile", "read_text", "write_text", "read_bytes",
+            "write_bytes", "unlink", "system", "popen", "fork", "attrgetter", "methodcaller", "_getframe", "gi_frame", "cr_frame",
+            "ag_frame", "tb_frame", "f_back", "f_locals", "f_globals", "f_builtins", "linecache", "getline"}
 
 
 def _plain(n):
@@ -584,6 +591,9 @@ def test_shape(src: str) -> str | None:
         for n in ast.walk(tree):
             if isinstance(n, ast.Constant) and isinstance(n.value, str) and "pytest" in n.value:
                 return bad  # mock.patch("_pytest...") could hide another test's failure
+            if (isinstance(n, ast.Constant) and isinstance(n.value, str) and re.fullmatch(r"[\w.:]+", n.value)
+                    and set(re.split(r"[.:]", n.value)) & TEST_BAD):
+                return bad  # a dotted name: mock.patch("os.system") hands out the real function (G2T099B-11)
             if isinstance(n, ast.Import):
                 mods = [a.name for a in n.names]
             elif isinstance(n, ast.ImportFrom):
@@ -611,7 +621,75 @@ def test_shape(src: str) -> str | None:
         return bad
     return None if proves else bad
 ```
-Test files import the module (`fix_checks.test_shape`), never the name: pytest would collect it as a test. `test_shape` allows `unittest.mock`. The old refusals (skips, `sys.modules`, `pytest`) stay; a string that contains `pytest` and a coding line are refused as well (G1T099-18, 19). The names `os`, `sys` and `subprocess` are refused as well, so a test cannot reach them through a module of `core`.
+Test files import the module (`fix_checks.test_shape`), never the name: pytest would collect it as a test. `test_shape` allows `unittest.mock`. The old refusals (skips, `sys.modules`, `pytest`) stay; a string that contains `pytest` and a coding line are refused as well (G1T099-18, 19). The names `os`, `sys` and `subprocess` are refused as well, so a test cannot reach them through a module of `core`. So are names that open files, use the network, start programs or reach a refused name another way (G2T099B-06). A string that reads as a dotted name and holds a refused part is refused too (G2T099B-11), so a plain string such as `"open"` is; a name joined from pieces is not seen. And `sqlite3.connect` on a file or a `core` function that opens files or starts programs for its caller still passes: with 12.2 this makes a forgery harder, it does not isolate the test. Until a sandbox does, run the whole suite on a developer machine with `--ignore=tests/fixes`.
+
+- **Reach (G2T099B-02):** `reach_rule(old, new)` below, after `drop_rule`, on every changed `.py` file except the test. It gives `fix_reach` when the new file has something that the old one did not: an import, a reach name, a dunder other than `__name__` and `__init__`, something taken from `ctx`, an attribute set on another object, an attribute name on another object that is not a method of a plain value, a database method that is not called directly, a SQL table, or a query that is built and not written out (G2T099B-10). The host applies it only when every changed path is in `OPEN` (else a Founder reads the change anyway); the classifier applies it always.
+```python
+# What a file can touch (G2T099B-02): a new entry sends the fix to a Founder. A cheap rule in front of the reviews, not isolation.
+REACH = {"os", "sys", "subprocess", "socket", "urllib", "http", "ctypes", "importlib", "builtins", "open", "eval", "exec", "compile",
+         "globals", "locals", "vars", "getattr", "setattr", "delattr", "environ", "modules", "create_subprocess_exec",
+         "create_subprocess_shell", "open_connection", "import_module", "breakpoint", "read_text", "write_text", "read_bytes",
+         "write_bytes", "unlink", "_getframe", "gi_frame", "cr_frame", "ag_frame", "tb_frame", "f_back", "f_locals", "f_globals",
+         "f_builtins"}
+DB_CALLS = {"execute", "executemany", "executescript", "execute_insert", "execute_fetchall", "fetch", "fetchrow", "fetchval"}
+_UPPER = re.compile(r"\b(?:SELECT|FROM|INTO|UPDATE|JOIN|TABLE|ATTACH|DETACH|PRAGMA|TRIGGER|VIEW|VACUUM)\b")  # our SQL has capitals
+_VERB = re.compile(r"[\s(;]*(?:--|/\*|(?:select|insert|update|delete|replace|with|create|drop|alter|attach|detach|pragma|vacuum|reindex)\b)")
+_SQL = re.compile(r"\b(delete\s+from|from|into|update(?:\s+or\s+\w+)?|join|table(?:\s+if(?:\s+not)?\s+exists)?|attach(?:\s+database)?"
+                  r"|pragma|trigger|view)\b\s*((?:[\w.]+(?:\s+(?:as\s+)?\w+)?\s*,\s*)*[\w.]*)")
+
+
+# methods of plain values; `format` can read attributes
+SAFE = {a for t in (str, bytes, list, dict, set, tuple, int, float) for a in dir(t)} - {"format", "format_map"} | {"__name__"}
+
+
+def _sql(s):
+    """"keyword table" for each table of a string that reads as SQL, "?" where no name can be read. A sentence with "from" does not."""
+    low = s.lower()
+    if not (_UPPER.search(s) or _VERB.match(low)):
+        return set()
+    low = re.sub(r"/\*.*?\*/|--[^\n]*", " ", low, flags=re.S)
+    low = re.sub(r"\s*\.\s*", ".", re.sub(r"[\"'`\[\]]", " ", low))
+    return {f"{' '.join(kw.split())} {(t.split() or ['?'])[0]}" for kw, names in _SQL.findall(low) for t in names.split(",")}
+
+
+def _reach(src):
+    """Imports, reach names, dunders, what is taken from ctx, attributes set on others, SQL tables, and each query that is built."""
+    out, tree = set(), ast.parse(src)
+    called = {id(n.func) for n in ast.walk(tree) if isinstance(n, ast.Call)}
+    for n in ast.walk(tree):
+        # G2T099B-10: a method reached by another name or on another object
+        if isinstance(n, ast.Attribute):
+            if n.attr not in SAFE and _name(n.value) != "self":
+                out.add("." + n.attr)
+            if n.attr in DB_CALLS and id(n) not in called:
+                out.add("alias ." + n.attr)
+        elif isinstance(n, ast.MatchClass):
+            out |= {"." + a for a in n.kwd_attrs}
+        if isinstance(n, ast.Import):
+            out |= {a.name for a in n.names}
+        elif isinstance(n, ast.ImportFrom):
+            out |= {f"{'.' * n.level}{n.module}.{a.name}" for a in n.names}
+        elif isinstance(n, (ast.Name, ast.Attribute)):
+            name = _name(n)
+            if name in REACH or name.startswith("__") and name not in ("__name__", "__init__"):
+                out.add(name)
+            if isinstance(n, ast.Attribute) and (_name(n.value) == "ctx"
+                                                 or isinstance(n.ctx, (ast.Store, ast.Del)) and _name(n.value) != "self"):
+                out.add(ast.unparse(n))
+        elif isinstance(n, ast.Constant) and isinstance(n.value, str):
+            out |= _sql(n.value)
+        elif isinstance(n, ast.Call) and _name(n.func) in DB_CALLS:
+            query = n.args[0] if n.args else n
+            if not (isinstance(query, ast.Constant) and isinstance(query.value, str)):
+                out.add("built " + ast.unparse(query))  # an f-string, a joined or a passed-in query: the tables cannot be read
+    return out
+
+
+def reach_rule(old: str, new: str) -> str | None:
+    """Runs after silence_rule, which refused what does not parse."""
+    return "fix_reach" if _reach(new) - _reach(old) else None
+```
+It is not isolation. These pass: SQL joined from pieces that no database call in the file receives, a new column or value in a table that the file already uses, a dictionary item set on an object passed in, a method that the file already uses on another object or that a plain value also has (`x.update(...)`, `x.add(...)`), a new use of something the file already imports. `core/tasks/repo.py` is not open for this reason: it holds the database, and a value in a known table cannot be judged by a filter.
 
 **Limits.** `log_rule` wants every removed log line back unchanged, so a fault inside a log call's own arguments cannot be fixed automatically: it ends as `fix_log_removed` and a Founder looks at it. A log call or `raise` that is moved behind a false condition or below an early `return` is not caught here; the QA prompt asks for it (16.3). `test_shape` lowers the chance that a test stops the test run; the control for that is 12.2.
 
@@ -727,9 +805,11 @@ It is the last line, and `employee-self` occurs exactly once. The number after `
 - `CodeService.strip_fix_markers() -> int`: for every open PR of a fix row whose body holds `employee-self v2`, remove that line when `fixes.auto_merge` is off, or, for kind `fix` only, when `fixes.enabled` is off or fixing is stopped. It sets `fix_tasks.founder=1`. It is called at once by a stop, and from `_watch_row` every 120 s.
 - The edit fires the workflow's `edited` event; the classifier then answers `founder` (`marker_missing`), disables auto-merge and dismisses its approval (`_undo`). A stop does not strip a revert.
 - A stripped marker never comes back: that PR waits for a Founder.
+- **A v2 marker stands only on a fix row that no Founder has** (G2T099B-04). The watcher also strips it when the row has `founder=1` (given up, or put back by hand) or when there is no `fix_tasks` row.
+- **Still armed without a marker** (G2T099B-05): when an open PR of a fix or revert row holds no marker and `auto_merge.enabled_by` is the App, the host closes it. This can close a pull request that the classifier was about to disarm; that is the safe direction, and a Founder can use `/fix retry`. A closed revert loses its branch as any closed pull request does.
 - `_ship` sends a fix back to `review_wait` when the switch is off or fixing is stopped (8.1), so a running job opens no PR.
 - **A stop while the PR is being opened** (G1T099-15): `strip_fix_markers` lists open PRs and cannot see one that `_ship` is about to create. So `_ship` reads `fixes.enabled`, `fixes.auto_merge` and `fix_stopped` again after `create` or `update_body` returns, and when the marker is no longer allowed it strips it at once, before the row becomes `open`. If that strip fails, `_watch_row` does it on the next tick.
-- **Remaining race:** a merge that GitHub has already started. The window is one tick of the watcher (120 s) after a switch change. After a stop it is the calls of the strip; for a PR that is being opened at that moment it is the time between the creation and the second check. If a strip call fails, the window is up to 120 s.
+- **Remaining race:** a merge that GitHub has already started. The window is one tick of the watcher (120 s) after a switch change. After a stop, the approval and the armed merge stay until the `edited` run of the classifier has finished. If the pull request is still armed by the App on the next tick, the host closes it, so the window is about two ticks while the bot runs and GitHub answers. A merge that a Founder armed is left alone. For a PR that is being opened at that moment it is the time between the creation and the second check. If a strip call fails, the window is up to 120 s more.
 
 ### 9.4 CodeService posts
 For rows in `fix_tasks`, `_post` and `_hq_embed` return without sending; section 15 does the posting. `_hq` calls about tokens (S14, S15) pass `force=True` and still go out. `_open` keeps recording the tier.
@@ -846,15 +926,20 @@ SELECT COALESCE(SUM(u.cost_micro_usd), 0) FROM usage_events u
 | exactly one file `added`, equal to `test=` in the marker; every other `modified`; no previous name | `fix_test_missing`, `fix_status` |
 | every other path is in `OPEN` | `fix_path` |
 | the test blob at the head passes `test_shape` of 7.2 (G1T099-01) | `fix_test_shape` |
-| `log_rule` of 7.2 on every other patch, and `silence_rule` on the old and new blob of every other `.py` file (G1T099-04) | `fix_log_removed`, `fix_silenced` |
+| `log_rule` of 7.2 on every other patch, and `silence_rule` and `drop_rule` on the old and new blob of every other `.py` file (G1T099-04) | `fix_log_removed`, `fix_silenced` |
+| `reach_rule` of 7.2 on the old and new blob of every other `.py` file (G2T099B-02) | `fix_reach` |
+| the repository variable `FIX_AUTO` is `on` | `auto_merge_off` (pending) |
 
-- `OPEN`, `LOG_RE`, `HUSH_RE`, `log_rule`, `silence_rule`, `test_shape` and the patch parser are copied into the script, because it may not import project code. `test_fix_rules_agree` compares both copies on the same cases.
+- `OPEN`, `LOG_RE`, `HUSH_RE`, `log_rule`, `silence_rule`, `drop_rule`, `reach_rule`, `test_shape` and the patch parser are copied into the script, because it may not import project code. `test_fix_rules_agree` compares both copies on the same cases.
 - CI is not read here: the required check `test` stops the merge until it is green, and 12.2 makes that check hold against the added test. The classifier cannot verify the reviews, only the marker (design D-5).
-- `_act`, `_auto`, `_undo` and `self-classify.yml` do not change.
+- `_act`, `_auto` and `_undo` do not change. `self-classify.yml` gains one line in job `decide`: `FIX_AUTO: ${{ vars.FIX_AUTO }}`.
+- **What the marker is worth** (G2T099B-03). The classifier cannot check the reviews. Whoever can edit the body of a bot pull request can write a v2 marker: the bot account, a holder of token C, and everyone with write access to the repository. They still meet every rule of the table, and CI. The classifier does not see `fixes.auto_merge`. It answers `auto` for a v2 body, fix or revert, only while the repository variable `FIX_AUTO` is exactly `on`; else the verdict is `pending` with `auto_merge_off`. The v1 verdicts do not depend on it. Both switches must be on for an automatic merge.
 - **Host, T99-22 and T99-23:** `auto_open=True` in the payload when `fixes.auto_merge` is on. A fix that also touches an unprotected guarded file is still allowed; it goes to a Founder with a ping.
 
 ### 12.2 CI in two processes (G1T099-01)
 Today one `pytest` process runs the whole suite. A test, or a changed `core/` file, can end that process with exit code 0 or replace the test runner, and then every later commit gets a green check. T99-20 replaces the last step of the job `test` in `.github/workflows/ci.yml`; the job name stays `test`. `5000` is the floor for the main run; the recorded run had 5,485 passed.
+
+The second step runs only tracked files, gives each run its own bytecode folder, and stops when a run changed the checkout (G2T099B-06). The report step reads the same list. A test can still write outside the checkout (the virtual environment, the runner's files).
 
 **PASTE VERBATIM**
 ```yaml
@@ -863,18 +948,22 @@ Today one `pytest` process runs the whole suite. A test, or a changed `core/` fi
           rm -f "$RUNNER_TEMP"/main.xml "$RUNNER_TEMP"/test_fg*.xml
           /opt/ci-venv/bin/python -m pytest -q -rs -p no:cacheprovider --ignore=tests/fixes --junitxml="$RUNNER_TEMP/main.xml"
       - name: Tests of automatic fixes (own process, so they cannot turn the suite green)
-        run: |
-          shopt -s nullglob  # one process per file, so one fix test cannot hide another's failure (G1T099-19)
-          for f in tests/fixes/test_fg*.py; do
-            /opt/ci-venv/bin/python -m pytest -q -rs -p no:cacheprovider "$f" --junitxml="$RUNNER_TEMP/$(basename "$f" .py).xml"
+        run: |  # one process per file, so one fix test cannot hide another's failure (G1T099-19)
+          tree() { git status --porcelain && git diff HEAD | git hash-object --stdin; }  # a run may not change the checkout (G2T099B-06)
+          before="$(tree)"
+          files="$(git ls-files 'tests/fixes/test_fg*.py')"  # tracked files only, and on its own line: a failed git stops the step
+          for f in $files; do
+            PYTHONPYCACHEPREFIX="$(mktemp -d)" /opt/ci-venv/bin/python -m pytest -q -rs -p no:cacheprovider "$f" --junitxml="$RUNNER_TEMP/$(basename "$f" .py).xml"
+            test "$(tree)" = "$before"
           done
       - name: Test reports exist, are green and are large enough
         run: |
           python3 -I - "$RUNNER_TEMP" 5000 <<'PY'
-          import glob, os, sys
+          import os, subprocess, sys
           import xml.etree.ElementTree as ET
           d, bad = sys.argv[1], []
-          for name, floor in [("main", int(sys.argv[2]))] + [(os.path.basename(f)[:-3], 1) for f in sorted(glob.glob("tests/fixes/test_fg*.py"))]:
+          fixes = subprocess.run(["git", "ls-files", "tests/fixes/test_fg*.py"], check=True, capture_output=True, text=True).stdout.split()
+          for name, floor in [("main", int(sys.argv[2]))] + [(os.path.basename(f)[:-3], 1) for f in fixes]:
               try:
                   s = ET.parse(os.path.join(d, name + ".xml")).getroot().find("testsuite").attrib
                   ok = int(s["failures"]) == int(s["errors"]) == 0 and int(s["tests"]) - int(s["skipped"]) >= floor
@@ -887,17 +976,24 @@ Today one `pytest` process runs the whole suite. A test, or a changed `core/` fi
 **Limit:** code that is written to forge the report file itself still passes. The reviews and `test_shape` are what is left against that.
 
 ### 12.3 CODEOWNERS
-The default line, the three existing lines, then one line `/<path>` without owner for each `OPEN` entry (section 14.1), then `/tests/fixes/test_fg*.py`. No folder pattern, so nothing guarded has to be listed again. `test_codeowners_exact` pins that the unowned set equals `OPEN`, the fix tests and the three `tools/self` lines, and nothing else. `test_every_guarded_file_has_founder_owners` checks every other file of `git ls-files` (G1T099-03).
+**PR 2 does not change which files have an owner:** every file keeps its Founder line, so GitHub asks a Founder for every pull request, also one that the classifier approves. A separate last change adds one line `/<path>` without owner for each `OPEN` entry (section 14.1), for `CHANGELOG.md` and for `/tests/fixes/test_fg*.py`. Nothing merges by itself before it. No folder pattern, so nothing guarded has to be listed again. The tests state the safe direction: every file without an owner is in the open lists; the last change makes them equal. `test_every_guarded_file_has_founder_owners` checks every file of `git ls-files` (G1T099-03). The pattern `test_fg*.py` is wider than the classifier's: a file such as `test_fgx.py` would also have no owner, and CI would not be the only thing that a person checks for it.
 
-Consequence: a PR by anyone that touches only unowned files needs one approval from any account with the write role, and GitHub does not ask for a Founder. That includes our own fix PRs that wait for a Founder. The rule therefore rests on who holds the write role (12.4).
+Consequence of the last change: a PR by anyone that touches only unowned files needs one approval from any account or App with write, and GitHub does not ask for a Founder. That includes our own fix PRs that wait for a Founder. The rule therefore rests on who holds write (12.4).
 
-### 12.4 The bot account's role (G1T099-03, settled by the owner: option A)
-**Before PR 2 is merged, a Founder lowers `Labworkspace309` from write to triage on GitHub.** The approval of a triage account does not count, so only the Founders can approve a PR on an unowned file, next to the classifier App on the `auto` tier.
+### 12.4 Who may approve (G1T099-03, G2T099B-01)
+**Before the last change of 12.3 is merged,** these are true on GitHub, because its lines work from the merge on, whatever the switches say. The owner does them in this order.
+1. The organisation's base permission is Read. People who need write on other repositories get it there first. GitHub uses the highest permission an account has, so with base Write the triage role on this repository has no effect.
+2. `Labworkspace309` is at Triage on this repository, is not an organisation owner, and is in no team with write. Probe A-11 passes: token C opens a PR from the fork, edits its body and closes it. **If it fails, stop:** the last change is not merged and the owner is asked again.
+3. No App except `labworkspace-self-merge` has write on contents or pull requests here. Any older App with that access is uninstalled and its private keys are deleted in the App's settings; deleting a key file alone is not enough. An App's approval counts like a person's.
+4. Read back and record every account and team with its effective role (`role_name` of the collaborators API; documented, not probed) and every installed App with its permissions. Only the two Founders and the classifier App have write. Any other one stops the merge. If one appears later, `FIX_AUTO` and `fixes.auto_merge` go off until it is removed. The list is read again after every change to the organisation's members or Apps.
+5. Read back the ruleset: 1 approval, code-owner review, stale approvals dismissed, approval of the last push, check `test` pinned to GitHub Actions, no App in the bypass list.
 
-1. **Probe A-11 runs first, with the role at triage:** token C opens a PR from the fork, edits its body and closes it (P-SC1 at the new role; the stop path needs the edit and the close).
-2. **If the probe fails, stop.** PR 2 is not merged, `fixes.auto_merge` stays off, and the owner is asked again. Keeping the write role was not accepted.
-3. T99-27 reads back the collaborators with their roles, the teams and the installed Apps, and repeats P-SC3b steps 1, 2, 5 and 6 with the new CODEOWNERS on `master`. Steps that need the merged file run right after the merge, before `fixes.auto_merge` is turned on.
-4. Any holder of the write role other than the two Founders keeps `fixes.auto_merge` off.
+**After the last change, before `FIX_AUTO` and `fixes.auto_merge` go on:**
+
+6. `codeowners/errors` is empty, and P-SC3b steps 1, 2, 5 and 6 pass with the new file.
+7. One real fix has gone through a Founder's merge and is live (21.2). Probes A-2 and A-4 are recorded.
+8. Probe A-7 with a throwaway pull request: arm it, remove the marker while CI runs, and note how long GitHub needs to disarm it and that `auto_merge.enabled_by` names the App while it is armed. Repeat with a push after the approval. Neither may merge.
+9. Set the repository variable `FIX_AUTO` to `on`, then `fixes.auto_merge`.
 
 ## 13 Automatic revert merge (Q-O2, settled by the owner: option a)
 The host writes `MARKER2_REVERT` only while `fixes.auto_merge` is on. A stop does not prevent it (9.3). `_fetch_decide` reads what the rules need, and `_decide_revert(pr, files, facts)` answers `auto` only when all of them hold. Author, fork, draft, base branch, single marker, branch prefix and marker head are checked with the tokens of 12.1; the size, test and log rules are not applied.
@@ -912,10 +1008,10 @@ The host writes `MARKER2_REVERT` only while `fixes.auto_merge` is on. A stop doe
 
 `APP_LOGIN` and `APP_BOT_ID` are the values the bot already holds as `SELF_APP_SLUG` (plus `[bot]`) and `SELF_APP_BOT_ID`. The number is not in the repository; T99-20 reads the `id` of `GET /users/<slug>%5Bbot%5D` (`docs/helper/setup.md`, section 12) and compares it with the server's value. It is not a secret.
 
-So the PR can only bring back exact content that was on `master` at most 8 days before. It is the single exception to "no test deleted" and "no log line removed". Probes A-6 and A-8 must pass first. A revert that is not `auto` waits for a Founder, with the post `revert_founder`.
+So the pull request holds only content that was on `master` at most 8 days before. It is exact when it is judged: if `master` changes the same file between the judgement and the merge, git combines both changes (G2T099B-07). It is the single exception to "no test deleted" and "no log line removed". Probes A-6 and A-8 must pass first. A revert that is not `auto` waits for a Founder, with the post `revert_founder`.
 
 ## 14 File table (Q-9)
-An exact allowlist. **A file that is not listed as open is guarded, including every new file.** Files marked "read" were read in full. Six code files are open, all under `core/`; nothing under `tools/` is (G1T099-07).
+An exact allowlist. **A file that is not listed as open is guarded, including every new file.** Files marked "read" were read in full. Five code files are open, all under `core/`; nothing under `tools/` is (G1T099-07).
 
 ### 14.1 Open
 | File | Why |
@@ -924,7 +1020,6 @@ An exact allowlist. **A file that is not listed as open is guarded, including ev
 | `core/discord/split.py` | splits long text, no decision (read) |
 | `core/provider/registry.py` | parses model names, holds no key (read) |
 | `core/tasks/ports.py` | interface and a plain embed (read) |
-| `core/tasks/repo.py` | parameterised SQL for tasks and meetings, no access decision (read) |
 | `core/voice/pcm.py` | audio arithmetic (read) |
 | `CHANGELOG.md` | text |
 | new `tests/fixes/test_fg<group>_<seq>.py` | the one test of a fix |
@@ -933,6 +1028,7 @@ An exact allowlist. **A file that is not listed as open is guarded, including ev
 | Files | Why the whole row has one answer |
 | :--- | :--- |
 | everything in D-5's guarded list | D-5 |
+| `core/tasks/repo.py` | holds the whole database; a new value in a known table cannot be judged by a filter (G2T099B-10) |
 | all `core/*.py`; every `__init__.py` and `ext.py` | start-up and import code: wires hooks, keys and permissions |
 | `core/agent_tools/`: `approval`, `brainstorm`, `knowledge`, `project`, `pull_user`, `task`, `respond`, `image` | each decides who may do what; `respond` holds the target rule and DM limit, `image` the paid-tier check |
 | `core/agents/`: `engine`, `persona`, `prompt_builder`, `untrusted` | taint, tool lists, trust boundary of prompts |
@@ -1041,7 +1137,8 @@ cause: <one sentence in plain Thai, at most 300 characters>
 This repository is the bot itself. Fix the one fault described in the goal, with the smallest change that stops it.
 - First find the cause in the code. Then change as little as possible: at most 5 files and 200 changed lines, the test included.
 - Write exactly one new test file, {test_path}. Use only Python's unittest: classes based on unittest.TestCase or unittest.IsolatedAsyncioTestCase. At least one test_ method must itself call self.assert... It must fail on the code without your changes and pass with them. Import only from unittest, asyncio, datetime, json, sqlite3, types, core and tools, and only names that exist before your change. unittest.mock is allowed.
-- The test is refused if it holds: os, sys, subprocess, getattr, setattr, eval, exec, compile, skips, the word pytest in any string, a coding comment, setUpModule, a decorator on a class or a top-level function, or anything outside functions except imports, plain constants and test classes.
+- The test is refused if it holds: os, sys, subprocess, open, io, pathlib, Path, shutil, tempfile, socket, urllib, http, environ, builtins, importlib, globals, locals, vars, getattr, setattr, eval, exec, compile, skips, the word pytest in any string, a coding comment, setUpModule, a decorator on a class or a top-level function, or anything outside functions except imports, plain constants and test classes.
+- Unless the goal needs it, add no import, database table, query built from strings, or new use of ctx: such a change is not merged automatically and may be refused.
 - When the goal carries review findings, {test_path} already exists and you may edit it.
 - Run it from the repository root with: {python} -m unittest {test_path}
 - There is no network and pytest may be missing. Run only that command.
@@ -1103,7 +1200,7 @@ return: <one sentence in plain Thai, at most 400 characters, that says what must
 
 `AppContext` gains `fixes: Any | None = None`. A failed `FixService` start leaves `ctx.fixes = None`, and the bot runs as today.
 
-**New refusal and failure codes:** `fixes_off`, `fix_limit_day`, `fix_busy`, `fix_group_state`, `fix_path_refused`, `fix_test_touched`, `fix_test_missing`, `fix_test_shape`, `fix_too_large`, `fix_hidden_text`, `fix_log_removed`, `fix_silenced`, `fix_mode`, `fix_private_text`, `proof_passes_before`, `proof_fails_after`, `proof_broken`, `proof_timeout`, `review_wait` (not a failure, 6.4), `revert_conflict`, `already_reverted`. New classifier tokens: those of the table in 12.1, and `revert_files`, `revert_origin`, `revert_age`, `revert_base`, `revert_content`.
+**New refusal and failure codes:** `fixes_off`, `fix_limit_day`, `fix_busy`, `fix_group_state`, `fix_path_refused`, `fix_test_touched`, `fix_test_missing`, `fix_test_shape`, `fix_reach`, `fix_too_large`, `fix_hidden_text`, `fix_log_removed`, `fix_silenced`, `fix_mode`, `fix_private_text`, `proof_passes_before`, `proof_fails_after`, `proof_broken`, `proof_timeout`, `review_wait` (not a failure, 6.4), `revert_conflict`, `already_reverted`. New classifier tokens: those of the table in 12.1, and `revert_files`, `revert_origin`, `revert_age`, `revert_base`, `revert_content`.
 **New log events** (system `fixes`): `fix.group_new`, `fix.triaged`, `fix.started`, `fix.reviewed`, `fix.parked`, `fix.live`, `fix.stopped`, `fix.resumed`, `fix.reverted` at INFO; `fix.tick_failed`, `fix.post_failed`, `fix.run_failed` at WARNING. In other systems: `fix.init_failed` at WARNING when the service cannot start (`gaps`), and `code.review_wait` at INFO when a proven fix waits for its reviews (`code`). Fields: ids, counts and tokens only.
 
 ## 18 Tests
@@ -1186,7 +1283,7 @@ Section 13: `test_revert_exact_inverse_auto`, `test_revert_one_byte_differs_foun
 | A-7 | editing the body disables auto-merge within about a minute | the first real fix PR with a v2 marker: turn the switch off while CI runs; until then unproven (21.2) | first automatic merge |
 | A-8 | no other installed App can approve PRs here | list the installed Apps | T99-20, section 13 |
 | A-9 | the file table covers every tracked file | `git ls-files` in the agreement test | T99-24 |
-| A-11 | at the triage role, token C can open a fork PR, edit its body and close it | 12.4 step 1, by hand with a throwaway branch. A failure stops PR 2 | T99-27 |
+| A-11 | at the triage role, token C can open a fork PR, edit its body and close it | 12.4 step 2, by hand with a throwaway branch. A failure stops the last change of 12.3 | T99-27 |
 | A-12 | `compare` gives `merge_base_commit` for a fork head, and both blobs can be read from the main repository | read one closed bot PR | T99-20 |
 
 A-10 is not used: it belonged to the planted faults.
@@ -1196,7 +1293,7 @@ Gate 1 gave CONDITIONAL_APPROVE on the first version. This text carries all 16 c
 - **Trusted fields and their only writers.** v2 marker: `selfpr`, after a database check of both accepts. Verdicts: `FixService._review`, compare-and-set on the head. Stop flag: `stop` and `/fix resume`; read only through `fix_stopped`, which fails closed. `fix_tasks` rows: only `start_fix` and `start_revert`; nobody else can follow up on such a row (6.2). Taint: `_request`; `max()` keeps it once set.
 - **Marker forging.** Anyone who can edit the PR body can write a v2 marker without reviews. They still meet the paths, modes, size, test and log rules and CI, only on a PR from the bot's fork. With a revert marker they can only bring back content of the last 8 days (section 13). This is D-5's stated limit.
 - **Outside text.** A log value is one identifier of at most 40 characters, or two joined by `:`, from a named field (4.1). An exception class or a one-word `reason` can still be chosen by an outside service. It cannot reach the PR text, and 7.2 keeps it out of the diff.
-- **Model code runs in the bot process,** on the server, and on the CI runner, unread by a person (owner-accepted). `core/tasks/repo.py` and the other open `core/` files run beside the tokens; code there could do anything the process can. The controls are the reviews, the size and the revert, not isolation. `core/tasks/repo.py` is the widest: it writes who created a task.
+- **Model code runs in the bot process,** on the server, and on the CI runner, unread by a person (owner-accepted). The open `core/` files run beside the tokens; code there could do anything the process can. The controls are the reviews, the size and the revert, not isolation.
 - **The proof can be forged** by the test it runs (7.3).
 - **CI can still be forged** by code that writes the report file itself (12.2).
 - **Silencing** behind a false condition or below an early `return` is left to the QA run (7.2).
@@ -1216,7 +1313,7 @@ Gate 1 gave CONDITIONAL_APPROVE on the first version. This text carries all 16 c
 | Q-O2 | How a bad fix is reverted | **settled by the owner 2026-12-27:** (a), section 13 |
 | Q-O3 | Planted faults in `master` for the live tests | **settled by the owner 2026-12-27:** none (21.2) |
 | Q-O4 | The auto tier starts with 6 code files, none in `core/projects/`. (1) start so and widen later; (2) first split the gates out of files such as `core/projects/rounds.py`, `core/projects/report.py`, `core/tasks/service.py`, `core/discord/project_cards.py` in Founder-merged PRs; (3) open named mixed files and accept that a fix could change the gate inside them | **open.** Default until answered: (1). Advice: (1), then (2) |
-| Q-O5 | The role of `Labworkspace309` (G1T099-03) | **settled by the owner 2026-12-27:** triage before PR 2 ships, probe first; if the probe fails, ask again (12.4) |
+| Q-O5 | The role of `Labworkspace309` (G1T099-03) | **settled by the owner 2026-12-27:** triage before the files lose their owner (the last change of 12.3), probe first; if the probe fails, ask again (12.4) |
 
 ### 21.2 Live proof without planted faults
 No fault is put into `master`. The proof has three parts:

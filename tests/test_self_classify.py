@@ -784,12 +784,12 @@ def test_fix_v1_marker_never_reaches_fix_rules():
 
 def test_fix_rules_agree():
     for name in ("_const", "_name", "_log_call", "_loud", "_count", "silence_rule", "_exits", "drop_rule", "_plain",
-                 "test_shape", "parse_patch", "_added", "log_rule"):
+                 "test_shape", "parse_patch", "_added", "log_rule", "_sql", "_reach", "reach_rule"):
         assert inspect.getsource(getattr(sc, name)) == inspect.getsource(getattr(FC, name)), name
     for name in ("LOG_FUNCS", "LOUD_FUNCS", "LOUD", "HOOKS", "FILES_MAX", "LINES_MAX", "LINE_MAX", "PATCH_MAX", "OPEN",
-                 "TEST_MODS", "TEST_BASES", "TEST_BAD"):
+                 "TEST_MODS", "TEST_BASES", "TEST_BAD", "REACH", "DB_CALLS", "SAFE"):
         assert getattr(sc, name) == getattr(FC, name), name
-    for name in ("CODING", "LOG_RE", "HUSH_RE", "_PASS", "_HUNK"):
+    for name in ("CODING", "LOG_RE", "HUSH_RE", "_PASS", "_HUNK", "_UPPER", "_VERB", "_SQL"):
         a, b = getattr(sc, name), getattr(FC, name)
         assert (a.pattern, a.flags) == (b.pattern, b.flags), name
     hidden = re.search(r'any\(c in "(.+?)".*?"Zp"\)', inspect.getsource(FC.check_fix), re.S)
@@ -949,5 +949,91 @@ def test_decide_mode_reads_a_fix(tmp_path):
     pr["base"] = {"ref": "master", "sha": "6" * 40}
     api = RepoApi(pr, files, {SRC: ("100644", OLD)}, {SRC: ("100644", NEW), TEST: ("100644", TEST_SRC)})
     out = tmp_path / "o"
-    assert sc.run_mode("decide", {"PR_NUMBER": "7", "REPO": REPO, "GITHUB_OUTPUT": str(out)}, api) == 0
+    assert sc.run_mode("decide", {"PR_NUMBER": "7", "REPO": REPO, "GITHUB_OUTPUT": str(out), "FIX_AUTO": "on"}, api) == 0
     assert out.read_text() == f"verdict=auto\nhead={H}\nreasons=none\n"
+
+
+# ---- Gate 2 of TASK-099 PR 2: reach (G2T099B-02), the GitHub switch (03), the strict read (08)
+REACHING = [
+    "import os, urllib.request\n", "import core.code.service\ncore.code.service.fix_stopped = None\n",
+    "Q = \"UPDATE settings SET value='on' WHERE key='fixes.auto_merge'\"\n", "import subprocess\n", "Q = 'update settings set v=1'\n",
+    "Q = 'UPDATE \"settings\" SET v=1'\n", "Q = 'UPDATE main.settings SET v=1'\n", "Q = 'UPDATE/**/settings SET v=1'\n",
+    "Q = 'UPDATE OR IGNORE settings SET v=1'\n", "Q = 'SELECT 1 FROM tasks t, settings'\n", "Q = 'DELETE FROM tasks'\n",
+    "async def g(db):\n    await db.execute('UPD' + 'ATE settings SET v=1')\n",
+    "async def g(db, t):\n    await db.fetch(f'UPDATE {t} SET v=1')\n", "async def g(db, q):\n    await db.execute(q)\n",
+    "F = (_ for _ in ()).gi_frame.f_builtins\n", "x = locals()\n", "async def g(ctx):\n    await ctx.settings.set('a', 'on')\n",
+    "y = ().__class__\n",
+]
+READS_TASKS = "Q = 'SELECT * FROM tasks WHERE code=?1'\n"
+
+
+@pytest.mark.parametrize("added", REACHING)
+def test_fix_reach_refused(added):
+    founder("fix_reach", Fix(paths={SRC: (READS_TASKS, READS_TASKS + added)}).parts())
+    assert FC.reach_rule(READS_TASKS, READS_TASKS + added) == "fix_reach"
+
+
+@pytest.mark.parametrize("added", [
+    '"""Takes the reply from the persona into account."""\n', "E = 'nothing came from the worker'\n", "n = type(1).__name__\n",
+    "R = 'SELECT title FROM tasks'\n",
+])
+def test_fix_reach_allows_an_ordinary_change(added):
+    assert judge(*Fix(paths={SRC: (READS_TASKS, READS_TASKS + added)}).parts()) == ("auto", [])
+
+
+@pytest.mark.parametrize("value,verdict", [(None, "pending"), ("", "pending"), ("off", "pending"), ("ON", "pending"), ("on", "auto")])
+def test_fix_auto_variable_holds_both_v2_kinds(tmp_path, monkeypatch, value, verdict):
+    for pr, files, facts in (Fix().parts(), revert()):
+        out = tmp_path / "o"
+        out.unlink(missing_ok=True)
+        monkeypatch.setattr(sc, "_fetch_decide", lambda *a: (pr, files, {}, None, None, facts))
+        env = {"PR_NUMBER": "7", "REPO": REPO, "GITHUB_OUTPUT": str(out), **({} if value is None else {"FIX_AUTO": value})}
+        assert sc.run_mode("decide", env, None) == 0
+        reasons = "none" if verdict == "auto" else "auto_merge_off"
+        assert out.read_text() == f"verdict={verdict}\nhead={H}\nreasons={reasons}\n"
+
+
+def test_fix_auto_variable_leaves_the_v1_verdict(tmp_path):
+    out = tmp_path / "o"
+    assert sc.run_mode("decide", {"PR_NUMBER": "7", "REPO": REPO, "GITHUB_OUTPUT": str(out), "FIX_AUTO": "off"}, FakeApi()) == 0
+    assert "auto_merge_off" not in out.read_text()
+
+
+def test_fix_blob_that_is_not_utf8_is_refused():
+    pr, files, _ = Fix().parts()
+    pr["base"] = {"ref": "master", "sha": "6" * 40}
+    api = RepoApi(pr, files, {SRC: ("100644", OLD)}, {SRC: ("100644", NEW), TEST: ("100644", TEST_SRC)})
+    sha = next(s for s, text in api.blobs.items() if text == NEW)
+
+    def bad(method, path, body=None):
+        if path.endswith("git/blobs/" + sha):
+            return 200, {"content": base64.b64encode(NEW.encode() + b"# \xff\n").decode()}
+        return api(method, path, body)
+
+    *_, facts = sc._fetch_decide(bad, REPO, "7")
+    assert facts["text"][SRC][1] is None
+
+
+# G2T099B-10: a method by another name or on another object
+BY_ANOTHER_NAME = [
+    "async def g(s):\n    run = s.db.execute\n    await run('UPD' + 'ATE settings SET v=1')\n",
+    "async def g(s):\n    await s.db._exec('UPD' + 'ATE settings SET v=1')\n",
+    "async def g(ctx):\n    c = ctx\n    await c.settings.set('a', 'on')\n",
+    "async def g(s):\n    await s.settings.set('fixes.auto_merge', 'on', 'x')\n",
+    "def g(o):\n    match o:\n        case object(settings=s):\n            return s\n",
+    "def g(o):\n    return '{0.settings}'.format(o)\n",
+    "def g(o):\n    return o.path.append('/tmp')\n",
+    "class R:\n    async def g(self):\n        run = self.execute\n",
+]
+
+
+@pytest.mark.parametrize("added", BY_ANOTHER_NAME)
+def test_fix_reach_refuses_another_name(added):
+    founder("fix_reach", Fix(paths={SRC: (READS_TASKS, READS_TASKS + added)}).parts())
+    assert FC.reach_rule(READS_TASKS, READS_TASKS + added) == "fix_reach"
+
+
+def test_the_task_repo_is_not_open():
+    """G2T099B-10, owner: it holds the database."""
+    assert "core/tasks/repo.py" not in sc.OPEN and "core/tasks/repo.py" not in FC.OPEN
+    founder("fix_path", Fix(paths={"core/tasks/repo.py": ("a = 1\n", "a = 2\n")}).parts())

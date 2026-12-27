@@ -18,7 +18,7 @@ from tests.growth.test_fix_intake import sig
 
 RUN_SHA = "c" * 40  # what the host's checkout says it runs
 REVERT = "ai/ct-dev-0002-revert-fg-1"
-OURS = (Frame("core/tasks/repo.py", "add", 2),)  # a fault that points at our code
+OURS = (Frame("core/tasks/ports.py", "add", 2),)  # a fault that points at our code
 
 
 def git(env, *a):
@@ -63,7 +63,7 @@ class Gh(Hub):
     def __call__(self, method, url, headers, data, timeout):
         route = url.split("/repos/")[-1]
         if re.search(r"/(pulls/\d+/files|issues/\d+/comments|pulls/\d+/reviews)", route):
-            files = [{"filename": "core/tasks/repo.py", "status": "modified"}] if "/files" in route else []
+            files = [{"filename": "core/tasks/ports.py", "status": "modified"}] if "/files" in route else []
             return 200, {}, json.dumps(files).encode()
         if m := re.search(r"/compare/([0-9a-f]{40})\.\.\.([0-9a-f]{40})", route):
             return 200, {}, json.dumps({"status": "identical" if (m[1], m[2]) in self.contains else "behind"}).encode()
