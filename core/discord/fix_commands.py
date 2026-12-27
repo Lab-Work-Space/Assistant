@@ -9,13 +9,14 @@ from core.code.service import fix_stopped
 from core.discord.commands import _deny_log, _start
 from core.discord.fix_notices import FixSurface
 from core.functions.logs.masking import mask_secrets
-from core.growth.fixes import FIX_DAY_MAX, SWITCH
+from core.growth.fixes import FIX_DAY_MAX, SWITCH, revert_pending
 from core.projects.render import esc_card
 
 NOT_FOUNDER = "เฉพาะ Founder เท่านั้นที่ทำได้"
 NOT_READY = "ระบบแก้ข้อผิดพลาดยังไม่พร้อม"
 UNKNOWN = "ไม่พบ FG-{id}"
 BUSY = "FG-{id} กำลังทำงานอยู่ ใช้ /code cancel ก่อน"
+REVERTING = "FG-{id} กำลังย้อนโค้ดอยู่ รอให้ PR ที่ย้อนกลับถูก merge หรือปิดก่อน"
 STATE = "FG-{id} อยู่ในสถานะ {status} แล้ว"  # spec 15.3 has no text for this: the pattern of /gap
 STOPPED, ALREADY_STOPPED = "หยุดการแก้อัตโนมัติแล้ว", "หยุดอยู่แล้ว"
 RESUMED, NOT_STOPPED = "เปิดการแก้อัตโนมัติแล้ว", "ไม่ได้หยุดอยู่"
@@ -28,8 +29,8 @@ STOP_TH = {"recurred": "ข้อผิดพลาดเดิมกลับ�
 _LINE = 110  # 15 lines and the header stay inside Discord's 2000
 _IN_FIX = ("building", "review", "pr")  # a task runs, also in review_wait, where the code task reads "failed"
 # a revert, or a task not yet cancelled, can run for a group in any state
-_RUNNING = ("SELECT 1 FROM fix_tasks t JOIN code_tasks c ON c.code=t.code WHERE t.group_id=?1 "
-            "AND c.status IN ('cloning','running','shipping','open')")
+_RUNNING = ("SELECT t.kind FROM fix_tasks t JOIN code_tasks c ON c.code=t.code WHERE t.group_id=?1 "
+            "AND c.status IN ('cloning','running','shipping','open') ORDER BY t.kind LIMIT 1")
 _AUDIT = ("INSERT INTO audit_log (scope, ref, action, field, old_value, new_value, actor) "
           "VALUES ('code',?1,?2,?3,?4,?5,?6)")
 
@@ -122,8 +123,10 @@ async def _move(app, interaction, cmd: str, gid: int, allowed, sql: str, action:
         old = await tx.fetchval("SELECT status FROM fix_groups WHERE id=?1", gid)
         if old is None:
             why, text = "group_unknown", UNKNOWN.format(id=gid)
-        elif old in _IN_FIX or await tx.fetchval(_RUNNING, gid):
+        elif old in _IN_FIX or (kind := await tx.fetchval(_RUNNING, gid)) == "fix":
             why, text = "group_busy", BUSY.format(id=gid)
+        elif kind or await revert_pending(tx, gid):  # leaving `parked` now would drop the revert, or fix code that is about to go
+            why, text = "group_reverting", REVERTING.format(id=gid)
         elif old not in allowed:
             why, text = "group_state", STATE.format(id=gid, status=old)
         elif not await tx.fetchval(sql, gid, old):

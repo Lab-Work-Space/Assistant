@@ -996,6 +996,8 @@ Braces are filled by the host. **PING** marks the only texts with a mention.
 | `/fix retry id` | `parked` or `settled` to `new`, attempts 0 | `FG-{id} จะถูกตรวจใหม่` |
 | `/fix dismiss id` | any state without a running task to `dismissed`; `building`, `review` and `pr` count as running, also in `review_wait` | `ปิด FG-{id} แล้ว` |
 
+Until the revert of a bad fix is merged, closed or handed to a person, `retry` and `dismiss` answer `FG-{id} กำลังย้อนโค้ดอยู่ รอให้ PR ที่ย้อนกลับถูก merge หรือปิดก่อน`: leaving `parked` earlier would drop the revert (`fixes.revert_pending`). Any other state that does not fit: `FG-{id} อยู่ในสถานะ {status} แล้ว`.
+
 Errors: `ไม่พบ FG-{id}`, `FG-{id} กำลังทำงานอยู่ ใช้ /code cancel ก่อน`, `เฉพาะ Founder เท่านั้นที่ทำได้`, `ระบบแก้ข้อผิดพลาดยังไม่พร้อม`.
 
 ## 16 Prompts

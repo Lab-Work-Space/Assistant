@@ -1,7 +1,9 @@
-"""TASK-099 (spec 11, 18.2): limits of the fix pipeline. The watch comes with its task."""
+"""TASK-099 (spec 11, 18.2): limits of the fix pipeline."""
 from datetime import timedelta
 
-from core.code.service import FixStart, GrowCtx
+import pytest
+
+from core.code.service import FixStart, GrowCtx, fix_stopped
 from core.growth import fixes as FX
 from tests.artifacts.envhelp import PS
 from tests.code.test_code_service import e, remote  # noqa: F401  (fixtures)
@@ -9,6 +11,7 @@ from tests.code.test_fix_task import env as fix  # noqa: F401  (fixture: the run
 from tests.code.test_fix_review import BACK, OK, hub, proven, reviews, steps
 from tests.code.test_fix_task import CAUSE, FIXED, writes
 from tests.code.test_self_request import s  # noqa: F401  (fixtures)
+from tests.growth.test_fix_after_merge import bad_fix, feed, gh
 from tests.growth.test_fix_intake import sig
 from tests.growth.test_fix_triage import NOTICE, env  # noqa: F401  (env is a fixture)
 
@@ -218,3 +221,57 @@ async def test_two_founder_prs_block_the_next(fix):
     await fix.db.execute("UPDATE fix_groups SET status='parked', park_reason='pr_closed' WHERE id=1")  # one is settled
     await fix.start()
     assert (await fix.group(third))["status"] == "building"
+
+
+# ---- the windows of the watch (spec 10.2), both ends on the fake clock, the same after a restart
+async def fix_live(env, at):
+    """A live fix of group `add.failed`, deployed at `at`."""
+    gid, _, _ = await bad_fix(env, {"core/tasks/a.py": f"A = {await env.db.fetchval('SELECT count(*) FROM fix_groups') + 2}\n"}, at=at)
+    return gid
+
+
+@pytest.mark.parametrize("restart", [False, True])
+@pytest.mark.parametrize("offset,want", [
+    (-timedelta(milliseconds=1), "live"), (timedelta(0), "parked"), (timedelta(days=7) - timedelta(milliseconds=1), "parked"),
+    (timedelta(days=7), "parked"), (timedelta(days=7, milliseconds=1), "new")])
+async def test_recurrence_seven_days_inside_and_outside(fix, offset, want, restart):
+    gh(fix)
+    dep = fix.clock.t
+    await fix_live(fix, dep)
+    await fix.set("fixes.enabled", "off")  # the watch runs all the same; nothing else moves the group
+    fix.clock.t = dep + timedelta(days=8)  # only the time of the signal counts
+    if restart:
+        fix.fx = fix.service()
+    await feed(fix, at=dep + offset)
+    g = await fix.group()
+    assert g["status"] == want and await fix_stopped(fix.db) == (want == "parked")
+    assert g["attempts"] == (0 if want == "new" else 1)  # inside 7 days it never opens for a new attempt
+
+
+@pytest.mark.parametrize("restart", [False, True])
+@pytest.mark.parametrize("offset,stops", [
+    (-timedelta(milliseconds=1), False), (timedelta(0), True), (timedelta(minutes=30) - timedelta(milliseconds=1), True),
+    (timedelta(minutes=30), True), (timedelta(minutes=30, milliseconds=1), False)])
+async def test_new_error_thirty_minutes_inside_and_outside(fix, offset, stops, restart):
+    gh(fix)
+    dep = fix.clock.t
+    await fix_live(fix, dep)
+    fix.clock.t = dep + timedelta(hours=2)
+    if restart:
+        fix.fx = fix.service()
+    await feed(fix, "other.failed", at=dep + offset)
+    assert await fix_stopped(fix.db) == stops and (await fix.group())["status"] == ("parked" if stops else "live")
+
+
+async def test_fix_loop_stops(fix):
+    """Anti-goal 3: a bad fix starts no further fix, also after its group is retried, until a Founder resumes."""
+    gh(fix)
+    await fix_live(fix, fix.clock.t)
+    await feed(fix)
+    await fix.fault("third.failed")
+    fix.clock.t += timedelta(days=1)
+    await steps(fix, 3)
+    assert await fix.jobs() == 0 and (await fix.group(2))["status"] == "fault"
+    await fix.fx.resume("discord:1")
+    await steps(fix, 2)
+    assert await fix.jobs() == 1

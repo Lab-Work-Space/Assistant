@@ -6,6 +6,7 @@ import pytest
 
 from core.code.service import fix_stopped
 from core.discord import fix_commands as FC
+from core.growth.fixes import FixService
 from core.discord.fix_notices import FixSurface
 from tests.test_discord_commands import APPROVER, STRANGER, inter, said, w  # noqa: F401
 
@@ -23,18 +24,18 @@ class Fix:
         self.db, self.surface, self.calls, self.micro = db, None, [], 1_234_000
         self.now = lambda: datetime.now(timezone.utc)
 
-    async def stop(self, reason, group_id, actor="cli:system"):
+    async def stop(self, reason, group_id, actor="cli:system"):  # the real ones, with their calls recorded
         self.calls.append(("stop", reason, group_id, actor))
-        return bool(await self.db.fetchval(
-            "INSERT INTO fix_state (id, stopped, reason, group_id, actor) VALUES (1, 1, ?1, ?2, ?3) ON CONFLICT (id) DO UPDATE SET "
-            "stopped=1, reason=excluded.reason, group_id=excluded.group_id, actor=excluded.actor WHERE fix_state.stopped=0 RETURNING 1",
-            reason, group_id, actor))
+        return await FixService.stop(self, reason, group_id, actor)
 
     async def resume(self, actor):
         self.calls.append(("resume", actor))
-        return bool(await self.db.fetchval(
-            "INSERT INTO fix_state (id, stopped, actor) VALUES (1, 0, ?1) ON CONFLICT (id) DO UPDATE SET stopped=0, reason=NULL, "
-            "group_id=NULL, actor=excluded.actor WHERE fix_state.stopped=1 RETURNING 1", actor))
+        return await FixService.resume(self, actor)
+
+    def _log(self, *a, **k): pass
+
+    @property
+    def ctx(self): return types.SimpleNamespace(db=self.db)
 
     async def spent_micro(self):
         return self.micro
@@ -156,8 +157,21 @@ async def test_retry_only_from_parked_or_settled(w, fx, status):
 async def test_a_parked_group_with_a_running_task_is_left_alone(w, fx, fn, state, kind):
     gid = await group(w.db)
     await task(w.db, gid, state, kind=kind)
-    assert await run(w, fn, gid) == FC.BUSY.format(id=gid)
+    assert await run(w, fn, gid) == (FC.BUSY if kind == "fix" else FC.REVERTING).format(id=gid)
     assert (await row(w.db, gid))["status"] == "parked" and await audit(w.db) == []
+
+
+@pytest.mark.parametrize("fn", [FC.fix_retry, FC.fix_dismiss])
+async def test_a_revert_that_is_still_owed_is_not_lost(w, fx, fn):
+    """Parked for a bad fix, before the first tick made the revert row; after the "by hand" ping the group is free again."""
+    gid = await group(w.db)
+    await task(w.db, gid, "closed")
+    await w.db.execute("UPDATE code_tasks SET target='self', fork_owner='f', merge_sha=?1, merged_at='2026-12-27T00:00:00.000Z', pr_number=7, pr_url='https://github.com/o/r/pull/7'", "b" * 40)
+    await w.db.execute("UPDATE fix_groups SET park_reason='recurred', code='CT-DEV-0001' WHERE id=?1", gid)
+    assert await run(w, fn, gid) == FC.REVERTING.format(id=gid)
+    assert (await row(w.db, gid))["park_reason"] == "recurred" and await audit(w.db) == []
+    await w.db.execute("INSERT INTO fix_posts (key, group_id, place, text, ping, nonce) VALUES (?1,?2,'hq','x',1,'" + 'a' * 24 + "')", f"{gid}:revert_hand:1", gid)
+    assert await run(w, fn, gid) == (FC.RETRY if fn is FC.fix_retry else FC.DISMISSED).format(id=gid)
 
 
 @pytest.mark.parametrize("status", ["building", "review", "pr"])

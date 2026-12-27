@@ -252,6 +252,14 @@ class CodeService:
         """TASK-099 (G1T099-06): every fix rule depends on this row, never on the caller."""
         return bool(await self.ctx.db.fetchval("SELECT 1 FROM fix_tasks WHERE code=?1", code))
 
+    def _self_unconfigured(self) -> bool:
+        """Spec 3.1 step 4: three distinct github_pat_ tokens; the gateway is not needed."""
+        c = self.ctx.config
+        ta, tc, tb = (self.environ.get(k) or "" for k in ("SELF_FORK_TOKEN", "SELF_PR_TOKEN", "MCP_GITHUB_TOKEN"))
+        return (any(len(t) < 12 or not t.startswith("github_pat_") for t in (ta, tc)) or not tb.startswith("github_pat_")
+                or len({ta, tc, tb}) < 3 or not getattr(c, "code_commit_email", "") or not self.git_ok
+                or not getattr(c, "self_app_slug", None) or type(getattr(c, "self_app_bot_id", None)) is not int or c.self_app_bot_id < 1)  # G1R2-09
+
     async def _request(self, ctx, args, grow: GrowStart | None = None, project: ProjectStart | None = None,
                        fix: FixStart | None = None) -> ToolResult:
         p, st, c = ctx.agent, self.ctx.settings, self.ctx.config
@@ -290,11 +298,8 @@ class CodeService:
         if await asyncio.to_thread(self.pin_check or (lambda: self._pin_bad(venv))):
             return await refuse("worker_pin_mismatch")
         gw, access = self._gw, self._access()
-        if selfy:  # spec 3.1 step 4: three distinct github_pat_ tokens; the gateway is not needed
-            ta, tc, tb = (self.environ.get(k) or "" for k in ("SELF_FORK_TOKEN", "SELF_PR_TOKEN", "MCP_GITHUB_TOKEN"))
-            bad = (any(len(t) < 12 or not t.startswith("github_pat_") for t in (ta, tc)) or not tb.startswith("github_pat_")
-                   or len({ta, tc, tb}) < 3 or not getattr(c, "code_commit_email", "") or not self.git_ok
-                   or not getattr(c, "self_app_slug", None) or type(getattr(c, "self_app_bot_id", None)) is not int or c.self_app_bot_id < 1)  # G1R2-09
+        if selfy:
+            bad = self._self_unconfigured()
         else:
             bad = (gw is None or gw.host.state("github") != "running" or not self._tok({}) or not getattr(c, "code_commit_email", "")
                    or not access or not access.github_default_owner or not self.git_ok)
@@ -489,11 +494,13 @@ class CodeService:
 
     async def _fix_rework(self, tx, fix, code):
         """Rework of the same code task: attempts, seq and test_path stay, both verdicts go."""
-        if await tx.fetchval("UPDATE fix_groups SET status='building', next_at=NULL, updated_at=" + _NOW +
-                             " WHERE id=?1 AND code=?2 AND status IN ('building','review','pr') RETURNING id", fix.group_id, code) is None \
-                or await tx.fetchval(  # one statement: a send-back is counted only when its rework starts (spec 8.3)
-                    "UPDATE fix_tasks SET qa_back=max(qa_back, qa IS 'return'), sec_back=max(sec_back, sec IS 'return'), review_head=NULL, "
-                    "qa=NULL, sec=NULL WHERE code=?1 AND group_id=?2 AND kind='fix' RETURNING 1", code, fix.group_id) is None:
+        # one statement: a send-back is counted only when its rework starts (spec 8.3); a group still in `pr` reworks for red CI
+        if await tx.fetchval(
+                "UPDATE fix_tasks SET qa_back=max(qa_back, qa IS 'return'), sec_back=max(sec_back, sec IS 'return'), review_head=NULL, "
+                "qa=NULL, sec=NULL, ci_back=max(ci_back, (SELECT status='pr' FROM fix_groups WHERE id=?2)) "
+                "WHERE code=?1 AND group_id=?2 AND kind='fix' RETURNING 1", code, fix.group_id) is None \
+                or await tx.fetchval("UPDATE fix_groups SET status='building', next_at=NULL, updated_at=" + _NOW +
+                                     " WHERE id=?1 AND code=?2 AND status IN ('building','review','pr') RETURNING id", fix.group_id, code) is None:
             raise _Refused("fix_group_state")
 
     async def _trust(self, tx, code, names, origin, actor):
@@ -762,6 +769,11 @@ class CodeService:
     def _fix_text(self, row, fix):
         """(title, body) of a fix PR (spec 9.1): `_self_text` would publish the goal, the worker's summary and the test tail."""
         title, body = f"Fix FG-{fix['group_id']}", prompts.fix_body(row["code"], fix["group_id"], fix["attempt"])
+        if fix["kind"] == "revert":  # ids only, and none of the claims of fix_body: a revert has no test and no reviews
+            title, body = f"Revert {title}", (
+                f"## Summary\nUndoes the fix of group FG-{fix['group_id']} (commit {fix['reverts'][:7]}), which went bad after it was merged."
+                "\n\n## Checks by the host\n- Every file of that commit gets back its earlier content and mode; no other file changes."
+                f"\n\n---\nRevert task {row['code']}, made by the host. It waits for a Founder.")
         if self._hit(title, body):
             raise G.GitError("secret_found")
         return title, SP.body_with_marker(body, row["code"], row["runs"], row["tainted"], row["head_sha"])
@@ -770,7 +782,15 @@ class CodeService:
     async def _fix_refusal(self, row, fix) -> str | None:
         """None, or the failure token that keeps this fix row on the host."""
         st = self.ctx.settings
-        if (fix["kind"] != "fix"  # shortcut: the revert has no way to ship yet, T99-10 adds it
+        if fix["kind"] == "revert":  # spec 10.4: ships while off or stopped; only the exact inverse of the merge leaves the host
+            if not await st.self_enabled("code.self_enabled"):
+                return "self_disabled"
+            code = row["code"]
+            made = await G.range_raw(code, fix["base_sha"], row["head_sha"])
+            bad = await G.range_raw(code, await G.rev_parse(code, fix["reverts"] + "^1"), fix["reverts"])
+            same = {e[5]: e[1:5] for e in made} == {e[5]: (e[2], e[1], e[4], e[3]) for e in bad}
+            return None if made and same else "revert_conflict"
+        if (fix["kind"] != "fix"
                 or (fix["qa"], fix["sec"], fix["review_head"]) != ("accept", "accept", row["head_sha"])
                 or not await st.self_enabled("fixes.enabled") or not await st.self_enabled("code.self_enabled")
                 or await fix_stopped(self.ctx.db)):
@@ -792,6 +812,85 @@ class CodeService:
             return "fix_group_state"
         self._spawn(self._ship(code, None), code)
         return "ok"
+
+    # ---- TASK-099 (spec 10.4): the revert of a bad fix
+    async def start_revert(self, group_id: int, merge_sha: str) -> str:
+        """Host only. One revert per merge; no model, worker or job, and no slot or cap. -> ok | self_disabled | not_configured |
+        already_reverted | revert_conflict | another failure token."""
+        st, c = self.ctx.settings, self.ctx.config
+        if not await st.code_enabled() or not await st.self_enabled("code.self_enabled"):
+            return "self_disabled"
+        if sys.platform == "darwin" or self._self_unconfigured():
+            return "not_configured"
+        day = self._now().astimezone(ZoneInfo(getattr(c, "app_timezone", "Asia/Bangkok"))).date().isoformat()
+        async with self.ctx.db.transaction() as tx:
+            if await tx.fetchval("SELECT 1 FROM fix_tasks WHERE kind='revert' AND reverts=?1 AND state != 'failed'", merge_sha):
+                return "ok"
+            bad = await tx.fetchrow("SELECT t.attempt, g.thread_id, (SELECT COALESCE(MAX(seq), 0) + 1 FROM fix_tasks WHERE group_id=g.id) AS seq "
+                                    "FROM fix_groups g JOIN fix_tasks t ON t.code=g.code WHERE g.id=?1", group_id)
+            if bad is None:
+                return "fix_group_state"
+            if bad["seq"] > 99:  # no number left: by hand
+                return "attempts_used"
+            n = await tx.fetchval("INSERT INTO code_counters (kind, dept, last) VALUES ('code', 'DEV', 1) "
+                                  "ON CONFLICT (kind, dept) DO UPDATE SET last = last + 1 RETURNING last")
+            code = f"CT-DEV-{n:04d}"
+            await tx.execute(
+                "INSERT INTO code_tasks (code, dept, requested_by, last_requested_by, owner, repo, base, default_branch, branch, goal, origin,"
+                " origin_channel_id, origin_thread_id, target, fork_owner) VALUES (?1,'DEV','tek','tek',?2,?3,'master','master',?4,?5,'discord',"
+                "?6,?7,'self',?8)", code, *G.UPSTREAM, branch_name(code, f"revert fg {group_id}"), f"Revert Fix FG-{group_id}",
+                c.approval_channel_id, bad["thread_id"], G.FORK_OWNER)
+            await tx.execute("INSERT INTO fix_tasks (code, group_id, kind, attempt, seq, day, reverts) VALUES (?1,?2,'revert',?3,?4,?5,?6)",
+                             code, group_id, bad["attempt"], bad["seq"], day, merge_sha)
+            await self._tx_audit(tx, code, "request", "self", f"FG-{group_id}:revert", "agent:tek")
+        try:
+            await self._revert_commit(await self._row(code), group_id, merge_sha)
+        except Exception as e:
+            token = e.token if isinstance(e, G.GitError) else "internal_error"
+            done = token == "already_reverted"
+            await self.ctx.db.execute("UPDATE fix_tasks SET state=?2 WHERE code=?1", code, "done" if done else "failed")
+            if done:
+                await self.ctx.db.execute("UPDATE code_tasks SET status='closed', error=?2, updated_at=" + _NOW +
+                                          " WHERE code=?1 AND status='cloning'", code, token)
+            else:
+                await self._fail(code, token, note=False)
+            with contextlib.suppress(Exception):
+                await asyncio.to_thread(W.rm, code)
+            return token
+        return "ok"
+
+    async def _revert_commit(self, row, group_id, merge_sha) -> None:
+        """Upstream master, the parent's blobs and modes for every path of the merge, one commit, then `_ship`."""
+        code, owner, repo, tok = row["code"], row["owner"], row["repo"], self._tok(row)
+        W.rm(code)
+        await G.clone(code, owner, repo, "master", tok, max_bytes=await self.ctx.settings.code_int("code.workspace_max_mb") << 20)
+        await G.switch_new(code, row["branch"])
+        base = await G.rev_parse(code, "HEAD")
+        await G.fetch_commit(code, owner, repo, merge_sha, tok)
+        changed = await G.range_raw(code, await G.rev_parse(code, merge_sha + "^1"), merge_sha)
+        head, gone = await G.tree_entries(code, "HEAD"), ("000000", "0" * 40)
+        if all(head.get(p, gone) == (om, was) for _, om, _, was, _, p in changed):
+            raise G.GitError("already_reverted")
+        if any(head.get(p, gone) != (nm, now) for _, _, nm, _, now, p in changed):
+            raise G.GitError("revert_conflict")
+        await G.set_index(code, [(om, was, p) for _, om, _, was, _, p in changed])
+        sha = await G.commit(code, "Tek (AI)", self.ctx.config.code_commit_email,
+                             f"Revert Fix FG-{group_id}\n\nCode-Task: {code}\n", self_row=True)
+        await self.ctx.db.execute("UPDATE fix_tasks SET base_sha=?2 WHERE code=?1", code, base)
+        if await self.ctx.db.fetchval("UPDATE code_tasks SET status='shipping', head_sha=?2, updated_at=" + _NOW +
+                                      " WHERE code=?1 AND status='cloning' RETURNING 1", code, sha):
+            self._spawn(self._ship(code, None), code)
+
+    async def rolled_back(self, merge_sha) -> bool:
+        """Spec 10.3: the deployer rolled back a commit that holds `merge_sha`. Unreadable means no."""
+        # shortcut: one compare per tick while such a status file stands and a fix is merged; cache by (sha, sha) if the rate limit is met
+        d = SP.deploy_status(self.status_path, self.status_owner)
+        if not d or d["outcome"] != "rolled_back":
+            return False
+        try:
+            return await self._selfpr().compare(merge_sha, d["sha"]) in ("ahead", "identical")
+        except SP.SelfPrError:
+            return False
 
     async def fix_paths(self, code) -> list[str]:
         """The names between base_sha and head_sha of a fix row, as `_ship` judges them; raises GitError without a workspace."""

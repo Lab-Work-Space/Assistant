@@ -1,14 +1,18 @@
-"""TASK-099 (plan 8, spec 18.1): the automatic starts, one test per cell. AS-1, the triage run; AS-2, the fix and its proof; the other rows come with their tasks."""
+"""TASK-099 (plan 8, spec 18.1): the automatic starts, one test per cell. AS-1, the triage run; AS-2, the fix and its proof; AS-3, the reviews; AS-4, the live
+mark; AS-5, stop and revert; the other rows come with their tasks."""
 import asyncio
 from datetime import timedelta
 
 import pytest
 
 from core.code import workspace as W
+from core.growth import fixes as FX
 from tests.code.test_fix_review import OK, hub, proven, reviews, steps
+from tests.code.test_fix_task import CODE
 from tests.code.test_code_service import e, remote  # noqa: F401  (fixtures)
 from tests.code.test_fix_task import env as fix  # noqa: F401  (fixture: the runner with the real CodeService)
 from tests.code.test_self_request import s  # noqa: F401  (fixtures)
+from tests.growth.test_fix_after_merge import bad_fix, commit, deployed, feed, gh, merge, pings, pr_open, reverts, watch
 from tests.growth.test_fix_intake import sig
 from tests.growth.test_fix_limits import spend, used, waiting
 from tests.growth.test_fix_triage import NOTICE, env  # noqa: F401  (env is a fixture)
@@ -224,3 +228,95 @@ async def test_as3_orphan(fix, gone):
     assert g["status"] == "parked" and h.calls == [] and reviews(fix) == []
     (t,) = await fix.tasks()
     assert (t["qa"], t["sec"]) == (None, None)
+
+
+# ---- AS-4: the live mark
+async def test_as4_off(fix):
+    h = await pr_open(fix)
+    msha = await merge(fix, h)
+    await fix.set("fixes.enabled", "off")
+    await fix.fx.stop("founder", None, "discord:1")
+    await deployed(fix, h, msha)
+    assert (await fix.group())["status"] == "live"  # still recorded
+
+
+async def test_as4_restart(fix):
+    h = await pr_open(fix)
+    msha = await merge(fix, h)
+    await deployed(fix, h, msha)
+    at = (await fix.tasks())[0]["deployed_at"]
+    fix.clock.t += timedelta(hours=1)
+    fix.fx = fix.service()
+    await steps(fix, 3)
+    assert (await fix.tasks())[0]["deployed_at"] == at and len(await fix.posts("1:live%")) == 2  # once: thread and HQ
+
+
+async def test_as4_cost(fix):
+    h = await pr_open(fix)
+    msha = await merge(fix, h)
+    calls = len(fix.engine.reqs)
+    await spend(fix, CODE, 5_000_000)
+    await deployed(fix, h, msha)
+    assert (await fix.group())["status"] == "live" and len(fix.engine.reqs) == calls
+
+
+async def test_as4_orphan(fix):
+    """`not_live` is never `live`."""
+    h = await pr_open(fix)
+    msha = await merge(fix, h)
+    fix.clock.t += timedelta(hours=3)
+    await watch(fix)
+    await steps(fix, 2)
+    await deployed(fix, h, msha)
+    assert (await fix.group())["park_reason"] == "not_live" and (await fix.tasks())[0]["deployed_at"] is None
+    assert await fix.posts("1:live%") == []
+
+
+# ---- AS-5: stop and revert
+async def test_as5_off(fix):
+    """Runs while off or stopped, for each bad fix."""
+    h = gh(fix)
+    await bad_fix(fix, {"core/tasks/a.py": "A = 2\n"})
+    await bad_fix(fix, {"core/tasks/b.py": "B = 2\n"}, event="sub.failed")
+    await fix.set("fixes.enabled", "off")
+    await fix.fx.stop("founder", None, "discord:1")
+    await feed(fix)
+    await feed(fix, "sub.failed")
+    await steps(fix, 4)
+    assert len(h.opened()) == 2 and await pings(fix) == ["1:stopped:1", "2:stopped:1"]
+
+
+@pytest.mark.parametrize("after", [0, 1, 2])
+async def test_as5_restart(fix, after):
+    """One revert and one ping per bad fix, whichever tick the process dies after."""
+    h = gh(fix)
+    await bad_fix(fix, {"core/tasks/a.py": "A = 2\n"})
+    fix.fx.on_signal(sig(event="add.failed", at=FX._iso(fix.clock.t + timedelta(seconds=60))))
+    await steps(fix, after)
+    fix.fx = fix.service()
+    if not after:  # the signal died with the process: it comes again
+        await feed(fix)
+    await steps(fix, 3)
+    fix.fx = fix.service()
+    await feed(fix)
+    await steps(fix, 3)
+    assert len(h.opened()) == 1 and len(await reverts(fix)) == 1 and await pings(fix) == ["1:stopped:1"]
+
+
+async def test_as5_cost(fix):
+    h = gh(fix)
+    await bad_fix(fix, {"core/tasks/a.py": "A = 2\n"})
+    await spend(fix, "other", 50_000_000)
+    await feed(fix)
+    await steps(fix, 3)
+    assert len(h.opened()) == 1 and fix.engine.reqs == [] and await fix.jobs() == 0
+
+
+async def test_as5_orphan(fix):
+    """Already reverted: no PR."""
+    h = gh(fix)
+    await bad_fix(fix, {"core/tasks/a.py": "A = 2\n"})
+    commit(fix, {"core/tasks/a.py": "A = 1\n"})
+    await feed(fix)
+    await steps(fix, 3)
+    assert h.opened() == [] and (await reverts(fix))[0]["error"] == "already_reverted"

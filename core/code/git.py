@@ -277,6 +277,16 @@ async def fetch_branch(code, owner, repo, branch, token) -> str | None:
     return await rev_parse(code, "FETCH_HEAD")
 
 
+async def fetch_commit(code, owner, repo, sha, token) -> None:
+    """One commit of the remote and its parents, by id (TASK-099 spec 10.4: the merge that a revert undoes)."""
+    if not _SHA_RE.fullmatch(sha or ""):
+        raise GitError("invalid_args")
+    sub = ["fetch", "--no-tags", "--depth=2", "--no-recurse-submodules", url(owner, repo), sha]
+    rc, _, _ = await _net(code, owner, repo, token, sub, "fetch")
+    if rc != 0:
+        raise GitError("clone_failed")
+
+
 async def is_ancestor(code, a, b) -> bool:
     if not _SHA_RE.fullmatch(a):
         raise GitError("invalid_args")
@@ -362,6 +372,23 @@ async def range_raw(code, base_sha, head_sha) -> list[tuple]:
     if not (_SHA_RE.fullmatch(base_sha or "") and _SHA_RE.fullmatch(head_sha or "")):
         raise GitError("invalid_args")
     return _raw(await _local(code, ["diff", "--raw", "-z", "--no-renames", "--no-abbrev", base_sha, head_sha], cap=8 << 20))
+
+
+async def tree_entries(code, ref) -> dict[str, tuple[str, str]]:
+    """path -> (mode, sha) of every file of `ref`."""
+    out = await _local(code, ["ls-tree", "-r", "-z", "--full-tree", ref], cap=8 << 20)
+    res = {}
+    for e in filter(None, out.split(b"\0")):
+        meta, path = e.split(b"\t", 1)
+        mode, _, sha = meta.decode().split()
+        res[path.decode(errors="surrogateescape")] = (mode, sha)
+    return res
+
+
+async def set_index(code, entries) -> None:
+    """(mode, sha, path) straight into the index, mode "000000" removes: no worktree, attribute or filter touches a byte."""
+    data = b"".join(f"{m} {s}\t{p}".encode(errors="surrogateescape") + b"\0" for m, s, p in entries)
+    await _local(code, ["update-index", "-z", "--index-info"], stdin=data, token="commit_failed")
 
 
 async def range_patch(code, base_sha, head_sha) -> str:

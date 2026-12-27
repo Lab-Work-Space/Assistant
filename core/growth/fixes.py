@@ -1,5 +1,6 @@
 """TASK-099 (spec 3, 4, 5): FixService. Takes the log signals, groups them, settles the known ones by rule and has Phupha sort
 the rest (status "new"). Spec 6: Tek states the cause of a fault, one code task fixes it, and its end is followed.
+Spec 10: the fix is followed from its pull request to live and watched; a bad one stops fixing and is reverted once.
 Everything it logs is a "fix.*" event, which on_signal drops."""
 import asyncio
 import json
@@ -34,11 +35,14 @@ WINDOW_S = 1800  # the slot stays held this long after a fix is deployed
 NO_TRY_S = 1800  # wait after a refusal that is not about the fault
 # spec 3: something holds the one fix slot against group ?1; ?2 is now minus WINDOW_S
 SLOT_HELD = (
-    "SELECT 1 FROM fix_groups g WHERE g.id != ?1 AND (g.status IN ('cause','building','review','merged') OR (g.status='pr' AND EXISTS "
+    "SELECT 1 FROM fix_groups g WHERE g.id != ?1 AND (g.status IN ('cause','building','review') OR (g.status='merged' AND NOT EXISTS "
+    "(SELECT 1 FROM code_tasks c WHERE c.code=g.code AND c.deploy='manual_required')) OR (g.status='pr' AND EXISTS "
     "(SELECT 1 FROM fix_tasks t WHERE t.code=g.code AND t.founder=0))) "
     "UNION ALL SELECT 1 FROM fix_tasks WHERE deployed_at > ?2 "
-    "UNION ALL SELECT 1 WHERE (SELECT count(*) FROM fix_groups g JOIN fix_tasks t ON t.code=g.code WHERE g.status='pr' AND t.founder=1) "
+    "UNION ALL SELECT 1 WHERE (SELECT count(*) FROM fix_groups g JOIN fix_tasks t ON t.code=g.code WHERE g.id != ?1 AND g.status='pr' AND t.founder=1) "
     f">= {FOUNDER_OPEN_MAX} LIMIT 1")
+RECUR_S = 604800  # spec 10.2: the same key this long after the deploy is a recurrence
+CI_ASK_S, LIVE_ASK_S = 120, 3600  # between two reads of the CI of an open fix PR; of a hand deploy
 BUDGET_MICRO = 5_000_000
 TRIES_MAX, WAITS = 3, (60, 300)  # spec 5.3: failed runs; a reply off the pattern gets one more run
 EXCERPT_MAX = 16_000
@@ -69,6 +73,27 @@ _GUARDED = "FG-{id} ต้องแก้ในส่วนที่คุ้ม
 _CAUSE_SAID = "เทคพบสาเหตุ: {} กำลังแก้ (ครั้งที่ {} จาก 2)"
 _CODE_OFF = "พบข้อผิดพลาดที่ต้องแก้โค้ด แต่ code.enabled หรือ code.self_enabled ปิดอยู่ งานจึงรอ"
 _NO_PERSONA = "{name} ไม่พร้อมทำงาน งานแก้ข้อผิดพลาดจึงรออยู่"
+# spec 10.4: the first reason stays; a row that is missing is put back
+_STOP = ("INSERT INTO fix_state (id, stopped, reason, group_id, actor) VALUES (1, 1, ?1, ?2, ?3) "
+         "ON CONFLICT (id) DO UPDATE SET stopped=1, reason=excluded.reason, group_id=excluded.group_id, actor=excluded.actor, "
+         f"at={_NOW} WHERE fix_state.stopped=0 RETURNING 1")
+_RESUME = ("INSERT INTO fix_state (id, stopped, actor) VALUES (1, 0, ?1) "
+           "ON CONFLICT (id) DO UPDATE SET stopped=0, reason=NULL, group_id=NULL, actor=excluded.actor, "
+           f"at={_NOW} WHERE fix_state.stopped=1 RETURNING 1")
+_AUDIT_STOP = ("INSERT INTO audit_log (scope, ref, action, field, old_value, new_value, actor) "
+               "VALUES ('code','fix','set','fix.stopped','0','1','cli:system')")
+_PARK_AS = {"recurred": "recurred", "new_error": "regressed", "rolled_back": "rolled_back", "ci_failed": "ci_failed", "not_live": "not_live"}
+_REVERTED = "('recurred','regressed','rolled_back','ci_failed')"  # the park reasons of 10.4 that get a revert
+_STOP_TH = {"recurred": "ข้อผิดพลาดเดิมกลับมาภายใน 7 วัน", "new_error": "มีข้อผิดพลาดใหม่ภายใน 30 นาทีหลังอัปเดต",
+            "rolled_back": "ระบบย้อนเวอร์ชันหลังอัปเดต", "ci_failed": "CI บน master ไม่ผ่าน", "not_live": "แก้แล้วแต่ไม่ขึ้นระบบ"}
+_STOPPED = "หยุดการแก้อัตโนมัติแล้ว เหตุผล: {why} (FG-{id}) เปิดใหม่ได้ด้วย /fix resume"
+_MERGED = "PR #{n} merge แล้ว รอระบบอัปเดต"
+_MANUAL = "PR #{n} merge แล้ว แต่ต้องให้คนติดตั้งบนเซิร์ฟเวอร์เอง"
+_LIVE = "FG-{id} แก้เสร็จและใช้งานจริงแล้ว: {cause} (PR #{n})"
+_REVERT = "เปิด PR #{n} เพื่อย้อนการแก้ของ FG-{id} แล้ว: {url}"
+_REVERT_FOUNDER = "PR #{n} ที่ย้อนการแก้ รอ Founder merge"
+_REVERT_HAND = "ย้อนการแก้ของ FG-{id} เองไม่ได้ ({token}) โปรดย้อน commit {sha7} ด้วยมือ"
+_CI_RED = "- the checks (CI) of the pull request fail. Find the cause and fix it. Do not weaken, skip or delete tests."
 # the rows of one role in the current round: those after the last one that gave a result or parked the group
 _ROUND = ("SELECT count(*) FROM fix_runs WHERE group_id=?1 AND role=?3 AND status=?2 AND rowid > COALESCE((SELECT max(rowid) "
           "FROM fix_runs WHERE group_id=?1 AND role=?3 AND (status='ok' OR error IN (?3 || '_failed', ?3 || '_unclear'))), 0)")
@@ -76,6 +101,10 @@ _ROUND = ("SELECT count(*) FROM fix_runs WHERE group_id=?1 AND role=?3 AND statu
 
 def _iso(t: datetime) -> str:
     return t.strftime("%Y-%m-%dT%H:%M:%S.") + f"{t.microsecond // 1000:03d}Z"
+
+
+def _shift(at: str, seconds: int) -> str:
+    return _iso(datetime.strptime(at, "%Y-%m-%dT%H:%M:%S.%fZ") + timedelta(seconds=seconds))
 
 
 def _source_lines(rel: str) -> list | None:
@@ -137,6 +166,17 @@ async def _post(tx, key: str, group_id, place: str, text: str, ping: bool = Fals
                      "ON CONFLICT (key) DO NOTHING", key, group_id, place, text[:1800], int(ping), uuid.uuid4().hex[:24])
 
 
+async def revert_pending(tx, group_id) -> bool:
+    """True while a bad fix of the group still owes its revert, so the group must stay parked (`_reverts` finds it by park_reason):
+    until its revert PR exists, the merge turned out to be reverted already, or the "by hand" ping is written."""
+    return bool(await tx.fetchval(
+        "SELECT 1 FROM fix_groups g JOIN code_tasks c ON c.code=g.code JOIN fix_tasks bad ON bad.code=g.code "
+        f"WHERE g.id=?1 AND g.status='parked' AND g.park_reason IN {_REVERTED} AND c.merge_sha IS NOT NULL "
+        "AND NOT EXISTS (SELECT 1 FROM fix_posts p WHERE p.key = g.id || ':revert_hand:' || bad.seq) "
+        "AND NOT EXISTS (SELECT 1 FROM fix_tasks t JOIN code_tasks r ON r.code=t.code WHERE t.reverts=c.merge_sha "
+        "AND (t.state='done' OR r.pr_number IS NOT NULL))", group_id))
+
+
 class FixService:
     def __init__(self, ctx):
         self.ctx = ctx
@@ -149,6 +189,13 @@ class FixService:
         self.surface = self._posting = None  # FixSurface, set by register_fix_commands
         self._busy: set = set()  # model runs in progress: one at a time, beside the tick
         self.now = lambda: datetime.now(timezone.utc)
+        self.started = self.now()  # the start of this process: deployed_at of what it finds running (spec X-6)
+        # key -> first time seen by this process; the same for keys that were a new fault then. A fix is marked live some time
+        # after the start, and its windows are judged again from these (start-up errors)
+        self._first: dict = {}
+        self._new: dict = {}
+        self._asked: dict = {}  # group id -> not before (reads of CI and of a hand deploy)
+        self._refused: dict = {}  # merge sha -> (count, token) of revert refusals that left no row
 
     def _log(self, event, level="INFO", **f):
         self.ctx.log.write_log("fixes", event, level, **f)
@@ -213,10 +260,15 @@ class FixService:
                 signals = list(self._buf)
                 self._buf.clear()
             # the watch of spec 10.2 reads `signals` here, before intake, whether the switch is on or off
+            for s in sorted(signals, key=lambda s: s.at):
+                try:
+                    await self._watch(s)
+                except Exception as e:  # "fix." events are no signals: the watch cannot stop fixing by failing
+                    self._log("fix.tick_failed", "WARNING", error=type(e).__name__)
             if signals and await self.ctx.settings.self_enabled(SWITCH):
                 await self._intake(signals)
             await self._follow()
-            for step in (self._review, self._drop_waiting, self._fix):
+            for step in (self._reverts, self._review, self._drop_waiting, self._fix):
                 try:
                     await step()
                 except Exception as e:  # a fix that cannot go on never stops triage
@@ -265,6 +317,75 @@ class FixService:
                     site if frames else row["site"])
         if new_id is not None:
             self._log("fix.group_new", id=new_id, count=len(group))
+
+    # ---- stop and resume (spec 10.4)
+    async def stop(self, reason, group_id, actor="cli:system") -> bool:
+        """True when this call set the flag."""
+        first = bool(await self.ctx.db.fetchval(_STOP, reason, group_id, actor))
+        # PR 2 (spec 9.3): the v2 markers of open fix PRs are stripped here; PR 1 writes only v1
+        if first:
+            self._log("fix.stopped", id=group_id, reason=reason)
+        return first
+
+    async def resume(self, actor) -> bool:
+        """True when it cleared the flag or put back a missing row. Only a Founder's /fix resume calls this."""
+        done = bool(await self.ctx.db.fetchval(_RESUME, actor))
+        if done:
+            self._log("fix.resumed")
+        return done
+
+    # ---- the watch (spec 10.2)
+    async def _watch(self, s) -> None:
+        """Before intake and also while the switch is off. Judged by the signal's own time, so a restart changes nothing."""
+        key = R.key_of(s)
+        if len(self._first) < R.BUFFER_MAX:
+            self._first.setdefault(key, s.at)
+        g = await self.ctx.db.fetchrow(
+            "SELECT g.id, g.status, t.deployed_at FROM fix_groups g LEFT JOIN fix_tasks t ON t.code=g.code "
+            "WHERE g.system=?1 AND g.event=?2 AND g.token=?3", *key)
+        if g is not None:
+            if g["status"] != "live" or not g["deployed_at"] or s.at < g["deployed_at"]:
+                return
+            if s.at <= _shift(g["deployed_at"], RECUR_S):
+                return await self._bad_fix(g["id"], "recurred")
+            await self.ctx.db.execute(  # seen again after 7 days: a fault like any new one
+                f"UPDATE fix_groups SET status='new', attempts=0, cause=NULL, verdict=NULL, settled_by=NULL, reason=NULL, next_at=NULL, "
+                f"updated_at={_NOW} WHERE id=?1 AND status='live'", g["id"])
+        elif s.level != "WARNING" and key not in self._new and R.rule_of(s, key[2].partition(":")[0]) is None:
+            if len(self._new) < R.BUFFER_MAX:
+                self._new[key] = s.at
+            await self._new_error(s.at)
+
+    async def _new_error(self, at) -> None:
+        """A new fault within 30 minutes of a deploy stops fixing; the newest live fix of that window is the bad one."""
+        lo = _shift(at, -WINDOW_S)
+        gid = await self.ctx.db.fetchval(
+            "SELECT g.id FROM fix_groups g JOIN fix_tasks t ON t.code=g.code WHERE g.status='live' AND t.deployed_at BETWEEN ?1 AND ?2 "
+            "ORDER BY t.deployed_at DESC, g.id DESC LIMIT 1", lo, at)
+        if gid is not None:
+            return await self._bad_fix(gid, "new_error")
+        gid = await self.ctx.db.fetchval(
+            "SELECT group_id FROM fix_tasks WHERE deployed_at BETWEEN ?1 AND ?2 ORDER BY deployed_at DESC LIMIT 1", lo, at)
+        if gid is not None and await self.stop("new_error", gid):  # its fix already counts as bad: stop only
+            await self.ctx.db.execute(_AUDIT_STOP)
+
+    async def _bad_fix(self, group_id, reason) -> None:
+        """Stop, park and ping in one transaction, so a restart loses none of them; `_reverts` starts the revert from the rows."""
+        async with self.ctx.db.transaction() as tx:
+            first = await tx.fetchval(_STOP, reason, group_id, "cli:system")
+            if first:
+                await tx.execute(_AUDIT_STOP)
+            g = await tx.fetchrow(
+                f"UPDATE fix_groups SET status='parked', park_reason=?2, next_at=NULL, updated_at={_NOW} "
+                "WHERE id=?1 AND status IN ('live','merged') RETURNING code", group_id, _PARK_AS[reason])
+            if g is not None:
+                seq = await tx.fetchval("SELECT seq FROM fix_tasks WHERE code=?1", g["code"])
+                await _post(tx, f"{group_id}:stopped:{seq}", group_id, "hq", _STOPPED.format(why=_STOP_TH[reason], id=group_id), True)
+        # PR 2 (spec 9.3): strip the v2 markers here too, as `stop` does
+        if first:
+            self._log("fix.stopped", id=group_id, reason=reason)
+        if g is not None:
+            self._log("fix.parked", id=group_id, reason=_PARK_AS[reason])
 
     # ---- before every model run (spec 5.4, 11.3)
     async def spent_micro(self) -> int:
@@ -577,8 +698,8 @@ class FixService:
         if getattr(self.ctx, "code", None) is None:
             return
         for r in await self.ctx.db.fetch(
-                "SELECT c.code FROM code_tasks c JOIN fix_tasks t ON t.code=c.code AND t.kind='fix' WHERE c.status='failed' AND "
-                "c.error='review_wait' AND NOT EXISTS (SELECT 1 FROM fix_groups g WHERE g.code=c.code AND g.status IN "
+                "SELECT c.code FROM code_tasks c JOIN fix_tasks t ON t.code=c.code AND t.kind='fix' WHERE ((c.status='failed' AND "
+                "c.error='review_wait') OR (c.status='open' AND t.state='failed')) AND NOT EXISTS (SELECT 1 FROM fix_groups g WHERE g.code=c.code AND g.status IN "
                 "('building','review','pr','merged'))"):
             await self.ctx.code.cancel(r["code"], "cli:system")  # also closes the PR of an earlier round
 
@@ -604,7 +725,7 @@ class FixService:
 
     # ---- the end of a code task (spec 6.4)
     async def _follow(self) -> None:
-        for g in await self.ctx.db.fetch("SELECT * FROM fix_groups WHERE status IN ('building','review') ORDER BY id"):
+        for g in await self.ctx.db.fetch("SELECT * FROM fix_groups WHERE status IN ('building','review','pr','merged') ORDER BY id"):
             try:
                 await self._follow_one(g)
             except Exception as e:  # one group never stops the others
@@ -612,17 +733,19 @@ class FixService:
 
     async def _follow_one(self, g) -> None:
         db, gid, code = self.ctx.db, g["id"], g["code"]
-        row = await db.fetchrow("SELECT status, error, pr_number, pr_url, merge_sha FROM code_tasks WHERE code=?1", code)
+        row = await db.fetchrow("SELECT status, error, pr_number, pr_url, merge_sha, deploy FROM code_tasks WHERE code=?1", code)
+        if g["status"] == "merged":
+            return await self._deploying(g, row)
         if g["status"] == "building":  # once per task, also after a restart: the key is the test's number
             seq = await db.fetchval("SELECT seq FROM fix_tasks WHERE code=?1", code)
             async with db.transaction() as tx:
                 await _post(tx, f"{gid}:cause:{seq}", gid, "thread", _CAUSE_SAID.format(esc_card(g["cause"] or "", 400), g["attempts"]))
-        if row and row["merge_sha"]:  # spec 8.3: a Founder merged the PR of an earlier round meanwhile
-            await db.execute(f"UPDATE fix_groups SET status='merged', next_at=NULL, updated_at={_NOW} WHERE id=?1 AND status=?2 AND code=?3",
-                             gid, g["status"], code)
-            return
+        if row and row["merge_sha"]:  # also spec 8.3: a Founder merged the PR of an earlier round meanwhile
+            return await self._to_merged(g, row)
         if row and row["status"] == "open" and g["status"] == "review":
             return await self._pr_opened(g, row)
+        if row and row["status"] == "open" and g["status"] == "pr":
+            return await self._ci(g)
         gone = bool(row) and row["status"] == "closed" and row["error"] in ("task_closed", "pr_closed")  # branch or PR gone
         if row and not gone and (row["status"] in ("cloning", "running", "shipping", "open")
                                  or row["status"] in ("closed", "swept") and row["pr_number"]):  # a PR: its own states, not this table
@@ -654,6 +777,132 @@ class FixService:
         if token and (parked and g["status"] == "review" or row["pr_number"]) and getattr(self.ctx, "code", None):
             await self.ctx.code.cancel(code, "cli:system")
 
+    # ---- after the pull request (spec 9.4, 10.1, 10.3)
+    async def _to_merged(self, g, row) -> None:
+        gid, code = g["id"], g["code"]
+        key, text = ("manual", _MANUAL) if row["deploy"] == "manual_required" else ("merged", _MERGED)
+        async with self.ctx.db.transaction() as tx:
+            if not await tx.fetchval(f"UPDATE fix_groups SET status='merged', next_at=NULL, updated_at={_NOW} "
+                                     "WHERE id=?1 AND status=?2 AND code=?3 RETURNING 1", gid, g["status"], code):
+                return
+            seq = await tx.fetchval("SELECT seq FROM fix_tasks WHERE code=?1", code)
+            await _post(tx, f"{gid}:{key}:{seq}", gid, "thread", text.format(n=row["pr_number"]))
+
+    async def _ci(self, g) -> None:
+        """Red CI on the open PR: one rework; red again: the attempt is used and the PR is closed."""
+        ctx, db, gid, code, now = self.ctx, self.ctx.db, g["id"], g["code"], self.now()
+        if getattr(ctx, "code", None) is None or (gid in self._asked and now < self._asked[gid]):
+            return
+        self._asked[gid] = now + timedelta(seconds=CI_ASK_S)
+        if await ctx.code.grow_ci(code) != "failed":
+            return
+        if not await db.fetchval("SELECT ci_back FROM fix_tasks WHERE code=?1", code):
+            if await db.fetchval(SLOT_HELD, gid, _iso(now - timedelta(seconds=WINDOW_S))) or await self.can_run("tek"):
+                return
+            if not (await ctx.settings.code_enabled() and await ctx.settings.self_enabled("code.self_enabled")):
+                return await self._code_off()
+            from core.code.service import FixStart  # lazy, as above
+
+            res = await ctx.code.start_fix(self._gctx(g), {"task": code, "goal": self._goal(g, _CI_RED)}, FixStart(gid, follow=True))
+            if res.ok:
+                self._log("fix.started", id=gid, code=code)
+            return
+        parked = None
+        async with db.transaction() as tx:
+            if not await tx.fetchval("SELECT 1 FROM fix_groups WHERE id=?1 AND status='pr' AND code=?2", gid, code):
+                return
+            await tx.execute("UPDATE fix_tasks SET state='failed' WHERE code=?1", code)
+            await tx.execute("UPDATE code_tasks SET error='ci_failed' WHERE code=?1", code)  # what the next cause run is told
+            if g["attempts"] >= ATTEMPTS_MAX:
+                parked = "attempts_used"
+                await self._park(tx, g, parked)
+            else:
+                await tx.execute(f"UPDATE fix_groups SET status='cause', cause=NULL, next_at=NULL, updated_at={_NOW} WHERE id=?1", gid)
+                self._wake.set()
+        if parked:
+            self._log("fix.parked", id=gid, reason=parked)
+        await ctx.code.cancel(code, "cli:system")  # closes the PR; `_drop_waiting` repeats this after a restart
+
+    async def _deploying(self, g, row) -> None:
+        """A merged fix: live only when this process runs the merge commit."""
+        code_svc, gid = getattr(self.ctx, "code", None), g["id"]
+        if code_svc is None or not row or not row["merge_sha"]:
+            return
+        if await code_svc.rolled_back(row["merge_sha"]):
+            return await self._bad_fix(gid, "rolled_back")
+        if row["deploy"] in ("ci_failed", "not_live"):
+            return await self._bad_fix(gid, row["deploy"])
+        if row["deploy"] == "manual_required":
+            if gid in self._asked and self.now() < self._asked[gid]:
+                return
+            self._asked[gid] = self.now() + timedelta(seconds=LIVE_ASK_S)
+            if not await code_svc.is_live(g["code"]):
+                return
+        elif row["deploy"] != "deployed":
+            return
+        await self._live(g, row)
+
+    async def _live(self, g, row) -> None:
+        gid, dep = g["id"], _iso(self.started)
+        async with self.ctx.db.transaction() as tx:
+            if not await tx.fetchval(f"UPDATE fix_groups SET status='live', next_at=NULL, updated_at={_NOW} "
+                                     "WHERE id=?1 AND status='merged' AND code=?2 RETURNING 1", gid, g["code"]):
+                return
+            seq = await tx.fetchval("UPDATE fix_tasks SET state='done', deployed_at=?2 WHERE code=?1 RETURNING seq", g["code"], dep)
+            text = _LIVE.format(id=gid, cause=esc_card(g["cause"] or "", 400), n=row["pr_number"])
+            await _post(tx, f"{gid}:live:{seq}", gid, "thread", text)
+            await _post(tx, f"{gid}:live.hq:{seq}", gid, "hq", text)
+        self._log("fix.live", id=gid, code=g["code"])
+        # what this process logged before the fix was marked live
+        at = self._first.get((g["system"], g["event"], g["token"]))
+        if at and dep <= at <= _shift(dep, RECUR_S):
+            await self._bad_fix(gid, "recurred")
+        elif any(dep <= at <= _shift(dep, WINDOW_S) for at in self._new.values()):
+            await self._bad_fix(gid, "new_error")
+
+    # ---- the revert (spec 10.4): driven by the rows, so the first start, the one retry and a restart are one path
+    async def _reverts(self) -> None:
+        if getattr(self.ctx, "code", None) is None:
+            return
+        for g in await self.ctx.db.fetch(
+                "SELECT g.id, g.code, c.merge_sha FROM fix_groups g JOIN code_tasks c ON c.code=g.code "
+                f"WHERE g.status='parked' AND g.park_reason IN {_REVERTED} AND c.merge_sha IS NOT NULL ORDER BY g.id"):
+            try:
+                await self._revert(g)
+            except Exception as e:  # one group never stops the others
+                self._log("fix.tick_failed", "WARNING", error=type(e).__name__)
+
+    async def _revert(self, g) -> None:
+        db, gid, sha = self.ctx.db, g["id"], g["merge_sha"]
+        await db.execute("UPDATE fix_tasks SET state='failed' WHERE reverts=?1 AND state='open' AND code IN "
+                         "(SELECT code FROM code_tasks WHERE status IN ('failed','cancelled') AND pr_number IS NULL)", sha)
+        rows = await db.fetch("SELECT t.code, t.state, c.status, c.error, c.pr_number, c.pr_url FROM fix_tasks t "
+                              "JOIN code_tasks c ON c.code=t.code WHERE t.reverts=?1 ORDER BY t.seq", sha)
+        seq = await db.fetchval("SELECT seq FROM fix_tasks WHERE code=?1", g["code"])  # of the bad fix
+        made = next((r for r in rows if r["state"] != "failed"), None)
+        if made:
+            if made["state"] == "open" and made["pr_number"]:
+                said = {"n": made["pr_number"], "url": made["pr_url"], "id": gid}
+                async with db.transaction() as tx:
+                    await tx.execute("UPDATE fix_tasks SET state='done' WHERE code=?1", made["code"])
+                    await _post(tx, f"{gid}:revert:{seq}", gid, "thread", _REVERT.format(**said))
+                    await _post(tx, f"{gid}:revert_founder:{seq}", gid, "thread", _REVERT_FOUNDER.format(**said))
+                self._log("fix.reverted", id=gid, code=made["code"])
+            return
+        hand = f"{gid}:revert_hand:{seq}"
+        if await db.fetchval("SELECT 1 FROM fix_posts WHERE key=?1", hand):
+            return
+        failed = [r["error"] for r in rows if r["error"] != "interrupted"]  # a restart mid-way uses no try
+        refused, why = self._refused.get(sha, (0, None))
+        if len(failed) + refused >= 2:
+            token = why or failed[-1] or "cancelled"
+            async with db.transaction() as tx:
+                await _post(tx, hand, gid, "hq", _REVERT_HAND.format(id=gid, token=token, sha7=sha[:7]), True)
+            return
+        res = await self.ctx.code.start_revert(gid, sha)
+        if res not in ("ok", "already_reverted") and len(rows) == await db.fetchval("SELECT count(*) FROM fix_tasks WHERE reverts=?1", sha):
+            self._refused[sha] = (refused + 1, res)
+
     # ---- retention (spec 2.3)
     async def sweep(self) -> None:
         cut = f"strftime('%Y-%m-%dT%H:%M:%fZ','now','-{RETENTION_DAYS} days')"
@@ -661,4 +910,5 @@ class FixService:
             # the newest group stays: its id is part of a test file name
             await tx.execute(f"DELETE FROM fix_groups WHERE status IN ('settled','live','dismissed') AND last_at < {cut} "
                              "AND id < (SELECT max(id) FROM fix_groups)")
-            await tx.execute(f"DELETE FROM fix_posts WHERE status IN ('sent','gone') AND created_at < {cut}")
+            # a revert_hand row is also the mark that no revert is tried any more
+            await tx.execute(f"DELETE FROM fix_posts WHERE status IN ('sent','gone') AND created_at < {cut} AND key NOT LIKE '%:revert_hand:%'")
