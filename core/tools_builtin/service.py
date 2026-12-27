@@ -110,7 +110,7 @@ class BuiltinTools:
 
     # ---- offer and access
     def allowed(self, persona, name: str) -> bool:
-        if self.access is None or name not in self._specs or self.ctx.settings.is_disabled(persona.id):
+        if self.access is None or name not in self._specs or (not getattr(persona, "member", False) and self.ctx.settings.is_disabled(persona.id)):
             return False
         if persona.id == "praw":
             return True

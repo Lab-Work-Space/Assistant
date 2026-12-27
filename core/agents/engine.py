@@ -1,6 +1,7 @@
 """Agent engine (spec 3.2 as amended by 10.1, 10.2.5, 10.4, 10.5, 10.11). Writes only to a ReplySink.
 Logs ids, lengths and codes only; never message text, tool arguments or exception text."""
 import asyncio
+import dataclasses
 import json
 import math
 import re
@@ -15,11 +16,13 @@ from core.functions.logs.masking import mask_secrets
 from core.interfaces import (CLI_HUMAN_IDS, AgentRequest, AgentResult, AppContext, ChatMessage, ProviderError,
                              ToolContext, Usage)
 from core.provider.registry import parse_model
+from core.staff.members import MEMBER_TURN, DenyAllBut
 from core.tools_builtin.net import urls_in
 
 _SOURCE = {"task_assigned": "task", "brainstorm_turn": "brainstorm", "brainstorm_summary": "brainstorm",
            "approval_decided": "approval", "voice_note": "voice", "approval_review": "approval", "self_grow": "self_grow",
-           "project_report": "project", "project_task": "project", "log_fix": "log_fix"}
+           "project_report": "project", "project_task": "project", "log_fix": "log_fix",
+           "staff": "staff"}
 _CUT = {"run_timeout", "provider_timeout", "provider_unavailable", "rate_limited", "auth", "model_not_found",
         "safety", "bad_request"}
 # G061-06 (D9): every tool result taints the run EXCEPT these. Default is tainted, so a new tool taints until listed here.
@@ -40,7 +43,7 @@ def untainted(name: str, args: dict | None = None) -> bool:
     return name in UNTAINTED or name.startswith(UNTAINTED_PREFIX)
 
 
-PROJECT_TRIGGERS = frozenset({"project_report", "project_task", "log_fix"})  # TASK-094, TASK-099
+PROJECT_TRIGGERS = frozenset({"project_report", "project_task", "log_fix", "staff"})  # TASK-094, TASK-099, TASK-098
 FIRST_EVENT_X = 5  # the first event may take this many idle timeouts: headers and silent thinking come before it
 REFUSED = frozenset({"rate_limited", "auth", "bad_request", "model_not_found"})  # with no event before it: nothing was read, nothing is billed
 RETRY_S = 2.0  # wait before the one retry of a model round that failed on a transient provider error
@@ -106,6 +109,8 @@ class Engine:
         sink = req.sink or (self.ctx.sinks.null() if self.ctx.sinks else None)
         if persona is None or sink is None:
             return AgentResult(False, "", [], Usage(), [], run_id, "unknown_agent" if persona is None else "no_sink")
+        if getattr(persona, "member", False):
+            persona = await self._cut(persona)
         if self._draining and req.trigger == "human_message":
             await sink.fail(strings.RESTARTING)
             self._log("agent.refused", agent=persona.id, reason="restarting")
@@ -136,6 +141,14 @@ class Engine:
             self._active -= 1
             if not self._active:
                 self._idle.set()
+
+    async def _cut(self, persona):
+        """TASK-098 6.5: a member is narrowed to its head at each run. Without a working ctx.hr it only answers (G1T098-07)."""
+        try:
+            return await self.ctx.hr.cut(persona)
+        except Exception as e:
+            self._log("agent.member_cut_failed", "ERROR", agent=persona.id, error=type(e).__name__)
+            return dataclasses.replace(persona, deny=DenyAllBut(tuple(persona.deny), ("respond", *MEMBER_TURN)))
 
     async def drain(self, timeout_s: float) -> None:
         """Process shutdown: refuse new questions and let the runs in progress finish, for at most timeout_s."""
@@ -245,6 +258,9 @@ class Engine:
                 allowed += await self.ctx.selftools.initial(persona, req.text)
             if getattr(self.ctx, "gaps", None):  # TASK-089: gap_report (override_only; every persona; deny filter below)
                 allowed += await self.ctx.gaps.initial(persona, req.text)
+            if req.trigger == "human_message" and getattr(self.ctx, "hr", None) is not None:  # TASK-098: staff_request
+                from core.staff.request import offer  # lazy: the staff modules import the project ones
+                allowed += await offer(self.ctx, persona)
         if deny:  # G1T087-01b: in place (tctx.offered aliases `allowed`); covers module initial() and message-matched tools
             allowed[:] = [t for t in allowed if t.name not in deny]
             rctx = [t for t in rctx if t.name not in deny]

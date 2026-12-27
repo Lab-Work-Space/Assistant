@@ -10,7 +10,7 @@ if TYPE_CHECKING:
 Effort = Literal["low", "medium", "high"]
 Trigger = Literal["human_message", "task_assigned", "brainstorm_turn", "brainstorm_summary",
                   "approval_decided", "voice_note", "approval_review", "self_grow", "project_report", "project_task",
-                  "log_fix"]
+                  "log_fix", "staff"]
 GateRule = Literal["dm", "mention", "reply_to_agent", "active_conversation", "name_tier1",
                    "name_tier2", "silent", "ignored"]
 
@@ -59,6 +59,13 @@ class Persona:
     path: str
     voice: str | None = None  # Gemini TTS prebuilt voice name; None = TTS_VOICE
     deny: tuple[str, ...] = ()  # TASK-087: tools this persona is blocked from (owner /persona set tools -x); narrows only
+    member: bool = False  # TASK-098: staff made by HR; works without an own bot (core.staff.members)
+    skill: str = ""       # TASK-098: the asked skill of a member
+
+    @property
+    def call_names(self) -> tuple[str, ...]:
+        """What chat and voice text is matched against. A member's name is an everyday job word: id only."""
+        return (self.id,) if self.member else (self.name, *self.aliases)
 
 
 class PersonaRegistry(Protocol):
@@ -378,6 +385,7 @@ class AppContext:
     projects: Any | None = None       # ProjectService, set by core.projects.ext (TASK-094)
     gaps: Any | None = None           # GapService, set by core.growth.selfgrow (TASK-089)
     fixes: Any | None = None          # FixService, set by core.growth.gaps_ext (TASK-099)
+    hr: Any | None = None             # staff made by HR, set by core.staff.ext (TASK-098)
 
 
 def require_real_budget(ctx: AppContext) -> None:

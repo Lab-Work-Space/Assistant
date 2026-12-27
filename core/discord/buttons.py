@@ -5,7 +5,7 @@ import discord
 
 from core.discord import strings
 
-CUSTOM_ID = re.compile(r"^emp:(task|appr|rec|proj):[a-z]{2,10}:[0-9a-f-]{36}$")
+CUSTOM_ID = re.compile(r"^emp:(task|appr|rec|proj|staff):[a-z]{2,10}:[0-9a-f-]{36}$")
 
 
 def make_custom_id(kind: str, action: str, uid: str) -> str:
@@ -32,7 +32,8 @@ def build_view(buttons) -> discord.ui.View:
 _RECORD = {"appr": "SELECT message_id AS m FROM approvals WHERE id=?1",
            "task": "SELECT embed_message_id AS m FROM tasks WHERE id=?1",
            "rec": "SELECT notice_message_id AS m FROM voice_sessions WHERE id=?1",
-           "proj": "SELECT message_id AS m FROM project_cards WHERE id=?1"}
+           "proj": "SELECT message_id AS m FROM project_cards WHERE id=?1",
+           "staff": "SELECT message_id AS m FROM staff_notices WHERE id=?1"}
 
 
 class Router:
@@ -44,7 +45,7 @@ class Router:
         msg, me = getattr(interaction, "message", None), getattr(getattr(interaction, "client", None), "user", None)
         if msg is None or me is None or getattr(msg.author, "id", None) != me.id:
             return False
-        if kind in ("appr", "proj") and me.id != self.intake_user_id():  # only the intake client posts approval cards
+        if kind in ("appr", "proj", "staff") and me.id != self.intake_user_id():  # only the intake client posts these cards
             return False
         if kind not in _RECORD or self.db is None:
             return False

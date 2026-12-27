@@ -10,10 +10,10 @@ from core.projects.repo import NOW
 from core.projects.report import NOT_STARTED, TRANSIENT
 from core.projects.rounds import _at, digest, must_fix
 from core.projects.service import RETURNS_MAX, ROUNDS_MAX
+from core.staff.members import STAFF_MODEL as MODEL  # Q-2
 from core.tasks.brainstorm import PROJECT_ROOT
 from core.tools_builtin import net
 
-MODEL = "anthropic/claude-sonnet-5-5"  # Q-2
 _TOOLS = ("web_search", "calc", "analysis_link", "analysis_pdf")
 OPEN_MAX = 20
 TRIES_MAX, WAIT_S = 3, (60, 300)  # 4.5
