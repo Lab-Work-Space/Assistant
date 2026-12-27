@@ -78,7 +78,9 @@ async def test_folder_scope_cannot_be_widened_by_the_caller(g):
     assert (await go("import_to_google_doc", {**DOC, "folder_id": "OTHERFOLDER001"}))[2] == "scope_denied"
     assert (await go("import_to_google_doc", DOC, 2))[2] == "scope_denied"  # another project's id
     assert (await go("import_to_google_doc", DOC, "1 OR 1=1"))[2] == "scope_denied"
-    assert (await go("import_to_google_doc", {**DOC, "source_format": "html"}))[2] == "scope_denied"
+    for fmt in ("docx", "txt", "HTML", ""):
+        assert (await go("import_to_google_doc", {**DOC, "source_format": fmt}))[2] == "scope_denied"
+    assert (await go("import_to_google_doc", {**DOC, "source_format": "html"}))[2] is None  # written by core/projects/gdoc_html.py
     assert (await go("import_to_google_doc", {**DOC, "content": "x" * 400001}))[2] == "scope_denied"
     assert (await go("import_to_google_doc", {**DOC, "content": "é" * 200001}))[2] == "scope_denied"  # bytes, not characters
     assert (await go("import_to_google_doc", {**DOC, "content": "x" * 400000}))[2] is None

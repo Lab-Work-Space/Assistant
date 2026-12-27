@@ -17,6 +17,7 @@ from core.tools_builtin.service import ToolErr, clean_text
 
 DIR = os.path.dirname(os.path.abspath(__file__))
 PDF_CHILD, FONTS_DIR = os.path.join(DIR, "pdf_child.py"), os.path.join(DIR, "fonts")
+OWNER_FONTS = "/usr/local/share/fonts/employee"  # angsa.ttf + angsab.ttf (Angsana New), put there by the owner: licensed, never in this repo
 FONT_SHA256 = {  # trusted repo data: Google Fonts (ofl/sarabun), SIL OFL 1.1; a test asserts them
     "Sarabun-Regular.ttf": "226d4f368fbc0457990ddef2692679badfd2c1a4e89e5ac4d43c10ba7743b2f1",
     "Sarabun-Bold.ttf": "d38308ca27d067b9a1b79006337c1f9a66c29aa016d96a9d88d3801da7fa83b9",
@@ -193,8 +194,9 @@ async def _pdf(rd, doc: dict) -> None:
     if be is None:
         raise ToolErr("sandbox_unavailable")
     py = os.path.join(str(PROJECT_ROOT), ".venv-tools", "bin", "python")
-    req = {**doc, "out": os.path.join(rd.work, "out.pdf")}
-    st = await trun.child(be, rd, "tool.doc.pdf", py, ["-I", "-B", PDF_CHILD], _env(rd), read=runtime_reads(py) + (PDF_CHILD, FONTS_DIR), timeout=60, cpu_s=60,
+    own = all(os.path.isfile(os.path.join(OWNER_FONTS, f)) for f in ("angsa.ttf", "angsab.ttf"))
+    req = {**doc, "out": os.path.join(rd.work, "out.pdf"), **({"fonts": OWNER_FONTS} if own else {})}
+    st = await trun.child(be, rd, "tool.doc.pdf", py, ["-I", "-B", PDF_CHILD], _env(rd), read=runtime_reads(py) + (PDF_CHILD, FONTS_DIR, *([OWNER_FONTS] if own else [])), timeout=60, cpu_s=60,
                           rss_mb=1024, cwd=rd.tmp, fsize_mb=9, nofile=64, cap=8192, stdin=(json.dumps(req) + "\n").encode())
     if st.timed_out or st.memory:
         raise ToolErr("doc_render_failed")

@@ -1,5 +1,7 @@
 """Drive documents of a project (spec 4.7, 9.7). Any failure gives None; the caller has its own fallback (a file)."""
 from core.library.service import _ID, _LINK
+from core.mcp.gateway import PROJECT_DOC_MAX
+from core.projects.gdoc_html import to_html
 
 
 class Docs:
@@ -23,9 +25,12 @@ class Docs:
                 folder = m[-1]
                 await ctx.db.execute("UPDATE projects SET drive_root=?2, drive_folder_id=?3 WHERE id=?1", pid, root, folder)
             name = name.replace("/", "-").replace("\\", "-")
-            name = (name[:-3] if name.endswith(".md") else name)[:117] + ".md"  # the server cuts the last suffix
+            body, kind = to_html(md), "html"
+            if len(body.encode()) > PROJECT_DOC_MAX:  # the tags made it too long: plain Markdown still fits, without the font
+                body, kind = md, "md"
+            name = f"{name.removesuffix('.md')[:115]}.{kind}"  # the server cuts the last suffix
             ok, text, err = await gw.drive_project(persona, "import_to_google_doc", {
-                "file_name": name, "content": md, "source_format": "md", "folder_id": folder}, pid)
+                "file_name": name, "content": body, "source_format": kind, "folder_id": folder}, pid)
             link = _LINK.findall(text) if ok else []
             return link[-1] if link and 24 <= len(link[-1]) <= 400 else self._fail(pid, err or "no_link")
         except Exception as e:

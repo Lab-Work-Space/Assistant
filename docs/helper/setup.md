@@ -57,11 +57,11 @@ referenced_plan: "docs/plans/2026-11-23-phase1-plan.md"
   - 12.6 Accepted residuals — L632
   - 12.7 Self-change prerequisites and probes (TASK-088) — L645
 - 13. Round 2-3 tools (Phase 3B) — L774
-  - 13.y Reminders and appointments (TASK-066) — L798
-  - 13.z Loop breaker (TASK-067) — L814
-  - 13.v Autonomous projects (TASK-094) — L852
-  - 13.u QA lenses (TASK-098) — L983
-- 14. Related documents — L1089
+  - 13.y Reminders and appointments (TASK-066) — L800
+  - 13.z Loop breaker (TASK-067) — L816
+  - 13.v Autonomous projects (TASK-094) — L854
+  - 13.u QA lenses (TASK-098) — L985
+- 14. Related documents — L1091
 
 > Status (v0.2.0 release candidate): the owner pivoted to SQLite and a native systemd service on the Hostinger VPS (spec §11, `docs/specs/2026-11-23-phase1-spec-s11-sqlite-vps.md`). There is no Docker, Compose or Postgres. Deploy files live in `deploy/`. The Discord layer (one client per persona, System log bot, approvals routing) is built in code. It is not live on the VPS; the service is enabled only at B1-ENABLE.
 
@@ -786,6 +786,8 @@ scripts/tools-install.sh   # idempotent; PYTHON=/path/to/python3.11+ to choose o
 - Music (`tools.music.enabled`) was enabled on 2026-11-30 with the owner accepting R-M1 (download and transcode children run as the bot's uid until the VPS uid split). It also needs `VOICE_ENABLED=true` in `.env.local`, otherwise every call answers `voice_disabled`. `/music play song:` takes a name (YouTube search) or a link; deno runs player JS with `--jitless`.
 - Probe results: `docs/test-reports/2026-11-29-task062-probes.md`.
 - `doc_create` (TASK-063): `.docx`, `.xlsx` and `.pptx` need only the stdlib; PDF needs the four packages above in `.venv-tools` (`not_installed:fpdf2` otherwise) and the committed Sarabun fonts in `tools/doc/create/fonts/` (SIL OFL, sha256 asserted by a test). The package pins carry an OSV check at each bump; probes in `docs/test-reports/2026-11-30-task063-probes.md`. Open the OOXML samples in Word, Excel and PowerPoint once (P-DC1) before enabling `tools.doc.enabled`.
+  - **Font (owner, 2026-12-27):** Angsana New; title and Head 1 20 bold, Head 2 18 bold, Head 3, Head 4 and body 16. Word files name the font, so the reader's computer needs it (Windows and Office have it). Project documents in Google Docs use the same font and sizes.
+  - **PDF:** the font file must be on the server. Angsana New is licensed by Microsoft: **never commit it to this repository.** The owner puts `angsa.ttf` and `angsab.ttf` in `/usr/local/share/fonts/employee/` (owner root, mode 0644). No restart is needed. Without both files a PDF uses Sarabun with the old sizes. To go back, remove the files.
 
 ### 13.x screen_capture (TASK-065, owner only)
 

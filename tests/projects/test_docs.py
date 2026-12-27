@@ -3,6 +3,7 @@ from types import SimpleNamespace as NS
 
 import pytest
 
+from core.projects.gdoc_html import to_html
 from core.projects.docs import Docs
 from core.projects.repo import ProjectRepo
 from core.projects.service import Projects
@@ -46,12 +47,12 @@ async def test_folder_made_once_then_reused_and_name_cleaned(px):
     gw = px.ctx.mcp
     assert [c[1] for c in gw.calls] == ["create_drive_folder", "import_to_google_doc"]
     assert gw.calls[0][2] == {"folder_name": f"P-{p['id']} Secret topic", "parent_folder_id": ROOT}
-    assert gw.calls[1][2] == {"file_name": "a-b-c.md", "content": "# md", "source_format": "md", "folder_id": "folderfolder1234"}
+    assert gw.calls[1][2] == {"file_name": "a-b-c.html", "content": to_html("# md"), "source_format": "html", "folder_id": "folderfolder1234"}
     assert gw.calls[1][0] == "praw" and gw.calls[1][3] == p["id"]
     p = await px.repo.get(p["id"])
     assert (p["drive_root"], p["drive_folder_id"]) == (ROOT, "folderfolder1234")
     await px.docs.save(p, "x" * 300 + ".md", "z")
-    assert len(gw.calls) == 3 and len(gw.calls[2][2]["file_name"]) == 120 and gw.calls[2][2]["file_name"].endswith(".md")
+    assert len(gw.calls) == 3 and len(gw.calls[2][2]["file_name"]) == 120 and gw.calls[2][2]["file_name"].endswith(".html")
 
 
 async def test_changed_root_makes_a_new_folder(px):
@@ -78,3 +79,11 @@ async def test_every_failure_gives_none_and_a_log_without_text(px, how):
     assert await px.docs.save(p, "a.md", "BODYTEXT") is None
     assert [a[0][1] for a in px.ctx.log.lines] == ["project.doc_failed"]
     assert "Secret" not in str(px.ctx.log.lines) and "BODYTEXT" not in str(px.ctx.log.lines)
+
+
+async def test_too_long_as_html_goes_as_markdown(px):
+    p = await project(px)
+    md = "- a\n" * 60000  # 240 kB of Markdown, far over the limit with tags
+    await px.docs.save(p, "a.md", md)
+    sent = px.ctx.mcp.calls[1][2]
+    assert (sent["source_format"], sent["file_name"], sent["content"]) == ("md", "a.md", md)

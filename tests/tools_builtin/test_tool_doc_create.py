@@ -387,3 +387,46 @@ def test_docx_font_and_sizes_owner_2026_12_27(tmp_path):
         s = re.search(rf'w:styleId="Heading{n}">.*?</w:style>', styles).group()
         assert f'<w:sz w:val="{half_points}"/><w:szCs w:val="{half_points}"/>' in s and ("<w:b/><w:bCs/>" in s) is bold
         assert f'<w:pStyle w:val="Heading{n}"/>' in body
+
+
+@needs_venv
+@pytest.mark.parametrize("own", [True, False])
+def test_pdf_uses_the_owner_font_when_present(tmp_path, own):
+    fonts = tmp_path / "f"
+    fonts.mkdir()
+    for src, dst in (("Sarabun-Regular.ttf", "angsa.ttf"), ("Sarabun-Bold.ttf", "angsab.ttf")):  # stand-ins: the real files are licensed
+        shutil.copy(D / "fonts" / src, fonts / dst)
+    blocks = [{"type": "heading", "text": "หัวข้อ", "level": n} for n in (1, 2, 3, 4)] + [{"type": "paragraph", "text": "ข้อความ"}]
+    code = ("import sys, json; sys.path.insert(0, sys.argv[1]); import pdf_child as c; seen = []; f = c.Doc.set_font\n"
+            "def sf(self, family=None, style='', size=0): seen.append([family, str(style), size]); return f(self, family, style, size)\n"
+            "c.Doc.set_font = sf; c.build(json.loads(sys.argv[2])); print(json.dumps(seen))")
+    req = {"title": "t", "blocks": blocks, "out": "x", **({"fonts": str(fonts)} if own else {})}
+    p = subprocess.run([str(VPY), "-B", "-c", code, str(D), json.dumps(req)], capture_output=True, text=True, timeout=60)
+    seen = [tuple(x) for x in json.loads(p.stdout.strip().splitlines()[-1])]
+    want = [("Angsana", "B", 20), ("Angsana", "B", 20), ("Angsana", "B", 18), ("Angsana", "", 16), ("Angsana", "", 16), ("Angsana", "", 16)] if own else \
+        [("Sarabun", "B", 22), ("Sarabun", "B", 18), ("Sarabun", "B", 15), ("Sarabun", "B", 13), ("Sarabun", "B", 13), ("Sarabun", "", 12)]
+    assert [s for s in seen if s[0] in ("Angsana", "Sarabun")] == want
+
+
+async def test_owner_font_needs_both_files_and_is_readable_in_the_sandbox(tmp_path, monkeypatch):
+    got = {}
+
+    async def child(be, rd, name, py, argv, env, read=(), stdin=b"", **kw):
+        got.update(read=read, req=json.loads(stdin))
+        return NS(timed_out=False, memory=False, out=b'{"ok": true}')
+    monkeypatch.setattr(tool.trun, "child", child)
+    monkeypatch.setattr(tool.service, "get_backend", lambda: object())
+    monkeypatch.setattr(tool.pins, "require", lambda n: None)
+    monkeypatch.setattr(tool, "OWNER_FONTS", str(tmp_path))
+    rd = NS(work=str(tmp_path), tmp=str(tmp_path), home=str(tmp_path))
+    (tmp_path / "angsa.ttf").write_bytes(b"x")
+    await tool._pdf(rd, {"blocks": []})
+    assert "fonts" not in got["req"] and str(tmp_path) not in got["read"]
+    (tmp_path / "angsab.ttf").write_bytes(b"x")
+    await tool._pdf(rd, {"blocks": []})
+    assert got["req"]["fonts"] == str(tmp_path) and str(tmp_path) in got["read"]
+
+
+def test_licensed_fonts_are_not_in_the_repo():
+    names = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True).stdout.lower()
+    assert "angsa" not in names
