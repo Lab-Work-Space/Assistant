@@ -46,7 +46,8 @@ command.failed task.followup_failed task.failed task.run_failed persona.set_fail
 persona.reload_failed library.tick_failed library.index_failed reminder.initial_failed
 reminder.tick_failed reminder.row_failed tools.load_failed tools.initial_failed tools.audit_failed
 brainstorm.project_hook_failed project.init_failed project.state project.tick_failed
-staff.init_failed staff.tick_failed agent.member_cut_failed""".split())
+staff.init_failed staff.tick_failed agent.member_cut_failed
+docs.init_failed docs.tick_failed docs.index_failed docs.index_damaged""".split())
 
 # Outage, config, external, integrity alert or the pipeline itself; used by the inventory test (C-14a), never at runtime.
 EXCLUDED_SYSTEMS = frozenset({"discord", "voice", "provider", "mcp", "logforward", "code", "selftools", "gaps", "loop"})

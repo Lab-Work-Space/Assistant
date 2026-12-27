@@ -167,6 +167,8 @@ class ToolContext:
     mention_ids: frozenset = frozenset()  # TASK-066: <@id> tokens in the human's own text (engine-set, human_message only)
     human_text: str = ""  # G1T076-01b: the triggering human's own message (engine-set, human_message only)
     tainted_creates: int = 0  # G066-01b: successful reminder creates made while the run was tainted
+    private_read: bool = False  # G1T100-01: this run read a document of a source that is not public
+    words_only_read: bool = False  # G1T100-03: this run read a part of a document that Google never gets
 
 
 
@@ -386,6 +388,7 @@ class AppContext:
     gaps: Any | None = None           # GapService, set by core.growth.selfgrow (TASK-089)
     fixes: Any | None = None          # FixService, set by core.growth.gaps_ext (TASK-099)
     hr: Any | None = None             # staff made by HR, set by core.staff.ext (TASK-098)
+    docs: Any | None = None           # DocsService, set by core.docs.ext (TASK-100)
 
 
 def require_real_budget(ctx: AppContext) -> None:
