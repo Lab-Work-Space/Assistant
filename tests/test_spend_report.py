@@ -391,10 +391,16 @@ async def test_weekly_once_with_counts_and_no_gap_text(env):
     await env.db.execute("INSERT INTO gap_groups (slug, kind, status) VALUES ('pdf-merge','tool','parked')")
     await env.db.execute("INSERT INTO gaps (group_id, kind, source, need, persona, channel_id, run_trigger, tainted, created_at)"
                          " VALUES (1,'tool','agent','PRIVATE NEED','praw',1,'human_message',0,'2026-12-02T03:00:00.000Z')")
+    for code, error in (("CT-DEV-0001", "worker_failed"), ("CT-DEV-0002", "review_wait")):  # TASK-099 8.4: a waiting fix is not failed
+        await env.db.execute("INSERT INTO code_tasks (code, dept, requested_by, last_requested_by, owner, repo, base, branch, goal, origin, "
+                             "origin_channel_id, target, fork_owner, status, error, updated_at) VALUES (?1,'DEV','tek','tek','o','r','master',"
+                             "?3,'Fix something long','discord',1,'self','f','failed',?2,'2026-12-02T03:00:00.000Z')",
+                             code, error, "ai/" + code.lower())
     await run(env, MON)
     wk = [t for t in env.admin if "Weekly summary" in t]
     assert len(wk) == 1 and "$2.50" in wk[0] and "$1.00" in wk[0] and "11-30 – 12-06" in wk[0]
     assert "GG-1 pdf-merge (parked)" in wk[0] and "(ใหม่): 1" in wk[0] and "PRIVATE" not in wk[0]
+    assert "CT-DEV-0001" in wk[0] and "CT-DEV-0002" not in wk[0]
     await run(env, MON)
     await run(env, at(12, d=9))  # later the same week: the claim is taken
     assert sum("Weekly summary" in t for t in env.admin) == 1

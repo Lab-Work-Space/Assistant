@@ -344,7 +344,10 @@ async def restore_tracked_ai(code) -> None:
 
 async def diff_raw(code, base=None) -> list[tuple]:
     """Staged changes vs HEAD (or the commit `base`) as (status, old_mode, new_mode, old_sha, new_sha, path); every letter incl. D (G060-05)."""
-    out = await _local(code, ["diff", "--cached", "--raw", "-z", "--no-renames", "--no-abbrev", *([base] if base else [])], cap=8 << 20)
+    return _raw(await _local(code, ["diff", "--cached", "--raw", "-z", "--no-renames", "--no-abbrev", *([base] if base else [])], cap=8 << 20))
+
+
+def _raw(out: bytes) -> list[tuple]:
     parts, res = out.split(b"\0"), []
     for i in range(0, len(parts) - 1, 2):
         m = re.fullmatch(rb":(\d+) (\d+) ([0-9a-f]+) ([0-9a-f]+) (\w)", parts[i])
@@ -352,6 +355,21 @@ async def diff_raw(code, base=None) -> list[tuple]:
             om, nm, os_, ns, st = (x.decode() for x in m.groups())
             res.append((st, om, nm, os_, ns, parts[i + 1].decode(errors="surrogateescape")))
     return res
+
+
+async def range_raw(code, base_sha, head_sha) -> list[tuple]:
+    """diff_raw between two commits (TASK-099 spec 8.1: what a fix push would publish)."""
+    if not (_SHA_RE.fullmatch(base_sha or "") and _SHA_RE.fullmatch(head_sha or "")):
+        raise GitError("invalid_args")
+    return _raw(await _local(code, ["diff", "--raw", "-z", "--no-renames", "--no-abbrev", base_sha, head_sha], cap=8 << 20))
+
+
+async def range_patch(code, base_sha, head_sha) -> str:
+    """The patch a reviewer reads (spec 8.2). A patch over the cap is cut far above any size a reviewer is given."""
+    if not (_SHA_RE.fullmatch(base_sha or "") and _SHA_RE.fullmatch(head_sha or "")):
+        raise GitError("invalid_args")
+    out = await _local(code, ["diff", "-U3", "--no-color", "--no-renames", "--no-ext-diff", "--no-textconv", base_sha, head_sha], cap=8 << 20)
+    return out.decode("utf-8", "replace")
 
 
 async def fix_diff(code, base_sha, values=()) -> FC.FixDiff:
@@ -427,8 +445,13 @@ async def blob(code, sha, limit=4096) -> bytes:
     return (await _local(code, ["cat-file", "blob", sha], cap=limit))[:limit]
 
 
-async def commit(code, name, email, message, self_row=False) -> str:
-    """Commit the index; author = committer. Returns the new HEAD sha."""
+async def commit(code, name, email, message, self_row=False, onto=None) -> str:
+    """Commit the index; author = committer. Returns the new HEAD sha. `onto`: the commit becomes its only child, so what an earlier
+    round committed after it (a fix that a reviewer refused) is in no history that a push publishes."""
+    if onto is not None:
+        if not _SHA_RE.fullmatch(onto):
+            raise GitError("invalid_args")
+        await _local(code, ["reset", "--soft", "-q", onto], token="commit_failed")
     clean = lambda s: re.sub(r"[\x00-\x1f\x7f<>]", " ", str(s)).strip()
     await _local(code, ["commit", "--no-verify", "-q", "-F", "-"], stdin=message.encode(), token="commit_failed",
                  env={**ENV, "TZ": "UTC"} if self_row else None,  # public repo: no local offset in commit dates

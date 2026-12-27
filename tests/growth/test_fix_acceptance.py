@@ -1,8 +1,11 @@
 """TASK-099 (plan 8, spec 18.1): the automatic starts, one test per cell. AS-1, the triage run; AS-2, the fix and its proof; the other rows come with their tasks."""
 import asyncio
+from datetime import timedelta
 
 import pytest
 
+from core.code import workspace as W
+from tests.code.test_fix_review import OK, hub, proven, reviews, steps
 from tests.code.test_code_service import e, remote  # noqa: F401  (fixtures)
 from tests.code.test_fix_task import env as fix  # noqa: F401  (fixture: the runner with the real CodeService)
 from tests.code.test_self_request import s  # noqa: F401  (fixtures)
@@ -88,6 +91,7 @@ async def test_as2_off(fix):
 
 
 async def test_as2_restart(fix):
+    fix.s.disabled.add("qin")  # the reviews are AS-3
     await fix.fault()
     await fix.step()
     fix.fx = fix.service()  # a stored cause goes straight to start_fix
@@ -154,3 +158,69 @@ async def test_as2_orphan(fix, sql):
     await fix.step()
     g = await fix.group()
     assert (g["status"], g["park_reason"]) == ("parked", "cancelled") and (await fix.tasks())[0]["state"] == "failed"
+
+
+# ---- AS-3: the reviews and the rework
+async def test_as3_off(fix):
+    h = hub(fix)
+    await proven(fix, OK, OK)
+    await fix.set("fixes.enabled", "off")
+    await steps(fix, 3)
+    assert reviews(fix) == [] and (await fix.group())["status"] == "review"
+    await fix.set("fixes.enabled", "on")
+    await steps(fix, 2)
+    await fix.set("fixes.enabled", "off")  # both verdicts are in
+    await steps(fix, 3)
+    assert h.calls == [] and (await fix.row())["error"] == "review_wait"
+
+
+async def test_as3_restart(fix):
+    h = hub(fix)
+    await proven(fix, OK, OK)
+    await fix.step()
+    await fix.db.execute("INSERT INTO fix_runs (run_id, group_id, role, started_at) VALUES (?1,1,'security','2027-01-10T03:00:00.000Z')",
+                         "e" * 32)  # died with the process
+    fix.fx = fix.service()
+    await fix.fx.start()
+    fix.fx._task.cancel()
+    assert h.calls == []
+    await steps(fix, 1)
+    assert await fix.db.fetchval("SELECT status FROM fix_runs WHERE run_id=?1", "e" * 32) == "cut"
+    assert [r.agent_id for r in reviews(fix)] == ["qin", "anan"] and h.calls == []
+    await steps(fix, 2)
+    assert (await fix.group())["status"] == "pr" and len(h.of("POST")) == 1
+
+
+async def test_as3_cost(fix):
+    h = hub(fix)
+    await proven(fix, OK, OK)
+    await spend(fix, "CT-DEV-0001", 5_000_000)
+    await steps(fix, 2)
+    await fix.db.execute("DELETE FROM usage_events")
+    await fix.ctx.settings.set("spend.daily_ceiling_cents", "1", "discord:1")
+    fix.ctx.budget._today = (None, 0)
+    await spend(fix, "other", 10_000)
+    await steps(fix, 2)
+    await fix.ctx.settings.set("spend.daily_ceiling_cents", "0", "discord:1")
+    fix.ctx.loopguard = type("G", (), {"global_rule": "R1"})()
+    await steps(fix, 2)
+    assert reviews(fix) == [] and h.calls == [] and (await fix.group())["status"] == "review"
+
+
+@pytest.mark.parametrize("gone", ["reviewer", "branch", "workspace"])
+async def test_as3_orphan(fix, gone):
+    h = hub(fix)
+    await proven(fix, OK, OK, OK, OK)
+    if gone == "reviewer":
+        fix.s.disabled.update({"qin", "anan"})
+    elif gone == "branch":  # what _prepare writes when the fork branch or its PR is gone
+        await fix.db.execute("UPDATE code_tasks SET status='closed', error='task_closed', pr_number=7")
+    else:
+        W.rm("CT-DEV-0001")
+    for wait in (0, 61, 301, 90_000):
+        fix.clock.t += timedelta(seconds=wait)
+        await fix.step()
+    g = await fix.group()
+    assert g["status"] == "parked" and h.calls == [] and reviews(fix) == []
+    (t,) = await fix.tasks()
+    assert (t["qa"], t["sec"]) == (None, None)

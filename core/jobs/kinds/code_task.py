@@ -28,9 +28,9 @@ def _fix_ok(f) -> bool:
     """TASK-099 (spec 6.3): the fix part of a payload, exactly as CodeService writes it."""
     if not isinstance(f, dict) or any(type(f.get(k)) is not int for k in ("group", "attempt", "seq")):
         return False
-    sha, note, values = f.get("base_sha"), f.get("note"), f.get("values")
-    return (f.get("test_path") == f"tests/fixes/test_fg{f['group']}_{f['seq']}.py" and isinstance(sha, str)
-            and re.fullmatch(r"[0-9a-f]{40}", sha) is not None and isinstance(note, str) and len(note) <= 4000
+    shas, note, values = (f.get("base_sha"), f.get("onto")), f.get("note"), f.get("values")
+    return (f.get("test_path") == f"tests/fixes/test_fg{f['group']}_{f['seq']}.py" and all(isinstance(s, str)
+            and re.fullmatch(r"[0-9a-f]{40}", s) for s in shas) and isinstance(note, str) and len(note) <= 4000
             and isinstance(f.get("auto_open"), bool) and isinstance(values, list) and len(values) <= 100
             and all(isinstance(x, str) and len(x) <= 90 for x in values))
 
@@ -210,7 +210,8 @@ async def _after(x, v, wr, progress, env) -> dict:
     title = f"Fix FG-{v.fix['group']}" if v.fix else summary["title"] or K.clean_title(v.goal.split("\n")[0]) or "Code task"
     progress("committing")
     try:
-        head = await G.commit(code, f"{v.persona_name} (AI)", v.email, f"{title}\n\nCode-Task: {code}\nRequested-By: {v.requested_by}\n", self_row=v.self_target)
+        head = await G.commit(code, f"{v.persona_name} (AI)", v.email, f"{title}\n\nCode-Task: {code}\nRequested-By: {v.requested_by}\n", self_row=v.self_target,
+                              onto=v.fix and v.fix["onto"])
     except G.GitError as e:
         return _result(x, "failed", error=e.token)
     progress("done")

@@ -1,4 +1,4 @@
-"""TASK-099 (spec 11, 18.2): limits of the fix pipeline. The reviews and the watch come with their tasks."""
+"""TASK-099 (spec 11, 18.2): limits of the fix pipeline. The watch comes with its task."""
 from datetime import timedelta
 
 from core.code.service import FixStart, GrowCtx
@@ -6,6 +6,8 @@ from core.growth import fixes as FX
 from tests.artifacts.envhelp import PS
 from tests.code.test_code_service import e, remote  # noqa: F401  (fixtures)
 from tests.code.test_fix_task import env as fix  # noqa: F401  (fixture: the runner with the real CodeService)
+from tests.code.test_fix_review import BACK, OK, hub, proven, reviews, steps
+from tests.code.test_fix_task import CAUSE, FIXED, writes
 from tests.code.test_self_request import s  # noqa: F401  (fixtures)
 from tests.growth.test_fix_intake import sig
 from tests.growth.test_fix_triage import NOTICE, env  # noqa: F401  (env is a fixture)
@@ -114,6 +116,7 @@ async def test_one_fix_at_a_time(fix):
     await fix.start()
     await fix.start()
     assert (await fix.group(2))["status"] == "fault" and await fix.jobs() == 1 and len(fix.engine.reqs) == 1
+    fix.s.disabled.add("qin")  # the reviews wait
     await built(fix)  # the slot stays held while the reviews wait
     await fix.start()
     assert (await fix.group(1))["status"] == "review" and (await fix.group(2))["status"] == "fault"
@@ -178,3 +181,40 @@ async def test_second_attempt_then_parked(fix):
     assert [p["ping"] for p in await fix.posts("1:parked:%")] == [1]
     await fix.start()
     assert await fix.jobs() == 2 and len(fix.engine.reqs) == 2
+
+
+async def test_one_send_back_per_reviewer(fix):
+    """Qew and Anan may each send back once; a reviewer's second return parks, whoever else has not used theirs."""
+    h = hub(fix)
+    await proven(fix, BACK, OK)
+    await steps(fix, 3)
+    await fix.job(writes({"core/tasks/repo.py": FIXED + "# two\n"}))
+    fix.engine.script = [OK, BACK]  # Anan's first return still reworks
+    await steps(fix, 3)
+    (t,) = await fix.tasks()
+    assert ((await fix.group())["status"], t["qa_back"], t["sec_back"]) == ("building", 1, 1)
+    await fix.job(writes({"core/tasks/repo.py": FIXED + "# three\n"}))
+    fix.engine.script = [OK, BACK]
+    await steps(fix, 4)
+    g = await fix.group()
+    assert (g["status"], g["park_reason"], g["attempts"]) == ("parked", "rejected", 1)
+    assert await fix.jobs() == 3 and len(reviews(fix)) == 6 and h.calls == []
+    assert [p["ping"] for p in await fix.posts("1:parked:%")] == [1]
+
+
+async def test_two_founder_prs_block_the_next(fix):
+    h = hub(fix)
+    for i, event in enumerate(("add.failed", "sum.failed"), 1):
+        fix.engine.script = [CAUSE, OK, OK]
+        await fix.fault(event)
+        await fix.start()
+        await fix.job(fix.worker())
+        await steps(fix, 4)
+        g = await fix.group(i)
+        assert (g["status"], g["code"]) == ("pr", f"CT-DEV-000{i}")
+    third = await fix.fault("max.failed")
+    await steps(fix, 3)
+    assert len(h.of("POST")) == 2 and await fix.jobs() == 2 and (await fix.group(third))["status"] == "fault"
+    await fix.db.execute("UPDATE fix_groups SET status='parked', park_reason='pr_closed' WHERE id=1")  # one is settled
+    await fix.start()
+    assert (await fix.group(third))["status"] == "building"

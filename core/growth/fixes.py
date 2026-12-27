@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 
 from core.agents.untrusted import wrap_untrusted
 from core.config import PROJECT_ROOT
+from core.code import git as G
 from core.functions.logs.masking import mask_secrets
 from core.growth import fix_rules as R
 from core.interfaces import AgentRequest
@@ -43,6 +44,11 @@ TRIES_MAX, WAITS = 3, (60, 300)  # spec 5.3: failed runs; a reply off the patter
 EXCERPT_MAX = 16_000
 _REPLY = re.compile(r"(fault|outside|setting|notice): ([^\r\n]{5,300})")
 _CAUSE = re.compile(r"files: ([^\r\n]+)\r?\ncause: ([^\r\n]{10,300})")
+_VERDICT = re.compile(r"(accept|return): ([^\r\n]{5,400})")  # spec 8.2; anything else is never an accept
+# spec 8.2: role -> (persona, prompt, fix_tasks column); Qew first, then Anan
+_REVIEWERS = {"qa": ("qin", "fix-review-qa.md", "qa"), "security": ("anan", "fix-review-security.md", "sec")}
+DIFF_MAX = 60_000
+MISSING_S = 86400  # a reviewer missing this long parks the group
 _PATH = re.compile(r"[A-Za-z0-9_./-]{1,120}")
 _VALUE = re.compile(r" [A-Za-z_]\w{0,30}=(\S+)")
 _WORKER = "=== WORKER ==="  # fix-task.md: Tek's part above, the worker's part below
@@ -53,7 +59,12 @@ _PARKED = "FG-{id} พักไว้ให้ Founder ดู เหตุผล
 _WHY = {"triage_failed": "เรียกโมเดลไม่สำเร็จ", "triage_unclear": "ผลตรวจไม่ชัดเจน",
         **dict.fromkeys(("no_cause", "cause_unclear", "cause_failed"), "หาสาเหตุไม่ได้"),
         "attempts_used": "แก้ครบ 2 ครั้งแล้วยังไม่สำเร็จ", "secret_found": "พบค่าที่เหมือนความลับในงาน ถ้าเป็นของจริงให้เปลี่ยนค่าทันที",
-        "cancelled": "งานถูกยกเลิก"}
+        "cancelled": "งานถูกยกเลิก", "rejected": "ผู้ตรวจไม่ผ่านสองครั้ง", "review_failed": "ตรวจงานไม่สำเร็จ",
+        "diff_unreadable": "การแก้ใหญ่เกินกว่าจะตรวจได้", "pr_closed": "PR ถูกปิดโดยไม่ merge"}
+_BACK = "ผู้ตรวจส่งงานกลับไปแก้: {}"
+_PR = "เปิด PR #{n} แล้ว มีเทสต์ที่จับข้อผิดพลาดนี้ได้ และผ่านการตรวจของคิวกับอนันต์: {url}"
+_FOUNDER = "PR #{n} รอ Founder ตรวจและ merge บน GitHub"
+_GUARDED_PR = "PR #{n} แตะส่วนที่คุ้มครองไว้ ต้องให้ Founder ตรวจและ merge: {url}"
 _GUARDED = "FG-{id} ต้องแก้ในส่วนที่คุ้มครองไว้ ทีมจึงไม่แก้เอง สาเหตุที่พบ: {cause} ไฟล์: {files}"
 _CAUSE_SAID = "เทคพบสาเหตุ: {} กำลังแก้ (ครั้งที่ {} จาก 2)"
 _CODE_OFF = "พบข้อผิดพลาดที่ต้องแก้โค้ด แต่ code.enabled หรือ code.self_enabled ปิดอยู่ งานจึงรอ"
@@ -205,10 +216,11 @@ class FixService:
             if signals and await self.ctx.settings.self_enabled(SWITCH):
                 await self._intake(signals)
             await self._follow()
-            try:
-                await self._fix()
-            except Exception as e:  # a fix that cannot start never stops triage
-                self._log("fix.tick_failed", "WARNING", error=type(e).__name__)
+            for step in (self._review, self._drop_waiting, self._fix):
+                try:
+                    await step()
+                except Exception as e:  # a fix that cannot go on never stops triage
+                    self._log("fix.tick_failed", "WARNING", error=type(e).__name__)
             await self._triage()
 
     async def _intake(self, signals) -> None:
@@ -307,10 +319,12 @@ class FixService:
             return
         await self._spawn_run("triage", g)
 
-    async def _spawn_run(self, role, g) -> None:
+    async def _spawn_run(self, role, g, task=None) -> None:
+        """`task` ({base_sha, head_sha}) is the commit a review reads."""
         run_id = uuid.uuid4().hex
-        await self.ctx.db.execute("INSERT INTO fix_runs (run_id, group_id, role, started_at) VALUES (?1,?2,?3,?4)",
-                                  run_id, g["id"], role, _iso(self.now()))
+        await self.ctx.db.execute("INSERT INTO fix_runs (run_id, group_id, role, started_at, code, head) VALUES (?1,?2,?3,?4,?5,?6)",
+                                  run_id, g["id"], role, _iso(self.now()), task and g["code"], task and task["head_sha"])
+        g = {**dict(g), **dict(task or {})}
         self.own_runs.add(run_id)
         task = asyncio.create_task(self._model_run(role, run_id, g))
         self._busy.add(task)
@@ -327,8 +341,19 @@ class FixService:
                 code = await asyncio.to_thread(excerpts, json.loads(g["site"]), g["event"])
                 text = _wrap(head + "\n".join(json.loads(g["lines"])), "log") + "\n" + _wrap(code, "code")
                 who, prompt = ("phupha", "fix-triage.md") if role == "triage" else ("tek", "fix-task.md")
-                res = await self.ctx.engine.run(await self._request(role, who, prompt, text, run_id))
-                error, reply = None if res.ok else res.error or "run_failed", res.text
+                error = None
+                if role in _REVIEWERS:  # the lines, the code and the diff: never Tek's cause, the worker's words or the other verdict
+                    who, prompt, _ = _REVIEWERS[role]
+                    diff = await G.range_patch(g["code"], g["base_sha"], g["head_sha"])
+                    if len(diff) > DIFF_MAX or "\nBinary files " in diff:
+                        error, reply = "diff_unreadable", ""
+                    elif not diff:
+                        error, reply = "diff_empty", ""
+                    else:
+                        text += "\n" + _wrap(diff, "diff")
+                if error is None:
+                    res = await self.ctx.engine.run(await self._request(role, who, prompt, text, run_id))
+                    error, reply = None if res.ok else res.error or "run_failed", res.text
             except Exception as e:
                 error, reply = type(e).__name__, ""
             if await self._settle(role, run_id, g["id"], error, reply):
@@ -338,21 +363,26 @@ class FixService:
 
     async def _settle(self, role, run_id, gid, error, reply) -> bool:
         """Ends the run row and moves the group, in one transaction. False: cut, no try used."""
-        m = None if error else _REPLY.fullmatch(reply.strip()) if role == "triage" else cause_of(reply)
+        review = role in _REVIEWERS
+        m = (None if error else _REPLY.fullmatch(reply.strip()) if role == "triage"
+             else _VERDICT.fullmatch(reply.strip()) if review else cause_of(reply))
         status = "cut" if error in ("restarting", "loop_paused") else "failed" if error else "ok" if m else "bad_reply"
         parked = None
         async with self.ctx.db.transaction() as tx:
             if not await tx.fetchval("UPDATE fix_runs SET status=?2, error=?3 WHERE run_id=?1 AND status='running' RETURNING 1",
                                      run_id, status, error and error[:60]) or status == "cut":
                 return False
-            g = await tx.fetchrow("SELECT * FROM fix_groups WHERE id=?1 AND status=?2", gid, "new" if role == "triage" else "cause")
+            g = await tx.fetchrow("SELECT * FROM fix_groups WHERE id=?1 AND status=?2", gid,
+                                  "new" if role == "triage" else "review" if review else "cause")
             if g is None:  # dismissed meanwhile: the result is dropped
                 return True
             if not m:
                 tries = await tx.fetchval(_ROUND, gid, status, role)
-                if tries >= (TRIES_MAX if error else 2):
+                if error == "diff_unreadable" or tries >= (TRIES_MAX if error else 2):
                     parked = f"{role}_failed" if error else f"{role}_unclear"
-                    await tx.execute("UPDATE fix_runs SET error=?2 WHERE run_id=?1", run_id, parked)
+                    await tx.execute("UPDATE fix_runs SET error=?2 WHERE run_id=?1", run_id, parked)  # ends the round of _ROUND
+                    if review:
+                        parked = "diff_unreadable" if error == "diff_unreadable" else "review_failed"
                     await self._park(tx, g, parked)
                 elif error:
                     await tx.execute(f"UPDATE fix_groups SET next_at=?2, updated_at={_NOW} WHERE id=?1",
@@ -368,12 +398,21 @@ class FixService:
                     key, said = _SAID[verdict]
                     await _post(tx, f"{gid}:open", gid, "open", _OPEN.format(**g))
                     await _post(tx, f"{gid}:{key}:{n}", gid, "thread", said.format(esc_card(why, 600)))
+            elif review:  # compare-and-set on the reviewed head (spec 8.2): a newer commit drops the verdict
+                col, why = _REVIEWERS[role][2], mask_secrets(m[2])
+                await tx.execute(f"UPDATE fix_groups SET next_at=NULL, updated_at={_NOW} WHERE id=?1", gid)
+                await tx.execute(
+                    f"UPDATE fix_tasks SET {col}=?3, findings=CASE ?3 WHEN 'return' THEN substr(COALESCE(findings || char(10), '') || ?4, "
+                    "1, 1000) ELSE findings END WHERE code=?1 AND review_head=(SELECT head FROM fix_runs WHERE run_id=?2)",
+                    g["code"], run_id, m[1], why)
             else:
                 parked = await self._judge(tx, g, *m)
         if error:
             self._log("fix.run_failed", "WARNING", id=gid, error=error)
         if m and role == "triage":
             self._log("fix.triaged", id=gid, status=m[1])
+        elif m and review:
+            self._log("fix.reviewed", id=gid, role=role, status=m[1])
         elif parked:
             self._log("fix.parked", id=gid, reason=parked)
         return True
@@ -433,22 +472,27 @@ class FixService:
         async with self.ctx.db.transaction() as tx:  # one notice a day, no ping
             await _post(tx, f"code_off:{self.ctx.budget._day().isoformat()}", None, "hq", _CODE_OFF)
 
-    def _goal(self, g) -> str:
-        """Host-built (spec 6.2). The first words name the public branch; the rest never leaves the host."""
-        head = (f"Fix FG-{g['id']} attempt {g['attempts'] + 1}\nsystem: {g['system']}\nevent: {g['event']}\ntoken: {g['token']}\n"
-                f"cause: {g['cause']}\nlog lines:\n")
+    def _gctx(self, g):
+        from core.code.service import GrowCtx  # lazy: the code service imports half the bot
+
+        return GrowCtx(self.ctx.personas.get("tek"), "log_fix", None, "discord", None, self.ctx.config.approval_channel_id, g["thread_id"], False)
+
+    def _goal(self, g, findings=None) -> str:
+        """Host-built (spec 6.2). The first words name the public branch; the rest never leaves the host.
+        `findings` marks a rework, which keeps its attempt number."""
+        head = (f"Fix FG-{g['id']} attempt {g['attempts'] + (findings is None)}\nsystem: {g['system']}\nevent: {g['event']}\n"
+                f"token: {g['token']}\ncause: {g['cause']}\n" + (f"review findings to fix:\n{findings}\n" if findings else "") + "log lines:\n")
         return (head + "\n".join(json.loads(g["lines"])))[:4000]
 
     async def _start(self, g) -> None:
-        from core.code.service import FixStart, GrowCtx  # lazy: the code service imports half the bot
+        from core.code.service import FixStart  # lazy: the code service imports half the bot
 
         ctx = self.ctx
         if await ctx.db.fetchval("SELECT max(seq) FROM fix_tasks WHERE group_id=?1", g["id"]) == 99:  # no test file name is left
             async with ctx.db.transaction() as tx:
                 await self._park(tx, g, "attempts_used")
             return
-        gctx = GrowCtx(ctx.personas.get("tek"), "log_fix", None, "discord", None, ctx.config.approval_channel_id, g["thread_id"], False)
-        res = await ctx.code.start_fix(gctx, {"target": "self", "goal": self._goal(g)}, FixStart(g["id"]))
+        res = await ctx.code.start_fix(self._gctx(g), {"target": "self", "goal": self._goal(g)}, FixStart(g["id"]))
         if res.ok:
             self._log("fix.started", id=g["id"], code=res.data["code"])
             return
@@ -457,6 +501,106 @@ class FixService:
         # no refusal is about the fault: the group waits and no attempt is used
         await ctx.db.execute(f"UPDATE fix_groups SET next_at=?2, updated_at={_NOW} WHERE id=?1 AND status='cause'",
                              g["id"], _iso(self.now() + timedelta(seconds=NO_TRY_S)))
+
+    # ---- the reviews and the one rework (spec 8)
+    async def _review(self) -> None:
+        """One step for every group whose proven commit waits: the next missing verdict, then ship or send back."""
+        db = self.ctx.db
+        if getattr(self.ctx, "code", None) is None or any(not t.done() for t in self._busy):
+            return
+        for g in await db.fetch(
+                "SELECT g.* FROM fix_groups g JOIN code_tasks c ON c.code=g.code WHERE g.status='review' AND c.status='failed' "
+                "AND c.error='review_wait' AND (g.next_at IS NULL OR g.next_at<=?1) ORDER BY g.id", _iso(self.now())):
+            # spec 8.2: a new commit voids both verdicts
+            await db.execute("UPDATE fix_tasks SET review_head=c.head_sha, qa=NULL, sec=NULL, findings=NULL FROM code_tasks c "
+                             "WHERE fix_tasks.code=?1 AND c.code=?1 AND fix_tasks.review_head IS NOT c.head_sha", g["code"])
+            t = await db.fetchrow("SELECT t.*, c.head_sha FROM fix_tasks t JOIN code_tasks c ON c.code=t.code WHERE t.code=?1", g["code"])
+            role = next((r for r, (_, _, col) in _REVIEWERS.items() if t[col] is None), None)
+            if role is None:
+                await self._verdicts(g, t)
+            elif await self._reviewer_ready(g, role, t["head_sha"]):
+                return await self._spawn_run(role, g, {"base_sha": t["base_sha"], "head_sha": t["head_sha"]})
+
+    async def _reviewer_ready(self, g, role, head) -> bool:
+        db, gid, code = self.ctx.db, g["id"], g["code"]
+        why = await self.can_run(_REVIEWERS[role][0])
+        mine = "group_id=?1 AND role=?2 AND code=?3 AND status='cut' AND error='persona_missing'"
+        if why is None:
+            await db.execute(f"DELETE FROM fix_runs WHERE {mine}", gid, role, code)  # back again: the day starts anew
+            return True
+        if why != "persona_missing":
+            return False
+        since = await db.fetchval(f"SELECT min(started_at) FROM fix_runs WHERE {mine}", gid, role, code)
+        if since is None:  # a "cut" row uses no try; it only records since when
+            await db.execute("INSERT INTO fix_runs (run_id, group_id, role, status, error, started_at, code, head) "
+                             "VALUES (?1,?2,?3,'cut','persona_missing',?4,?5,?6)", uuid.uuid4().hex, gid, role, _iso(self.now()), code, head)
+        elif since <= _iso(self.now() - timedelta(seconds=MISSING_S)):
+            await self._park_review(g, "review_failed")
+        return False
+
+    async def _park_review(self, g, reason) -> None:
+        """Out of review; `_drop_waiting` cancels the code task."""
+        async with self.ctx.db.transaction() as tx:
+            if not await tx.fetchval("SELECT 1 FROM fix_groups WHERE id=?1 AND status='review' AND code=?2", g["id"], g["code"]):
+                return
+            await self._park(tx, g, reason)
+        self._log("fix.parked", id=g["id"], reason=reason)
+
+    async def _verdicts(self, g, t) -> None:
+        """Both runs are finished (spec 8.3): ship, or one rework with every finding, or park."""
+        ctx = self.ctx
+        back = [col for _, _, col in _REVIEWERS.values() if t[col] == "return"]
+        if not back:
+            await ctx.code.ship_fix(g["code"])  # refused while off or stopped: the group waits
+            return
+        if any(t[col + "_back"] for col in back):
+            return await self._park_review(g, "rejected")
+        if await self.can_run("tek"):
+            return
+        if not (await ctx.settings.code_enabled() and await ctx.settings.self_enabled("code.self_enabled")):
+            return await self._code_off()
+        from core.code.service import FixStart  # lazy, as above
+
+        res = await ctx.code.start_fix(self._gctx(g), {"task": g["code"], "goal": self._goal(g, t["findings"] or "")},
+                                       FixStart(g["id"], follow=True))
+        if not res.ok:
+            await ctx.db.execute(f"UPDATE fix_groups SET next_at=?2, updated_at={_NOW} WHERE id=?1 AND status='review'",
+                                 g["id"], _iso(self.now() + timedelta(seconds=NO_TRY_S)))
+            return
+        async with ctx.db.transaction() as tx:
+            n = await tx.fetchval("SELECT count(*) FROM fix_runs WHERE group_id=?1", g["id"])
+            await _post(tx, f"{g['id']}:back:{n}", g["id"], "thread", _BACK.format(esc_card(t["findings"] or "", 900)))
+        self._log("fix.started", id=g["id"], code=g["code"])
+
+    async def _drop_waiting(self) -> None:
+        """Every park out of review cancels the code task (spec 8.3): a waiting row that no group holds would count as open forever."""
+        if getattr(self.ctx, "code", None) is None:
+            return
+        for r in await self.ctx.db.fetch(
+                "SELECT c.code FROM code_tasks c JOIN fix_tasks t ON t.code=c.code AND t.kind='fix' WHERE c.status='failed' AND "
+                "c.error='review_wait' AND NOT EXISTS (SELECT 1 FROM fix_groups g WHERE g.code=c.code AND g.status IN "
+                "('building','review','pr','merged'))"):
+            await self.ctx.code.cancel(r["code"], "cli:system")  # also closes the PR of an earlier round
+
+    async def _pr_opened(self, g, row) -> None:
+        """The code task is open: the group goes to `pr` (spec 8.1, 9.4). PR 1 writes the v1 marker, so a Founder merges every fix."""
+        from core.code.fix_checks import PROPOSE
+
+        try:
+            paths = await self.ctx.code.fix_paths(g["code"])
+        except Exception:
+            paths = None  # unreadable: tell the Founder as for a guarded part
+        guarded = paths is None or any(p.startswith(PROPOSE) for p in paths)
+        gid, said = g["id"], {"n": row["pr_number"], "url": row["pr_url"]}
+        async with self.ctx.db.transaction() as tx:
+            if not await tx.fetchval(f"UPDATE fix_groups SET status='pr', next_at=NULL, updated_at={_NOW} "
+                                     "WHERE id=?1 AND status='review' AND code=?2 RETURNING 1", gid, g["code"]):
+                return
+            await tx.execute("UPDATE fix_tasks SET founder=1 WHERE code=?1", g["code"])
+            n = await tx.fetchval("SELECT seq FROM fix_tasks WHERE code=?1", g["code"])  # once per fix, also after a rework
+            await _post(tx, f"{gid}:pr:{n}", gid, "thread", _PR.format(**said))
+            key, text = ("guarded_pr", _GUARDED_PR) if guarded else ("founder", _FOUNDER)
+            await _post(tx, f"{gid}:{key}:{n}", gid, "thread", text.format(**said), guarded)
 
     # ---- the end of a code task (spec 6.4)
     async def _follow(self) -> None:
@@ -468,18 +612,25 @@ class FixService:
 
     async def _follow_one(self, g) -> None:
         db, gid, code = self.ctx.db, g["id"], g["code"]
-        row = await db.fetchrow("SELECT status, error, pr_number FROM code_tasks WHERE code=?1", code)
+        row = await db.fetchrow("SELECT status, error, pr_number, pr_url, merge_sha FROM code_tasks WHERE code=?1", code)
         if g["status"] == "building":  # once per task, also after a restart: the key is the test's number
             seq = await db.fetchval("SELECT seq FROM fix_tasks WHERE code=?1", code)
             async with db.transaction() as tx:
                 await _post(tx, f"{gid}:cause:{seq}", gid, "thread", _CAUSE_SAID.format(esc_card(g["cause"] or "", 400), g["attempts"]))
-        if row and (row["status"] in ("cloning", "running", "shipping", "open")
-                    or row["status"] in ("closed", "swept") and row["pr_number"]):  # a PR: its own states, not this table
+        if row and row["merge_sha"]:  # spec 8.3: a Founder merged the PR of an earlier round meanwhile
+            await db.execute(f"UPDATE fix_groups SET status='merged', next_at=NULL, updated_at={_NOW} WHERE id=?1 AND status=?2 AND code=?3",
+                             gid, g["status"], code)
+            return
+        if row and row["status"] == "open" and g["status"] == "review":
+            return await self._pr_opened(g, row)
+        gone = bool(row) and row["status"] == "closed" and row["error"] in ("task_closed", "pr_closed")  # branch or PR gone
+        if row and not gone and (row["status"] in ("cloning", "running", "shipping", "open")
+                                 or row["status"] in ("closed", "swept") and row["pr_number"]):  # a PR: its own states, not this table
             return
         token = None if row is None or row["status"] != "failed" else row["error"] or "internal_error"
         where = "WHERE id=?1 AND status=?2 AND code=?3"
         if token == "review_wait":  # not a failure: ready for the reviews
-            await db.execute(f"UPDATE fix_groups SET status='review', updated_at={_NOW} {where}", gid, "building", code)
+            await db.execute(f"UPDATE fix_groups SET status='review', next_at=NULL, updated_at={_NOW} {where}", gid, "building", code)
             return
         parked = None
         async with db.transaction() as tx:
@@ -487,7 +638,7 @@ class FixService:
                 return
             await tx.execute("UPDATE fix_tasks SET state='failed' WHERE code=?1", code)
             if token is None:
-                parked, text = "cancelled", None
+                parked, text = "pr_closed" if gone else "cancelled", None
             elif token in ("protected_path", "fix_path_refused"):
                 parked, text = "guarded", _GUARDED.format(id=gid, cause=esc_card(g["cause"] or "", 400), files="-")
             elif token == "secret_found" or g["attempts"] >= ATTEMPTS_MAX:
@@ -499,8 +650,9 @@ class FixService:
                 await self._park(tx, g, parked, text)
         if parked:
             self._log("fix.parked", id=gid, reason=parked)
-            if g["status"] == "review" and token and getattr(self.ctx, "code", None):  # spec 8.3: it leaves review cancelled
-                await self.ctx.code.cancel(code, "cli:system")
+        # spec 8.3, 9.4: a failed task leaves review cancelled, and the PR of an earlier round never stays open
+        if token and (parked and g["status"] == "review" or row["pr_number"]) and getattr(self.ctx, "code", None):
+            await self.ctx.code.cancel(code, "cli:system")
 
     # ---- retention (spec 2.3)
     async def sweep(self) -> None:

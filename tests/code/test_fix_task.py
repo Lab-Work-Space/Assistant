@@ -13,7 +13,7 @@ from core.code import git as G, workspace as W
 from core.code.service import FixStart, GrowCtx, GrowStart, ProjectStart
 from core.growth import fixes as FX
 from core.jobs.kinds import JobError, code_task as CT
-from tests.artifacts.envhelp import PS, FakeBackend
+from tests.artifacts.envhelp import PS, FakeBackend, per
 from tests.code.test_code_service import FP, e, remote, sh  # noqa: F401  (fixtures)
 from tests.code.test_fix_checks import GOOD_TEST, OLD
 from tests.code.test_self_request import founder, s  # noqa: F401  (fixtures)
@@ -162,6 +162,7 @@ def seed_tree(remote, tmp_path):
 @pytest.fixture
 async def env(s, remote, tmp_path, monkeypatch):  # noqa: F811
     seed_tree(remote, tmp_path)
+    monkeypatch.setitem(PS, "anan", per("anan", "sec"))  # the security reviewer
     env = Env(s, remote, tmp_path, monkeypatch)
     await env.set("fixes.enabled", "on")
     yield env
@@ -511,7 +512,7 @@ async def test_worker_prompt_reads_and_no_network(env, monkeypatch):
 
 @pytest.mark.parametrize("change", [
     {"group": "1"}, {"attempt": True}, {"seq": 2}, {"test_path": "tests/fixes/test_fg1_2.py"}, {"test_path": "core/x.py"},
-    {"base_sha": "HEAD"}, {"note": "x" * 4001}, {"values": ["x" * 91]}, {"values": ["y"] * 101}, {"values": "abc"}, {"auto_open": 1}])
+    {"base_sha": "HEAD"}, {"onto": None}, {"onto": "HEAD"}, {"note": "x" * 4001}, {"values": ["x" * 91]}, {"values": ["y"] * 101}, {"values": "abc"}, {"auto_open": 1}])
 async def test_bad_fix_payload_is_refused(env, change):
     await env.fault()
     await env.start()

@@ -441,7 +441,7 @@ SELECT ?1, ?2, 'fix', ?3, n, ?4, 'tests/fixes/test_fg' || ?2 || '_' || n || '.py
 - `SELF_OPEN_MAX` also counts a `failed` row with `error='review_wait'`, because that row becomes a PR (8.4).
 - Codes are `CT-DEV-nnnn`. The goal starts with `Fix FG-<id> attempt <n>`, because `branch_name` puts its first words into the public branch name. The rest of the goal is the token, the lines, the cause and, for rework, the findings. The goal itself never goes to GitHub.
 - `_prepare`, fix rows: right after `switch_new` store `base_sha = G.rev_parse(code, "HEAD")`; and return None instead of `_review(row)`, so no GitHub comment reaches the worker.
-- `_enqueue` adds `payload["fix"] = {"group", "attempt", "seq", "test_path", "base_sha", "note", "auto_open", "values"}`; `auto_open` is False in PR 1. `values` holds the distinct field values of 8 or more characters in the group's stored lines, without `<text>` (7.2, G1T099-16).
+- `_enqueue` adds `payload["fix"] = {"group", "attempt", "seq", "test_path", "base_sha", "onto", "note", "auto_open", "values"}`; `auto_open` is False in PR 1. `values` holds the distinct field values of 8 or more characters in the group's stored lines, without `<text>` (7.2, G1T099-16).
 - `payload["fix"]`, the skipped `_review` and every path check depend on the row in `fix_tasks`, never on the caller (G1T099-06).
 - Refusals that are not about this fault (`self_limit_open`, `self_limit_day`, `fix_limit_day`, `fix_busy`, `worker_*`, `sandbox_unavailable`, `not_configured`, `code_disabled`, `self_disabled`) use no attempt: the group stays in `cause` with `next_at` 30 minutes later. `code_disabled` and `self_disabled` also post one notice a day.
 
@@ -627,7 +627,7 @@ Pytest is not in the server's runtime lock, so the test uses `unittest`; CI's py
 **Limit:** test code shares a process with the runner and could print a false result. The shape rule, two reviews and CI (12.2) lower this.
 
 ### 7.4 Commit
-Author `Tek (AI)`; the message is `Fix FG-<id>`, then `Code-Task:` and `Requested-By:` as today. The worker's own title is not used. The job result status stays `committed`.
+Author `Tek (AI)`; the message is `Fix FG-<id>`, then `Code-Task:` and `Requested-By:` as today. The worker's own title is not used. The job result status stays `committed`. The commit is made directly on what GitHub already has (`payload["fix"]["onto"]`: the fetched branch tip of a pushed row, else `base_sha`), so code that a reviewer sent back is in no history that a later push publishes.
 
 ## 8 Reviews by Qew and Anan (D-4)
 ### 8.1 Before the push
