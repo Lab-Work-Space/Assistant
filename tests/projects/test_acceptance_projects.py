@@ -364,7 +364,7 @@ async def press(s, c, action, *vals, uid=FOUNDER, force=False, stack=None):
     out = said(i)
     modal = next((o[1][0] for o in i.out if o[0] == "modal"), None)
     if modal is not None:
-        for ch_, v in zip(modal.children, vals):
+        for ch_, v in zip([b for _, b in modal.boxes] if hasattr(modal, "boxes") else modal.children, vals):
             ch_.value = v
         sub = interaction(make_custom_id("proj", action, c["id"]), msg.id, uid, kind=discord.InteractionType.modal_submit, channel=ch)
         await modal.callback(sub)

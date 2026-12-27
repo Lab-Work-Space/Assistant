@@ -424,7 +424,7 @@ async def test_answer_only_founder_words_reach_trusted_fields(env):
     q = px.ctx.engine.reqs[-1]
     assert "evil.test" not in "".join(q.human_context) + q.system_extra and "evil.test" in q.text
     assert "Use the blue one" in q.system_extra and q.human_context[3] == "Use the blue one"
-    assert (await px.rounds.answer("nope", F, "x")) == "old_card" and (await px.rounds.answer(cid, F, "  ")) == "bad_state"
+    assert (await px.rounds.answer("nope", F, "x")) == "old_card" and (await px.rounds.answer(cid, F, "  ")) == "empty"
 
 
 async def test_the_check_sees_the_founders_answer_and_the_wrapped_question(env):

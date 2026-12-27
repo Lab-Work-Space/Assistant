@@ -347,7 +347,7 @@ class Rounds:
         px, repo = self.px, self.px.repo
         words = clean_text(hidden(text or "")).strip()[:2000]
         if not words:
-            return "bad_state"
+            return "empty"
         try:
             async with px.ctx.db.transaction() as tx:
                 c = await tx.fetchrow(
