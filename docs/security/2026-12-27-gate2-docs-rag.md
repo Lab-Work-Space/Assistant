@@ -4,7 +4,7 @@ date: 2026-12-28
 status: conditional
 verdict: CONDITIONAL_APPROVE
 task: TASK-100 (T100-12)
-scope: "origin/master...cb25ce8 on feat/task100-docs-rag"
+scope: "origin/master...cb25ce8 on feat/task100-docs-rag; re-check b47081b..fabc386 on feat/task100-gate2 (section 11)"
 gate1: docs/security/2026-12-27-gate1-task100.md
 spec: docs/specs/2026-12-27-docs-rag-spec.md
 ---
@@ -22,6 +22,7 @@ spec: docs/specs/2026-12-27-docs-rag-spec.md
 - [8. Not checked](#8-not-checked)
 - [9. Residual risks](#9-residual-risks)
 - [10. Audited files](#10-audited-files)
+- [11. Re-check of the fixes](#11-re-check-of-the-fixes) (**the verdict that counts now**)
 
 ## 1. Verdict
 | Question | Answer |
@@ -38,6 +39,7 @@ There are 2 High findings and 5 Low ones. Ten of the 14 Gate 1 conditions are me
 4. `spend.daily_ceiling_cents` is above 0. The seed is 3000. At 0 the 80 percent rule for builds has no effect, and only the cap per version remains.
 5. The paid Google tier is confirmed (`gemini_paid_tier_confirmed`). Otherwise search runs on words only.
 6. After step 1, a Founder builds the two collections with the switch still off, and `/docs test full` on that index gives PASS. The measured result, 40 of 44, has no margin.
+7. **G2T100-08 to 11 of the re-check are fixed ([section 11](#11-re-check-of-the-fixes)). Points 1 to 3 are done; this one is open.**
 
 ## 3. High findings
 
@@ -250,3 +252,127 @@ b65e71ffb5b3326a3f4d99ad2568eecf deploy/employee.service
 772715c2479662214749b5e0adcf29e1 deploy/autodeploy.py
 ```
 The last eight are outside the diff and were read in the parts the findings rely on.
+
+## 11. Re-check of the fixes
+Scope: `git diff b47081b..HEAD` at `fabc386`, and `core/__main__.py` of `b47081b`. Sections 1 to 10 describe `cb25ce8` and stay as they were.
+
+### 11.1 Verdicts
+| Question | Answer |
+| :--- | :--- |
+| Merge | **Yes**, with `docs.enabled` off. A Founder may now also build the collections with the switch off: G2T100-01 is fixed |
+| Turn `docs.enabled` on | **No, not yet.** First G2T100-08, 09 and 10 (two small code changes) and the card text of G2T100-11, then points 4 to 6 of section 2 |
+
+### 11.2 State of the findings
+| Finding | State | Proof |
+| :--- | :--- | :--- |
+| 01 memory | **Fixed.** A Low rest, 11.4 | Measured, 11.4 |
+| 02 marks | **Fixed for chat.** Open for meeting and project threads (09, 10) and for one tool (08) | 11.3 |
+| 03 open cards block a refresh | Fixed | `_room_for(open_too=False)`; `test_open_cards_do_not_stop_a_restore` |
+| 04 private title in the approval channel | Fixed | `_hq_title`; test fails without it |
+| 05 timeouts not recorded | Fixed for builds | `_call` records; test fails without it. By reading only: a search call cancelled by the 12 s limit of the query may still go unrecorded. Very small sums |
+| 06 parser line | Fixed | `_LINE` on 60 MB: 0.4 to 1.2 s, no extra memory; it accepts every shape tried that the child can write |
+| 07 help texts | Fixed | `docs/helper/setup.md` 13.r, `PRIVACY.md` |
+| `core/__main__.py` | Correct by reading | `docs.stop()` runs before the pool closes, and only when the service exists |
+
+### 11.3 New findings
+
+#### G2T100-08 (Medium) The company web search still runs after a words-only read
+**Where:** `core/agent_tools/registry.py`, `WORDS_ONLY_BLOCKED` and `PRIVATE_SAFE_PREFIXES`.
+**Proof:** in a room with the mark of a words-only read, `web_search` is refused, but a stand-in registered as `mcp_search_web_search` was let through the dispatch (`error=None`). The gateway behind it was read only: it stops writes, not reads. It is open to every persona (`mcp/access.toml`, `depts = ["*"]`) and sends the query to outside search engines. This breaks the owner's decision that such tools are refused.
+**Fix:** add `or spec.name.startswith("mcp_search_")` to the `words` condition. Tried in a scratch copy: refused with `private_source`. Text alone could cover it ("and into a web search" on the card), but the owner chose refusal, and its twin `web_search` is refused already. The other `mcp_` reads go to the company's own accounts and can stay. By reading, `analysis_audio` with `hint` also carries up to 300 free characters to the speech provider; treat it like `analysis_docs` with `media`.
+
+#### G2T100-09 (Medium) A mark in a project thread stops the project and keeps itself alive
+**Where:** `core/agents/engine.py` `_mark`; `core/projects/rounds.py`, `report.py`.
+**Proof:** one private read in a room, then runs with the project and approval triggers, 25 minutes apart, under the same room key (a thread uses the same code with its own id): `project_step`, `project_step`, `project_plan` and `approval_decide` were all refused with `private_source`. Each run renews the mark, so it does not end while the project works. By reading: a round without its step counts as "continue", so paid rounds are used up to the limits of the project, and a report fails after 3 tries.
+**Fix:** the fix of G2T100-10 removes the cause, because such a thread can no longer get a mark. Every project starts from a closed meeting (`report.py` `meeting_closed` is the only caller of `repo.create`), so its thread always has a `brainstorm` row. Until then the help text "about 30 minutes after the last answer" is wrong for project threads.
+**Related, Low:** an AI head's review runs in the approval's channel. When that room is marked, `approval_decide` is refused and the approval goes up to a human. That is safe, but the review never sees the room's context. Skip `_recall` when `req.trigger == "approval_review"`.
+
+#### G2T100-10 (Medium) Private text leaves its room through the thread of a meeting
+**Where:** `core/projects/report.py` `_request` (last 100 messages), `core/tasks/brainstorm.py` (summary, copy to the task thread, board).
+**Path:** in the thread of a meeting under a private room, a person asks a persona, which reads a private document and answers. The thread history has no age limit and carries no mark. The report run reads it later, and the plan goes to a card, a Google Drive document and the tasks. The summary is copied to the thread of the linked task, which can be in another room.
+**Proof:** three hours after the read, a `project_report` run with the secret sentence in its context could call `project_plan` (`error=None`): nothing marks that text. The context was given by hand in the test. That `threads.history` returns persona messages uncut and without an age limit, and the way from the plan to Drive and to the card, were read, not run.
+**Limits:** meeting turns themselves have no `docs_*` tools, so a person must ask in that thread. The project service must be on for the report. Text that people type there takes the same way today.
+**Fix:** in the thread of a meeting, the document tools see public documents only. In `looked` of `core/docs/tools.py`:
+```python
+scopes = await search.scopes_for(svc.ctx.library, tctx)
+if await svc.ctx.db.fetchval("SELECT 1 FROM brainstorm_threads WHERE kind = 'brainstorm' AND thread_id = ?1",
+                             tctx.thread_id or tctx.channel_id):
+    scopes = ("public",)  # a meeting's thread becomes a report, a Drive document and tasks
+```
+Tried in a scratch copy: the private `docs_read` gives `not_found`. With this, the line for G2T100-08 and the `approval_review` line, 184 tests passed.
+
+#### G2T100-11 (Low) The card is not the whole truth
+**Where:** `PRIV` in `core/discord/docs_cards.py`.
+The first sentence is true: a words-only document is not sent to Google to make vectors. The third is not complete. The name check of the gate sends the last 5 lines, 300 characters each, persona answers included, to `reply_tier2_model`. The board of a meeting goes to the owner's `cheap_model`. Either can be another provider than the persona's own. Text is enough. Add after the third sentence:
+
+> Its answers are ordinary chat: short parts of them can also go to the bot's other AI models (Anthropic or Google), for example to see who is meant.
+
+> คำตอบถือเป็นข้อความแชตปกติ บางส่วนอาจถูกส่งให้โมเดล AI อื่นของบอต (Anthropic หรือ Google) ด้วย เช่น เพื่อดูว่ากำลังพูดถึงใคร
+
+`test_priv_text_equals_spec` compares `PRIV` with the Gate 1 file, so change it there and in spec 10.2 too. The card has room for it (`PRIV` is 587 characters, the embed holds 4,000). The text assumes that G2T100-08 is fixed.
+
+### 11.4 Answers
+**Memory (01).** Measured on the loaded Mac, whole test process, about 460 to 540 MB before the work:
+
+| Input | Peak | Time | Longest stop of the loop |
+| :--- | :--- | :--- | :--- |
+| One 20 MB file, two-character lines | 801 MB | 15 s | 0.8 s |
+| Four at once | 941 MB | 61 s | 1.1 s |
+| One, with one emoji (4 bytes for each character) | 973 MB | 17 s | 0.8 s |
+| Four at once, with one emoji | **1,615 MB** | 54 s | 2.3 s |
+| One, 70,000 long headings, with one emoji | 1,078 MB | 6 s | 0.3 s |
+| Four at once, the same (three then got `too_many_parts`) | **1,910 MB** | 24 s | 1.0 s |
+| Four at once, 23 MB of empty headings (all `too_many_parts`) | 1,266 MB | 19 s | 0.9 s |
+| Eight at once, two-character lines | 921 MB | 48 s | 3.7 s |
+| Eight at once, 23 MB of short words | 1,393 MB | 33 s | 4.1 s |
+
+- 24 MB of two-character lines does not reach the splitter in the real path: a line break takes two bytes in the package, which then passes the size cap (`parse_failed`). So 20 MB was used. The 502 MB and 22 s of the builder fit these figures.
+- Two such proposals can run together. In both runs with eight, four were accepted and four got `busy`. The splits run one after another.
+- **Acceptable** under `MemoryMax=2600M`, but not with much room. Worst row: 450 MB normal use + 1,370 MB growth + up to about 240 MB (the test shares one source text, real fetches do not) = about 2.1 GB. Other heavy work at the same moment could reach the limit. A kill then is one restart, and the proposal is not repeated by itself.
+- The loop is not blocked for the whole time, but it stops for up to a few seconds. With `CPUQuota=60%` it will be longer; that was not measured. Advised, Low, not a condition: let one proposal at a time hold its text (one lock from fetch to measure), which brings the worst case near the single rows.
+
+**Ways round the marks (02).**
+
+| Way | Result |
+| :--- | :--- |
+| Next message, another persona, a queued run, a run already going | Closed. Tests exist, and each guard taken out makes one fail |
+| Thread and its parent, direct message | Separate context and separate mark; no text goes across (reading, and a builder's test for the thread) |
+| Company tool that writes, in the next message | Closed: the run was `tainted` in a test, and the gateway refuses writes then (reading) |
+| Voice chat | Same gate and same room key (reading). A spoken answer also goes to the speech provider and into the transcript file on the server (mode 0600), as every spoken answer does |
+| Task follow-up | Its context is the task card only (reading) |
+| Restart, reconnect | A restart clears the marks and the gate's context together (reading) |
+| Meeting, project | **Open: G2T100-10** |
+
+**Ordinary work.** A public document sets no mark, and `task_create` ran in the next message (test). A Founder's button does not pass through the engine, so a mark cannot stop it (reading). The persona's run after the decision can be refused tools such as `task_update` while the room is marked.
+
+### 11.5 What was run
+- `1203 passed in 247.46s`: `tests/docs`, card and command tests, engine, gate, gateway, masking and migration tests, in a copy of `fabc386`.
+- 15 of 15 removed guards made a test in `tests/docs/test_gate2.py` fail.
+- No live calls. All attacks ran in scratch copies.
+
+### 11.6 Not checked
+- The server itself: its memory, its CPU limit and Python 3.13. All figures come from the Mac with Python 3.14.
+- The values of `reply_tier2_model` and of the live settings, because `.env` files are not read.
+- Worse shapes of text than those in 11.4, and the notes of a recorded voice meeting in which a persona speaks a private answer.
+- The whole test suite, and a real meeting or project from start to end.
+
+### 11.7 Re-checked files
+md5 at `fabc386`:
+```text
+9be6f8655ef4158ab73a6b334174f2e8 core/__main__.py
+baf2806c5b4a2a4b88b48e7b017c420a core/agents/engine.py
+19baa399c6315ea4aac513ad84cf0fe3 core/agent_tools/registry.py
+49b402cb74605d73b4a469332fcf555f core/gate/reply_gate.py
+befdbbeb07e227a0b0c3ea56e2d60041 core/docs/split.py
+6d4ae6a558d0cf890298e08e78d68969 core/docs/service.py
+cdc04b546d94a52556788fa06963456d core/docs/embed.py
+5e9d74e8752bfe3cbfaf82b0bcc32b2f core/docs/fetch.py
+3c8efe6858a9e95ca899620304832fc1 core/docs/tools.py
+e99297504656fd9bb872909bc9bd4cb1 core/discord/docs_cards.py
+2a87b77cf3cf0da87db19aa99656e151 core/discord/docs_commands.py
+21e3ce30f3d97cb41917f4bd3f851e29 docs/helper/setup.md
+e11b1c897c61c1bd22c88f88f3356aa9 PRIVACY.md
+5555f87b5c17c621915eeb2544de3c69 docs/specs/2026-12-27-docs-rag-spec.md
+ad1b41e52cbba41256d6c4fde0b8a7d3 tests/docs/test_gate2.py
+cce6016c7cc962c2727a021cde0af216 tests/docs/test_acceptance.py
+```

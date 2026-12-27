@@ -61,7 +61,11 @@ def make_docs_tools(svc) -> list:
 
     async def looked(tctx, call) -> search.Result:
         try:
-            r = await call(await search.scopes_for(svc.ctx.library, tctx))
+            scopes = await search.scopes_for(svc.ctx.library, tctx)
+            if await svc.ctx.db.fetchval("SELECT 1 FROM brainstorm_threads WHERE kind = 'brainstorm' AND thread_id = ?1",
+                                         tctx.thread_id or tctx.channel_id):
+                scopes = ("public",)  # a meeting's thread becomes a report, a Drive document and tasks (G2T100-10)
+            r = await call(scopes)
         except (sqlite3.Error, DbError) as e:  # not damage: search.py turns damage into ToolErr
             svc._log("docs.index_failed", "ERROR", id="read", error=type(e).__name__)
             raise ToolErr("index_unavailable") from None

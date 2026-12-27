@@ -1351,7 +1351,7 @@ The switch `docs.enabled` is **off** after the install. Spec: `docs/specs/2026-1
 - A proposal makes a card in the approval channel. Only a Founder can press it. The card pings nobody.
 - At most 5 proposals for a person each day, and 20 open cards.
 - A web source is checked again each week. When more than half of it changed, the old copy stays in use and a new card asks.
-- A document that was proposed in a private room is found only there. After a persona read it, that room cannot make tasks, reminders, pictures or public notes for a while (about 30 minutes after the last answer). Other rooms are not affected.
+- A document that was proposed in a private room is found only there. After a persona read it, that room cannot make tasks, reminders, pictures or public notes for a while (about 30 minutes after the last answer). Other rooms are not affected. In the thread of a meeting or a project the personas find public documents only, because its text goes on into reports and tasks.
 
 ### First use
 

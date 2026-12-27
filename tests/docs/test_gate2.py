@@ -272,7 +272,8 @@ async def test_dm_answer_is_not_context_of_the_dm(tools_world, tmp_path):
 
 
 @pytest.mark.parametrize("name,args", [("web_search", {}), ("analysis_image", {}), ("analysis_video", {}),
-                                       ("browser_chrome", {}), ("analysis_docs", {"media": "1"})])
+                                       ("browser_chrome", {}), ("analysis_docs", {"media": "1"}),
+                                       ("mcp_search_web_search", {}), ("analysis_audio", {"hint": "1"})])
 async def test_words_only_read_blocks_provider_questions(tools_world, name, args):
     ran = []
 
@@ -281,7 +282,7 @@ async def test_words_only_read_blocks_provider_questions(tools_world, name, args
         return ToolResult(ok=True, content="done")
 
     spec = ToolSpec(name, "d", {"type": "object", "additionalProperties": False,
-                                "properties": {"media": {"type": "string"}}}, handler)
+                                "properties": {"media": {"type": "string"}, "hint": {"type": "string"}}}, handler)
     tools_world.reg.register(spec)
     for words_only, ok in ((True, False), (False, True)):
         t = tools_world.tctx(private_read=True, words_only_read=words_only)
@@ -480,3 +481,33 @@ async def test_open_cards_do_not_stop_a_restore(w, monkeypatch):
     w.svc.on_damage(OSError())  # the index is built again from the packages
     await w.ticks()
     assert await w.proposed(sid) is not None  # the changed text is asked about
+
+
+# ---- G2T100-09, 10: threads of meetings, and the review of an approval ---------------------------------------------------
+async def test_a_meeting_thread_finds_public_documents_only(tools_world):
+    ref = await salary(tools_world)
+    await tools_world.svc.ctx.db.execute(
+        "INSERT INTO brainstorm_threads (kind, guild_id, parent_channel_id, thread_id, topic, owner_agent, participants,"
+        " token_budget, initiated_by_kind, initiated_by_id) VALUES ('brainstorm', 1, 5, 77, 't', 'praw', '[\"praw\",\"tek\"]',"
+        " 1000, 'human', '1')")
+    eng, ad, said = engine_of(tools_world, [[C("docs_read", {"ref": ref})], [T("ok"), U()]] * 2)
+    await eng.run(req(Sink(), channel_id=77, thread_id=77))
+    assert said == [("docs_read", "not_found")] and not eng._marks
+    await eng.run(req(Sink(), channel_id=5))
+    assert said[1:] == [("docs_read", None)] and 5 in eng._marks
+
+
+async def test_the_review_of_an_approval_does_not_take_the_mark_of_the_room(tools_world):
+    ran = []
+
+    async def handler(ctx, a):
+        ran.append(ctx.private_read)
+        return ToolResult(ok=True, content="done")
+    tools_world.reg.register(ToolSpec("approval_decide", "d", {"type": "object", "additionalProperties": False, "properties": {}}, handler))
+    eng, ad, said = engine_of(tools_world, [[C("approval_decide", {})], [T("ok"), U()]] * 2)
+    eng._marks[5] = (eng.clock() + 1000, 0)
+    await eng.run(req(Sink(), channel_id=5, tools_override=("approval_decide",)))
+    assert not ran
+    await eng.run(req(Sink(), channel_id=5, trigger="approval_review", human_user_id=None, human_actor=None,
+                      tools_override=("approval_decide",)))
+    assert ran == [False]
