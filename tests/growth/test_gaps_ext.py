@@ -15,7 +15,7 @@ SCHEMA = {"type": "object", "additionalProperties": False, "properties": {}}
 
 def mk(db, surface="cli", names=("note", "self_x"), mcp=None):
     log = Log()
-    log.signal = None
+    log.signal = log.fix = None
     state = types.SimpleNamespace(calls=0)
 
     async def orig():

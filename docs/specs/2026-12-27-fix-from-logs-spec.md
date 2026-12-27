@@ -359,7 +359,7 @@ Pure functions in `core/growth/fix_rules.py`: `key_of(sig) -> tuple[str, str, st
 2. `event`: `sig.event` when it matches `[A-Za-z0-9_.]{1,64}`, else `other`. Lines of our own loggers already carry their real event (4.1).
 3. `base`: the first of the fields `error`, `exc_type`, `reason`, `code` whose kept value (4.1) is not a number and not a `CT-` code, with `:` written as `.` (`tool_error.KeyError`), else `-`. So every token that 4.1 keeps can be a base, and a `:` in the stored token always starts the place.
 4. `token`: `base`, or `base:<file stem>:<function>` when a frame exists, for example `OperationalError:repo:open_in_channel`. The function name keeps two faults with the same exception apart, and does not change when lines move. Over 160 characters: `base` alone.
-5. At most 10 tokens per (system, event); a further one becomes `other`.
+5. At most 10 tokens per (system, event), counted apart for groups settled by a rule and for all others; a further one becomes `other.settled` or `other`. So known network faults neither use up the places of real faults nor hide them in one settled row. Limit: when triage settles `other` itself, later faults of that event join it; the count still shows them.
 6. `lib.log` from a third-party logger: with an in-repo frame the key uses that frame; without one, rule R-5.
 
 `line_of` gives `<at, seconds> <LEVEL> <system> <event> name=value ...`, at most 400 characters.

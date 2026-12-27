@@ -376,6 +376,7 @@ class AppContext:
     selftools: Any | None = None      # SelfTools, set by core.selftools.offer (TASK-088)
     projects: Any | None = None       # ProjectService, set by core.projects.ext (TASK-094)
     gaps: Any | None = None           # GapService, set by core.growth.selfgrow (TASK-089)
+    fixes: Any | None = None          # FixService, set by core.growth.gaps_ext (TASK-099)
 
 
 def require_real_budget(ctx: AppContext) -> None:

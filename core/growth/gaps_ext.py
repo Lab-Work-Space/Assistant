@@ -42,6 +42,7 @@ def _init(ctx) -> None:
     if hasattr(ctx.jobs, "add_sweep"):
         ctx.jobs.add_sweep(svc.sweep)
     ctx.gaps = svc
+    _fixes(ctx)
     if ctx.approvals is None:
         return
     orig, state = ctx.approvals.recover, {"done": False}
@@ -56,6 +57,29 @@ def _init(ctx) -> None:
         svc._builtin = frozenset(n for n in ctx.tools._tools if n not in mcp_names and n != "mcp_use" and n not in G.TOOL_EXCLUDE
                                  and not n.startswith("self_"))
         if ctx.surface == "discord":
+            if ctx.fixes is not None:
+                try:
+                    await ctx.fixes.start()
+                except Exception as e:
+                    _no_fixes(ctx, e)
             await GrowRunner(ctx).start()
 
     ctx.approvals.recover = recover
+
+
+def _fixes(ctx) -> None:
+    """TASK-099: the fix service and its log hook. A failure here leaves the bot as it is without them."""
+    try:
+        from core.growth.fixes import FixService
+
+        ctx.fixes = FixService(ctx)
+        if hasattr(ctx.jobs, "add_sweep"):
+            ctx.jobs.add_sweep(ctx.fixes.sweep)
+        ctx.log.fix = ctx.fixes.on_signal
+    except Exception as e:
+        _no_fixes(ctx, e)
+
+
+def _no_fixes(ctx, e) -> None:
+    ctx.fixes = ctx.log.fix = None
+    log.warning("fix.init_failed %s", type(e).__name__)

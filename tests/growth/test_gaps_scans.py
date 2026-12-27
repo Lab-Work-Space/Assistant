@@ -104,6 +104,19 @@ def test_source_pins():
                                 "core/projects/repo.py", "core/projects/toolbuild.py"]  # repo.py only filters on it, to find a build to cancel (G2T096-13)
 
 
+FIX_TRIG_FILES = {"core/agents/engine.py", "core/interfaces.py", "core/code/service.py", "core/growth/fixes.py"}
+
+
+def fix_pins(sources):
+    """TASK-099 spec 18.4: who may name the fix trigger or start a fix; returns the files that must not."""
+    return sorted(set(where(r"log_fix", sources)) - FIX_TRIG_FILES), sorted(set(where(r"\.start_fix\(", sources)) - {"core/growth/fixes.py"})
+
+
+def test_fix_source_pins():
+    assert fix_pins(core_sources()) == ([], [])
+    assert fix_pins([("core/x.py", 'trigger="log_fix"'), ("core/y.py", "await code.start_fix(g)")]) == (["core/x.py"], ["core/y.py"])
+
+
 def test_source_pins_catch_planted_violations():  # negative controls: each pin fires on a planted site
     bad = [("core/x.py", 'AgentRequest(\n  agent_id="p", trigger="self_grow")'), ("core/y.py", "await code.start_grow(g, a, s)"),
            ("core/z.py", 'GrowCtx(a, "self_grow", None)\nGrowCtx(a, "human_message", None)'), ("core/w.py", 'run(tools_override=("gap_list",))\nx = "self_grow"')]
