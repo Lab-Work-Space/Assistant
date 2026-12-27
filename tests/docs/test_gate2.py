@@ -4,6 +4,8 @@ import dataclasses
 import gzip
 import hashlib
 import json
+import sqlite3
+import threading
 import tracemalloc
 import types
 
@@ -11,7 +13,7 @@ import pytest
 import pytest_asyncio
 
 from core.agent_tools import registry as R
-from core.docs import embed, fetch as F, service as SV, split
+from core.docs import embed, fetch as F, index as IX, service as SV, split
 from core.interfaces import ProviderError, ToolResult, ToolSpec
 from core.tools_builtin.service import ToolErr
 from tests.discord_fakes import HUMAN
@@ -511,3 +513,40 @@ async def test_the_review_of_an_approval_does_not_take_the_mark_of_the_room(tool
     await eng.run(req(Sink(), channel_id=5, trigger="approval_review", human_user_id=None, human_actor=None,
                       tools_override=("approval_decide",)))
     assert ran == [False]
+
+
+# ---- the bot stops while the index is being opened ---------------------------------------------------------------------
+@pytest.mark.parametrize("cancel", [True, False])
+async def test_stop_during_the_opening_leaves_no_connection(w, monkeypatch, cancel):
+    await w.svc.stop()
+    real, made, entered, go = IX._open, [], threading.Event(), threading.Event()
+
+    def slow(path, rebuild):
+        entered.set()
+        assert go.wait(10)
+        made.append(real(path, rebuild))
+        return made[-1]
+
+    monkeypatch.setattr(IX, "_open", slow)
+    task = asyncio.ensure_future(w.svc.start())
+    assert await asyncio.to_thread(entered.wait, 10)
+    if cancel:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    await w.svc.stop()
+    go.set()
+    await asyncio.gather(task, return_exceptions=True)
+
+    def closed():
+        try:
+            made[0][0].total_changes
+        except IndexError:
+            return False
+        except sqlite3.ProgrammingError as e:
+            return "closed" in str(e)
+        return False
+    for _ in range(200):
+        if closed():
+            break
+        await asyncio.sleep(0.01)
+    assert closed() and w.svc.index is None and w.svc._task is None
