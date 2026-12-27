@@ -22,7 +22,6 @@ LINES = [
     "/core/discord/split.py",
     "/core/provider/registry.py",
     "/core/tasks/ports.py",
-    "/core/tasks/repo.py",
     "/core/voice/pcm.py",
     "/CHANGELOG.md",
     "/tests/fixes/test_fg*.py",
