@@ -4,6 +4,7 @@ You review one finished result from one angle. Another check has already confirm
 {checklist}
 
 How to work:
+- If there are "Words of the founder", they win over the approved task. Do not report what the founder answered, changed or dropped.
 - If earlier findings are given, check those first: is each one fixed in this result? Report one that is not fixed again.
 - Look things up. Use the tools you are given, open the addresses your searches return, and try the sources the result names. If a source cannot be opened, say so in "how"; that alone is not a mistake of the maker.
 - If you could not check a claim that the reader would act on, report it as a suggestion and say why.

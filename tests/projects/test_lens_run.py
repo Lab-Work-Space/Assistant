@@ -158,6 +158,13 @@ async def built(db, repo, lens="facts", num=1, deps=(), **kw):
     return p, t, await flow(db, **kw).request(p, t, lens, RID)
 
 
+async def test_a_review_sees_the_founders_words(env, db):
+    p, t, q = await built(db, env[1])
+    assert "## Words of the founder" not in q.system_extra
+    q = await flow(db).request(p, {**t, "owner_words": "Drop the print test"}, "user", RID)
+    assert q.system_extra.endswith("## Words of the founder\nDrop the print test")
+
+
 async def test_request_fields(env, db):
     p, t, q = await built(db, env[1], lens="figures")
     assert (q.agent_id, q.model, q.trigger, q.run_id) == ("praw", MODEL, "project_task", RID)

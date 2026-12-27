@@ -5,7 +5,7 @@ from pathlib import Path
 
 from core.agents.untrusted import wrap_untrusted
 from core.interfaces import AgentRequest
-from core.projects.lenses import LENSES, choose
+from core.projects.lenses import LENSES, choose, task_block
 from core.projects.repo import NOW
 from core.projects.report import NOT_STARTED, TRANSIENT
 from core.projects.rounds import _at, digest, must_fix
@@ -210,8 +210,7 @@ class LensFlow:
             raise LensUnavailable("search_off")
         # checklist first: the title is filled last, so a placeholder inside it stays as written
         system = prompt.replace("{checklist}", checklist).replace("{title}", t["title"])
-        block = (f"## Approved task\n{t['title']}\n{t['what']}\nDone when: {t['done_when']}"
-                 + (f"\nPlanned outside step ({t['step_kind']}): {t['step_what']}" if t["step_kind"] else ""))
+        block = task_block(t)
         link = f"\nLinks: {t['result_link']}" if t["result_link"] else ""
         text = wrap_untrusted(f"{t['result_title'] or ''}\n{(t['result_text'] or '')[:20000]}{link}", "project")
         if last := await self._last_findings(t, lens):

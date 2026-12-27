@@ -19,6 +19,7 @@ All notable changes. Versions are git tags; full release notes are on the GitHub
 - [0.1.0](#010) — core engine
 
 ## Unreleased
+- **Fix: the checker and the QA reviewers see the founder's answers.** Only the maker got them, so a check could return work twice for something the founder had already answered. The planner is told not to write a criterion the team cannot check.
 - **Fix: project documents in Google Docs really use Angsana New.** Google turned the font into Arial when the document came as HTML; it now goes in as a Word file, which keeps the font.
 - **Fix: a connection lost in the middle of a Claude answer is retried once.** The raw network error was not recognised, so the answer was dropped and, in a meeting, the closing summary was lost.
 - **Document font.** Word files and project documents in Google Docs use Angsana New: Head 1 20 bold, Head 2 18 bold, Head 3, Head 4 and body 16. PDF files do the same when the owner has put the licensed font files on the server; otherwise they use Sarabun as before. `doc_create` accepts heading level 4.

@@ -10,7 +10,7 @@ from core.agents.untrusted import wrap_untrusted
 from core.functions.logs.masking import mask_secrets
 from core.interfaces import AgentRequest
 from core.projects import notes
-from core.projects.lenses import LENSES
+from core.projects.lenses import LENSES, task_block
 from core.projects.plan import hidden
 from core.projects.render import esc, esc_card, esc_model
 from core.projects.repo import NOW, _Abort
@@ -131,16 +131,19 @@ class Rounds:
         prompt = ((root if root.is_absolute() else PROJECT_ROOT / root) / "_system"
                   / ("project-round.md" if kind == "round" else "project-check.md")).read_text(encoding="utf-8")
         # only Founder-approved or Founder-written text goes here (6.4); the model's own question never does
-        block = (f"## Approved task\n{t['title']}\n{t['what']}\nDone when: {t['done_when']}"
-                 + (f"\nPlanned outside step ({t['step_kind']}): {t['step_what']}" if t["step_kind"] else ""))
+        block = task_block(t)
         if kind == "round":
-            block += f"\n\n## Words of the founder\n{t['owner_words'] or ''}"
             text = await self._round_text(p, t)
             human = (t["title"], t["what"], t["done_when"], t["owner_words"] or "")
             tools = await round_tools(ctx, ctx.personas.get(who), f"{t['title']}\n{t['what']}\n{t['done_when']}")
         else:
             link = f"\nLinks: {t['result_link']}" if t["result_link"] else ""
             text = wrap_untrusted(f"{t['result_title'] or ''}\n{(t['result_text'] or '')[:20000]}{link}", "project")
+            asked = await self.px.ctx.db.fetch("SELECT json_extract(payload, '$.question') AS q FROM project_cards WHERE task_id=?1 AND kind='question'"
+                                               " AND outcome='answered' ORDER BY created_at DESC LIMIT 3", t["id"])
+            if asked:  # the maker's own words: wrapped, never in the trusted block (G1T094-02)
+                text += "\n\n" + wrap_untrusted("Questions the maker asked the founder, oldest first; the answers are under Words of the founder:\n"
+                                                + "\n---\n".join(r["q"] or "" for r in reversed(asked)), "project")
             human, tools = (), ("project_step",)
         return AgentRequest(
             agent_id=who, trigger="project_task", guild_id=p["guild_id"], channel_id=thread, thread_id=thread,
