@@ -71,6 +71,8 @@ _WHY = {"triage_failed": "เรียกโมเดลไม่สำเร็
 _BACK = "ผู้ตรวจส่งงานกลับไปแก้: {}"
 _PR = "เปิด PR #{n} แล้ว มีเทสต์ที่จับข้อผิดพลาดนี้ได้ และผ่านการตรวจของคิวกับอนันต์: {url}"
 _FOUNDER = "PR #{n} รอ Founder ตรวจและ merge บน GitHub"
+_AUTO = "PR #{n} จะ merge เองเมื่อ CI ผ่าน"
+VERDICT_S, AUTO_S = 1800, 7200  # spec 9.4: how long after the push an automatic PR may stay without a verdict, or unmerged
 _GUARDED_PR = "PR #{n} แตะส่วนที่คุ้มครองไว้ ต้องให้ Founder ตรวจและ merge: {url}"
 _GUARDED = "FG-{id} ต้องแก้ในส่วนที่คุ้มครองไว้ ทีมจึงไม่แก้เอง สาเหตุที่พบ: {cause} ไฟล์: {files}"
 _CAUSE_SAID = "เทคพบสาเหตุ: {} กำลังแก้ (ครั้งที่ {} จาก 2)"
@@ -90,6 +92,8 @@ _REVERTED = "('recurred','regressed','rolled_back','ci_failed')"  # the park rea
 _STOP_TH = {"recurred": "ข้อผิดพลาดเดิมกลับมาภายใน 7 วัน", "new_error": "มีข้อผิดพลาดใหม่ภายใน 30 นาทีหลังอัปเดต",
             "rolled_back": "ระบบย้อนเวอร์ชันหลังอัปเดต", "ci_failed": "CI บน master ไม่ผ่าน", "not_live": "แก้แล้วแต่ไม่ขึ้นระบบ"}
 _STOPPED = "หยุดการแก้อัตโนมัติแล้ว เหตุผล: {why} (FG-{id}) เปิดใหม่ได้ด้วย /fix resume"
+_STOPPED_ONLY = ("หยุดการแก้อัตโนมัติแล้ว เหตุผล: {why} (FG-{id}) ข้อผิดพลาดใหม่ไม่ได้ชี้ไปที่โค้ดของระบบ จึงไม่ได้ย้อนโค้ด "
+                 "การแก้นี้ยังใช้งานอยู่ เปิดใหม่ได้ด้วย /fix resume")
 _MERGED = "PR #{n} merge แล้ว รอระบบอัปเดต"
 _MANUAL = "PR #{n} merge แล้ว แต่ต้องให้คนติดตั้งบนเซิร์ฟเวอร์เอง"
 _LIVE = "FG-{id} แก้เสร็จและใช้งานจริงแล้ว: {cause} (PR #{n})"
@@ -178,6 +182,16 @@ async def revert_pending(tx, group_id) -> bool:
         "AND NOT EXISTS (SELECT 1 FROM fix_posts p WHERE p.key = g.id || ':revert_hand:' || bad.seq) "
         "AND NOT EXISTS (SELECT 1 FROM fix_tasks t JOIN code_tasks r ON r.code=t.code WHERE t.reverts=c.merge_sha "
         "AND (t.state='done' OR r.pr_number IS NOT NULL))", group_id))
+
+
+async def _strip(svc) -> None:
+    """Spec 9.3: a stop reaches the open PRs at once."""
+    if getattr(svc.ctx, "code", None) is None:
+        return
+    try:
+        await svc.ctx.code.strip_fix_markers()
+    except Exception as e:  # the stop stands; the watcher strips within 120 s
+        svc._log("fix.tick_failed", "WARNING", error=type(e).__name__)
 
 
 class FixService:
@@ -329,9 +343,9 @@ class FixService:
     async def stop(self, reason, group_id, actor="cli:system") -> bool:
         """True when this call set the flag."""
         first = bool(await self.ctx.db.fetchval(_STOP, reason, group_id, actor))
-        # PR 2 (spec 9.3): the v2 markers of open fix PRs are stripped here; PR 1 writes only v1
         if first:
             self._log("fix.stopped", id=group_id, reason=reason)
+        await _strip(self)  # also on a second press: it tries a failed strip again
         return first
 
     async def resume(self, actor) -> bool:
@@ -364,40 +378,52 @@ class FixService:
                 f"UPDATE fix_groups SET status='new', attempts=0, cause=NULL, verdict=NULL, settled_by=NULL, reason=NULL, next_at=NULL, "
                 f"updated_at={_NOW} WHERE id=?1 AND status='live'", g["id"])
         elif s.level != "WARNING" and key not in self._new and rule is None:
-            await self._new_error(s.at)
+            ours = bool(s.frames) and not s.outside
+            await self._new_error(s.at, ours)
             if len(self._new) < R.BUFFER_MAX:  # after the stop: a failed one is tried again
-                self._new[key] = s.at
+                self._new[key] = (s.at, ours)
 
-    async def _new_error(self, at) -> None:
-        """A new fault within 30 minutes of a deploy stops fixing; the newest live fix of that window is the bad one."""
+    async def _new_error(self, at, ours) -> None:
+        """A new fault within 30 minutes of a deploy stops fixing; the newest live fix of that window is the bad one.
+        It is reverted only when the fault comes from our code: a frame of ours and no outside error (owner, 2026-12-27, G2T099-08)."""
         lo = _shift(at, -WINDOW_S)
         gid = await self.ctx.db.fetchval(
             "SELECT g.id FROM fix_groups g JOIN fix_tasks t ON t.code=g.code WHERE g.status='live' AND t.deployed_at BETWEEN ?1 AND ?2 "
             "ORDER BY t.deployed_at DESC, g.id DESC LIMIT 1", lo, at)
         if gid is not None:
-            return await self._bad_fix(gid, "new_error")
+            return await self._bad_fix(gid, "new_error", ours)
         gid = await self.ctx.db.fetchval(
             "SELECT group_id FROM fix_tasks WHERE deployed_at BETWEEN ?1 AND ?2 ORDER BY deployed_at DESC LIMIT 1", lo, at)
-        if gid is not None and await self.stop("new_error", gid):  # its fix already counts as bad: stop only
-            await self.ctx.db.execute(_AUDIT_STOP)
+        if gid is not None:  # its fix already counts as bad: stop and ping only
+            await self._bad_fix(gid, "new_error", ours)
 
-    async def _bad_fix(self, group_id, reason) -> None:
-        """Stop, park and ping in one transaction, so a restart loses none of them; `_reverts` starts the revert from the rows."""
+    async def _bad_fix(self, group_id, reason, revert=True) -> None:
+        """Stop, park and ping in one transaction, so a restart loses none of them; `_reverts` starts the revert from the rows.
+        `revert=False`: stop and ping only, the group stays as it is, under its own notice key so a later real one is still told.
+        Every call that sets the stop flag pings, also for a group that is already parked or was told before (then once per stop)."""
         async with self.ctx.db.transaction() as tx:
             first = await tx.fetchval(_STOP, reason, group_id, "cli:system")
             if first:
                 await tx.execute(_AUDIT_STOP)
-            g = await tx.fetchrow(
-                f"UPDATE fix_groups SET status='parked', park_reason=?2, next_at=NULL, updated_at={_NOW} "
-                "WHERE id=?1 AND status IN ('live','merged') RETURNING code", group_id, _PARK_AS[reason])
-            if g is not None:
-                seq = await tx.fetchval("SELECT seq FROM fix_tasks WHERE code=?1", g["code"])
-                await _post(tx, f"{group_id}:stopped:{seq}", group_id, "hq", _STOPPED.format(why=_STOP_TH[reason], id=group_id), True)
-        # PR 2 (spec 9.3): strip the v2 markers here too, as `stop` does
+            if revert:
+                g = await tx.fetchrow(
+                    f"UPDATE fix_groups SET status='parked', park_reason=?2, next_at=NULL, updated_at={_NOW} "
+                    "WHERE id=?1 AND status IN ('live','merged') RETURNING code", group_id, _PARK_AS[reason])
+            else:
+                g = await tx.fetchrow("SELECT code FROM fix_groups WHERE id=?1 AND status IN ('live','merged')", group_id)
+            if g is not None or first:
+                seq = await tx.fetchval("SELECT t.seq FROM fix_groups g JOIN fix_tasks t ON t.code=g.code WHERE g.id=?1", group_id)
+                # "nothing was reverted" is said only of a fix that is still in use
+                kind, text = ("stopped.new", _STOPPED_ONLY) if g is not None and not revert else ("stopped", _STOPPED)
+                key = f"{group_id}:{kind}:{seq}"
+                if first and await tx.fetchval("SELECT 1 FROM fix_posts WHERE key=?1", key):  # told at an earlier stop
+                    key += ":" + await tx.fetchval("SELECT at FROM fix_state WHERE id=1")
+                await _post(tx, key, group_id, "hq", text.format(why=_STOP_TH[reason], id=group_id), True)
         if first:
             self._log("fix.stopped", id=group_id, reason=reason)
-        if g is not None:
+        if g is not None and revert:
             self._log("fix.parked", id=group_id, reason=_PARK_AS[reason])
+        await _strip(self)
 
     # ---- before every model run (spec 5.4, 11.3)
     async def spent_micro(self) -> int:
@@ -716,25 +742,53 @@ class FixService:
             await self.ctx.code.cancel(r["code"], "cli:system")  # also closes the PR of an earlier round
 
     async def _pr_opened(self, g, row) -> None:
-        """The code task is open: the group goes to `pr` (spec 8.1, 9.4). PR 1 writes the v1 marker, so a Founder merges every fix."""
-        from core.code.fix_checks import OPEN, PROPOSE
-
-        try:
-            paths = await self.ctx.code.fix_paths(g["code"])
-        except Exception:
-            paths = None  # unreadable: tell the Founder as for a guarded part
-        test = await self.ctx.db.fetchval("SELECT test_path FROM fix_tasks WHERE code=?1", g["code"])
-        guarded = paths is None or any(p.startswith(PROPOSE) or p not in OPEN and p not in (test, "CHANGELOG.md") for p in paths)
+        """The code task is open: the group goes to `pr` (spec 8.1, 9.4). `founder` is already set when `_ship` wrote the v1 marker;
+        otherwise the classifier's verdict is followed by `_verdict`."""
         gid, said = g["id"], {"n": row["pr_number"], "url": row["pr_url"]}
+        t = await self.ctx.db.fetchrow("SELECT founder, seq, test_path FROM fix_tasks WHERE code=?1", g["code"])
+        ping = t["founder"] and await self._guarded(g["code"], t["test_path"])
         async with self.ctx.db.transaction() as tx:
             if not await tx.fetchval(f"UPDATE fix_groups SET status='pr', next_at=NULL, updated_at={_NOW} "
                                      "WHERE id=?1 AND status='review' AND code=?2 RETURNING 1", gid, g["code"]):
                 return
+            await _post(tx, f"{gid}:pr:{t['seq']}", gid, "thread", _PR.format(**said))  # once per fix, also after a rework
+            if t["founder"]:
+                key, text = ("guarded_pr", _GUARDED_PR) if ping else ("founder", _FOUNDER)
+                await _post(tx, f"{gid}:{key}:{t['seq']}", gid, "thread", text.format(**said), ping)
+
+    async def _guarded(self, code, test) -> bool:
+        """Spec 9.4: any path outside OPEN but the test and CHANGELOG.md calls a Founder; unreadable paths do too."""
+        from core.code.fix_checks import OPEN
+
+        try:
+            paths = await self.ctx.code.fix_paths(code)
+        except Exception:
+            return True
+        return any(p not in OPEN and p not in (test, "CHANGELOG.md") for p in paths)
+
+    def _given_up(self, t) -> bool:
+        """Spec 9.4: a Founder has this PR now: told so by the classifier or the host, or the automatic way took too long."""
+        limit = AUTO_S if t["tier"] == "auto" else VERDICT_S
+        return bool(t["founder"]) or t["tier"] == "founder" or (t["activity_at"] or "") < _iso(self.now() - timedelta(seconds=limit))
+
+    async def _verdict(self, g, row) -> None:
+        """An open fix PR: post `auto` once, or hand it to a Founder (one post per fix)."""
+        db, gid = self.ctx.db, g["id"]
+        t = await db.fetchrow("SELECT t.founder, t.seq, t.test_path, c.tier, c.activity_at FROM fix_tasks t "
+                              "JOIN code_tasks c ON c.code=t.code WHERE t.code=?1", g["code"])
+        said, seq = {"n": row["pr_number"], "url": row["pr_url"]}, t["seq"]
+        if not self._given_up(t):
+            if t["tier"] == "auto":
+                async with db.transaction() as tx:
+                    await _post(tx, f"{gid}:auto:{seq}", gid, "thread", _AUTO.format(**said))
+            return
+        if await db.fetchval("SELECT 1 FROM fix_posts WHERE key IN (?1, ?2)", f"{gid}:founder:{seq}", f"{gid}:guarded_pr:{seq}"):
+            return
+        ping = t["tier"] == "founder" and await self._guarded(g["code"], t["test_path"])  # a timeout is posted without a ping
+        async with db.transaction() as tx:
             await tx.execute("UPDATE fix_tasks SET founder=1 WHERE code=?1", g["code"])
-            n = await tx.fetchval("SELECT seq FROM fix_tasks WHERE code=?1", g["code"])  # once per fix, also after a rework
-            await _post(tx, f"{gid}:pr:{n}", gid, "thread", _PR.format(**said))
-            key, text = ("guarded_pr", _GUARDED_PR) if guarded else ("founder", _FOUNDER)
-            await _post(tx, f"{gid}:{key}:{n}", gid, "thread", text.format(**said), guarded)
+            key, text = ("guarded_pr", _GUARDED_PR) if ping else ("founder", _FOUNDER)
+            await _post(tx, f"{gid}:{key}:{seq}", gid, "thread", text.format(**said), ping)
 
     # ---- the end of a code task (spec 6.4)
     async def _follow(self) -> None:
@@ -758,6 +812,7 @@ class FixService:
         if row and row["status"] == "open" and g["status"] == "review":
             return await self._pr_opened(g, row)
         if row and row["status"] == "open" and g["status"] == "pr":
+            await self._verdict(g, row)
             return await self._ci(g)
         gone = bool(row) and row["status"] == "closed" and row["error"] in ("task_closed", "pr_closed")  # branch or PR gone
         if row and not gone and (row["status"] in ("cloning", "running", "shipping", "open")
@@ -870,8 +925,8 @@ class FixService:
         at = self._first.get((g["system"], g["event"], g["token"]))
         if at and dep <= at <= _shift(dep, RECUR_S):
             await self._bad_fix(gid, "recurred")
-        elif any(dep <= at <= _shift(dep, WINDOW_S) for at in self._new.values()):
-            await self._bad_fix(gid, "new_error")
+        elif hits := [ours for at, ours in self._new.values() if dep <= at <= _shift(dep, WINDOW_S)]:
+            await self._bad_fix(gid, "new_error", any(hits))
 
     # ---- the revert (spec 10.4): driven by the rows, so the first start, the one retry and a restart are one path
     async def _reverts(self) -> None:
@@ -889,7 +944,7 @@ class FixService:
         db, gid, sha = self.ctx.db, g["id"], g["merge_sha"]
         await db.execute("UPDATE fix_tasks SET state='failed' WHERE reverts=?1 AND state='open' AND code IN "
                          "(SELECT code FROM code_tasks WHERE status IN ('failed','cancelled') AND pr_number IS NULL)", sha)
-        rows = await db.fetch("SELECT t.code, t.state, c.status, c.error, c.pr_number, c.pr_url FROM fix_tasks t "
+        rows = await db.fetch("SELECT t.code, t.state, t.founder, c.status, c.error, c.pr_number, c.pr_url, c.tier, c.activity_at FROM fix_tasks t "
                               "JOIN code_tasks c ON c.code=t.code WHERE t.reverts=?1 ORDER BY t.seq", sha)
         seq = await db.fetchval("SELECT seq FROM fix_tasks WHERE code=?1", g["code"])  # of the bad fix
         made = next((r for r in rows if r["state"] != "failed"), None)
@@ -899,8 +954,18 @@ class FixService:
                 async with db.transaction() as tx:
                     await tx.execute("UPDATE fix_tasks SET state='done' WHERE code=?1", made["code"])
                     await _post(tx, f"{gid}:revert:{seq}", gid, "thread", _REVERT.format(**said))
-                    await _post(tx, f"{gid}:revert_founder:{seq}", gid, "thread", _REVERT_FOUNDER.format(**said))
+                    if made["founder"]:
+                        await _post(tx, f"{gid}:revert_founder:{seq}", gid, "thread", _REVERT_FOUNDER.format(**said))
                 self._log("fix.reverted", id=gid, code=made["code"])
+            elif made["state"] == "done" and made["status"] == "open":  # spec 13: it may merge itself; say who has it
+                said = {"n": made["pr_number"]}
+                async with db.transaction() as tx:
+                    if self._given_up(made):
+                        await tx.execute("UPDATE fix_tasks SET founder=1 WHERE code=?1", made["code"])
+                        await _post(tx, f"{gid}:revert_founder:{seq}", gid, "thread", _REVERT_FOUNDER.format(**said))
+                    elif made["tier"] == "auto":
+                        rseq = await tx.fetchval("SELECT seq FROM fix_tasks WHERE code=?1", made["code"])
+                        await _post(tx, f"{gid}:auto:{rseq}", gid, "thread", _AUTO.format(**said))
             return
         hand = f"{gid}:revert_hand:{seq}"
         if await db.fetchval("SELECT 1 FROM fix_posts WHERE key=?1", hand):

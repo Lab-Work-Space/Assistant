@@ -8,6 +8,7 @@ from pathlib import Path
 
 from core.code import selfpr as SP
 from core.code.service import FixStart, fix_stopped
+from core.functions.logs.logsystem import Frame
 from core.growth import fixes as FX
 from tests.code.test_code_service import e, remote, sh  # noqa: F401  (fixtures)
 from tests.code.test_fix_review import OK, TEK, Hub, proven, steps
@@ -17,6 +18,7 @@ from tests.growth.test_fix_intake import sig
 
 RUN_SHA = "c" * 40  # what the host's checkout says it runs
 REVERT = "ai/ct-dev-0002-revert-fg-1"
+OURS = (Frame("core/tasks/repo.py", "add", 2),)  # a fault that points at our code
 
 
 def git(env, *a):
@@ -314,7 +316,7 @@ async def test_e2e_recurrence_stops_and_reverts(fix):
 
 async def test_e2e_new_error_after_deploy_stops_and_reverts(fix):
     h, msha = await went_live(fix)
-    await feed(fix, "other.failed")
+    await feed(fix, "other.failed", frames=OURS)
     await bad(fix)
     g = await fix.group()
     assert (g["status"], g["park_reason"], (await state(fix))["reason"]) == ("parked", "regressed", "new_error")
@@ -325,7 +327,7 @@ async def test_e2e_new_error_after_deploy_stops_and_reverts(fix):
 async def test_start_up_error_logged_before_the_fix_is_marked_live(fix):
     h = await pr_open(fix)
     msha = await merge(fix, h)
-    await feed(fix, "boot.failed")  # this process runs the fix already; GitHub has not been asked yet
+    await feed(fix, "boot.failed", frames=OURS)  # this process runs the fix already; GitHub has not been asked yet
     assert not await fix_stopped(fix.db)
     await deployed(fix, h, msha)
     await bad(fix)

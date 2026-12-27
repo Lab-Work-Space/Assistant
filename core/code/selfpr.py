@@ -42,6 +42,7 @@ _FORK = "%s/repos/%s/%s" % (API, FORK_OWNER, UPSTREAM[1])
 _URL_RE = re.compile(r"https://github\.com/%s/%s/pull/([1-9][0-9]{0,9})" % UPSTREAM)
 _SHA_RE = re.compile(r"[0-9a-f]{40}")
 _CODE_RE = re.compile(r"CT-[A-Z]{2,4}-[0-9]{4,}")
+_FIX_TEST_RE = re.compile(r"tests/fixes/test_fg[1-9][0-9]{0,8}_[1-9][0-9]?\.py")
 _VERDICT_RE = re.compile(r"verdict=(auto|founder|pending) head=([0-9a-f]{40}) reasons=([a-z_]+(,[a-z_]+)*|none)")
 ZONE_RE = re.compile(r"tools/self/([a-z][a-z0-9]{1,15})/(manifest\.toml|tool\.py|cases\.json)")  # no IGNORECASE (G1T088-17c)
 MARKER_RE = re.compile(r"^<!-- employee-self v1 code=(CT-[A-Z]{2,4}-[0-9]{4,}) run=([1-9][0-9]{0,5}) taint=(clean|tainted) head=([0-9a-f]{40}) -->$")
@@ -146,9 +147,29 @@ def marker(code, run, tainted, head):
     return "<!-- employee-self v1 code=%s run=%d taint=%s head=%s -->" % (code, run, "tainted" if tainted else "clean", head)
 
 
-def body_with_marker(text, code, run, tainted, head, cap=BODY_CAP):
+def marker2_fix(code, run, head, test_path):
+    """TASK-099 spec 9.2: only for a clean run with both accepts for `head`; .github/scripts/self_classify.py reads it."""
+    marker(code, run, False, head)  # the same checks of code, run and head
+    if not (isinstance(test_path, str) and _FIX_TEST_RE.fullmatch(test_path)):
+        raise ValueError("marker")
+    return ("<!-- employee-self v2 kind=fix code=%s run=%d taint=clean head=%s test=%s qa=accept sec=accept -->"
+            % (code, run, head, test_path))
+
+
+def marker2_revert(code, head, of):
+    marker(code, 1, False, head)
+    if not (isinstance(of, str) and _SHA_RE.fullmatch(of)):
+        raise ValueError("marker")
+    return "<!-- employee-self v2 kind=revert code=%s run=1 taint=clean head=%s of=%s -->" % (code, head, of)
+
+
+def body_with_line(text, line, cap=BODY_CAP):
     """Neutralised text capped, then the marker as the last line."""
-    return neutralise(text)[:cap] + "\n\n" + marker(code, run, tainted, head)
+    return neutralise(text)[:cap] + "\n\n" + line
+
+
+def body_with_marker(text, code, run, tainted, head, cap=BODY_CAP):
+    return body_with_line(text, marker(code, run, tainted, head), cap)
 
 
 def expiry_days(headers, now):

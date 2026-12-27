@@ -3,9 +3,13 @@
 decide() is pure: it takes data already fetched through the API and never
 checks out, imports or runs PR code. It never raises and prints nothing.
 """
+import ast
 import json
 import re
 import sys
+import unicodedata
+from collections import Counter
+from datetime import datetime, timedelta, timezone
 
 if sys.version_info < (3, 11):
     sys.exit(1)
@@ -24,6 +28,200 @@ FILES = ("manifest.toml", "tool.py", "cases.json")
 KEYS = {"name", "description", "language", "class", "timeout_s", "hosts", "secrets", "allow", "input_schema"}
 PENDING_ONLY = {"marker_stale", "auto_merge_off"}
 BOT, FORK = "Labworkspace309", "Labworkspace309/Assistant"
+
+
+# ---- TASK-099 spec 12.1: copied from core/code/fix_checks.py, because this script may not import project code.
+# Do not edit here alone: tests/test_self_classify.py::test_fix_rules_agree compares the two.
+LOG_FUNCS = {"write_log", "_log", "_glog", "log"}
+LOUD_FUNCS = {"warning", "error", "exception", "critical"}
+LOUD = {"WARNING", "ERROR", "CRITICAL"}
+HOOKS = {"fix", "signal", "tap", "disabled"}
+CODING = re.compile(r"(?:[^\r\n]*(?:\r\n?|\n))?[ \t\f]*#[^\r\n]*coding[:=]")  # such a line can hide code from a UTF-8 parse
+
+
+def _const(n):
+    return n.value if isinstance(n, ast.Constant) else "?"
+
+
+def _name(n):
+    return n.attr if isinstance(n, ast.Attribute) else getattr(n, "id", "")
+
+
+def _log_call(n):
+    """(function name, positional arguments, level) of a log call, else None."""
+    if not isinstance(n, ast.Call):
+        return None
+    name = _name(n.func)
+    owner = _name(n.func.value) if isinstance(n.func, ast.Attribute) else ""
+    if name not in LOG_FUNCS and not (name in LOUD_FUNCS | {"debug", "info"} and owner in ("log", "logger")):
+        return None
+    level = next((_const(k.value) for k in n.keywords if k.arg == "level"), None)
+    return name, tuple(map(_const, n.args)), level
+
+
+def _loud(n):
+    c = _log_call(n)
+    return bool(c) and (c[0] in LOUD_FUNCS or c[2] in LOUD or any(a in LOUD for a in c[1]))
+
+
+def _count(src):
+    logs, quiet, hooks = Counter(), Counter(), 0
+    for n in ast.walk(ast.parse(src)):
+        if c := _log_call(n):
+            logs[c] += 1
+        if isinstance(n, ast.ExceptHandler):
+            quiet[ast.unparse(n.type) if n.type else ""] += not any(isinstance(x, ast.Raise) or _loud(x) for x in ast.walk(n))
+        elif isinstance(n, ast.Call):
+            quiet[ast.unparse(n)] += _name(n.func) == "suppress"
+        elif isinstance(n, ast.Attribute) and isinstance(n.ctx, (ast.Store, ast.Del)):
+            hooks += n.attr in HOOKS
+    return logs, quiet, hooks
+
+
+def silence_rule(old: str, new: str) -> str | None:
+    if CODING.match(new):
+        return "fix_silenced"
+    try:
+        (ol, oq, oh), (nl, nq, nh) = _count(old), _count(new)
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return "fix_silenced"
+    if ol - nl:
+        return "fix_log_removed"
+    return "fix_silenced" if nq - oq or nh > oh else None
+
+
+def _exits(src):
+    """(raise statements, other ways to drop an error)."""
+    raises, drops = 0, Counter()
+    for n in ast.walk(ast.parse(src)):
+        raises += isinstance(n, ast.Raise)
+        if isinstance(n, (ast.Try, ast.TryStar)):  # a jump out of `finally` drops the error
+            drops["finally"] += sum(isinstance(x, (ast.Return, ast.Break, ast.Continue)) for b in n.finalbody for x in ast.walk(b))
+        elif isinstance(n, ast.keyword):
+            drops["gather"] += n.arg == "return_exceptions"
+        elif isinstance(n, ast.alias):
+            drops["alias"] += n.name == "suppress" and n.asname is not None
+        elif isinstance(n, (ast.Name, ast.Attribute)):
+            drops["suppress"] += _name(n) == "suppress"
+    return raises, drops
+
+
+def drop_rule(old: str, new: str) -> str | None:
+    """Runs after silence_rule, which refused what does not parse."""
+    (r0, d0), (r1, d1) = _exits(old), _exits(new)
+    return "fix_silenced" if r1 < r0 or d1 - d0 else None
+
+
+FILES_MAX, LINES_MAX, LINE_MAX, PATCH_MAX = 5, 200, 400, 40000
+OPEN = frozenset({"core/agents/messages.py", "core/discord/split.py", "core/provider/registry.py",
+                  "core/tasks/ports.py", "core/tasks/repo.py", "core/voice/pcm.py"})
+LOG_RE = re.compile(r"write_log|_log\(|\.log\(|_glog\(|\blog(?:ger)?\.(?:debug|info|warning|error|exception|critical)\("
+                    r"|[\"'](?:DEBUG|INFO|WARNING|ERROR|CRITICAL)[\"']|\blevel\s*=")
+HUSH_RE = re.compile(r"\bsuppress\(|setLevel|filterwarnings|logging\.disable|\.disabled\s*=|except[^\n:]*:\s*pass\b")
+_PASS = re.compile(r"pass\s*(#.*)?$")
+_HUNK = re.compile(r"@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@")
+TEST_MODS = {"unittest", "asyncio", "datetime", "json", "sqlite3", "types", "core", "tools"}
+TEST_BASES = {"unittest.TestCase", "unittest.IsolatedAsyncioTestCase", "TestCase", "IsolatedAsyncioTestCase"}
+TEST_BAD = {"getattr", "setattr", "eval", "exec", "compile", "__import__", "skip", "skipIf", "skipUnless", "skipTest", "SkipTest",
+            "expectedFailure", "load_tests", "setUpModule", "tearDownModule", "pytest", "conftest", "_exit", "modules", "os", "sys", "subprocess"}
+
+
+def _plain(n):
+    """A docstring, or a literal assigned to plain names."""
+    if isinstance(n, ast.Expr):
+        return isinstance(n.value, ast.Constant) and isinstance(n.value.value, str)
+    if not isinstance(n, ast.Assign) or not all(isinstance(t, ast.Name) for t in n.targets):
+        return False
+    ast.literal_eval(n.value)  # ValueError when it is not a literal
+    return True
+
+
+def test_shape(src: str) -> str | None:
+    bad, funcs = "fix_test_shape", (ast.FunctionDef, ast.AsyncFunctionDef)
+    if len(src) > 20000 or CODING.match(src):
+        return bad
+    try:
+        tree, proves = ast.parse(src), False
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Constant) and isinstance(n.value, str) and "pytest" in n.value:
+                return bad  # mock.patch("_pytest...") could hide another test's failure
+            if isinstance(n, ast.Import):
+                mods = [a.name for a in n.names]
+            elif isinstance(n, ast.ImportFrom):
+                mods = [n.module or ""] if n.level == 0 else [""]
+            else:
+                mods = []
+            names = {getattr(n, k, None) for k in ("id", "attr", "name", "asname") if isinstance(getattr(n, k, None), str)}
+            if any(m.split(".")[0] not in TEST_MODS for m in mods) or names & (TEST_BAD | {"*"}):
+                return bad
+        for n in tree.body:
+            if isinstance(n, (ast.Import, ast.ImportFrom)) or isinstance(n, funcs) and not n.decorator_list:
+                continue
+            if isinstance(n, ast.ClassDef):
+                if n.decorator_list or n.keywords or len(n.bases) != 1 or ast.unparse(n.bases[0]) not in TEST_BASES:
+                    return bad
+                for m in n.body:
+                    if isinstance(m, funcs):
+                        proves |= m.name.startswith("test_") and any(
+                            isinstance(c, ast.Call) and _name(c.func).startswith("assert") for c in ast.walk(m))
+                    elif not _plain(m):
+                        return bad
+            elif not _plain(n):
+                return bad
+    except (SyntaxError, ValueError, TypeError, RecursionError, MemoryError):
+        return bad
+    return None if proves else bad
+
+
+def parse_patch(diff: str) -> list[tuple]:
+    """`git diff -U3 --no-renames` -> [(path, [(tag, text)], binary)]. Hunk bodies are read by the counts of their @@ line, never by
+    prefix (G1T099-08). Raises ValueError on anything that does not add up."""
+    files, old, new = [], 0, 0
+    for line in diff.split("\n"):  # not splitlines(): \r, \f or U+2028 inside a line would break the counts
+        if old > 0 or new > 0:
+            tag, text = line[:1] or " ", line[1:]
+            if tag == "\\":
+                continue
+            if tag not in (" ", "+", "-"):
+                raise ValueError("bad_hunk")
+            old -= tag != "+"
+            new -= tag != "-"
+            if old < 0 or new < 0:
+                raise ValueError("bad_hunk")
+            files[-1][1].append((tag, text))
+        elif line.startswith("diff --git "):
+            files.append([line.rsplit(" b/", 1)[-1], [], False])
+        elif files and (m := _HUNK.match(line)):
+            old, new = (1 if n is None else int(n) for n in m.groups())
+        elif files and line.startswith(("Binary files ", "GIT binary patch")):
+            files[-1][2] = True
+        elif line and not (files and line.startswith(("\\", "--- ", "+++ ", "index ", "new file mode ", "deleted file mode ",
+                                                      "old mode ", "new mode "))):
+            raise ValueError("bad_patch")
+    if old or new:
+        raise ValueError("bad_hunk")
+    return [tuple(f) for f in files]
+
+
+def _added(lines) -> list[str]:
+    return [t for tag, t in lines if tag == "+"]
+
+
+def log_rule(diff: str) -> str | None:
+    """A removed log line comes back unchanged in the same file (the test is a new file, so it has none); no added hush."""
+    files = parse_patch(diff)
+    for _, lines, _ in files:
+        removed = Counter(t.strip() for tag, t in lines if tag == "-" and LOG_RE.search(t))
+        if removed - Counter(t.strip() for t in _added(lines)):
+            return "fix_log_removed"
+    for _, lines, _ in files:
+        previous = ""
+        for tag, text in lines:
+            added = text.strip() if tag == "+" else ""
+            if added and (HUSH_RE.search(added) or previous.startswith("except") and _PASS.match(added)):
+                return "fix_silenced"
+            previous = added
+    return None
 
 
 def _get(d, *path):
@@ -168,17 +366,216 @@ def _decide(pr, files, zone_tree, manifest_text, cases_text, auto_merge_allowed)
     return reasons
 
 
-def decide(pr, files, zone_tree, manifest_text, cases_text, auto_merge_allowed):
+# ---- TASK-099: the fix tier (spec 12.1) and the exact revert (spec 13). A v2 marker never changes the v1 path above.
+# APP_BOT_ID is `id` of GET /users/labworkspace-self-merge%5Bbot%5D; it must equal SELF_APP_BOT_ID on the server.
+APP_LOGIN, APP_BOT_ID = "labworkspace-self-merge[bot]", 372359646
+AUTO_BODY = "self-classify: auto tier"
+V2_KINDS = {"<!-- employee-self v2 kind=fix ": "fix", "<!-- employee-self v2 kind=revert ": "revert"}
+MARKER2_FIX = re.compile(r"<!-- employee-self v2 kind=fix code=(CT-[A-Z]{2,4}-[0-9]{4,}) run=([1-9][0-9]{0,5}) taint=(clean|tainted) "
+                         r"head=([0-9a-f]{40}) test=(tests/fixes/test_fg[1-9][0-9]{0,8}_[1-9][0-9]?\.py) qa=accept sec=accept -->")
+MARKER2_REVERT = re.compile(r"<!-- employee-self v2 kind=revert code=(CT-[A-Z]{2,4}-[0-9]{4,}) run=1 taint=clean "
+                            r"head=([0-9a-f]{40}) of=([0-9a-f]{40}) -->")
+FIX_TEST_RE = re.compile(r"tests/fixes/test_fg[1-9][0-9]{0,8}_[1-9][0-9]?\.py")
+LISTED = OPEN | {"CHANGELOG.md"}  # spec 14.1
+REVERT_AGE = timedelta(days=8)
+
+
+def _last_line(pr):
+    body = pr.get("body")
+    return body.rstrip().rsplit("\n", 1)[-1] if isinstance(body, str) else ""
+
+
+def _kind(pr):
+    line = _last_line(pr)
+    return next((kind for start, kind in V2_KINDS.items() if line.startswith(start)), None)
+
+
+def _common(pr, marker_re, auto_merge_allowed, add):
+    """The checks both v2 kinds share: they read data and hold no exception (spec 13, rule 7). Returns the marker match."""
+    if pr["user"]["login"] != BOT or _get(pr, "head", "repo", "full_name") != FORK:
+        add("not_bot_fork")
+    if pr.get("draft") is not False:
+        add("draft")
+    if _get(pr, "base", "ref") != "master":
+        add("base_not_master")
+    if auto_merge_allowed is not True:
+        add("auto_merge_off")
+    if pr["body"].count("employee-self") != 1:
+        return add("marker_dup")
+    mk = marker_re.fullmatch(_last_line(pr))
+    if not mk:
+        return add("marker_invalid")
+    if not str(_get(pr, "head", "ref")).startswith("ai/" + mk.group(1).lower() + "-"):
+        add("marker_branch")
+    return mk
+
+
+def _listed(pr, files, facts):
+    """1 to 5 distinct files, the same set that `compare` gives for exactly this base and head."""
+    cf = pr.get("changed_files")
+    if type(cf) is not int or not 1 <= cf <= FILES_MAX or len(files) != cf:
+        return False
+    seen = sorted((f["filename"], f["status"], f["sha"]) for f in files)
+    return len({s[0] for s in seen}) == cf and seen == sorted(facts["compare"])
+
+
+def _is_file(ent):
+    return isinstance(ent, dict) and ent.get("mode") == "100644" and ent.get("type") == "blob"
+
+
+def hidden_text(lines):
+    """As in check_fix: a reviewer reads `<` as a look-alike, and an invisible character can hide a statement."""
+    return any(c in "\u2039\uff1c\ufe64" or c != "\t" and unicodedata.category(c) in ("Cc", "Cf", "Zl", "Zp")
+               for tag, t in lines if tag != " " for c in t)
+
+
+def _decide_fix(pr, files, facts, auto_merge_allowed):
+    reasons = []
+
+    def add(r):
+        if r not in reasons:
+            reasons.append(r)
+
+    mk = _common(pr, MARKER2_FIX, auto_merge_allowed, add)
+    if mk:
+        _, _, taint, head, test = mk.groups()
+        if taint == "tainted":
+            add("tainted")
+        if head != _get(pr, "head", "sha"):
+            add("marker_stale")
+    if not mk or not _listed(pr, files, facts):
+        add("fix_files")
+        return reasons
+    if [f["filename"] for f in files if f["status"] == "added"] != [test]:
+        add("fix_test_missing")
+    if any(f["status"] != ("added" if f["filename"] == test else "modified") or f.get("previous_filename") is not None
+           for f in files):
+        add("fix_status")
+    if any(f["filename"] != test and f["filename"] not in LISTED for f in files):
+        add("fix_path")
+    if set(reasons) & {"fix_test_missing", "fix_status", "fix_path"}:
+        return reasons  # the content of a path that is not allowed is not read
+
+    blocks, changed, size = [], 0, 0
+    for f in files:
+        name, patch, plus, minus = f["filename"], f.get("patch"), f.get("additions"), f.get("deletions")
+        if not (isinstance(patch, str) and type(plus) is int and type(minus) is int):
+            add("fix_patch")
+            return reasons
+        block = f"diff --git a/{name} b/{name}\n{patch}"  # the API patch starts at its first hunk
+        try:
+            ((_, lines, binary),) = parse_patch(block)
+        except ValueError:
+            add("fix_patch")
+            return reasons
+        if binary or [sum(t == tag for t, _ in lines) for tag in "+-"] != [plus, minus]:
+            add("fix_patch")
+        blocks.append(block)
+        changed, size = changed + plus + minus, size + len(patch)
+        if any(len(t) > LINE_MAX for t in _added(lines)):
+            add("fix_lines")
+        if hidden_text(lines):
+            add("fix_hidden_text")
+        head_ent = facts["head"].get(name)
+        if not _is_file(head_ent) or f["status"] == "modified" and not _is_file(facts["base"].get(name)):
+            add("fix_mode")
+        elif head_ent.get("sha") != f["sha"]:
+            add("fix_files")
+    if changed > LINES_MAX or size > PATCH_MAX:
+        add("fix_lines")
+    if reasons and set(reasons) - PENDING_ONLY:
+        return reasons
+
+    old, new = facts["text"][test]
+    if not isinstance(new, str):
+        add("fix_blob")
+    elif token := test_shape(new):
+        add(token)
+    others = [(f["filename"], b) for f, b in zip(files, blocks) if f["filename"] != test]
+    if token := log_rule("\n".join(b for _, b in others)):
+        add(token)
+    for name, _ in others:
+        if name.endswith(".py"):
+            old, new = facts["text"][name]
+            if not (isinstance(old, str) and isinstance(new, str)):
+                add("fix_blob")
+            elif token := silence_rule(old, new) or drop_rule(old, new):
+                add(token)
+    return reasons
+
+
+def _origin(pr, reviews):
+    """The merged PR was a fix that this classifier approved (spec 13, rule 2)."""
+    head, body = _get(pr, "head", "sha"), pr.get("body")
+    return bool(pr.get("merged_at") and _get(pr, "base", "ref") == "master" and _get(pr, "user", "login") == BOT
+                and _get(pr, "head", "repo", "full_name") == FORK and isinstance(body, str) and body.count("employee-self") == 1
+                and MARKER2_FIX.fullmatch(_last_line(pr))
+                and any(r.get("state") == "APPROVED" and r.get("body") == AUTO_BODY and r.get("commit_id") == head
+                        and _get(r, "user", "type") == "Bot" and _get(r, "user", "login") == APP_LOGIN
+                        and _get(r, "user", "id") == APP_BOT_ID for r in reviews))
+
+
+def _decide_revert(pr, files, facts, auto_merge_allowed):
+    """`auto` only for the exact inverse of a fix that merged by itself (spec 13). No size, test or log rule."""
+    reasons = []
+
+    def add(r):
+        if r not in reasons:
+            reasons.append(r)
+
+    mk = _common(pr, MARKER2_REVERT, auto_merge_allowed, add)
+    if mk and mk.group(2) != _get(pr, "head", "sha"):
+        add("marker_stale")
+    if not mk or not _listed(pr, files, facts):
+        add("revert_files")
+        return reasons
+    of, commit = mk.group(3), facts["commit"]
+    was = {f["filename"]: f["status"] for f in commit["files"]}
+    if (len(commit["parents"]) != 1 or not 1 <= len(commit["files"]) <= FILES_MAX or len(was) != len(commit["files"])
+            or any(s not in ("added", "modified") or not (p in LISTED or FIX_TEST_RE.fullmatch(p)) for p, s in was.items())):
+        add("revert_files")
+        return reasons
+    merged = [p for p in facts["pulls"] if p.get("merge_commit_sha") == of]
+    if len(merged) != 1 or not _origin(merged[0], facts["reviews"]):
+        add("revert_origin")
+        return reasons
+    if not timedelta(0) <= facts["now"] - datetime.fromisoformat(merged[0]["merged_at"]) <= REVERT_AGE:
+        add("revert_age")
+    back = {"added": "removed", "modified": "modified"}
+    if ({f["filename"]: f["status"] for f in files} != {p: back[s] for p, s in was.items()}
+            or any(f.get("previous_filename") is not None for f in files)):
+        add("revert_files")
+        return reasons
+    for path, status in was.items():
+        tip, then, now = facts["tip"].get(path), facts["of"].get(path), facts["head"].get(path)
+        if not (_is_file(tip) and _is_file(then) and tip["sha"] == then["sha"]):
+            add("revert_base")
+        if status == "added":
+            if now is not None:
+                add("revert_content")
+        elif not _is_file(now):
+            add("fix_mode")
+        elif not (_is_file(facts["parent"].get(path)) and now["sha"] == facts["parent"][path]["sha"]):
+            add("revert_content")
+    return reasons
+
+
+def decide(pr, files, zone_tree, manifest_text, cases_text, auto_merge_allowed, facts=None):
     """Return (verdict, reasons). verdict in auto|founder|pending; reasons is a list of [a-z_]+ tokens.
 
     pr: GET /pulls/{n} dict. files: GET /pulls/{n}/files list (empty when changed_files > 20).
     zone_tree: {"tools": {mode,type}|None, "self": {mode,type}|None,
                 "tool": {"name": str, "entries": [{name,mode,type,size}]}|None} read at H.
     auto_merge_allowed: raw `allow_auto_merge` from GET /repos (None when missing).
+    facts: what _facts() read for a body that ends with a v2 marker; unused otherwise.
     Fail-closed: any unexpected input gives ("founder", ["decide_error"]).
     """
     try:
-        reasons = _decide(pr, files, zone_tree, manifest_text, cases_text, auto_merge_allowed)
+        kind = _kind(pr)
+        if kind:
+            reasons = (_decide_fix if kind == "fix" else _decide_revert)(pr, files, facts, auto_merge_allowed)
+        else:
+            reasons = _decide(pr, files, zone_tree, manifest_text, cases_text, auto_merge_allowed)
     except Exception:
         return "founder", ["decide_error"]
     if any(r not in PENDING_ONLY for r in reasons):
@@ -265,6 +662,68 @@ def _blob(api, repo, ent):
     return base64.b64decode(d["content"]).decode("utf-8", "replace")
 
 
+def _entry(api, repo, seen, commit, path):
+    """The tree entry of `path` at `commit`, None when there is none."""
+    sha, ent = commit, None
+    for part in path.split("/"):
+        if ent is not None:
+            sha = ent.get("sha") if ent.get("type") == "tree" else None
+        if not HEAD_RE.fullmatch(str(sha)):
+            return None
+        if sha not in seen:
+            seen[sha] = _tree(api, repo, sha) or {}
+        ent = seen[sha].get(part)
+        if ent is None:
+            return None
+    return ent
+
+
+def _text(api, repo, ent):
+    """Strict UTF-8, unlike _blob: bytes that Python would refuse must not read as clean code."""
+    if not (_is_file(ent) and isinstance(ent.get("size"), int) and ent["size"] <= 65536):
+        return None
+    import base64
+    raw = base64.b64decode(_ok(api("GET", f"repos/{repo}/git/blobs/{ent['sha']}"))["content"])
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+
+
+def _facts(api, repo, pr, files, kind):
+    """What a v2 body needs, all read by commit id. `compare` binds the file list to this base and head."""
+    base, head = _get(pr, "base", "sha"), _get(pr, "head", "sha")
+    if not (1 <= len(files) <= FILES_MAX and HEAD_RE.fullmatch(str(base)) and HEAD_RE.fullmatch(str(head))):
+        return None
+    cmp, seen = _ok(api("GET", f"repos/{repo}/compare/{base}...{head}")), {}
+
+    def at(commit, paths):
+        return {p: _entry(api, repo, seen, commit, p) for p in paths}
+
+    facts = {"compare": [(f["filename"], f["status"], f["sha"]) for f in cmp["files"]]}
+    if kind == "fix":
+        changed = [f["filename"] for f in files if f["status"] == "modified"]
+        facts["head"] = at(head, [f["filename"] for f in files])
+        facts["base"] = at(cmp["merge_base_commit"]["sha"], changed)  # GitHub's patches are made against it (A-12)
+        facts["text"] = {p: (_text(api, repo, facts["base"][p]) if p in changed else "", _text(api, repo, e))
+                         for p, e in facts["head"].items()}
+        return facts
+    mk = MARKER2_REVERT.fullmatch(_last_line(pr))
+    if not mk:
+        return facts
+    of = mk.group(3)
+    commit = _ok(api("GET", f"repos/{repo}/commits/{of}"))
+    pulls = _pages(api, f"repos/{repo}/commits/{of}/pulls")
+    merged = [p for p in pulls if p.get("merge_commit_sha") == of]
+    reviews = _pages(api, f"repos/{repo}/pulls/{int(merged[0]['number'])}/reviews") if len(merged) == 1 else []
+    paths = [f["filename"] for f in commit["files"]][:FILES_MAX]
+    tip = _ok(api("GET", f"repos/{repo}/git/ref/heads/master"))["object"]["sha"]
+    parent = commit["parents"][0]["sha"] if commit["parents"] else None
+    facts.update(commit=commit, pulls=pulls, reviews=reviews, now=datetime.now(timezone.utc),
+                 tip=at(tip, paths), of=at(of, paths), parent=at(parent, paths), head=at(head, paths))
+    return facts
+
+
 def _fetch_decide(api, repo, n):
     pr = _ok(api("GET", f"repos/{repo}/pulls/{n}"))
     cf = pr.get("changed_files")
@@ -292,7 +751,8 @@ def _fetch_decide(api, repo, n):
                     mf = _blob(api, repo, ent["manifest.toml"])
                 if "cases.json" in ent:
                     cs = _blob(api, repo, ent["cases.json"])
-    return pr, files, zt, mf, cs
+    kind = _kind(pr)
+    return pr, files, zt, mf, cs, _facts(api, repo, pr, files, kind) if kind else None
 
 
 def _undo(api, repo, n, slug):
@@ -375,9 +835,9 @@ def run_mode(mode, env, api):
             repo, n = env.get("REPO", ""), env.get("PR_NUMBER", "")
             if not (REPO_RE.fullmatch(repo) and NUM_RE.fullmatch(n)):
                 return 1
-            pr, files, zt, mf, cs = _fetch_decide(api, repo, n)
+            pr, files, zt, mf, cs, facts = _fetch_decide(api, repo, n)
             # act is the only reader of allow_auto_merge (G1R2-03): True here.
-            out = emit(pr, *decide(pr, files, zt, mf, cs, True))
+            out = emit(pr, *decide(pr, files, zt, mf, cs, True, facts))
             with open(env["GITHUB_OUTPUT"], "a") as f:
                 f.write(out)
             return 0
@@ -396,6 +856,8 @@ def run_mode(mode, env, api):
 
 if __name__ == "__main__":
     import os
+    import warnings
+    warnings.simplefilter("ignore")  # ast.parse of PR files must print nothing (G1R2-05)
     m = sys.argv[1] if len(sys.argv) == 2 else ""
     tok = os.environ.get("APP_TOKEN" if m == "act" else "GH_TOKEN", "")
     sys.exit(run_mode(m, dict(os.environ), _http(tok)) if tok else 1)
