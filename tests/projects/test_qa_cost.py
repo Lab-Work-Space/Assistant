@@ -18,8 +18,8 @@ NO_EN = "- Reviews of the results: no estimate yet"
 
 @pytest.fixture(autouse=True)
 def plain_docs(monkeypatch):
-    """These tests read the report's text; the HTML around it has its own tests (test_gdoc_html.py)."""
-    monkeypatch.setattr("core.projects.docs.to_html", lambda md: md)
+    """These tests read the report's text, so it goes out as Markdown; the Word file has its own tests (test_gdoc_docx.py)."""
+    monkeypatch.setattr("core.projects.docs.PROJECT_DOC_MAX", 0)
 
 
 @pytest.fixture

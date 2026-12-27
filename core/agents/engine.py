@@ -41,6 +41,8 @@ def untainted(name: str, args: dict | None = None) -> bool:
 
 
 PROJECT_TRIGGERS = frozenset({"project_report", "project_task"})  # TASK-094
+FIRST_EVENT_X = 5  # the first event may take this many idle timeouts: headers and silent thinking come before it
+REFUSED = frozenset({"rate_limited", "auth", "bad_request", "model_not_found"})  # with no event before it: nothing was read, nothing is billed
 RETRY_S = 2.0  # wait before the one retry of a model round that failed on a transient provider error
 LAST_TOOL = ("Your tool turns are used up. Call {} now, with everything you found so far and its sources. "
              "No other tool works any more.")
@@ -59,7 +61,7 @@ class _CountingSink:
     round: the text of the current model round. t0/wait_ms: when the run was asked for and its wait for a free slot."""
 
     def __init__(self, sink):
-        self._s, self.chars, self.round = sink, 0, ""
+        self._s, self.chars, self.round, self.stop = sink, 0, "", None
         self.t0, self.wait_ms = time.monotonic(), 0
 
     def ms(self) -> int:
@@ -118,7 +120,18 @@ class Engine:
         try:
             async with self._sem:
                 sink.wait_ms = sink.ms()
-                return await self._run(req, persona, sink, run_id)
+                try:
+                    return await self._run(req, persona, sink, run_id)
+                except BaseException as e:
+                    if isinstance(e, Exception):
+                        self._log("agent.run_failed", "ERROR", agent=persona.id, run=run_id, error=type(e).__name__, ms=sink.ms())
+                        try:
+                            await sink.fail(strings.INTERNAL_ERROR)
+                        except Exception:
+                            pass  # the first error is the one to report
+                    if abort := getattr(sink._s, "abort", None):
+                        abort()
+                    raise
         finally:
             self._active -= 1
             if not self._active:
@@ -293,6 +306,8 @@ class Engine:
                 self._log("agent.run_failed", "ERROR", agent=persona.id, run=run_id, error=res.error,
                           ms=sink.ms(), wait_ms=sink.wait_ms)
                 return res
+        elif sink.stop == "max_tokens" and sink.chars and not req.voice:
+            await sink.write(strings.TOO_LONG)  # a cut answer must not look complete
         res.message_ids = await sink.finish()  # empty text: the sink deletes the placeholder (TASK-008 contract)
         if model_chars:
             self._log("tool.respond", agent=persona.id, run=run_id, type="chat", implicit=True,
@@ -333,7 +348,10 @@ class Engine:
         if adapter is None:
             raise ProviderError("unavailable")
         c = self.ctx.config
-        text, calls, got_usage, out_chars = "", [], False, 0
+        text, calls, got_usage, out_chars, seen, free = "", [], False, 0, False, False
+        sink.stop = None
+        idle = c.provider_idle_timeout_s  # a third of the run at most, so that the retry still fits; a speaker is not kept waiting
+        first = idle if req.voice else max(idle, min(idle * FIRST_EVENT_X, (req.timeout_s or c.agent_run_timeout_s) / 3))
         stream = adapter.stream(model=mid, system=system, messages=msgs, tools=allowed,
                                 max_output_tokens=req.max_output_tokens or (VOICE_MAX_TOKENS if req.voice else c.agent_max_output_tokens),
                                 effort=persona.effort, timeout_s=c.provider_idle_timeout_s,
@@ -342,11 +360,15 @@ class Engine:
             it = stream.__aiter__()
             while True:
                 try:
-                    ev = await asyncio.wait_for(it.__anext__(), c.provider_idle_timeout_s)
+                    ev = await asyncio.wait_for(it.__anext__(), idle if seen else first)
                 except StopAsyncIteration:
                     break
                 except asyncio.TimeoutError:
                     raise ProviderError("timeout", retryable=True) from None
+                except ProviderError as e:
+                    free = not seen and e.code in REFUSED
+                    raise
+                seen = True
                 if ev.kind == "text":
                     text += ev.text
                     out_chars += len(ev.text)
@@ -361,8 +383,13 @@ class Engine:
                     res.usage.cache_read_tokens += ev.usage.cache_read_tokens
                     res.usage.cache_write_tokens += ev.usage.cache_write_tokens
                     await self.ctx.budget.record(persona.id, prov, mid, ev.usage, "chat", ref=f"{run_id}:{rnd}")
+                elif ev.kind == "done":
+                    sink.stop = ev.stop_reason
+            # after a tool round an empty end is normal: the work was the tool call
+            if not calls and not text.strip() and sink.stop is not None and (rnd == 0 or sink.stop != "end"):
+                raise ProviderError("safety") if sink.stop == "safety" else ProviderError("unavailable", retryable=True)
         finally:
-            if not got_usage:  # 10.2.5: aborted stream is billed by estimate, stricter than char/4 (Thai)
+            if not got_usage and not free:  # 10.2.5: aborted stream is billed by estimate, stricter than char/4 (Thai)
                 in_chars = len(system) + sum(len(m.content) for m in msgs)
                 est = Usage(math.ceil(in_chars / 2), out_chars)
                 res.usage.input_tokens += est.input_tokens

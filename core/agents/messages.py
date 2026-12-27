@@ -1,6 +1,7 @@
 """Fixed user-facing strings used by the engine (Thai). TASK-008 may re-export these from core/discord/strings.py."""
 PROVIDER_FAILED = "ขออภัยค่ะ ระบบ AI ขัดข้องชั่วคราว ลองใหม่อีกครั้งนะคะ"
 CUT_OFF = "\n\n(คำตอบถูกตัดกลางคันเพราะระบบขัดข้อง)"
+TOO_LONG = "\n\n(คำตอบยาวเกินเพดาน ข้อความจึงจบไม่ครบ)"
 RESTARTING = ("I'm restarting for an update. Please send that again in about a minute. / "
               "กำลังรีสตาร์ตเพื่ออัปเดตค่ะ รบกวนส่งข้อความนี้อีกครั้งในอีกประมาณ 1 นาทีนะคะ")
 INTERNAL_ERROR = "ขออภัยค่ะ เกิดข้อผิดพลาดภายในระบบ"

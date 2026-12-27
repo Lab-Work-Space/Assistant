@@ -174,12 +174,13 @@ class GoogleAdapter:
                         cached_content=ent.name, max_output_tokens=max_output_tokens,
                         thinking_config=cfg.thinking_config), ent, key))
         for client, c, ent, key in attempts:
-            saw_call, finish, usage, n, yielded = False, None, Usage(), 0, False
+            saw_call, finish, usage, n, yielded, blocked = False, None, Usage(), 0, False, False
             try:
                 async for chunk in await client.aio.models.generate_content_stream(
                         model=model, contents=contents, config=c):
                     if chunk.usage_metadata is not None:
                         usage = _usage(chunk.usage_metadata)
+                    blocked = blocked or bool(getattr(getattr(chunk, "prompt_feedback", None), "block_reason", None))
                     for cand in chunk.candidates or []:
                         finish = cand.finish_reason or finish
                         for p in (cand.content.parts if cand.content and cand.content.parts else []):
@@ -205,13 +206,15 @@ class GoogleAdapter:
                     self._gc_cool[key] = time.monotonic() + GCACHE_COOLDOWN_S
                 self._glog("gcache.fallback", "WARNING", model=model, key=key[:12], stage="use", error=pe.code)
         fin = getattr(finish, "name", str(finish or ""))
-        stop = "tool_use" if saw_call else "safety" if fin in _FINISH_SAFETY else \
+        stop = "tool_use" if saw_call else "safety" if blocked or fin in _FINISH_SAFETY else \
             "max_tokens" if fin == "MAX_TOKENS" else "end"
         if ent is not None and ent.unbilled:  # R10: the first usage event after a create carries the write
             ent.unbilled = False
             usage.cache_write_tokens += ent.tokens
         usage.cache_write_tokens += self._gc_owed.pop(model, 0)
         yield StreamEvent("usage", usage=usage)
+        if stop == "end" and fin in ("", "MALFORMED_FUNCTION_CALL"):  # the stream ended early, or the call was unusable
+            raise ProviderError("unavailable", retryable=True)
         yield StreamEvent("done", stop_reason=stop)
 
     async def complete(self, *, model: str, system: str = "", prompt: str, max_output_tokens: int,

@@ -832,10 +832,14 @@ class VoiceManager:
         prompt = (root / "_system" / "meeting-note.md").read_text(encoding="utf-8")
         text = "\n".join(f"[{mmss(x.offset_s)}] {x.name}: {x.text}" if x.user_id is not None else x.text for x in segs
                          if x.user_id is None or x.user_id in ids)
-        res = await ctx.engine.run(AgentRequest(  # engine wraps the text in <untrusted> (S1212-11); no tools
-            agent_id=c.note_agent_id, trigger="voice_note", guild_id=s.guild.id, channel_id=s.voice_channel.id, thread_id=None,
-            human_user_id=None, origin="discord", text=text, sink=ctx.sinks.null(), tools_override=(), system_extra=prompt))
-        summary = res.text if res.ok and res.text.strip() else "Summary unavailable (the note agent failed)."
+        try:
+            res = await ctx.engine.run(AgentRequest(  # engine wraps the text in <untrusted> (S1212-11); no tools
+                agent_id=c.note_agent_id, trigger="voice_note", guild_id=s.guild.id, channel_id=s.voice_channel.id, thread_id=None,
+                human_user_id=None, origin="discord", text=text, sink=ctx.sinks.null(), tools_override=(), system_extra=prompt))
+        except Exception as e:  # the transcript exists only here: save it without a summary
+            self.log("voice.summary_failed", "ERROR", session=s.id, error=type(e).__name__)
+            res = None
+        summary = res.text if res and res.ok and res.text.strip() else "Summary unavailable (the note agent failed)."
         first = next((ln.strip("# -*") for ln in sanitize_summary(summary).splitlines() if ln.strip("# -*")), "Meeting")[:120]
         vis = "members:" + ",".join(str(i) for i in sorted(ids))
         file = await ctx.knowledge.write_entry(

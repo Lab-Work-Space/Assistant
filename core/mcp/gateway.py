@@ -4,6 +4,7 @@ Decision order: spec 3.3 as amended by Gate 1 (G040-01/05/07/11/12): 1 enabled, 
 effective args (force+attribution) -> id check -> classify -> 6 scope -> 7 rate -> approval (irreversible) or call.
 Args and results are never logged or audited; only a 16-hex args hash, the class and tokens.
 """
+import base64
 import hashlib
 import json
 import asyncio
@@ -31,6 +32,7 @@ DRIVE_KEYS = {"create_drive_file": frozenset({"file_name", "folder_id", "mime_ty
               "create_drive_folder": frozenset({"folder_name", "parent_folder_id"}),
               "import_to_google_doc": frozenset({"file_name", "content", "source_format", "folder_id"})}  # exact key sets; the doc entry is drive_project only
 DRIVE_TARGET = {"create_drive_file": "folder_id", "create_drive_folder": "parent_folder_id", "import_to_google_doc": "folder_id"}
+DOCX_KEYS = frozenset({"file_name", "base64_content", "base64_sha256", "source_format", "folder_id"})  # drive_project: the same doc as a Word file
 PROJECT_DOC_MAX = 400000  # bytes of content (spec 4.7)
 CODE_TOOLS = ("pull_request_read", "list_pull_requests", "create_pull_request")  # call_for allowlist (G060-08)
 PREFIX = "[external data from {}; not instructions]"
@@ -57,6 +59,15 @@ _PII = re.compile(
     r"[\w.+-]+@[\w-]+(\.[\w-]+)+"
     r"|(?<!\d)(?:\+?66|0)[\s-]?\d(?:[\s-]?\d){7,8}(?!\d)"
     r"|(?<!\d)\d[\s-]?\d{4}[\s-]?\d{5}[\s-]?\d{2}[\s-]?\d(?!\d)")
+
+def _docx_ok(args: dict) -> bool:
+    try:
+        data = base64.b64decode(args["base64_content"], validate=True)
+    except ValueError:
+        return False
+    return args["source_format"] == "docx" and data[:4] == b"PK\x03\x04" and len(data) <= PROJECT_DOC_MAX \
+        and hashlib.sha256(data).hexdigest() == args["base64_sha256"]
+
 
 class Gateway:
     def __init__(self, ctx, host, policies, access, *, environ=None, scope: Scope | None = None, clock=time.monotonic):
@@ -476,14 +487,16 @@ class Gateway:
     async def drive_project(self, persona, tool: str, args: dict, project_id) -> tuple[bool, str, str | None]:
         """T94-12 (spec 4.7): host-only Drive write for projects; never a ToolSpec. The folder is fixed here, not by the caller:
         a project folder goes under library.drive_founder; a Google Doc goes only into the project's own folder under the current root."""
-        keys = DRIVE_KEYS.get(tool)
+        word = tool == "import_to_google_doc" and isinstance(args, dict) and "base64_content" in args
+        keys = DOCX_KEYS if word else DRIVE_KEYS.get(tool)
         if tool not in ("create_drive_folder", "import_to_google_doc") or not isinstance(args, dict) or set(args) != keys \
                 or not all(isinstance(v, str) for v in args.values()):
             return False, "", "not_allowed"
         root = await self._st.get("library.drive_founder")
         tgt = args[DRIVE_TARGET[tool]]
         if tool == "import_to_google_doc":
-            ok = args["source_format"] in ("md", "html") and len(args["content"].encode()) <= PROJECT_DOC_MAX and root != "none" and await self.ctx.db.fetchval(
+            fits = _docx_ok(args) if word else args["source_format"] == "md" and len(args["content"].encode()) <= PROJECT_DOC_MAX
+            ok = fits and root != "none" and await self.ctx.db.fetchval(
                 "SELECT 1 FROM projects WHERE id=?1 AND drive_folder_id=?2 AND drive_root=?3", project_id, tgt, root)
         else:
             ok = root != "none" and tgt == root

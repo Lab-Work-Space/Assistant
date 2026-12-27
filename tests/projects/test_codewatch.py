@@ -436,7 +436,7 @@ async def test_goal_reject_is_stuck_and_try_again_builds_a_new_goal(env):
     (c,) = await cards(env, pid, "goal")
     assert await env.codewatch.goal_decide(c["id"], F, False, "too vague") == "ok"
     t = await task(env, pid, 2)
-    assert (t["status"], t["reason"], t["feedback"]) == ("stuck", "goal_rejected", "too vague")
+    assert (t["status"], t["reason"], t["owner_words"]) == ("stuck", "goal_rejected", "too vague")
     (s,) = await cards(env, pid, "stuck")
     assert await env.repo.retry(s["id"], F, "mention the tests") == "ok"
     t = await task(env, pid, 2)

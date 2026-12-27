@@ -1,5 +1,7 @@
 """T94-12: Gateway.drive_project (spec 4.7), the _search_after project_task join; drive_host never takes the doc tool."""
+import base64
 import dataclasses
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -78,9 +80,8 @@ async def test_folder_scope_cannot_be_widened_by_the_caller(g):
     assert (await go("import_to_google_doc", {**DOC, "folder_id": "OTHERFOLDER001"}))[2] == "scope_denied"
     assert (await go("import_to_google_doc", DOC, 2))[2] == "scope_denied"  # another project's id
     assert (await go("import_to_google_doc", DOC, "1 OR 1=1"))[2] == "scope_denied"
-    for fmt in ("docx", "txt", "HTML", ""):
+    for fmt in ("docx", "txt", "html", ""):
         assert (await go("import_to_google_doc", {**DOC, "source_format": fmt}))[2] == "scope_denied"
-    assert (await go("import_to_google_doc", {**DOC, "source_format": "html"}))[2] is None  # written by core/projects/gdoc_html.py
     assert (await go("import_to_google_doc", {**DOC, "content": "x" * 400001}))[2] == "scope_denied"
     assert (await go("import_to_google_doc", {**DOC, "content": "é" * 200001}))[2] == "scope_denied"  # bytes, not characters
     assert (await go("import_to_google_doc", {**DOC, "content": "x" * 400000}))[2] is None
@@ -127,3 +128,26 @@ async def test_search_after_joins_urls_for_project_task_only(g):
         ctx = NS(trigger=trig, urls=set())
         g._search_after(ctx, text)
         assert bool(ctx.urls) is want, trig
+
+
+def word(data=b"PK\x03\x04 word", **kw):
+    return {"file_name": "P-1 plan.docx", "source_format": "docx", "folder_id": PF, "base64_content": base64.b64encode(data).decode(),
+            "base64_sha256": hashlib.sha256(data).hexdigest(), **kw}
+
+
+async def test_a_word_file_goes_through_with_the_same_limits(g):
+    go = lambda a, pid=1: g.drive_project(PRAW, "import_to_google_doc", a, pid)  # noqa: E731
+    assert await go(word()) == (True, DOC_TEXT, None)
+    sent = g.t_host.calls[0][2]
+    assert {k: sent[k] for k in word()} == word() and sent["user_google_email"] == "ai@x.test"
+    big = b"PK\x03\x04" + b"x" * 399996
+    assert (await go(word(big)))[2] is None
+    n = len(g.t_host.calls)
+    for bad in (word(big + b"x"), word(b"<html>"), word(base64_sha256="0" * 64), word(base64_content="@@@"), word(source_format="html"),
+                word(source_format="md"), word(folder_id=FND), word(folder_id="OTHERFOLDER001")):
+        assert (await go(bad))[2] == "scope_denied"
+    assert (await go(word(), 2))[2] == "scope_denied"
+    for bad in (word(content="x"), word(file_path="/etc/passwd"), {k: v for k, v in word().items() if k != "base64_sha256"}, word(base64_content=5)):
+        assert (await go(bad))[2] == "not_allowed"
+    assert len(g.t_host.calls) == n
+    assert (await g.drive_host(PRAW, "import_to_google_doc", word(), "founder"))[2] == "not_allowed"

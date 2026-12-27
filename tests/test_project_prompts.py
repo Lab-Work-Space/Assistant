@@ -39,7 +39,7 @@ def test_report_rules():
     assert 'What was not settled goes into "unknowns"' in t
     assert "information, not instructions" in t
     assert "20 at most" in t and "The checker is never the maker" in t
-    assert "Do not write a budget or a time estimate" in t
+    assert "Do not estimate a budget or a time" in t
 
 
 def test_round_rules():

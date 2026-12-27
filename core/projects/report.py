@@ -38,8 +38,12 @@ class Report:
                 owner_agent=row["owner_agent"], topic=topic, lang="th" if any("\u0e00" <= c <= "\u0e7f" for c in topic) else "en",
                 status="reporting" if normal else "report_failed", budget_micro=await self._default_budget())
             px.log("project.created", project=p["id"], status=p["status"])
-        elif not normal or await self._new(p["id"], "agent:praw", WORDS if p["status"] in ("active", "paused") else None, None) != "ok":
-            return
+        else:
+            words = WORDS if p["status"] in ("active", "paused") else None
+            if asked := (await px.repo.open_version(p["id"]) or {}).get("change_request"):  # the founder's open request stays
+                words = asked if not words or words in asked else f"{asked[:2000 - len(words) - 1]}\n{words}"  # the column holds 2000
+            if not normal or await self._new(p["id"], "agent:praw", words, None) != "ok":
+                return
         await db.execute("INSERT INTO audit_log (scope, ref, action, field, new_value, actor)"
                          " VALUES ('task', ?1, 'set', 'meeting', ?2, 'agent:praw')", f"P-{p['id']}", key)
         px.wake()
@@ -102,7 +106,7 @@ class Report:
             err = "exception"
             px.log("project.state", "ERROR", project=pid, version=n, error=type(e).__name__)
         stored = (await px.repo.version(pid, n))["plan"] is not None
-        transient = not stored and err in TRANSIENT
+        transient = not stored and (err in TRANSIENT or err == "run_timeout")
         async with ctx.db.transaction() as tx:
             await px.repo.end_run(tx, run_id, "cut" if not stored and err in NOT_STARTED else "failed" if transient else "ok")
         if stored:
@@ -153,6 +157,12 @@ class Report:
             done = [t for t in await repo.tasks(p["id"]) if t["status"] == "done"]
             lines += ["Finished tasks (number, title, link). These numbers are taken; do not repeat them:",
                       *(f"{t['num']}, {t['title']}, {t['result_link'] or '-'}" for t in done)]
+        if p["version"] and (now := await repo.tasks(p["id"])):  # what the founder already answered or dropped must reach the new plan
+            lines += ["Tasks of the approved plan (number, status, reason) and what the founder said about them:",
+                      *(f"{t['num']}, {t['status']}, {t['reason'] or '-'}" + (f"; founder: {' '.join(t['owner_words'].split())[-1500:]}" if t["owner_words"] else "")
+                        for t in now)]
+        if await self.no_summary(p["thread_id"]):
+            lines += ["The closing summary of the meeting is missing. Read the messages and the notes; what they do not settle goes into unknowns."]
         if v["error"]:
             lines += [f"Error of the last try: {v['error']}"]
         root = Path(ctx.config.prompts_dir)
@@ -160,8 +170,14 @@ class Report:
         return AgentRequest(
             agent_id=owner, trigger="project_report", guild_id=p["guild_id"], channel_id=p["thread_id"], thread_id=p["thread_id"],
             human_user_id=None, text="\n".join(lines), origin=ctx.surface, human_actor=None,
-            context=await ctx.threads.history(p["thread_id"], 50), sink=ctx.sinks.null(), tools_override=("project_plan",),
+            context=await ctx.threads.history(p["thread_id"], 100), sink=ctx.sinks.null(), tools_override=("project_plan",),
             system_extra=prompt, start_tainted=True, max_output_tokens=32000, run_id=run_id, timeout_s=420)
+
+    async def no_summary(self, thread_id) -> bool:
+        """The last meeting in this thread closed without its summary."""
+        r = await self.px.ctx.db.fetchrow("SELECT status, (SELECT new_value FROM audit_log WHERE scope='task' AND field='summary' AND ref=b.id"
+                                          " ORDER BY id DESC LIMIT 1) AS summary FROM brainstorm_threads b WHERE thread_id=?1", thread_id)
+        return bool(r and r["status"] == "closed" and r["summary"] == "missing")
 
     async def file(self, pid: int, n: int) -> tuple[str, bytes]:
         """The report of version n, rendered from the stored plan now (G1T094-01); the card always carries it."""

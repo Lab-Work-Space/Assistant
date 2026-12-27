@@ -181,8 +181,9 @@ class Runner:
             if await px.ctx.db.fetchval("UPDATE project_cards SET reminded_at=?2 WHERE id=?1 AND reminded_at IS NULL RETURNING 1",
                                         c["id"], _iso(now)):  # claimed first: once
                 n = c["project_id"]
-                await px.surface.say(c["thread_id"], f"Reminder: the report of P-{n} waits for your approval. / "
-                                                     f"เตือน: รายงาน P-{n} รอคุณอนุมัติ", True)
+                if await px.surface.say(c["thread_id"], f"Reminder: the report of P-{n} waits for your approval. / "
+                                                        f"เตือน: รายงาน P-{n} รอคุณอนุมัติ", True) is False:
+                    await px.ctx.db.execute("UPDATE project_cards SET reminded_at=NULL WHERE id=?1", c["id"])  # not sent: next tick
 
     async def _needed(self, act) -> None:
         """5.1 step 5: nothing can move and a person must act: say what, once a day."""
@@ -200,8 +201,9 @@ class Runner:
             if who and await px.ctx.db.fetchval(
                     "UPDATE projects SET needed_at=?2 WHERE id=?1 AND (needed_at IS NULL OR needed_at<=?3) RETURNING 1",
                     p["id"], _iso(now), _iso(now - DAY)):
-                await px.surface.say(p["thread_id"], f"P-{p['id']} waits for you: {who}. Nothing else can move. / "
-                                                     f"P-{p['id']} รอคุณอยู่: {who} งานอื่นไปต่อไม่ได้", True)
+                if await px.surface.say(p["thread_id"], f"P-{p['id']} waits for you: {who}. Nothing else can move. / "
+                                                        f"P-{p['id']} รอคุณอยู่: {who} งานอื่นไปต่อไม่ได้", True) is False:
+                    await px.ctx.db.execute("UPDATE projects SET needed_at=NULL WHERE id=?1", p["id"])
 
     async def _reports(self, act) -> None:
         """T1: no other card or status speaks while a report is written or held back. Each line once per version."""
@@ -212,9 +214,11 @@ class Runner:
             if (r["id"], r["n"], why) in self.told:
                 continue
             self.told.add((r["id"], r["n"], why))
-            await px.surface.say(r["thread_id"], "Writing the project report. / กำลังเขียนรายงานโปรเจค" if why is None else
+            said = await px.surface.say(r["thread_id"], "Writing the project report. / กำลังเขียนรายงานโปรเจค" if why is None else
                                  "The model service does not answer; the report is tried again. / บริการโมเดลไม่ตอบ กำลังลองเขียนรายงานใหม่"
                                  if why == "retry" else f"The project report waits. / รายงานโปรเจคกำลังรอ: {GATE.get(why, why)}")
+            if said is False:
+                self.told.discard((r["id"], r["n"], why))
 
     # ---- pick and start (5.2) -------------------------------------------------------------------------------
     async def _start(self, act) -> None:

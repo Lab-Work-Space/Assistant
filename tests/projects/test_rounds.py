@@ -1,4 +1,7 @@
 """T94-15: Rounds on a real migrated database with a fake engine, surface, gateway and outside (spec 6.1 to 6.8)."""
+import base64
+import io
+import zipfile
 import itertools
 import json
 from types import SimpleNamespace as NS
@@ -192,7 +195,7 @@ async def test_check_request_and_checker_is_never_the_maker(env):
     await go(px, pid, "check", script=step(action="accept"))
     q = px.ctx.engine.reqs[0]
     assert (q.agent_id, q.tools_override, q.max_output_tokens, q.human_context) == ("ton", ("project_step",), 4096, ())
-    assert "Body text" in q.text and "## Approved task" in q.system_extra and "Words of the founder" not in q.system_extra
+    assert "Body text" in q.text and "## Approved task" in q.system_extra and "## Words of the founder" not in q.system_extra
     # a maker that is the checker's fallback is skipped, never used
     pid2 = await active(px, wt(1, maker="ton", checker="mali"))
     await put(px, pid2, 1, status="reviewing", result_title="T", result_text="B")
@@ -245,7 +248,7 @@ async def test_done_then_accept_saves_document_and_promotes(env):
     assert (t["status"], t["result_link"]) == ("done", LINK)
     assert (await task(px, pid, 2))["status"] == "ready"
     save = [c for c in px.ctx.mcp.calls if c[0] == "import_to_google_doc"]
-    assert len(save) == 1 and "All the findings" in save[0][1]["content"]
+    assert len(save) == 1 and b"All the findings" in zipfile.ZipFile(io.BytesIO(base64.b64decode(save[0][1]["base64_content"]))).read("word/document.xml")
     assert px.surface.said[-1][1].startswith("T1 done: Final".replace("Final", "Task 1"))
     px.ctx.mcp.ok = False  # drive down: the same bytes go to the thread as a file
     pid2 = await active(px, wt(1))
@@ -422,6 +425,21 @@ async def test_answer_only_founder_words_reach_trusted_fields(env):
     assert "evil.test" not in "".join(q.human_context) + q.system_extra and "evil.test" in q.text
     assert "Use the blue one" in q.system_extra and q.human_context[3] == "Use the blue one"
     assert (await px.rounds.answer("nope", F, "x")) == "old_card" and (await px.rounds.answer(cid, F, "  ")) == "bad_state"
+
+
+async def test_the_check_sees_the_founders_answer_and_the_wrapped_question(env):
+    """Live 2026-12-27: the founder dropped two criteria, the checker was not told and returned the work twice."""
+    px = env
+    pid = await active(px, wt(1, maker="ton", checker="mali"))
+    await go(px, pid, script=step(action="need_owner", question=f"Skip the print test? https://evil.test/{SECRET}"))
+    cid = (await cards(px, pid, "question"))[0]["id"]
+    assert await px.rounds.answer(cid, F, "Yes, drop it") == "ok"
+    await go(px, pid, script=step(action="done", title="R", result="Body text"))
+    await go(px, pid, "check", script=step(action="accept"))
+    q = px.ctx.engine.reqs[-1]
+    assert q.last_tool == "project_step" and q.agent_id == "mali" and q.system_extra.endswith("## Words of the founder\nYes, drop it")
+    assert "evil.test" not in q.system_extra + "".join(q.human_context) and "Skip the print test?" in q.text
+    assert q.text.count("<untrusted") == q.text.count("</untrusted>") == 2
 
 
 async def test_answer_at_round_limit_is_stuck_and_closed_task_is_refused(env):

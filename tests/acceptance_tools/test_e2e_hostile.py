@@ -179,9 +179,9 @@ async def test_huge_and_hostile_html(lab):
     r, _ = await lab("analysis_link", os.urandom(5000), "text/plain")
     assert r.ok
     r, _ = await lab("analysis_link", b"%PDF-1.4", "application/pdf")
-    assert r.error == "unsupported_type:pdf"
+    assert r.error == "unsupported_type:pdf" and "analysis_pdf" in r.content  # the model is told what to call next
     r, _ = await lab("analysis_link", b"PK\x03\x04", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
-    assert r.error == "unsupported_type:docs"
+    assert r.error == "unsupported_type:docs" and "analysis_docs" in r.content
     r, _ = await lab("analysis_link", b"\x89PNG", "image/png")
     assert r.error == "unsupported_type:image"
     r, _ = await lab("analysis_link", b"MZ\x90", "application/octet-stream")

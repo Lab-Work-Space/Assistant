@@ -1,7 +1,10 @@
 """Discord side of the project cards (spec 9.12, 10.1 to 10.4): DiscordSurface, the `proj` button handler and its forms.
 Model text goes through esc_card; nothing here logs card text; only the approver role can be pinged."""
+import asyncio
 import io
 import json
+import secrets
+import time
 from decimal import Decimal, InvalidOperation
 
 import discord
@@ -17,8 +20,9 @@ from core.projects.lenses import LENSES
 from core.projects.render import GATE, IN_LINE, code_lines, esc, esc_card, status_text, usd
 from core.projects.rounds import CUT_NOTE, digest
 
-FORMS = frozenset({"changes", "retry", "reject", "budget", "answer"})
+FORMS = frozenset({"changes", "retry", "reject", "budget", "answer", "done"})
 NONE = discord.AllowedMentions.none()
+SAY_WAITS = (1.0, 4.0)
 S, D, P = discord.ButtonStyle.success, discord.ButtonStyle.danger, discord.ButtonStyle.secondary
 KEEP = ("Keep the old plan / ใช้แผนเดิม", "keep", P)
 BTN = {"approve": [("Approve / อนุมัติ", "approve", S), ("Ask for changes / ขอแก้", "changes", P), ("Cancel / ยกเลิก", "cancel", D)],
@@ -74,7 +78,8 @@ FORM = {"changes": ("Ask for changes / ขอแก้", [("What to change / ส
         "retry": ("Try again / ลองใหม่", [("Hint (optional) / คำแนะนำ (ไม่บังคับ)", True, False, 1000)]),
         "reject": ("Reject / ไม่อนุมัติ", [("Reason (optional) / เหตุผล (ไม่บังคับ)", True, False, 500)]),
         "budget": ("Add budget / เพิ่มงบ", [("USD to add / จำนวนที่เพิ่ม (USD)", False, True, 12)]),
-        "answer": ("Answer / ตอบ", [("Your answer / คำตอบ", True, True, 2000)])}
+        "answer": ("Answer / ตอบ", [("Your answer / คำตอบ", True, True, 2000)]),
+        "done": ("Done / เสร็จแล้ว", [("What came out (optional) / ผลที่ได้", True, False, 2000)])}
 
 
 HINT_NOTE = "For a code task this can appear in the pull request / งานโค้ด: ข้อความนี้อาจแสดงใน pull request"
@@ -121,7 +126,7 @@ def _findings_md(rows: list[dict]) -> bytes:
 # ---- surface ---------------------------------------------------------------------------------------------------
 class DiscordSurface:
     def __init__(self, app):
-        self.app = app
+        self.app, self._down = app, 0.0
 
     @property
     def px(self):
@@ -150,7 +155,8 @@ class DiscordSurface:
         btns, file, embeds = list(BTN[k]), None, []
         if k == "approve":
             v = await px.repo.version(p["id"], c["version"])
-            tasks = json.loads(v["plan"])["tasks"]
+            plan = json.loads(v["plan"])
+            tasks = plan["tasks"]
             outside = sum(1 for x in tasks if x.get("outside") or x.get("kind") == "code")
             link = v.get("doc_link")
             body = (f"{len(tasks)} tasks, budget {usd(v['budget_micro'])}. Outside steps: {outside}. Nothing starts before you approve. "
@@ -158,7 +164,12 @@ class DiscordSurface:
                     + f"Version {v['n']}, code {v['plan_sha256'][:12]}. / {len(tasks)} งาน งบ {usd(v['budget_micro'])} "
                     f"ขั้นตอนที่ออกนอกทีม: {outside} จะยังไม่เริ่มงานจนกว่าคุณอนุมัติ ไฟล์ที่แนบคือสิ่งที่จะถูกทำจริง "
                     + (f"เอกสารใน Drive เป็นสำเนาที่คนอื่นแก้ได้: {link} " if link else "") + f"เวอร์ชัน {v['n']} รหัส {v['plan_sha256'][:12]}")
-            if not tasks:
+            if plan.get("budget_named"):
+                body += "\nThe budget was named in the meeting. / งบนี้มาจากที่พูดในประชุม"
+            if await px.report.no_summary(p["thread_id"]):
+                body += ("\nThe meeting has no closing summary; the plan comes from the messages. Read it with care. / "
+                         "ประชุมนี้ไม่มีสรุปปิดท้าย แผนจึงมาจากข้อความในประชุม โปรดอ่านให้ละเอียด")
+            if not tasks and not plan.get("carried"):  # with finished tasks, approving means: drop the rest and close
                 body, btns = NO_WORK, btns[1:]
             elif line := await px.cost.review_text(tasks):
                 body += " " + line
@@ -179,7 +190,9 @@ class DiscordSurface:
             rows = await px.repo.lens_rows(t["id"], t["lens_pass"]) if lens else []
             lens = lens and (t["reason"] == "lens_open" or found == digest(rows))  # G2T098-02: a checker's note may only look like the reviewers' digest
             note = esc_card(t.get("note") or "", 500 if lens else 1500)  # the open findings need the room
-            body = f"{en}. Last note: {note}. / {th} บันทึกล่าสุด: {note}"
+            body = f"{en}. Last note: {note or '-'}. / {th} บันทึกล่าสุด: {note or '-'}"
+            if found and not lens and t.get("reason") in ("returned_twice", "round_limit", "call_unknown", "code_refused", "code_failed"):
+                body += f"\nWhat is missing, as the team wrote it / สิ่งที่ยังขาดตามที่ทีมเขียน: {esc_card(found, min(1500, BODY_MAX - len(body) - 100))}"
             if lens:
                 shown, cut = _open_lines(found, min(DIGEST_SHOWN, BODY_MAX - len(body) - len(STILL_OPEN) - len(ALL_IN_FILE)))
                 body += STILL_OPEN + shown
@@ -226,6 +239,7 @@ class DiscordSurface:
         embeds, btns, file = await self._build(card, p, t)
         kw = self._ping("", True)
         kw["content"] = kw["content"].strip() or None
+        kw.update(nonce=str(card["id"]).replace("-", "")[:25], enforce_nonce=True)  # the next tick posts again after a lost reply
         if btns:
             kw["view"] = build_view([(lb, make_custom_id("proj", act, card["id"]), None, st) for lb, act, st in btns])
         if file:
@@ -269,18 +283,29 @@ class DiscordSurface:
         except Exception as e:  # noqa: BLE001
             self.app.log.write_log("projects", "project.status_failed", "WARNING", project=project_id, error=type(e).__name__)
 
-    async def say(self, thread_id: int, text: str, mention: bool = False) -> None:
-        try:
-            await (await self._chan(thread_id)).send(suppress_embeds=True, **self._ping(text, mention))  # G2T094-01: no link preview, the note is model text
-        except Exception as e:  # noqa: BLE001
-            self.app.log.write_log("projects", "project.say_failed", "WARNING", thread=thread_id, error=type(e).__name__)
+    async def _send(self, thread_id: int, make) -> bool | None:
+        """Three tries: a notice is said once, so one lost connection must not swallow it.
+        False: not posted, the caller may try later. None: this room cannot be reached."""
+        nonce = secrets.token_hex(12)  # a lost reply must not post the notice twice
+        for wait in (*(SAY_WAITS if time.monotonic() >= self._down else ()), None):  # during an outage: one try, no waiting
+            try:
+                await (await self._chan(thread_id)).send(**make(), nonce=nonce, enforce_nonce=True)
+                return True
+            except Exception as e:  # noqa: BLE001
+                self.app.log.write_log("projects", "project.say_failed", "WARNING", thread=thread_id, error=type(e).__name__)
+                if isinstance(e, (discord.Forbidden, discord.NotFound, RuntimeError)):
+                    return None  # no access: trying again changes nothing
+                if wait is None:
+                    self._down = time.monotonic() + 300
+                    return False
+                await asyncio.sleep(wait)
 
-    async def say_file(self, thread_id: int, name: str, data: bytes, text: str) -> None:
-        try:
-            await (await self._chan(thread_id)).send(file=discord.File(io.BytesIO(data), filename=name), suppress_embeds=True,
-                                                      **self._ping(text, False))
-        except Exception as e:  # noqa: BLE001
-            self.app.log.write_log("projects", "project.say_failed", "WARNING", thread=thread_id, error=type(e).__name__)
+    async def say(self, thread_id: int, text: str, mention: bool = False) -> bool:
+        return await self._send(thread_id, lambda: dict(suppress_embeds=True, **self._ping(text, mention)))  # G2T094-01: no link preview, the note is model text
+
+    async def say_file(self, thread_id: int, name: str, data: bytes, text: str) -> bool:
+        return await self._send(thread_id, lambda: dict(file=discord.File(io.BytesIO(data), filename=name), suppress_embeds=True,
+                                                        **self._ping(text, False)))
 
 
 # ---- clicks ----------------------------------------------------------------------------------------------------
@@ -330,7 +355,7 @@ _ACTIONS = {
     ("call", "reject"): lambda px, c, by, r, *_: px.outside.reject(c["id"], by, r or ""),
     ("goal", "approve"): lambda px, c, by, *_: px.codewatch.goal_decide(c["id"], by, True),
     ("goal", "reject"): lambda px, c, by, r, *_: px.codewatch.goal_decide(c["id"], by, False, r or ""),
-    ("owner", "done"): lambda px, c, by, *_: px.outside.owner_done(c["id"], by),
+    ("owner", "done"): lambda px, c, by, w, *_: px.outside.owner_done(c["id"], by, w or ""),
     ("question", "answer"): lambda px, c, by, a, *_: px.rounds.answer(c["id"], by, a or ""),
     ("unchecked", "again"): lambda px, c, by, *_: px.repo.again(c["id"], by),
     ("unchecked", "accept"): lambda px, c, by, *_: px.repo.waive(c["id"], by),
@@ -378,7 +403,7 @@ class _Form(discord.ui.Modal):
         self.app, self.action, self.cid = app, action, cid
         for label, long, req, mx in fields:
             self.add_item(discord.ui.InputText(label=label[:45], style=discord.InputTextStyle.paragraph if long else discord.InputTextStyle.short,
-                                               required=req, max_length=mx, placeholder=HINT_NOTE if action == "retry" else None))
+                                               required=req, max_length=mx, placeholder=HINT_NOTE if action in ("retry", "reject") else None))
 
     async def callback(self, interaction):
         await interaction.response.defer(ephemeral=True)

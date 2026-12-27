@@ -2,6 +2,7 @@
 import asyncio
 import time
 
+import aiohttp
 import discord
 
 from core.discord import strings
@@ -10,6 +11,8 @@ from core.functions.logs.masking import mask_secrets
 
 MAX_INTERVAL_S, RESET_AFTER_OK, HOLD_BACK = 5.0, 10, 100
 FINAL_ATTEMPTS, FINAL_BUDGET_S = 3, 10.0
+# py-cord retries few connection errors itself; the rest arrive raw and must not throw a finished answer away
+SEND_ERRORS = (discord.HTTPException, aiohttp.ClientError, OSError)
 
 
 class StreamWriter:
@@ -26,7 +29,7 @@ class StreamWriter:
         self.text, self.msgs, self.sent = "", [], []
         self.last, self.ok, self.stopped = float("-inf"), 0, False
         self._lock = asyncio.Lock()
-        self.failed, self.chunks = None, []
+        self.failed, self.unsure, self.chunks = None, False, []
 
     def adopt(self, msg, content: str) -> None:
         self.msgs.append(msg)
@@ -62,18 +65,22 @@ class StreamWriter:
                     continue
                 try:
                     await self._put(i, c)
-                except discord.HTTPException as e:
-                    if e.status == 429:
+                except SEND_ERRORS as e:
+                    if getattr(e, "status", None) == 429:
                         self.interval, self.ok = min(self.interval * 2, MAX_INTERVAL_S), 0
-                    self.failed = e
+                    self.failed, self.unsure = e, True
                     if self.on_error:
                         self.on_error(e)
                     return  # retry on the next flush
 
     async def _put(self, i: int, c: str) -> None:
         if i >= len(self.msgs):
-            self.adopt(await self.send(c), c)
-            return
+            m = await self.send(c)
+            old = getattr(m, "content", None) if self.unsure else None  # after a lost reply this can be the first, shorter message
+            self.adopt(m, c)
+            if not isinstance(old, str) or old.strip() == c.strip():
+                return
+            self.sent[i] = old
         try:
             await self.edit(self.msgs[i], c)
         except discord.NotFound:  # G2B1-02: a moderator deleted it; respect that, stop this run's stream
@@ -99,7 +106,7 @@ class StreamWriter:
                 if i >= len(self.sent) or self.sent[i] != c:
                     try:
                         self.adopt(await self.send(c), c)
-                    except discord.HTTPException as e:
+                    except SEND_ERRORS as e:
                         if self.on_error:
                             self.on_error(e)
                         break
@@ -107,7 +114,7 @@ class StreamWriter:
             for m in self.msgs:
                 try:
                     await self.delete(m)
-                except discord.HTTPException:
+                except SEND_ERRORS:
                     pass
             self.msgs, self.sent = [], []
         return [m.id for m in self.msgs]

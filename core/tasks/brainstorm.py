@@ -18,6 +18,7 @@ KNOWLEDGE_TOOLS = ("knowledge_read_index", "knowledge_read", "knowledge_search")
 # *_TOKENS include the model's thinking, so they sit far above the text length the prompts ask for
 SUMMARY_TOKENS, HISTORY, SUMMARY_HISTORY = 8192, 20, 50
 BOARD_CAP, OWN_CAP, MSG_CAP, BOARD_TOKENS, BOARD_TIMEOUT_S, NUDGE_EVERY = 1500, 3000, 1500, 4096, 60, 2  # TASK-071
+SUMMARY_TIMEOUT_S, SUMMARY_WAIT_S = 420, 20  # the summary is the only record of the meeting: a long run, and a second try after a pause
 PRIOR_CAP = 4000  # the earlier session's summary (the prompt asks for at most 3000)
 PAUSE_CLOSE_S, SWEEP_POST_S, MAX_ROSTER = 3600, 15, 6  # TASK-068: close after a loop-breaker pause (not a turn cap)
 
@@ -335,20 +336,21 @@ class Orchestrator:
                 speaker = row["participants"][i % n]
                 persona = self.ctx.personas.get(speaker)
                 self._passed.discard(str(row_id))
-                req = AgentRequest(
-                    agent_id=speaker, trigger="brainstorm_turn", guild_id=row["guild_id"], channel_id=thread_id,
-                    thread_id=thread_id, human_user_id=None, origin=self.ctx.surface,
-                    text=self._turn_text(row, persona, i // n + 1, speaker == row["owner_agent"], board, own.get(speaker, []), prior),
-                    context=await port.history(thread_id, HISTORY),
-                    sink=_PassSink(port.sink_for(thread_id, persona), lambda: str(row_id) in self._passed),
-                    thread_record_id=str(row_id), max_output_tokens=c.brainstorm_turn_max_output_tokens,
-                    start_tainted=True, tools_override=self._tools_for(persona, speaker == row["owner_agent"]))
-                try:
+                try:  # a failed history read is one failed turn, not the end of the meeting
+                    req = AgentRequest(
+                        agent_id=speaker, trigger="brainstorm_turn", guild_id=row["guild_id"], channel_id=thread_id,
+                        thread_id=thread_id, human_user_id=None, origin=self.ctx.surface,
+                        text=self._turn_text(row, persona, i // n + 1, speaker == row["owner_agent"], board, own.get(speaker, []), prior),
+                        context=await port.history(thread_id, HISTORY),
+                        sink=_PassSink(port.sink_for(thread_id, persona), lambda: str(row_id) in self._passed),
+                        thread_record_id=str(row_id), max_output_tokens=c.brainstorm_turn_max_output_tokens,
+                        start_tainted=True, tools_override=self._tools_for(persona, speaker == row["owner_agent"]))
                     res = await self.ctx.engine.run(req)
                     used, ok, text = res.usage.input_tokens + res.usage.output_tokens, res.ok, res.text
                     if res.error == "loop_paused":  # not an error, no turn taken: back to wait() (G067-02)
                         continue
-                except Exception:
+                except Exception as e:
+                    self._log("brainstorm.turn_failed", "WARNING", id=str(row_id), persona=speaker, exc_type=type(e).__name__)
                     used, ok, text = 0, False, ""
                 i += 1
                 if str(row_id) in self._passed:
@@ -410,23 +412,39 @@ class Orchestrator:
         return row is not None and row["kind"] == "task" and await self.repo.reserve_turn(row["id"]) is not None
 
     async def summarise(self, row, board: str = "", prior: str = "") -> None:
-        """Owner summary; allowed over budget; status is already 'summarising'."""
+        """Owner summary; allowed over budget; status is already 'summarising'. Two tries; without a summary the board is posted instead."""
         port, tid, owner = self._port(), row["thread_id"], self.ctx.personas.get(row["owner_agent"])
         prompt = self._prompt("brainstorm-summary.md")
-        sink = port.sink_for(tid, owner)
-        mid = None
+        mid = res = None
         text = f"Topic: {row['topic']}"
         if prior:
             text += f"\n\nSummary of the earlier session:\n{wrap_untrusted(prior, 'earlier_summary')}"
         if board:
             text += f"\n\nBoard:\n{wrap_untrusted(board, 'board')}"
+        for last in (False, True):
+            sink = port.sink_for(tid, owner)
+            try:
+                context = await port.history(tid, SUMMARY_HISTORY)
+            except Exception as e:
+                self._log("brainstorm.history_failed", "WARNING", id=str(row["id"]), exc_type=type(e).__name__)
+                context = []  # the board holds the points
+            try:
+                res = await self.ctx.engine.run(AgentRequest(
+                    agent_id=owner.id, trigger="brainstorm_summary", guild_id=row["guild_id"], channel_id=tid,
+                    thread_id=tid, human_user_id=None, origin=self.ctx.surface, text=text,
+                    context=context, sink=sink, thread_record_id=str(row["id"]),
+                    max_output_tokens=SUMMARY_TOKENS, tools_override=(), system_extra=prompt, timeout_s=SUMMARY_TIMEOUT_S))
+                why = None if res.ok and res.text.strip() else res.error or "empty"
+            except Exception as e:
+                res, why = None, type(e).__name__
+            if why is None:
+                break
+            res = None
+            self._log("brainstorm.summary_failed", "ERROR" if last else "WARNING", id=str(row["id"]), error=why)
+            if not last:
+                await asyncio.sleep(SUMMARY_WAIT_S)
         try:
-            res = await self.ctx.engine.run(AgentRequest(
-                agent_id=owner.id, trigger="brainstorm_summary", guild_id=row["guild_id"], channel_id=tid,
-                thread_id=tid, human_user_id=None, origin=self.ctx.surface, text=text,
-                context=await port.history(tid, SUMMARY_HISTORY), sink=sink, thread_record_id=str(row["id"]),
-                max_output_tokens=SUMMARY_TOKENS, tools_override=(), system_extra=prompt))
-            mid = res.message_ids[0] if res.message_ids else None
+            mid = res.message_ids[0] if res and res.message_ids else None
             if mid and row["task_id"] and row["kind"] != "task":
                 t = await self.repo.task_by_id(row["task_id"])
                 if t and t["thread_id"]:
@@ -435,7 +453,13 @@ class Orchestrator:
                     await s.write(res.text)
                     await s.finish()
         except Exception as e:
-            self._log("brainstorm.summary_failed", "ERROR", id=str(row["id"]), exc_type=type(e).__name__)
+            self._log("brainstorm.task_copy_failed", "WARNING", id=str(row["id"]), exc_type=type(e).__name__)
+        try:
+            if res is None:
+                await sink.send_embed(self.embed("No summary / ไม่มีสรุปการประชุม", "The summary could not be written. The last notes of the meeting: / "
+                                                 "เขียนสรุปไม่สำเร็จ บันทึกล่าสุดของการประชุม:\n\n" + (mask_secrets(board) or "-"), []))
+        except Exception as e:
+            self._log("brainstorm.board_post_failed", "WARNING", id=str(row["id"]), exc_type=type(e).__name__)
         try:
             await sink.send_embed(self.embed("Brainstorm closed", row["topic"],
                                              [("Reason", row["close_reason"] or ""), ("Turns", str(row["turns_used"])),
