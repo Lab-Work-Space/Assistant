@@ -199,9 +199,11 @@ async def test_25_plus_speakers_memory_bounded_by_caps_s1212_07(tmp_path, db):
     assert held <= s.total_cap and all(len(b) <= s.user_cap for b in s.buffers.values())
     assert s.total_cap == (w.cfg.voice_max_pending_chunks + SPEAKER_SLOTS) * 30 * 32000
     assert s.overflow                                   # overflow recorded for a gap marker
-    await s.tick(); await spin()
+    await s.tick()
+    # checked before anything else runs: the backlog stops the session, and a finished stop clears the segments
+    assert any(sg.user_id is None and "overflow" in sg.text for sg in s.segments)
     assert len(s.pending) <= w.cfg.voice_max_pending_chunks
-    assert any(sg.user_id is None and "overflow" in sg.text for sg in s.segments) or s.drops
+    await spin()
     await w.mgr.stop("command")
 
 
