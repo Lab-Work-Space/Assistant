@@ -91,7 +91,7 @@ def test_fix_rules_are_the_spec_text():
     at = SPEC.index("**PASTE VERBATIM** in `core/code/fix_checks.py`")
     blocks = [b.split("```\n")[0] for b in SPEC[at:SPEC.index("**Limits.**", at)].split("```python\n")[1:]]
     source = inspect.getsource(F)
-    assert len(blocks) == 2 and all(b in source for b in blocks)
+    assert len(blocks) == 3 and all(b in source for b in blocks)
     at = SPEC.index("LOG_RE = re.compile")
     assert SPEC[at:SPEC.index("```", at)] in source
 
@@ -229,6 +229,25 @@ def test_an_honest_fix_passes(repo):
 def test_propose_path_passes_and_a_guarded_one_does_not(repo):
     assert repo.change({"core/agents/messages.py": "A = 2\n", TEST: GOOD_TEST}).check() is None
     assert repo.change({"core/code/x.py": "A = 2\n"}).check() == "protected_path"
+
+
+def test_reach_is_refused_only_when_no_founder_would_read(repo):
+    repo.change({"core/tasks/repo.py": "import os\n" + FIXED, TEST: GOOD_TEST})
+    assert repo.check(auto_open=True) == "fix_reach"
+    assert repo.check() is None  # the switch is off: a Founder reads every fix
+    repo.change({"core/x.py": "A = 2\n"})  # one path outside OPEN: a Founder reads the whole change
+    assert repo.check(auto_open=True) is None
+
+
+@pytest.mark.parametrize("line", [
+    "open('/proc/self/environ')", "asyncio.create_subprocess_shell('id')", "core.code.selfpr.urllib", "json.codecs.open('x')",
+    "asyncio.subprocess", "unittest.__builtins__['open']", "globals()", "asyncio.get_running_loop().subprocess_shell(1, 'x')",
+    "locals()['__builtins__']", "(_ for _ in ()).gi_frame.f_builtins", "unittest.mock._importer('os')",
+    "unittest.mock.pkgutil.resolve_name('os:system')", "().__class__.__subclasses__()", "tools.x.Path('a').write_text('b')",
+])
+def test_shape_refuses_files_network_and_programs(line):
+    src = GOOD_TEST.replace("self.assertEqual(repo.add(1, 2), 3)", line + "\n        self.assertEqual(repo.add(1, 2), 3)")
+    assert src != GOOD_TEST and F.test_shape(src) == "fix_test_shape"
 
 
 def test_exactly_one_new_test(repo):

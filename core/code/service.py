@@ -1228,9 +1228,17 @@ class CodeService:
             self._log("code.self_marker_stripped", "WARNING", code=row["code"])
             await self.ctx.db.execute("UPDATE fix_tasks SET founder=1 WHERE code=?1", row["code"])
         elif pr.get("state") == "open" and not merged and "employee-self v2" in body:  # TASK-099 spec 9.3
-            kind = await self.ctx.db.fetchval("SELECT kind FROM fix_tasks WHERE code=?1", row["code"])
-            if kind and not await self._v2_allowed(kind):
+            # G2T099B-04: a v2 marker may stand only on a fix row that no Founder has
+            t = await self.ctx.db.fetchrow("SELECT kind, founder FROM fix_tasks WHERE code=?1", row["code"])
+            if t is None or t["founder"] or not await self._v2_allowed(t["kind"]):
                 await self._strip_marker(sp, row["code"], n, body)
+        elif (pr.get("state") == "open" and not merged and "employee-self" not in body.lower()
+              and ((pr.get("auto_merge") or {}).get("enabled_by") or {}).get("login") == f"{self._app()[0]}[bot]"
+              and await self._is_fix(row["code"])):
+            # G2T099B-05: stripped a tick ago and still armed by the App, so the classifier did not run. A Founder's arm stays.
+            await sp.close(n)
+            self._log("code.self_armed_pr_closed", "WARNING", code=row["code"])
+            return
         if row["status"] in ("closed", "cancelled"):  # deploy check or reopen check (read above already refused a foreign author)
             return await (self._deploy(sp, row) if row["deploy"] == "waiting" else self._reopen(row, pr, n))
         if merged:

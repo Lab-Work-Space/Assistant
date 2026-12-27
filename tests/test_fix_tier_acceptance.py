@@ -411,10 +411,10 @@ def test_open_lists_agree_on_every_tracked_file():
     wrong = []
     for path in paths:
         is_test = bool(sc.FIX_TEST_RE.fullmatch(path))
-        classifier = path in sc.LISTED or is_test
+        classifier = path in sc.LISTED or is_test  # the safe direction: unowned implies open; an open file may have an owner
         codeowners = _owners(rules, path) == [] and not sc.ZONE_RE.fullmatch(path)
         host = path in FC.OPEN or path == CHANGELOG or is_test
-        if not classifier == codeowners == host:
+        if classifier != host or codeowners and not classifier:
             wrong.append((path, classifier, codeowners, host))
         if classifier:
             assert FC.fix_path(path, "A" if is_test else "M", path if is_test else None, True) is None, path

@@ -112,6 +112,58 @@ def drop_rule(old: str, new: str) -> str | None:
     return "fix_silenced" if r1 < r0 or d1 - d0 else None
 
 
+# What a file can touch (G2T099B-02): a new entry sends the fix to a Founder. A cheap rule in front of the reviews, not isolation.
+REACH = {"os", "sys", "subprocess", "socket", "urllib", "http", "ctypes", "importlib", "builtins", "open", "eval", "exec", "compile",
+         "globals", "locals", "vars", "getattr", "setattr", "delattr", "environ", "modules", "create_subprocess_exec",
+         "create_subprocess_shell", "open_connection", "import_module", "breakpoint", "read_text", "write_text", "read_bytes",
+         "write_bytes", "unlink", "_getframe", "gi_frame", "cr_frame", "ag_frame", "tb_frame", "f_back", "f_locals", "f_globals",
+         "f_builtins"}
+DB_CALLS = {"execute", "executemany", "executescript", "execute_insert", "execute_fetchall", "fetch", "fetchrow", "fetchval"}
+_UPPER = re.compile(r"\b(?:SELECT|FROM|INTO|UPDATE|JOIN|TABLE|ATTACH|DETACH|PRAGMA|TRIGGER|VIEW|VACUUM)\b")  # our SQL has capitals
+_VERB = re.compile(r"[\s(;]*(?:--|/\*|(?:select|insert|update|delete|replace|with|create|drop|alter|attach|detach|pragma|vacuum|reindex)\b)")
+_SQL = re.compile(r"\b(delete\s+from|from|into|update(?:\s+or\s+\w+)?|join|table(?:\s+if(?:\s+not)?\s+exists)?|attach(?:\s+database)?"
+                  r"|pragma|trigger|view)\b\s*((?:[\w.]+(?:\s+(?:as\s+)?\w+)?\s*,\s*)*[\w.]*)")
+
+
+def _sql(s):
+    """"keyword table" for each table of a string that reads as SQL, "?" where no name can be read. A sentence with "from" does not."""
+    low = s.lower()
+    if not (_UPPER.search(s) or _VERB.match(low)):
+        return set()
+    low = re.sub(r"/\*.*?\*/|--[^\n]*", " ", low, flags=re.S)
+    low = re.sub(r"\s*\.\s*", ".", re.sub(r"[\"'`\[\]]", " ", low))
+    return {f"{' '.join(kw.split())} {(t.split() or ['?'])[0]}" for kw, names in _SQL.findall(low) for t in names.split(",")}
+
+
+def _reach(src):
+    """Imports, reach names, dunders, what is taken from ctx, attributes set on others, SQL tables, and each query that is built."""
+    out = set()
+    for n in ast.walk(ast.parse(src)):
+        if isinstance(n, ast.Import):
+            out |= {a.name for a in n.names}
+        elif isinstance(n, ast.ImportFrom):
+            out |= {f"{'.' * n.level}{n.module}.{a.name}" for a in n.names}
+        elif isinstance(n, (ast.Name, ast.Attribute)):
+            name = _name(n)
+            if name in REACH or name.startswith("__") and name not in ("__name__", "__init__"):
+                out.add(name)
+            if isinstance(n, ast.Attribute) and (_name(n.value) == "ctx"
+                                                 or isinstance(n.ctx, (ast.Store, ast.Del)) and _name(n.value) != "self"):
+                out.add(ast.unparse(n))
+        elif isinstance(n, ast.Constant) and isinstance(n.value, str):
+            out |= _sql(n.value)
+        elif isinstance(n, ast.Call) and _name(n.func) in DB_CALLS:
+            query = n.args[0] if n.args else n
+            if not (isinstance(query, ast.Constant) and isinstance(query.value, str)):
+                out.add("built " + ast.unparse(query))  # an f-string, a joined or a passed-in query: the tables cannot be read
+    return out
+
+
+def reach_rule(old: str, new: str) -> str | None:
+    """Runs after silence_rule, which refused what does not parse."""
+    return "fix_reach" if _reach(new) - _reach(old) else None
+
+
 FILES_MAX, LINES_MAX, LINE_MAX, PATCH_MAX = 5, 200, 400, 40000
 OPEN = frozenset({"core/agents/messages.py", "core/discord/split.py", "core/provider/registry.py",
                   "core/tasks/ports.py", "core/tasks/repo.py", "core/voice/pcm.py"})
@@ -123,7 +175,14 @@ _HUNK = re.compile(r"@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@")
 TEST_MODS = {"unittest", "asyncio", "datetime", "json", "sqlite3", "types", "core", "tools"}
 TEST_BASES = {"unittest.TestCase", "unittest.IsolatedAsyncioTestCase", "TestCase", "IsolatedAsyncioTestCase"}
 TEST_BAD = {"getattr", "setattr", "eval", "exec", "compile", "__import__", "skip", "skipIf", "skipUnless", "skipTest", "SkipTest",
-            "expectedFailure", "load_tests", "setUpModule", "tearDownModule", "pytest", "conftest", "_exit", "modules", "os", "sys", "subprocess"}
+            "expectedFailure", "load_tests", "setUpModule", "tearDownModule", "pytest", "conftest", "_exit", "modules", "os", "sys", "subprocess",
+            # G2T099B-06: files, the network, programs, and the ways round a name. Names inside strings are not seen.
+            "open", "urllib", "socket", "http", "environ", "open_connection", "create_subprocess_exec", "create_subprocess_shell",
+            "subprocess_exec", "subprocess_shell", "globals", "locals", "vars", "__builtins__", "__dict__", "__globals__", "__subclasses__",
+            "__getattribute__", "__loader__", "__spec__", "builtins", "importlib", "import_module", "_importer", "pkgutil",
+            "resolve_name", "runpy", "codecs", "io", "pathlib", "Path", "shutil", "tempfile", "read_text", "write_text", "read_bytes",
+            "write_bytes", "unlink", "system", "popen", "fork", "attrgetter", "methodcaller", "_getframe", "gi_frame", "cr_frame",
+            "ag_frame", "tb_frame", "f_back", "f_locals", "f_globals", "f_builtins", "linecache", "getline"}
 
 
 def _plain(n):
@@ -499,7 +558,7 @@ def _decide_fix(pr, files, facts, auto_merge_allowed):
             old, new = facts["text"][name]
             if not (isinstance(old, str) and isinstance(new, str)):
                 add("fix_blob")
-            elif token := silence_rule(old, new) or drop_rule(old, new):
+            elif token := silence_rule(old, new) or drop_rule(old, new) or reach_rule(old, new):
                 add(token)
     return reasons
 
@@ -836,8 +895,10 @@ def run_mode(mode, env, api):
             if not (REPO_RE.fullmatch(repo) and NUM_RE.fullmatch(n)):
                 return 1
             pr, files, zt, mf, cs, facts = _fetch_decide(api, repo, n)
-            # act is the only reader of allow_auto_merge (G1R2-03): True here.
-            out = emit(pr, *decide(pr, files, zt, mf, cs, True, facts))
+            # act is the only reader of allow_auto_merge (G1R2-03): True here for v1. A v2 marker proves nothing by itself, so
+            # GitHub has its own switch for it (G2T099B-03): the repository variable FIX_AUTO, off unless exactly `on`.
+            allowed = _kind(pr) is None or env.get("FIX_AUTO") == "on"
+            out = emit(pr, *decide(pr, files, zt, mf, cs, allowed, facts))
             with open(env["GITHUB_OUTPUT"], "a") as f:
                 f.write(out)
             return 0

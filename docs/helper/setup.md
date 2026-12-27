@@ -56,12 +56,12 @@ referenced_plan: "docs/plans/2026-11-23-phase1-plan.md"
   - 12.5 Turn it off — L626
   - 12.6 Accepted residuals — L632
   - 12.7 Self-change prerequisites and probes (TASK-088) — L645
-- 13. Round 2-3 tools (Phase 3B) — L774
-  - 13.y Reminders and appointments (TASK-066) — L800
-  - 13.z Loop breaker (TASK-067) — L816
-  - 13.v Autonomous projects (TASK-094) — L854
-  - 13.u QA lenses (TASK-098) — L985
-- 14. Related documents — L1163
+- 13. Round 2-3 tools (Phase 3B) — L795
+  - 13.y Reminders and appointments (TASK-066) — L821
+  - 13.z Loop breaker (TASK-067) — L837
+  - 13.v Autonomous projects (TASK-094) — L875
+  - 13.u QA lenses (TASK-098) — L1006
+- 14. Related documents — L1184
 
 > Status (v0.2.0 release candidate): the owner pivoted to SQLite and a native systemd service on the Hostinger VPS (spec §11, `docs/specs/2026-11-23-phase1-spec-s11-sqlite-vps.md`). There is no Docker, Compose or Postgres. Deploy files live in `deploy/`. The Discord layer (one client per persona, System log bot, approvals routing) is built in code. It is not live on the VPS; the service is enabled only at B1-ENABLE.
 
@@ -665,10 +665,31 @@ The bot can change its own code (`target:"self"`): a fork `Labworkspace309/Assis
 
 #### O-3 Account role and ruleset
 
-9. `Labworkspace309` is a repo collaborator with **write**, not admin or maintain; org role `member`; no team grants maintain or admin (P-SC3 proves this).
+9. `Labworkspace309` is a repo collaborator with **triage**, not write; org role `member`; the organisation's base permission is Read; no team grants it write, maintain or admin (P-SC3 proves this). GitHub uses the highest permission an account has. Until the steps of "Before automatic merge of fixes" below are done, the account may still have write; no file may lose its CODEOWNERS owner while it does.
 10. `.github/CODEOWNERS` (T88-32, a Founder PR) is on `master` (G1T088-04).
 11. Ruleset `master-protection`: 1 required approval; dismiss stale approvals on new push; require approval of the last push; `require_code_owner_review: true`; required status check `test` **pinned to the GitHub Actions integration**, not "any source" (G1T088-13; P-SC11 proves it). Keep the job name `test` in `ci.yml`.
 12. Bypass actor with `bypass_mode: pull_request`, added **only after P-SC3 passes**. Admins then cannot push to master, force-push or delete it (G1T088-14).
+
+#### Before automatic merge of fixes (TASK-099)
+
+`fixes.auto_merge` is `off` and the repository variable `FIX_AUTO` is unset. The classifier answers `auto` for a fix only while `FIX_AUTO` is exactly `on`, and no fix merges by itself while its files still have a Founder owner. Do these in order (spec `docs/specs/2026-12-27-fix-from-logs-spec.md` 12.4).
+
+Before the last change (the CODEOWNERS lines without owner) is merged:
+
+1. Organisation: set the base permission from Write to **Read**. First give explicit write to people who need it on other repositories.
+2. Set the bot account to **Triage** on this repository. It is a member, not an owner, and in no team with write. Then probe A-11: token C opens a PR from the fork, edits its body and closes it. If it fails, stop.
+3. Remove every App with write on contents or pull requests here except the classifier App: uninstall it and delete its private keys in the App's settings. Deleting a key file alone is not enough.
+4. Read back and record all accounts and teams with their effective role, and all installed Apps with their permissions. Only the two Founders and the classifier App have write.
+5. Read back the ruleset: 1 approval, code-owner review, stale approvals dismissed, approval of the last push, check `test` pinned to GitHub Actions, no App in the bypass list.
+
+Then merge the last change and deploy it by hand (`.github/` is a held path). Before `FIX_AUTO` and `fixes.auto_merge` go on:
+
+6. `codeowners/errors` is empty; P-SC3b steps 1, 2, 5 and 6 pass with the new file.
+7. One real fix has gone through a Founder's merge and is live.
+8. Probe A-7 with a throwaway PR: arm it, remove the marker while CI runs, note how long GitHub needs to disarm it. Repeat with a push after the approval. Neither may merge.
+9. Set the repository variable `FIX_AUTO` to `on` (Settings, Secrets and variables, Actions, Variables), then `/setting set fixes.auto_merge on`.
+
+To stop: set `FIX_AUTO` to anything else (it does not reach a PR that is already armed) and `fixes.auto_merge` off (the bot strips the marker, and closes a PR that stays armed).
 
 #### O-4 Repo settings and labels
 
@@ -701,7 +722,7 @@ Also: `/setting set code.self_enabled off` strips the marker from every open sel
 | :--- | :--- |
 | P-SC1 (run first) | Token C opens a PR with head `Labworkspace309:<branch>` at the final write role. Fine-grained PATs may fail here; a failure stops the feature (no fallback approved). |
 | P-SC2 | End to end on a throwaway self tool: an App approval counts, auto-merge fires after `test`, the push run on master passes, auto-deploy ships it. Re-run after P-SC3b. |
-| P-SC3 | `collaborators/Labworkspace309/permission` is `write`; role `member`; ruleset read-back shows `bypass_mode: pull_request` and no App in the bypass list; tokens A, B, C cannot merge, approve, push master or edit the ruleset. |
+| P-SC3 | `collaborators/Labworkspace309/permission` has `role_name` `triage` (documented, not probed); role `member`; ruleset read-back shows `bypass_mode: pull_request` and no App in the bypass list; tokens A, B, C cannot merge, approve, push master or edit the ruleset. |
 | P-SC3b | CODEOWNERS works (six steps): `codeowners/errors` is empty; a `core/` fork PR approved by the account stays BLOCKED until a Founder approves; a zone-only PR is mergeable (documented residual); App approval still satisfies the rule on a bot PR; a rename `core/a.py` to `tools/self/x/tool.py` stays BLOCKED; a PR editing `.github/CODEOWNERS` needs a Founder. If step 1, 2, 4, 5 or 6 fails the control is absent and the feature stays off. |
 | P-SC3c | Token C gets 403 on merge and cannot enable auto-merge. |
 | P-SC4 | A PR that edits `self-classify.yml` is judged by master's copy and gets `self:founder`. |
@@ -717,7 +738,7 @@ Also: `/setting set code.self_enabled off` strips the marker from every open sel
 #### Open security notes (Gate 1 Re-check 2)
 
 - Re-running only `act` is not a way to approve: it runs the undo when `GITHUB_RUN_ATTEMPT` is not `1`. Recovery is a new PR event, never a re-run (G1R2-02).
-- A write holder, including the `Labworkspace309` web session, can still merge PRs whose rules pass, enable auto-merge, edit foreign PR bodies and push non-master branches (residual, not detected; spec §3.9). An approval by that account counts only on zone-only PRs (`tools/self/*/{manifest.toml,tool.py,cases.json}`).
+- A write holder (the `Labworkspace309` web session too, for as long as it has write) can still merge PRs whose rules pass, enable auto-merge, edit foreign PR bodies and push non-master branches (residual, not detected; spec §3.9). An approval by that account counts only on zone-only PRs (`tools/self/*/{manifest.toml,tool.py,cases.json}`).
 - GitHub behaviour on `pull_request_target` in public repos, the event policy and environment rules comes from changelog pages read by a summariser. Treat it as unproven until P-SC8 (a)-(c) and P-SC10 pass.
 - Without the event policy the classifier never runs; with it removed, an already approved PR with auto-merge on still merges. Use the three stops.
 

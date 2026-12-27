@@ -48,7 +48,7 @@ class Bodies(Gh):
 
     def __init__(self, env):
         super().__init__(env)
-        self.bodies, self.refuse_patch, self.on_create = {}, False, None
+        self.bodies, self.armed, self.refuse_patch, self.on_create = {}, {}, False, None
 
     def __call__(self, method, url, headers, data, timeout):
         payload = json.loads(data) if data else {}
@@ -64,7 +64,8 @@ class Bodies(Gh):
         return super().__call__(method, url, headers, data, timeout)
 
     def _pr(self, branch, n, state="open"):
-        return {**super()._pr(branch, n, state), "body": self.bodies.get(n, "")}
+        return {**super()._pr(branch, n, state), "body": self.bodies.get(n, ""),
+                "auto_merge": {"enabled_by": {"login": self.armed[n]}} if n in self.armed else None}
 
 
 async def on(env):
@@ -245,6 +246,55 @@ async def test_messages_py_alone_pings_nobody(fix, tmp_path):  # noqa: F811  (sp
     fix.engine.script = []
     await propose(fix, tmp_path, "core/agents/messages.py")
     assert await keys(fix, "1:guarded_pr:%") == [] and await keys(fix, "1:founder:%") == [("1:founder:1", 0)]
+
+
+# ---- a marker stands only on a fix that no Founder has (G2T099B-04)
+@pytest.mark.parametrize("seconds,tier", [(7300, "auto"), (1900, None)])
+async def test_a_given_up_pr_loses_its_marker(fix, seconds, tier):  # noqa: F811
+    h = await opened(fix)
+    await age(fix, seconds, tier)
+    assert await founder_flag(fix) == 1 and "employee-self v2" in h.bodies[7]
+    await watch(fix)
+    await assert_stripped(fix, h)
+
+
+async def test_a_marker_put_back_or_on_an_ordinary_task_is_stripped(fix):  # noqa: F811
+    h = await opened(fix)
+    body = h.bodies[7]
+    await fix.db.execute("UPDATE fix_tasks SET founder=1 WHERE code=?1", CODE)
+    await watch(fix)
+    assert "employee-self" not in h.bodies[7]
+    await fix.db.execute("DELETE FROM fix_tasks")
+    h.bodies[7] = body
+    await watch(fix)
+    assert "employee-self" not in h.bodies[7]
+
+
+# ---- a stop does not depend on a second workflow run (G2T099B-05)
+def closes(h):
+    return [c for c in h.calls if c[0] == "PATCH" and c[2] == {"state": "closed"}]
+
+
+async def test_a_stripped_pr_that_stays_armed_is_closed_one_tick_later(fix):  # noqa: F811
+    h = await opened(fix)
+    h.armed[7] = fix.svc._app()[0] + "[bot]"
+    await watch(fix)  # the marker stands: an armed merge is what was asked for
+    await fix.fx.stop("founder", None, "discord:1")
+    await assert_stripped(fix, h)
+    assert closes(h) == []
+    await watch(fix)
+    assert len(closes(h)) == 1
+
+
+@pytest.mark.parametrize("who", [None, "a-founder", "other-app[bot]"])
+async def test_a_stripped_pr_that_the_app_did_not_arm_stays_open(fix, who):  # noqa: F811
+    h = await opened(fix)
+    if who:
+        h.armed[7] = who
+    await fix.fx.stop("founder", None, "discord:1")
+    await watch(fix)
+    await watch(fix)
+    assert closes(h) == []
 
 
 # ---- the revert (spec 10.4, 13)

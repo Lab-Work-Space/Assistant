@@ -19,6 +19,7 @@ All notable changes. Versions are git tags; full release notes are on the GitHub
 - [0.1.0](#010) — core engine
 
 ## Unreleased
+- **The IT team can merge its own small fix (TASK-099, part 2; off).** A second switch on GitHub (`FIX_AUTO`) must be on too, a fix may not reach new things, a fix test may not touch files or the network, and a stopped pull request that stays armed is closed. Every file still has a Founder as owner, so nothing merges by itself yet.
 - **A permitted change is no longer a warning.** #bot-log shows it as `NOTICE`: a changed setting, a hired or moved persona, a restart, a decided approval. Refused acts and faults stay `WARNING` or `ERROR`.
 - **The IT team fixes faults from the logs (TASK-099, part 1; off).** The bot groups its own warnings and errors, finds the cause, writes a fix with a test, has two reviews done, and opens a pull request. A Founder merges it. A fix that goes bad stops the work and gets a pull request that undoes it. Founders use `/fix`. Needs migration 0020.
 - **Fix: one status card for each project.** Two updates at the same moment no longer post it twice.
