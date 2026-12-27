@@ -132,7 +132,7 @@ In a simulation, 26 hours of timeouts gave 2,304 calls for a document of 4 parts
 **Fix:** write each of the four fields as its own line and accept only a JSON string or `null`; or accept the risk.
 
 ### G2T100-07 (Low) Help texts are missing
-**Fixed** (2026-12-28, in `tests/docs/test_gate2.py`): text only, no test: `docs/helper/setup.md` 13.s and `PRIVACY.md`.
+**Fixed** (2026-12-28, in `tests/docs/test_gate2.py`): text only, no test: `docs/helper/setup.md` 13.r and `PRIVACY.md`.
 
 `docs/helper/setup.md` has nothing about the library. Needed:
 - search questions, also those of private rooms, go to Google (G1T100-03, point 4);

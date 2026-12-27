@@ -61,7 +61,7 @@ referenced_plan: "docs/plans/2026-11-23-phase1-plan.md"
   - 13.z Loop breaker (TASK-067) — L817
   - 13.v Autonomous projects (TASK-094) — L855
   - 13.u QA lenses (TASK-098) — L986
-- 13.s Document library (TASK-100) — L1164
+- 13.r Document library (TASK-100) — L1164
 - 14. Related documents — L1201
 
 > Status (v0.2.0 release candidate): the owner pivoted to SQLite and a native systemd service on the Hostinger VPS (spec §11, `docs/specs/2026-11-23-phase1-spec-s11-sqlite-vps.md`). There is no Docker, Compose or Postgres. Deploy files live in `deploy/`. The Discord layer (one client per persona, System log bot, approvals routing) is built in code. It is not live on the VPS; the service is enabled only at B1-ENABLE.
@@ -1161,7 +1161,7 @@ Use this only if the feature must go. Turning the switch off is enough to stop i
 2. Run the SQL of the spec, section 2.2, on a copy of the database first, then on the live one.
 3. In the same step, deploy a commit whose head migration is 0019. Otherwise the bot refuses to start (`schema_not_head`).
 
-## 13.s Document library (TASK-100)
+## 13.r Document library (TASK-100)
 
 The switch `docs.enabled` is **off** after the install. Spec: `docs/specs/2026-12-27-docs-rag-spec.md`. Gates: `docs/security/2026-12-27-gate1-task100.md` and `docs/security/2026-12-27-gate2-docs-rag.md` (section 2 lists what must be done before the switch goes on).
 
