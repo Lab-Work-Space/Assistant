@@ -1,6 +1,6 @@
 ---
 title: "TASK-100 spec: learning from important documents (RAG)"
-status: Draft for Gate 1
+status: Approved with the conditions of section 21 (Gate 1, 2026-12-27)
 date: 2026-12-27
 task: TASK-100 (T100-01)
 design: docs/specs/2026-12-27-docs-rag-design.md
@@ -36,6 +36,7 @@ The design holds the decisions, the code holds current behaviour, and this file 
 - 18 Security notes for Gate 1
 - 19 Assumed claims and probes
 - 20 Open questions, Book, learnings
+- 21 Gate 1 conditions (binding)
 
 ## 1 Scope
 Actors: any server member (propose, ask), a persona (search, read, propose for a human), a Founder (decide, remove, refresh, measure), the host (fetch, index, refresh).
@@ -726,3 +727,30 @@ AuthN and AuthZ: `actor_from_interaction`, then `is_owner` at the time of the cl
 
 Skipped on purpose: a file swap, a new backup kind, a new usage purpose, a separate job process, project and brainstorm access.
 Main risks: recall and `MIN_COS` are unmeasured until L-3, and the 100,000-part numbers are an estimate until P-3.
+
+## 21 Gate 1 conditions (binding)
+From `docs/security/2026-12-27-gate1-task100.md`. Sections 3 to 5 of that file hold the attack, the exact fix and the replacement texts for each condition. **They win over every earlier section of this spec and over the plan.** A task is not done without the tests named here.
+
+| Condition | Severity | Task | Proof |
+| :--- | :--- | :--- | :--- |
+| G1T100-01 private read blocks public writes | High | 06, 08 | `test_private_read_blocks_public_knowledge`, `test_private_read_blocks_other_targets` |
+| G1T100-02 Founder can read what is indexed | High | 04, 09 | `test_read_button_founder_only_and_ephemeral`, `test_read_shows_hidden_html_text`, `test_read_on_held_copy_shows_only_changes`, `test_card_shows_final_address`, `test_private_card_has_no_document_text` |
+| G1T100-03 true text about Google, rules for query vectors | High | 07, 08, 09, 13 | `test_priv_text_equals_spec`, `test_no_query_vector_after_words_only_part`, `test_no_query_vector_without_visible_vectors`, `test_query_is_masked_before_embedding` |
+| G1T100-04 unknown room refuses | Medium | 06 | `test_propose_without_room_is_refused`, `test_collection_is_always_public` |
+| G1T100-05 changes add up; no redirect on refresh | Medium | 06 | `test_small_changes_add_up_and_ask`, `test_approval_restarts_the_sum`, `test_refresh_refuses_same_host_redirect` |
+| G1T100-06 bounds on package and child | Medium | 04 | `test_package_bomb_stops_early`, `test_package_link_refused`, `test_docs_child_limits_are_passed`, `test_archive_counts_header_bytes` |
+| G1T100-07 no long work on the event loop | Medium | 06 | `test_split_does_not_block_the_loop`, P-3 |
+| G1T100-08 no forged source | Medium | 04, 06, 07 | `test_extract_cannot_forge_a_result`, `test_title_and_heading_are_one_line`, `test_collection_title_is_reserved` |
+| G1T100-09 damage by error code, empty query | Medium | 03, 07 | `test_missing_content_row_is_damage`, `test_query_without_words`, `test_query_operators_are_plain_words` |
+| G1T100-10 guarded paths | Medium | 06 | `test_docs_paths_are_protected` |
+| G1T100-11 limits on failures and build spend | Low | 05, 06 | `test_failed_proposals_are_limited`, `test_build_leaves_budget_for_chat` |
+| G1T100-12 room checked before a notice | Low | 06, 09 | `test_room_notice_dropped_when_room_opened` |
+| G1T100-13 addresses not openable | Low | 08 | `test_document_addresses_are_not_openable` |
+| G1T100-14 masking before the cut, signed links, restore | Low | 04, 13 | `test_secret_across_a_cut_is_masked`, `test_signed_link_refused` |
+
+Files that join the list of spec 16: `core/agent_tools/knowledge.py` and `core/agent_tools/respond.py` (08), `core/tools_builtin/service.py` (04), `core/code/checks.py` (06).
+
+Decisions:
+- Section 20, question 3: query vectors are allowed, under the rules of G1T100-03.
+- Section 20, question 4: yes, with the entries of G1T100-10.
+- Questions 1 and 2 keep their defaults.
