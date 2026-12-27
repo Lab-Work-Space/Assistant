@@ -26,7 +26,8 @@ def paths(code: str) -> SimpleNamespace:
     if _ROOT is None or not CODE_RE.fullmatch(code or ""):
         raise ValueError("bad_code")
     ws = os.path.join(_ROOT, code)
-    return SimpleNamespace(ws=ws, src=ws + "/src", wt=ws + ".wt", home=ws + "/home", tmp=ws + "/tmp", git=ws + ".git", usage=ws + ".usage.json")
+    return SimpleNamespace(ws=ws, src=ws + "/src", wt=ws + ".wt", home=ws + "/home", tmp=ws + "/tmp", git=ws + ".git", usage=ws + ".usage.json",
+                           new=ws + ".new", old=ws + ".old", index=ws + ".index")  # the last three: fix proof trees
 
 
 def make(code: str) -> SimpleNamespace:
@@ -67,13 +68,21 @@ def _evict(path: str, code: str) -> str:
     return dst
 
 
+def rm_trees(code: str) -> None:
+    """The proof trees of a fix and the temporary index behind the old one."""
+    p = paths(code)
+    for x in (p.new, p.old, p.index, p.index + ".lock"):
+        _rm_child(x, _ROOT, code)
+
+
 def rm(code: str) -> None:
-    """The workspace deleter: `<CODE>`, `<CODE>.git`, `<CODE>.usage.json` directly under the root, nothing else."""
+    """The workspace deleter: `<CODE>`, `<CODE>.git`, `<CODE>.usage.json` and the proof trees directly under the root, nothing else."""
     p = paths(code)
     if os.path.isdir(p.ws) and not os.path.islink(p.ws) and (d := _evict(p.ws, code)):
         _rm_child(d, _ROOT, code)
     for x in (p.ws, p.wt, p.git, p.usage):
         _rm_child(x, _ROOT, code)
+    rm_trees(code)
 
 
 def park(code: str, expect: tuple | None = None) -> str:

@@ -15,7 +15,7 @@ import tempfile
 import urllib.parse
 
 from core.artifacts.checks import _forms
-from core.code import workspace as W
+from core.code import fix_checks as FC, workspace as W
 from core.functions.logs.masking import mask_secrets
 from core.mcp.policy import ID_KINDS
 
@@ -38,6 +38,8 @@ BRANCH_RE = re.compile(r"^ai/ct-[a-z]{2,4}-[0-9]{4,}(-[a-z0-9]{1,20}){1,4}$")
 _REF_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$")
 _SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 _CRED_RE = re.compile(r"^/[A-Za-z0-9/._-]+$")
+_FIX_TEST_RE = re.compile(r"^tests/fixes/test_fg[0-9]+_[0-9]+\.py$")
+EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 # G060-02: refuse < 2.50; inside a serviced series require the fixed patch; a newer series is fine.
 _FIXED = {(2, 50): 2, (2, 51): 3, (2, 52): 1, (2, 53): 1, (2, 54): 1, (2, 55): 1, (2, 56): 1}
 _BIN: list = []
@@ -340,9 +342,9 @@ async def restore_tracked_ai(code) -> None:
         await _local(code, ["checkout", "HEAD", "--", ".ai"], token="commit_failed")
 
 
-async def diff_raw(code) -> list[tuple]:
-    """Staged changes vs HEAD as (status, old_mode, new_mode, old_sha, new_sha, path); every letter incl. D (G060-05)."""
-    out = await _local(code, ["diff", "--cached", "--raw", "-z", "--no-renames", "--no-abbrev"], cap=8 << 20)
+async def diff_raw(code, base=None) -> list[tuple]:
+    """Staged changes vs HEAD (or the commit `base`) as (status, old_mode, new_mode, old_sha, new_sha, path); every letter incl. D (G060-05)."""
+    out = await _local(code, ["diff", "--cached", "--raw", "-z", "--no-renames", "--no-abbrev", *([base] if base else [])], cap=8 << 20)
     parts, res = out.split(b"\0"), []
     for i in range(0, len(parts) - 1, 2):
         m = re.fullmatch(rb":(\d+) (\d+) ([0-9a-f]+) ([0-9a-f]+) (\w)", parts[i])
@@ -350,6 +352,53 @@ async def diff_raw(code) -> list[tuple]:
             om, nm, os_, ns, st = (x.decode() for x in m.groups())
             res.append((st, om, nm, os_, ns, parts[i + 1].decode(errors="surrogateescape")))
     return res
+
+
+async def fix_diff(code, base_sha, values=()) -> FC.FixDiff:
+    """What fix_checks.check_fix judges: the staged index against `base_sha` (spec 7.2)."""
+    if not _SHA_RE.fullmatch(base_sha):
+        raise GitError("invalid_args")
+    entries = await diff_raw(code, base_sha)
+    patch = (await _local(code, ["diff", "--cached", "-U3", "--no-color", "--no-renames", "--no-ext-diff", "--no-textconv", base_sha],
+                          cap=8 << 20)).decode("utf-8", "replace")
+
+    async def text(mode, sha):  # a side that is absent (added, deleted) or no plain file is empty
+        return (await blob(code, sha, 5 << 20)).decode("utf-8", "replace") if mode.startswith("100") else ""
+
+    texts = {path: (await text(om, os_), await text(nm, ns)) for _, om, nm, os_, ns, path in entries if path.endswith(".py")}
+    try:
+        held = FC.held_values(patch, values)
+    except ValueError:
+        held = []  # check_fix refuses the same patch
+    # G1T099-20: grep exits 1 when it finds nothing; empty output means the value is not public yet
+    private = [v for v in held if not (await _local(code, ["grep", "-l", "-F", "-e", v, base_sha], ok=(0, 1))).strip()]
+    return FC.FixDiff(entries, patch, texts, private)
+
+
+@contextlib.asynccontextmanager
+async def export_trees(code, base_sha, test_path):
+    """Spec 7.3 step 1 (G1T099-09): yields (new, old), both made from git objects, never from the worktree; removed on leaving.
+    new = the staged index; old = `base_sha` plus the staged test file."""
+    if not _SHA_RE.fullmatch(base_sha) or not _FIX_TEST_RE.fullmatch(test_path):
+        raise GitError("invalid_args")
+    p = W.paths(code)
+    env = {**ENV, "GIT_ATTR_SOURCE": EMPTY_TREE}  # no .gitattributes of the worktree may rewrite what is checked out
+    old_env = {**env, "GIT_INDEX_FILE": p.index}
+
+    async def checkout(dest, *what, env=env):
+        await _local(code, ["checkout-index", "-f", f"--prefix={dest}/", *what], env=env, pre=["-c", "core.symlinks=false"])
+
+    W.rm_trees(code)
+    try:
+        for d in (p.new, p.old):
+            os.mkdir(d, 0o700)
+        await checkout(p.new, "-a")
+        await _local(code, ["read-tree", base_sha], env=old_env)
+        await checkout(p.old, "-a", env=old_env)
+        await checkout(p.old, "--", test_path)
+        yield p.new, p.old
+    finally:
+        W.rm_trees(code)
 
 
 async def diff_numstat(code) -> list[tuple[int | None, int | None, str]]:

@@ -52,7 +52,8 @@ def unclassified(sources):
 
 def test_error_inventory():
     files = [*ROOT.glob("core/**/*.py"), *ROOT.glob("*.py")]
-    srcs = [(str(f.relative_to(ROOT)), f.read_text()) for f in files if "core/functions/logs/" not in f.as_posix()]
+    srcs = [(str(f.relative_to(ROOT)), f.read_text()) for f in files if "core/functions/logs/" not in f.as_posix()
+            and not f.as_posix().endswith("core/code/fix_checks.py")]  # its LOUD line is pasted from the spec and names levels; it logs nothing
     assert not unclassified(srcs)
     assert unclassified([("x.py", 'self.log.write_log("x", "x.new_failed", "ERROR")')]) == ["x.py:1:x.new_failed"]
     assert unclassified([("x.py", 'write_log("x", "ERROR")')]) == ["x.py:1:no event literal"]

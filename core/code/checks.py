@@ -25,6 +25,7 @@ PROTECTED = (
     "core/config", "core/approvals/", "core/interfaces.py", "core/extensions.py",
     "core/gate/", "core/discord/client.py", "core/discord/threads.py", "core/discord/commands.py", "core/budget/",
     "core/discord/approver.py", "core/discord/allowlist.py", "core/discord/code_commands.py", "core/discord/growth_commands.py", "core/discord/buttons.py",
+    "core/discord/fix_",  # G1T099-20: a fix task may not change /fix stop
     "mcp/", "tools/access.toml", "core/artifacts/", "core/mcp/", "core/db/", "core/__main__.py", "core/growth/",
     "core/tools_builtin/", "core/jobs/",  # RT-A-01 / G2T089-01: authority and sandbox code a staff-backed row must not rewrite
     "skills/", "pyproject.toml", "constraints/", "deploy/", ".github/",

@@ -472,7 +472,7 @@ First match wins:
 3. Not under `core/`: `fix_path_refused`. This covers all of `tools/`, so the existing auto tier for `tools/self/` can never merge a fix.
 4. `auto_open` and the path is in `OPEN` (section 14) with letter `M`: allowed.
 5. The path starts with an entry of `PROPOSE = ("core/projects/", "core/agents/")` and has letter `M`: `checks.path_rule(path, True, False)`, and the file must end in `.py`, exist in the base, and not be named in `PROTECTED_NAMES`; else `fix_path_refused`. A `PROPOSE` path is founder tier unless it is itself an `OPEN` entry (G1T099-11).
-6. Otherwise `checks.path_rule(path, True, True)`, which applies today's `PROTECTED`, names and native files.
+6. Otherwise `checks.path_rule(path, True, True)`, which applies today's `PROTECTED`, names and native files; a path it allows must also end in `.py`, else `fix_path_refused` (a `.gitattributes` or `.gitignore` could change what CI and the deploy see).
 
 Letters `D` and `T` are refused outside rule 1 with `fix_path_refused`. Every added or changed entry, the test included, must have mode `100644` in the index, and a modified one had it in the base: else `fix_mode` (G1T099-08). So no file becomes a link or executable. Renames appear as `D` plus `A`, because the diff uses `--no-renames`.
 
