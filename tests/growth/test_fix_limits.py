@@ -11,7 +11,7 @@ from tests.code.test_fix_task import env as fix  # noqa: F401  (fixture: the run
 from tests.code.test_fix_review import BACK, OK, hub, proven, reviews, steps
 from tests.code.test_fix_task import CAUSE, FIXED, writes
 from tests.code.test_self_request import s  # noqa: F401  (fixtures)
-from tests.growth.test_fix_after_merge import bad_fix, feed, gh
+from tests.growth.test_fix_after_merge import OURS, bad_fix, feed, gh
 from tests.growth.test_fix_intake import sig
 from tests.growth.test_fix_triage import NOTICE, env  # noqa: F401  (env is a fixture)
 
@@ -259,7 +259,7 @@ async def test_new_error_thirty_minutes_inside_and_outside(fix, offset, stops, r
     fix.clock.t = dep + timedelta(hours=2)
     if restart:
         fix.fx = fix.service()
-    await feed(fix, "other.failed", at=dep + offset)
+    await feed(fix, "other.failed", at=dep + offset, frames=OURS)
     assert await fix_stopped(fix.db) == stops and (await fix.group())["status"] == ("parked" if stops else "live")
 
 

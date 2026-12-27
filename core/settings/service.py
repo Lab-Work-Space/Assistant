@@ -23,7 +23,7 @@ _CODE_SEEDS = {"code.enabled": "off",
                "code.task_timeout_s": "2400", "code.worker_max_turns": "80", "code.workspace_max_mb": "1500"}  # this repo clone + worker venv went past 500 MB on the VPS
 _SELF_SEEDS = {"code.self_enabled": "off", "tools.self.enabled": "off"}  # TASK-088: owner turns on after probes + Gate 2
 _GROW_SEEDS = {"growth.self_grow.enabled": "off", "growth.self_grow.hour": "3"}  # TASK-089: only a Founder turns it on (command layer)
-_FIX_SEEDS = {"fixes.enabled": "off"}  # TASK-099: only a Founder turns it on (command layer)
+_FIX_SEEDS = {"fixes.enabled": "off", "fixes.auto_merge": "off"}  # TASK-099: only a Founder turns these on (command layer)
 _TOOL_SEEDS = {k: "off" for k in ("tools.link.enabled", "tools.pdf.enabled", "tools.docs.enabled", "tools.image.enabled",
                                         "tools.code.enabled", "tools.cmd.enabled",
                                         "tools.browser.enabled", "tools.compression.enabled", "tools.music.enabled", "tools.security.enabled",

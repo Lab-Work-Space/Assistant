@@ -736,12 +736,14 @@ For rows in `fix_tasks`, `_post` and `_hq_embed` return without sending; section
 
 | Seen by the runner | Action |
 | :--- | :--- |
-| `tier='founder'`, or v1 marker | `founder=1`. Post `guarded_pr`, with the ping, when the PR touches a `PROPOSE` path (G1T099-11) or any path outside `OPEN` other than the test and `CHANGELOG.md`, in PR 1 as well (G2T099-09). Otherwise post `founder`, without a ping |
-| tier still empty 30 minutes after the push, or `auto` and not merged after 2 hours | `founder=1`, post without ping |
+| `tier='founder'`, or v1 marker | `founder=1`. Post `guarded_pr`, with the ping, when the PR touches any path outside `OPEN` other than the test and `CHANGELOG.md`, in PR 1 as well (G2T099-09; a `PROPOSE` path is such a path unless it is in `OPEN`, 7.1 rule 5). Otherwise post `founder`, without a ping |
+| tier still empty 30 minutes after the push, or `auto` and not merged after 2 hours | `founder=1`, post `founder` without ping |
 | CI `failed` (`grow_ci`) | rework once (`ci_back`), then close the PR; the attempt is used |
 | PR closed without merge | parked `pr_closed`, ping |
 
-The paths come from `CodeService.fix_paths(code) -> list[str]`, the same read of `base_sha..head_sha` that `_ship` uses. A PR with tier `auto` gets the post `auto`, also when it touches `core/agents/messages.py`.
+The paths come from `CodeService.fix_paths(code) -> list[str]`, the same read of `base_sha..head_sha` that `_ship` uses. A PR with tier `auto` gets the post `auto`, also when it touches `core/agents/messages.py`. One `founder` or `guarded_pr` post per fix.
+
+`_ship` sets `fix_tasks.founder=1` when it writes the v1 marker, so `founder=0` means that a v2 marker went out; a row with `founder=1` never gets a v2 marker again. A revert PR follows the same table: `revert` when it opens, then `auto`, or `revert_founder` once a Founder has it (at once for v1).
 
 ## 10 After the merge (D-6, Q-8, Q-10, Q-11)
 ### 10.1 Live
@@ -753,6 +755,8 @@ The paths come from `CodeService.fix_paths(code) -> list[str]`, the same read of
 For every signal, before intake and also when the switch is off:
 1. **Recurrence:** its key is a group in `live` and `at` is between `deployed_at` and 7 days later, inclusive: stop, reason `recurred`.
 2. **New fault:** level ERROR or CRITICAL, no rule settles it, its key has no row, and `at` is within 30 minutes after any fix's `deployed_at`, inclusive: stop, reason `new_error`. The newest fix that is `live` and whose window holds `at` is the one reverted.
+
+**Rule 2 without our code** (owner, 2026-12-27, G2T099-08). Rule 2 reverts only when the new fault has a frame in our own code (`Signal.frames`: `core/` without `core/functions/` and `core/db/`, or `tools/`). Without a frame it stops and pings, and nothing is reverted: the group stays `live` and the post is `stopped.new`, under its own key, so a later real `stopped` post of the same fix still goes out. For the start-up case (the live mark comes after the error), one framed fault in the window is enough to revert. The catching frame counts, so an outside error that is logged inside one of our `except` blocks still reverts. Rule 1 does not change.
 
 A token that intake would count in the row `other` (4.2) is judged by that row: the fix of `other` recurs with any such token, and none of them is a new fault. So a new kind of error in an event that already has ten is not seen by rule 2. A signal whose judgement fails, for example on a locked database, is judged again in the next ticks, five times at most, and reaches intake only then.
 
@@ -782,7 +786,7 @@ ON CONFLICT (id) DO UPDATE SET stopped=1, reason=excluded.reason, group_id=exclu
  at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE fix_state.stopped=0 RETURNING 1;
 ```
 
-`async def _bad_fix(self, group_id, reason)` is called by 10.1 to 10.3 for **each** group, after `stop`, whatever `stop` returned:
+`async def _bad_fix(self, group_id, reason, revert=True)` is called by 10.1 to 10.3 for **each** group, after `stop`, whatever `stop` returned (`revert=False`: only step 2, with the text key `stopped.new`, 10.2):
 1. Park the group as `recurred`, `regressed`, `rolled_back` or `ci_failed` by compare-and-set on `live` or `merged`.
 2. Write the post `stopped` with the key `<group>:stopped:<seq>` and a ping. `<seq>` is that of the bad fix, so a group that is retried, goes live and recurs again is reported again.
 3. Start the revert. `fix_tasks_revert_idx` makes it once per merge.
@@ -977,6 +981,7 @@ Braces are filled by the host. **PING** marks the only texts with a mention.
 | `guarded` | thread, PING | `FG-{id} ต้องแก้ในส่วนที่คุ้มครองไว้ ทีมจึงไม่แก้เอง สาเหตุที่พบ: {cause} ไฟล์: {files}` |
 | `parked` | thread, PING | `FG-{id} พักไว้ให้ Founder ดู เหตุผล: {reason_th} สั่งให้ลองใหม่ได้ด้วย /fix retry id:{id}` |
 | `stopped` | HQ, PING | `หยุดการแก้อัตโนมัติแล้ว เหตุผล: {stop_th} (FG-{id}) เปิดใหม่ได้ด้วย /fix resume` |
+| `stopped.new` | HQ, PING | `หยุดการแก้อัตโนมัติแล้ว เหตุผล: {stop_th} (FG-{id}) ข้อผิดพลาดใหม่ไม่ได้ชี้ไปที่โค้ดของระบบ จึงไม่ได้ย้อนโค้ด การแก้นี้ยังใช้งานอยู่ เปิดใหม่ได้ด้วย /fix resume` |
 | `revert` | thread | `เปิด PR #{n} เพื่อย้อนการแก้ของ FG-{id} แล้ว: {url}` |
 | `revert_founder` | thread | `PR #{n} ที่ย้อนการแก้ รอ Founder merge` |
 | `revert_hand` | HQ, PING | `ย้อนการแก้ของ FG-{id} เองไม่ได้ ({token}) โปรดย้อน commit {sha7} ด้วยมือ` |
@@ -1197,7 +1202,7 @@ Gate 1 gave CONDITIONAL_APPROVE on the first version. This text carries all 16 c
 - **Silencing** behind a false condition or below an early `return` is left to the QA run (7.2).
 - **Unowned files** need one approval of any write holder. The triage role of the bot account leaves only the Founders (12.4).
 - **The watch is partial:** faults settled by rule, faults whose key already has a row, and WARNINGs do not trigger the 30-minute stop.
-- **Anyone who can cause an error within 30 minutes of a deploy** can cause a revert and a stop. That is the safe direction.
+- **Anyone who can cause an error within 30 minutes of a deploy** can cause a stop, and a revert when that error has a frame in our code (10.2). Without a frame nothing is reverted, so a bad fix whose only symptom has no frame stays live until a Founder acts.
 - **Organisation admins** can bypass the ruleset, as today.
 - **Logs.** Mask as today; new events carry ids and tokens. No sensitive field is added.
 - **Resources.** One model run and one code job at a time; proof 120 s twice; the two trees are deleted in `finally`. A fix in review does not hold a deploy (8.1).
