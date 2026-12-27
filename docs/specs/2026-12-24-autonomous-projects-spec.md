@@ -515,7 +515,7 @@ An empty `tasks` list with nothing carried is valid: report and card without App
 - Chapter 4 prints **every** field a round or a code goal later receives, in full: number, title, kind, what, done when, maker, checker, needs, repository, whether earlier results go into the goal, outside step. This is the rule that makes the task text trusted, and a test pins it.
 - `esc(s)` for plan fields: `&`, `<`, `>` to entities, then a backslash before `` \ ` * _ [ ] # | ! ~ ``. Together with `hidden` (4.4), nothing in the file can hide text the runner would use (G1T094-03).
 - **Code tasks leave the team (G1T094-05).** Chapter 6 and the `approve` card list every code task that is not carried, one line each, made by `code_lines(tasks)`: `T<num> -> <repository>: pushes a branch and publishes the task text in a pull request`.
-- `esc_model(s)` for model chapters and result text: `&`, `<`, `>` to entities, then `\` to `\\`, then every `[` to `\[` (G1T094-13). No HTML, no image, no link with friendly words, no reference link: the URL is always visible. Backslashes go first, else a model's own `\[` would open the link again. Other Markdown stays.
+- `esc_model(s)` for model chapters and result text: `&`, `<`, `>` to entities, then `\` to `\\`, then every `[` to `\[` (G1T094-13). No HTML, no image, no link with friendly words, no reference link: the URL is always visible. Backslashes go first, else a model's own `\[` would open the link again. Headings of the model are moved under those of the host: to level 4 in reports (chapters are level 2, tasks 3), from level 2 in result documents, which have only a title. `---` after an empty line stays a rule. Other Markdown stays.
 - `esc_card(s, cap)` for Discord (G1T094-04): `mask_secrets`; each run of white space becomes one space, so model text cannot imitate a line of the card; a backslash before each of `` \ ` * _ ~ | [ ] # > < ``; at most `cap` characters, never half an escape, `…` at the end when cut. `_esc` of `core/discord/embeds.py` is not enough: it keeps headings and `<...>` forms.
 - Estimate: sum over tasks not carried of the average cost of their kind; time is the number of waves times the average seconds of a work task, and says it excludes waiting for people. No figure from the model is ever shown there.
 
@@ -931,7 +931,7 @@ class ProjectRepo:
 ### 9.7 `render.py`, `cost.py`, `docs.py`
 ```python
 def esc(s: str) -> str
-def esc_model(s: str) -> str
+def esc_model(s: str, top: int = 4) -> str
 def esc_card(s: str, cap: int) -> str
 def code_lines(tasks: list[dict]) -> list[str]                                 # 4.5, chapter 6 and approve card
 def report_md(project, version, plan, carried, estimate, spent_micro) -> str

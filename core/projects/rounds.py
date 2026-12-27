@@ -234,7 +234,7 @@ class Rounds:
     # ---- an accepted result: also the close of a QA pass (lensflow) ----------------------------------------------
     async def _document(self, p: dict, t: dict) -> tuple:
         name = f"P-{p['id']} T{t['num']} {t['title']}.md"
-        md = mask_secrets(f"# {esc(t['result_title'] or t['title'])}\n\n{esc_model(t['result_text'] or '')}\n")
+        md = mask_secrets(f"# {esc(t['result_title'] or t['title'])}\n\n{esc_model(t['result_text'] or '', 2)}\n")
         return name, md, await self.px.docs.save(p, name, md)
 
     async def _finish(self, tx, t: dict, extra: tuple, **c) -> str | None:
