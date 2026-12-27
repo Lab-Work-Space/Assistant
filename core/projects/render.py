@@ -47,6 +47,7 @@ GATE = {"disabled": "Projects are off. / ปิดระบบโปรเจค
 _HEAD = re.compile(r"^((?:[ \t]|[*+-](?=[ \t]))*)(#|=+[ \t]*$|-+[ \t]*$)", re.M)
 _SUB = re.compile(r" {0,3}(#{1,6})[ \t]+(?=\S)")
 _BREAK = re.compile(r"\r\n?|[\v\f\x1c-\x1e\x85\u2028\u2029]")  # a Markdown reader may start a line here too
+_TICK = re.compile(r"^([ \t]*(?:[*+-]|\d{1,3}[.)])[ \t]+)\[([ xX])\](?=[ \t])", re.M)  # a checklist item
 _FENCE = re.compile(r"[ \t]*(```|~~~)")
 _CARD = re.compile(r"([\\`*_~|\[\]#><])")
 
@@ -59,7 +60,8 @@ def esc(s: str) -> str:
 def esc_model(s: str, top: int = 4) -> str:
     """Model text: no HTML, no link with friendly words (the URL stays visible). Its headings start at level `top`, under those
     of the host (chapters are 2, tasks 3), so none can pass as a host chapter."""
-    s = mask_secrets(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\\", "\\\\").replace("[", "\\[")
+    s = _TICK.sub(lambda m: m[1] + ("☐" if m[2] == " " else "☑"), mask_secrets(s))
+    s = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\\", "\\\\").replace("[", "\\[")
     lines, heads, rules, fence = _BREAK.sub("\n", s).split("\n"), {}, set(), None
     for i, ln in enumerate(lines):
         if f := _FENCE.match(ln):

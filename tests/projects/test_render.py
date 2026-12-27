@@ -162,6 +162,8 @@ def test_model_headings_and_rules_are_shown_as_such():
     assert R.esc_model("### a\n##### b\n###### c", 2) == "## a\n#### b\n#### c"
     assert R.esc_model("```\n# comment\n---\n```\n# a", 2) == "```\n\\# comment\n\\---\n```\n## a"  # code is not a heading
     assert R.esc_model("#tag and # x") == "\\#tag and # x"
+    assert R.esc_model("- [ ] a\n  * [x] b\n1. [X] c") == "- ☐ a\n  * ☑ b\n1. ☑ c"
+    assert R.esc_model("- [ ](http://x)\n- [x]: http://x\n[ ] a") == "- \\[ ](http://x)\n- \\[x]: http://x\n\\[ ] a"  # links stay closed
 
 
 def test_plan_field_cannot_fake_another_field():

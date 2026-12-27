@@ -91,14 +91,15 @@ async def test_cmd_egress_pypi_ok_example_refused(world):
 
 async def test_cmd_timeout_kills_group_and_output_cap(world):
     b, ctx, run = world
+    nap = f"sleep 100.{time.time_ns()}"  # ps lists the whole machine: no other program may have the same text
     t0 = time.monotonic()
-    r = await run("cmd", {"command": "echo before; sleep 100", "timeout_s": 5})
+    r = await run("cmd", {"command": f"echo before; {nap}", "timeout_s": 5})
     dt = time.monotonic() - t0
     print(text(r), dt)
     assert r.error == "cmd_timeout" and "before" in text(r) and dt < 20
     await asyncio.sleep(0.5)
     ps = subprocess.run(["/bin/ps", "-axo", "command"], capture_output=True, text=True).stdout
-    assert "sleep 100" not in ps
+    assert nap not in ps
     r = await run("cmd", {"command": "yes AAAAAAAAAA | head -c 20000000; yes BBBBBBBBBB | head -c 20000000 >&2", "timeout_s": 30})
     assert r.ok and len(r.content) < 11000, len(r.content)
     r = await run("cmd", {"command": "dd if=/dev/zero of=big bs=1m count=400 2>&1 | tail -2; ls -la big", "timeout_s": 60})
