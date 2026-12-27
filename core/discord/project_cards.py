@@ -20,6 +20,7 @@ from core.functions.logs.masking import mask_secrets
 from core.projects.lenses import LENSES
 from core.projects.render import GATE, IN_LINE, code_lines, esc, esc_card, status_text, usd
 from core.projects.rounds import CUT_NOTE, digest
+from core.projects.runner import MAX_SERVED
 
 FORMS = frozenset({"changes", "retry", "reject", "budget", "answer", "done"})
 NONE = discord.AllowedMentions.none()
@@ -285,8 +286,12 @@ class DiscordSurface:
                 return
             tasks = await px.repo.tasks(project_id, p.get("version"))
             gate = await px.cost.can_start(p, "round") if p["status"] == "active" else None
-            wait = GATE.get(gate, gate) if gate else (IN_LINE if p["status"] == "active" and any(x["status"] == "ready" for x in tasks)
-                                                      and not any(x["status"] == "running" for x in tasks) else None)
+            wait = GATE.get(gate, gate) if gate else None
+            ready = [x for x in tasks if x["status"] == "ready"]
+            if not gate and p["status"] == "active" and ready and not any(x["status"] == "running" for x in tasks):
+                others = await px.ctx.db.fetchval("SELECT count(*) FROM projects WHERE status='active' AND id<>?1", project_id)
+                # a code task can also stand behind another one's open pull request; any other ready task is about to start
+                wait = IN_LINE if others >= MAX_SERVED or any(x["kind"] == "code" for x in ready) else None
             e = build_embed(f"P-{p['id']}", status_text(p, tasks, await px.cost.spent(project_id), wait))
             ch = await self._chan(p["thread_id"])
             if p.get("status_message_id"):

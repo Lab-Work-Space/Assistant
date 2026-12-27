@@ -19,6 +19,8 @@ All notable changes. Versions are git tags; full release notes are on the GitHub
 - [0.1.0](#010) — core engine
 
 ## Unreleased
+- **Fix: "In line behind other projects" shows only when it is true.** A task about to start no longer says it.
+- **Fix: checklists in documents show ☐ and ☑** instead of `[ ]` and `[x]`.
 - **Fix: a result document holds only the result.** The maker's words to the checker go in a note that the checker reads and the document does not show.
 - **Fix: the box of an open project card comes back** when someone closes it by mistake.
 - **Fix: headings in project documents.** Headings and rules written by a persona are shown as such, no longer as `##` and `---`. They stay under the chapters of the report, so none can pass as one.

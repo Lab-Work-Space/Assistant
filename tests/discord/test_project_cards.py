@@ -231,6 +231,22 @@ async def test_the_longest_question_and_answers_fit():
     assert len(app.px.rounds.calls[0][1][2]) <= 2000
 
 
+@pytest.mark.parametrize("others,kind,says", [(0, "work", False), (1, "work", False), (2, "work", True), (0, "code", True)])
+async def test_in_line_is_said_only_when_other_projects_take_the_places(others, kind, says):
+    app, shown = mk(), []
+
+    async def get(pid): return {"id": 2, "topic": "x", "status": "active", "version": 1, "thread_id": 5, "budget_micro": 1, "status_message_id": 9}
+    async def tasks(pid, v): return [{"num": 1, "title": "t", "kind": kind, "status": "ready", "reason": None, "next_at": None}]
+    async def gate(p, kind): return None
+    async def spent(pid): return 0
+    async def count(*a): return others
+    async def edit(**kw): shown.append(kw["embed"].description)
+    app.px.repo, app.px.cost, app.px.ctx.db = NS(get=get, tasks=tasks), NS(can_start=gate, spent=spent), NS(fetchval=count)
+    app.ch.get_partial_message = lambda mid: NS(edit=edit)
+    await PC.DiscordSurface(app).status(2)
+    assert [PC.IN_LINE in t for t in shown] == [says]
+
+
 async def test_a_closed_box_of_an_open_card_comes_back():
     app = mk()
     app.px.surface = PC.DiscordSurface(app)
