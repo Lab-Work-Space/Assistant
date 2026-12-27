@@ -62,7 +62,7 @@ referenced_plan: "docs/plans/2026-11-23-phase1-plan.md"
   - 13.v Autonomous projects (TASK-094) — L855
   - 13.u QA lenses (TASK-098) — L986
 - 13.r Document library (TASK-100) — L1164
-- 14. Related documents — L1201
+- 14. Related documents — L1224
 
 > Status (v0.2.0 release candidate): the owner pivoted to SQLite and a native systemd service on the Hostinger VPS (spec §11, `docs/specs/2026-11-23-phase1-spec-s11-sqlite-vps.md`). There is no Docker, Compose or Postgres. Deploy files live in `deploy/`. The Discord layer (one client per persona, System log bot, approvals routing) is built in code. It is not live on the VPS; the service is enabled only at B1-ENABLE.
 
@@ -1164,6 +1164,29 @@ Use this only if the feature must go. Turning the switch off is enough to stop i
 ## 13.r Document library (TASK-100)
 
 The switch `docs.enabled` is **off** after the install. Spec: `docs/specs/2026-12-27-docs-rag-spec.md`. Gates: `docs/security/2026-12-27-gate1-task100.md` and `docs/security/2026-12-27-gate2-docs-rag.md` (section 2 lists what must be done before the switch goes on).
+
+### Use it
+
+| Command | Who | What it does |
+| :--- | :--- | :--- |
+| `/docs add` | anybody | Proposes **one** of: `link` (one https page), `file`, `library` (a saved file, F00042) or `collection` (`owasp`, `claude`). A persona can propose one too when it is asked. |
+| `/docs list` | anybody | The documents that this room may see. |
+| `/docs remove`, `/docs refresh` | Founder | Removes a document; checks it again now. |
+| `/docs test` | Founder | Runs the fixed question set. `full` needs 40 of 44 in the first five results. |
+
+- A proposal makes a card in the approval channel. Only a Founder can press it. The card pings nobody.
+- At most 5 proposals for a person each day, and 20 open cards.
+- A web source is checked again each week. When more than half of it changed, the old copy stays in use and a new card asks.
+- A document that was proposed in a private room is found only there. After a persona read it, that room cannot make tasks, reminders, pictures or public notes for a while (about 30 minutes after the last answer). Other rooms are not affected.
+
+### First use
+
+1. Check that `spend.daily_ceiling_cents` is above 0 and that the paid Google tier is confirmed.
+2. With the switch still off, a Founder runs `/docs add collection:owasp` and `/docs add collection:claude`, and approves both cards.
+3. Wait until `/docs list` shows all vectors. Both together cost about 1.25 USD once and take about two hours. A build stops at 80 percent of the daily ceiling and goes on the next day.
+4. Run `/docs test mode:full`. Turn the switch on only when it says `PASS`: `/setting set key:docs.enabled value:on` in the settings channel.
+
+Licences: the OWASP cheat sheets are CC BY-SA 4.0, so a text that copies parts of them must name the source and keep the licence. No licence is recorded for the Claude documentation: use short quotes with the address.
 
 ### What a search sends to Google
 
