@@ -1351,7 +1351,7 @@ The switch `docs.enabled` is **off** after the install. Spec: `docs/specs/2026-1
 - A proposal makes a card in the approval channel. Only a Founder can press it. The card pings nobody.
 - At most 5 proposals for a person each day, and 20 open cards.
 - A web source is checked again each week. When more than half of it changed, the old copy stays in use and a new card asks.
-- A document that was proposed in a private room is found only there. After a persona read it, that room cannot make tasks, reminders, pictures or public notes for a while (about 30 minutes after the last answer). The limits come back for a run that replies to a persona's embed or file there (in a DM: while any private document is in the library), or that opens or finds a draft written after such a read. Other rooms are otherwise not affected. In the thread of a meeting or a project the personas find public documents only, because its text goes on into reports and tasks.
+- A document that was proposed in a private room is found only there. After a persona read it, that room cannot make tasks, reminders, pictures or public notes for a while (about 30 minutes after the last answer). The limits come back when a person replies to a bot's embed or file there, or when a persona opens or finds a draft written after such a read. In a DM and in an approval channel a reply to a bot's embed or file does this while any private document is in the library. Other rooms are otherwise not affected. After `/docs remove` of a private document, replies to old answers are not limited any more: delete the persona's old embeds and files in that room. In the thread of a meeting or a project the personas find public documents only, because its text goes on into reports and tasks.
 
 ### First use
 

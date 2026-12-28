@@ -1,10 +1,10 @@
 ---
 title: "Security Gate 2 — TASK-100 document library"
 date: 2026-12-28
-status: conditional
-verdict: CONDITIONAL_APPROVE
+status: approved
+verdict: APPROVED
 task: TASK-100 (T100-12)
-scope: "origin/master...cb25ce8 on feat/task100-docs-rag; re-checks b47081b..fabc386 and fabc386..595acab on feat/task100-gate2 (section 11)"
+scope: "origin/master...cb25ce8 on feat/task100-docs-rag; re-checks b47081b..fabc386 and fabc386..595acab on feat/task100-gate2 (section 11); re-check of e48b111 (section 12); 8973102..8efabb1 on fix/private-marks and the fixes of this gate on top (section 13)"
 gate1: docs/security/2026-12-27-gate1-task100.md
 spec: docs/specs/2026-12-27-docs-rag-spec.md
 ---
@@ -22,9 +22,20 @@ spec: docs/specs/2026-12-27-docs-rag-spec.md
 - [8. Not checked](#8-not-checked)
 - [9. Residual risks](#9-residual-risks)
 - [10. Audited files](#10-audited-files)
-- [11. Re-check of the fixes](#11-re-check-of-the-fixes) (**the verdict that counts now**)
+- [11. Re-check of the fixes](#11-re-check-of-the-fixes)
+- [12. Third re-check: are G2T100-01 to 07 closed?](#12-third-re-check-are-g2t100-01-to-07-closed)
+- [13. Fourth re-check: private documents](#13-fourth-re-check-private-documents) (**the verdict that counts now**)
 
 ## 1. Verdict
+**Now (2026-12-28, [section 13](#13-fourth-re-check-private-documents)): APPROVED.** All findings from G2T100-01 to 19 are closed. Two Low ones stay open, 20 and 21; they stop nothing.
+
+| Question | Answer |
+| :--- | :--- |
+| `docs.enabled` on, public documents | **Yes** |
+| Private documents | **Yes, when the code of section 13 runs in production**, and after the one check in 13.1. Not before |
+
+The first verdict, at `cb25ce8`, for the record:
+
 | Question | Answer |
 | :--- | :--- |
 | Merge | **Yes**, with `docs.enabled` off. Off, only a Founder can start a fetch or a build, and no persona gets the tools. A Founder's own `/docs add` still runs the unfixed splitter, so add nothing before G2T100-01 is fixed. The migration is a held path: auto-deploy stops, and the install is by hand |
@@ -413,4 +424,203 @@ e11b1c897c61c1bd22c88f88f3356aa9 PRIVACY.md
 5555f87b5c17c621915eeb2544de3c69 docs/specs/2026-12-27-docs-rag-spec.md
 ad1b41e52cbba41256d6c4fde0b8a7d3 tests/docs/test_gate2.py
 cce6016c7cc962c2727a021cde0af216 tests/docs/test_acceptance.py
+```
+
+## 12. Third re-check: are G2T100-01 to 07 closed?
+2026-12-28, at `e48b111` (branch `feat/latest-models`, holds `a83337a`). The reason: `docs.enabled` is on in production, and the report still said CONDITIONAL_APPROVE.
+
+### 12.1 Verdict
+| Question | Answer |
+| :--- | :--- |
+| G2T100-01 to 07 | **All closed**, both High ones included |
+| `docs.enabled` on with public documents only | **It may stay on.** A public document sets no mark, and none of the new findings touches it |
+| Private documents | **Do not propose or approve any yet.** Fix G2T100-14 first. 15 and 16 should go with it |
+
+Nothing in the code stops a private proposal: a page or file proposed in a private room gets a card. Until 14 is fixed, a Founder refuses cards that say `private document`. Run `/docs list` in the approval channel once to see that none is live.
+
+### 12.2 State of the findings
+"Caught" means: the guard was removed in a scratch copy, and a test in `test_gate2.py` failed.
+
+| Finding | State | Evidence |
+| :--- | :--- | :--- |
+| 01 memory (High) | **Closed** | `_sections` cuts `m.group(2)[:300]`; `split_page` cuts the path before it is a key and stops at `PARTS_CAP` and `BUILT_CAP`; `_measure` counts all pages; `_check` moves `next_check` before the fetch. 3 guards caught. Own probes: 12.3 |
+| 02 marks (High) | **Closed** for the gate's context | `Engine._recall` before the run and before each call, `_mark` after; `Registry._invoke` refuses. Guard caught by 6 tests. Own probes: 12.4 |
+| 03 open cards | Closed | `_room_for(open_too=False)`; caught |
+| 04 private title | Closed | `_hq_title` and `docs_cards.py`; caught |
+| 05 timeouts | Closed for builds | `embed._call` records; caught. The very small rest for searches in 11.2 stays |
+| 06 package line | Closed | `_LINE.fullmatch` before `json.loads`; caught |
+| 07 help texts | Closed | `setup.md` 13.r: Google, restore, going back. `PRIVACY.md`: embedding calls |
+| 12 and 13 (not re-checked before) | Closed | The `projects` part of the query in `looked`; `ex.submit(_close_late, opening)`. Their tests pass |
+
+### 12.3 Memory probes
+Real service, fake network, a member as proposer, one process per row, Mac. "Before" is from section 3.
+
+| Input | Growth | Time | Longest stop of the loop | Result |
+| :--- | :--- | :--- | :--- | :--- |
+| H1 of 1,000,000 characters, 600 H2 | 6 MB (before: 579) | 0.2 s | 0.03 s | accepted |
+| `# a`, `b`, 300,000 times | 51 MB (before: 177) | 1.2 s | 0.05 s (before: 0.32) | `too_many_parts` |
+| The same H1, 4,000 times `## b` | 8 MB | 0.2 s (before: 3.7 for one part) | 0.03 s | accepted |
+| 3.2 MB: H1 of 1,500,000 characters, 150,000 H2 | 75 MB | 1.5 s | 0.06 s | `too_many_parts` |
+| Six levels of 299 characters, 90,000 sections | 82 MB | 1.1 s | 0.06 s | accepted |
+| 1,200 long emoji headings; one heading of 400,000 emoji | 10 and 8 MB | 0.2 s | 0.03 s | accepted |
+| `Bearer x`, 200,000 lines | 31 MB | 0.8 s | 0.18 s | accepted |
+
+Files near the 25 MiB limit and several at once were measured in 11.4 and not again.
+
+### 12.4 Ways out for private text
+Real gate, engine, registry, tools and knowledge store, scripted model.
+
+| Way | Result |
+| :--- | :--- |
+| Next message, same or **another persona** | Closed. The text was in the context, and `knowledge_write` to `memory`, `web_search`, the company search and `respond` to another thread were refused. A library search sent nothing to Google |
+| **Restart**, then "remember that" | Closed. Marks and context are both empty; the text was not in the new prompt. No table of the main database held it |
+| **Channel history** | The gate never reads it. `threads.history` is read only for meetings and projects, whose threads see public documents only |
+| **Reply to an old answer** | Text of the old message: not read. Its embeds and files: **read, with no mark. Open: G2T100-14** |
+| **A saved draft** | **Open: G2T100-15** |
+
+So to the question about a restart: private text does not come back by itself, from the database or from the history. It comes back when a person replies to an embed or a file, or opens a draft.
+
+### 12.5 New findings
+
+#### G2T100-14 (Medium) A reply to a persona's card brings private text back without its mark
+**Where:** `core/discord/attachments.py` `previews` and `refs` (`srcs.append(res)`: the message that is replied to); `core/gate/reply_gate.py` `dispatch`.
+
+**Cause.** `respond` with `type=embed` posts up to 500 readable characters as an embed. When a person replies to that message, the gate puts the embed into the new run. The mark lives in memory, for about 31 minutes after the last marked answer.
+
+**Proof.** Private room: `docs_read`, then the answer as an embed. New gate and engine (a restart). A person replies to the embed with "praw remember that". The secret sentence was in the context, `knowledge_write` to `memory` succeeded, and the file has `visibility: "public"`. After 31 minutes without a restart the result is the same (by reading). A file that a persona made from the document comes back in the same way through `refs` (by reading).
+
+**Impact.** The effect of G2T100-02, but a person must reply to that message, and the persona must have answered with an embed or a file.
+
+**Smallest fix** (not tried): when the replied-to message was written by a persona and has embeds or files, and the room sees a live source that is not public, start the run with `private_read` and `words_only_read` set. Rooms with public documents only do not change. The original file that a person uploaded has no mark either, but that is so in every room today, with or without the library.
+
+**Test to add:** `test_reply_to_an_old_card_carries_the_mark`, with a new engine. **Owner:** backend.
+
+#### G2T100-15 (Low) A draft loses the mark
+**Where:** `core/agent_tools/knowledge.py` `write` and `read`.
+
+After a private read, `drafts` is the one area that may be written. The draft stays on disk and does not say where its text came from. **Proof:** after a restart, the same person had a persona open the draft and write the sentence to `memory`, which is public. By reading, this works from any room, because the check looks at the person and not at the room. Only the requester and approvers can open the draft.
+
+**Fix** (not tried): write `private: true` into the frontmatter when `ctx.private_read` is set, and set both marks when such an entry is read.
+
+#### G2T100-16 (Low) The file name of a draft shows its title to everybody
+**Where:** `core/knowledge/store.py` `write_entry`: `slugify(slug or title)`.
+
+The index hides title and tags of a restricted entry, but not the file name. **Proof:** a draft with the title "Salary cut of Somchai in May" gave the line `[(restricted)](salary-cut-of-somchai-in-may.md)`. Another person, who may not open it, got this line with `knowledge_read_index`. Thai characters are dropped from the name. This is older than the library and concerns every draft.
+
+**Fix** (not tried): in the `write` handler, pass `slug=f"draft-{ctx.run_id[:8]}"` for the area `drafts`. Changing `write_entry` for all restricted entries was tried and breaks `test_purge_and_erase`.
+
+### 12.6 What was run
+- `tests/docs/test_gate2.py`: 39 passed, in a scratch copy of `e48b111`.
+- 8 guards removed one at a time: 8 caught.
+- 13 own probes: 4 for private text, 9 for memory (one of them an ordinary page).
+
+### 12.7 Not checked
+- Production itself: its switches, whether a private source is live there, and points 4 to 6 of section 2 (daily ceiling, paid tier, `/docs test full`).
+- The full suite, live Discord, Google, and a real model.
+- Memory on the server, and files near the size limit in this round.
+- A voice meeting whose note holds a spoken private answer. By reading, the note is for members only.
+
+### 12.8 To correct in other files
+- This report: `status` and `verdict` in the frontmatter, section 1, and a Contents line for section 12. Proposed: `approved` for public documents, private ones held by G2T100-14.
+- `docs/test-reports/2026-12-27-task100-docs-rag.md`: F1 is closed (frontmatter, section 1, section 7). "Do not propose private documents" stays, now because of G2T100-14.
+- `docs/helper/setup.md` 13.r: the sentence that the limits end after about 30 minutes needs the replies and drafts of 14 and 15, until they are fixed.
+
+### 12.9 Checked files
+MD5 at `e48b111`.
+
+```text
+befdbbeb07e227a0b0c3ea56e2d60041 core/docs/split.py
+a9e87a9b9a66a10d65ef1b5b77ecbb91 core/docs/service.py
+3654d945aae261b3ae3f454ef47941e3 core/docs/tools.py
+cdc04b546d94a52556788fa06963456d core/docs/embed.py
+5e9d74e8752bfe3cbfaf82b0bcc32b2f core/docs/fetch.py
+483f98211a6f10666cb664cc4de57acd core/docs/index.py
+1ceaa9625e918b4fc7070e0ff9491370 core/agents/engine.py
+206a0246d86c9dcd7cd12af648498401 core/agent_tools/registry.py
+067373166d5562a6de23f0f1015436fc core/agent_tools/knowledge.py
+acf5a71fee95ae09ccad9ad00bbbd8ca core/knowledge/store.py
+32639b8a3c7c1044ea114909a068338f core/gate/reply_gate.py
+89e62174bf8defc2468bb2dc913518f8 core/discord/attachments.py
+ec2a8b0e425dad3701110cdd0c7bd552 core/discord/docs_cards.py
+68ac4fa08a33ae4414314dfd2375d9de tests/docs/test_gate2.py
+```
+
+## 13. Fourth re-check: private documents
+2026-12-28, `git diff 8973102..8efabb1` on `fix/private-marks`, and the fixes this gate made on top of it (13.3).
+
+### 13.1 Verdict
+| Question | Answer |
+| :--- | :--- |
+| G2T100-14, 15 and 16 | **Closed** |
+| New findings | 17, 18 and 19: fixed here. 20 and 21 (Low): open, accepted |
+| Private documents | **Yes**, they may be proposed and approved **once this branch, with the fixes of 13.3, runs in production**. Until then the answer of 12.1 stays: no |
+
+One check before the first private approval: `/docs list` in the approval channel shows no private document, and none was live earlier. The new signs do not reach back: a draft that was written after a private read before this change has no `private` field.
+
+### 13.2 State of the findings
+| Finding | State | Evidence |
+| :--- | :--- | :--- |
+| 14 card or file | **Closed** with 17 to 19 | `carded` in all three handlers, the check in `Engine.run`, `private_live`. The answer to such a reply marks the room again |
+| 15 draft | **Closed** | `private: true` in the frontmatter; `inherit` in `read` and `search`. In a meeting or project thread the draft is `not_found` |
+| 16 file name | **Closed** for new drafts | `draft-<run id>`; the index line shows no title |
+
+### 13.3 New findings, fixed by this gate
+Each one was shown with a failing test first (real gate, engine, registry and store; scripted model; the reply "praw remember that" wrote the secret to `memory`). No second reader has reviewed these fixes.
+
+- **G2T100-17 (Medium) An approval card carries private text into another room.** `approval_request` runs after a private read (accepted at Gate 1: the approvers see the text). Its card, with title and summary, stands in the HQ or department channel, and that room does not see the source, so `private_live` said no. Gate 1 accepted that approvers read the text, not that it goes on into public memory. **Fix:** `private_live` also says yes in a channel that holds an approval card. Test: `test_a_reply_to_an_approval_card_in_another_room_is_marked`.
+- **G2T100-18 (Low) An unknown room, or a copy that is not live, gave no mark.** `scopes_for` answers "public only" when the room cannot be judged. That is safe for a read, but here it removed the mark, for example when Discord does not return the channel. The same happened while the private copy was `failed` or `indexing`. **Fix:** an error means marked, and every private source counts, whatever its state. Tests: `test_a_card_in_a_room_that_cannot_be_judged_is_marked`, `test_a_card_is_marked_while_the_copy_is_not_live`.
+- **G2T100-19 (Low) A persona that is not logged in.** Its bot is missing in `persona_by_user_id`, but `refs` and `previews` read its card all the same. **Fix:** the message of any bot counts. Test: `test_a_card_of_a_persona_that_is_not_logged_in_is_marked`.
+
+**Price of the fixes.** While the library holds a private source (a proposal counts too), a reply to any bot's embed or file in an approval channel sets the limits there for about 30 minutes, also when the card has nothing to do with the document. Where a department uses its approval channel for daily work, that can be felt.
+
+### 13.4 Open, accepted
+- **G2T100-20 (Low) `/docs remove` ends the protection of old cards and files.** The source row is deleted, so nothing says that the room had a private document. Text in drafts keeps its sign. It needs a removal, then a reply to an old card. `setup.md` 13.r now says to delete the old answers. **Smallest fix:** keep the scope of a removed private source (for example in its `audit_log` row) and count it in `private_live`. Owner: backend.
+- **G2T100-21 (Low, by reading) The title of a decided approval comes back without a mark.** The `approval_decided` run gets the title (up to 256 characters) in the room that asked, perhaps hours later. No person starts that run, so `knowledge_write` is refused there, and its answer does not enter the gate's context. **Smallest fix:** set both marks for this trigger when `private_live` says yes. Owner: backend.
+
+### 13.5 The points the builder left open
+| Point | Judgement |
+| :--- | :--- |
+| Source removed or replaced | Replaced: no gap, the source row stays. Removed: G2T100-20 |
+| Persona not logged in | Was a gap: G2T100-19, fixed |
+| Drafts from before the change | Accepted, with the check of 13.1. The old file names stay visible |
+| Draft after a public words-only document | Accepted. After such a read `memory` may be written directly, so the draft opens nothing more |
+| Call sites in `threads.py` and `client.py` | Test added: `test_the_other_two_handlers_pass_the_card_on` |
+| Name `draft-<run id>` | Accepted. `write_entry` looks for a free name under the lock of the area: the second draft gets `-2`. Test: `test_two_drafts_of_one_run_get_two_names` |
+
+### 13.6 Other ways looked at (by reading)
+| Way | Result |
+| :--- | :--- |
+| Private text into a meeting or project thread by a card or draft | No way found. The thread is always new, a marked run may answer only where it is or in a DM to the asker, and a marked draft is `not_found` there. A person who uploads or types private text still can |
+| Other readers of a replied-to message | Only `refs` and `previews`. The gate, `task_followup` and `default_message_handler` call them, and all three pass the sign on |
+| Read button of a proposal | The file is shown to the Founder only, so nobody can reply to it |
+| Voice meeting note (open in 12.7) | It holds what people said, not the persona's answers |
+| A search by an approver | Approvers may see all drafts, so a hit on a private draft of another person marks the room they are in. It only refuses more |
+
+### 13.7 What was run
+- `tests/docs`, the reply gate, attachment, engine, thread and Discord layer tests and `acceptance_tools/test_policy.py`, with the fixes: `555 passed in 107.69s`.
+- 19 guards removed one at a time in a scratch copy (baseline `58 passed`): 18 caught. The one that was not, the DM branch of `private_live`, changes nothing any more: the real `room_scope` raises in a DM, and an error now means marked.
+- The full suite of the coordinator at `8efabb1`, before the fixes of 13.3: 8 parts, all passed.
+
+### 13.8 Not checked
+- The full suite with the fixes of 13.3.
+- Production, live Discord (which author and embeds a real reply carries), Google, a real model.
+- A department approval card after it was moved to HQ: its old copy stays in the department channel, and that channel is marked only when it holds another approval card.
+
+### 13.9 Checked files
+MD5 with the fixes of 13.3.
+
+```text
+4ae505f643dda9860c7882fb6d653b21 core/docs/service.py
+f93cb34529b7120cab47210ad441dac0 core/docs/search.py
+e0897c73fe5cad56bcaa8b87b70afd07 core/docs/tools.py
+00b300183e323e497c3dc36986b09c5a core/discord/attachments.py
+611037e81a7119db4cfcb3991d217060 core/discord/client.py
+e80ccbdc81d11e281ed34390f8ca4ec6 core/discord/threads.py
+f0b5fffc952ac37579db8fd12fd34000 core/gate/reply_gate.py
+f9f6e4fb61567560ec2238f5ff574f4b core/agents/engine.py
+4ca22d70fc7f0c62d5fcd6867638e320 core/agent_tools/knowledge.py
+5abf98e80c0c5722205d6e5d36c247cc core/knowledge/store.py
+5db9daa309796a8c3ac5ebdbe2e7722b core/interfaces.py
+226885db510125f51389913307274be4 tests/docs/test_gate2.py
+2872a3fac0d8d72e0c65a5475368b876 tests/docs/test_tools.py
 ```
