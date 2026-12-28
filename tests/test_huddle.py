@@ -136,6 +136,20 @@ async def test_no_head_owner_is_first_id(db):
 
 
 # ---- turns (D4, G068-07) --------------------------------------------------------------------------------------------
+async def test_turns_get_the_library_readers(db):
+    async def readers(p):
+        return ("docs_search", "docs_read")
+    e = hw(db)
+    e.ctx.docs = types.SimpleNamespace(readers=readers)
+    await mapped(e)
+    end_after(e, 2)
+    await e.orch.start_huddle(guild_id=GUILD, code="HR", topic="t", extras=["mali"], kind="human", by_id="1")
+    await e.orch.wait_idle()
+    turns = [q for q in e.engine.reqs if q.trigger == "brainstorm_turn"]
+    assert turns and all({"docs_search", "docs_read"} <= set(q.tools_override) and "At most 2 library calls" in q.system_extra for q in turns)
+    assert all(not q.tools_override for q in e.engine.reqs if q.trigger == "brainstorm_summary")
+
+
 async def test_turns_are_tainted_human_less_fixed_tools_and_owner_hint(db):
     e = hw(db)
     await mapped(e)
@@ -147,6 +161,7 @@ async def test_turns_are_tainted_human_less_fixed_tools_and_owner_hint(db):
     assert [q.agent_id for q in turns] == ["fahsai", "mali", "fahsai"]
     assert set(turns[0].tools_override) == {"knowledge_read_index", "knowledge_read", "knowledge_search", "brainstorm_pass", "brainstorm_end"}
     assert set(turns[1].tools_override) == {"knowledge_read_index", "knowledge_read", "knowledge_search", "brainstorm_pass"}
+    assert all(q.system_extra == "" for q in turns)  # TASK-101: no library, no hint
     assert "brainstorm_end" not in turns[0].text + turns[1].text  # nudge only every 2 rounds (TASK-071)
     assert e.engine.reqs[-1].trigger == "brainstorm_summary" and e.engine.reqs[-1].start_tainted is False
 

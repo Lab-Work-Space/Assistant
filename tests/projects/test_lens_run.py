@@ -169,7 +169,7 @@ async def test_a_review_sees_the_founders_words(env, db):
 async def test_request_fields(env, db):
     p, t, q = await built(db, env[1], lens="figures")
     assert (q.agent_id, q.model, q.trigger, q.run_id) == ("praw", MODEL, "project_task", RID)
-    assert MODEL == "anthropic/claude-sonnet-5-5"
+    assert MODEL == "anthropic/claude-sonnet-5-6"
     assert q.start_tainted and q.human_context == () and q.context == [] and q.human_actor is None and q.human_user_id is None
     assert (q.last_tool, q.max_output_tokens, q.timeout_s, q.sink) == ("project_findings", 8192, 420, "null")
     assert (q.guild_id, q.channel_id, q.thread_id, q.origin) == (p["guild_id"], p["thread_id"], p["thread_id"], "discord")
@@ -190,6 +190,18 @@ async def test_offered_tools_for_each_switch_combination(env, db, on):
     else:
         with pytest.raises(LensUnavailable, match="search_off"):
             await flow(db, builtin=on).request(p, t, "facts", RID)
+
+
+async def test_lens_run_gets_the_library_readers_and_the_hint(env, db):
+    async def readers(p):
+        return ("docs_search", "docs_read")
+    p, t, q = await built(db, env[1])
+    assert "Document library" not in q.system_extra
+    f = flow(db)
+    f.px.ctx.docs = NS(readers=readers)
+    q = await f.request(p, t, "facts", RID)
+    assert q.tools_override == (*ALL_ON, "docs_search", "docs_read", "project_findings")
+    assert "At most 5 library calls" in q.system_extra and q.system_extra.index("Document library") < q.system_extra.index("## Approved task")
 
 
 async def test_cannot_run(env, db, tmp_path):

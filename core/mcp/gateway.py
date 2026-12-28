@@ -386,7 +386,8 @@ class Gateway:
             return all(Gateway._query_ok(v) for v in args)
         if not isinstance(args, str):
             return True
-        if any(unicodedata.category(ch) in ("Cc", "Cf") for ch in args):
+        from core.projects.plan import hidden  # lazy: that module imports core.mcp.policy
+        if hidden(args) != args or any(unicodedata.category(ch) in ("Cc", "Cf") for ch in args):  # G2T101-02
             return False
         n = unicodedata.normalize("NFKC", args)
         return mask_secrets(args) == args and mask_secrets(n) == n and not _PII.search(n)

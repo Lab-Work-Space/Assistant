@@ -200,7 +200,7 @@ async def test_reload_drops_tampered_rows_per_field(db):
                      "anthropic/claude-ghost-1")
     await ctx.personas.reload()
     p = ctx.personas.get("kawin")
-    assert p.effort == "low" and p.model == "anthropic/claude-sonnet-5-5" and p.name == "กวิน"  # bad model + name dropped, effort kept
+    assert p.effort == "low" and p.model == "anthropic/claude-sonnet-5-6" and p.name == "กวิน"  # bad model + name dropped, effort kept
     assert p.tools == ("image_generate",) and p.deny == ("web_search",)  # only grantable names; NEVER_DENY and non-str dropped
     why = {(r["field"], r["reason"]) for r in log.ev("persona.override_dropped")}
     assert {("model", "model_unpriced"), ("name", "name_invalid"), ("tools", "tools_not_allowed"), ("deny", "deny_invalid")} <= why
@@ -238,7 +238,7 @@ async def test_model_provider_missing_effort_and_no_change(db):
     sv, ctx, _ = await mk(db, providers=("google",))
     assert await code(sv.persona_set("mali", "model", "anthropic/claude-haiku-5-5", OWNER)) == "provider_unconfigured"
     old, new = await sv.persona_set("mali", "model", "gemini/gemini-3.1-flash-lite", OWNER)
-    assert (old, new) == ("anthropic/claude-sonnet-5-5", "gemini/gemini-3.1-flash-lite") and ctx.personas.get("mali").model == new
+    assert (old, new) == ("anthropic/claude-sonnet-5-6", "gemini/gemini-3.1-flash-lite") and ctx.personas.get("mali").model == new
     assert await code(sv.persona_set("mali", "model", new, OWNER)) == "no_change"
     assert await code(sv.persona_set("mali", "effort", "max", OWNER)) == "effort_invalid"
     assert await code(sv.persona_set("mali", "bogus", "x", OWNER)) == "field_invalid"
@@ -251,7 +251,7 @@ async def test_reload_drops_model_that_left_the_price_table(db, monkeypatch):
     assert r.notes == ("price:0.1/0.5",)
     monkeypatch.delitem(prices.TOKEN, "claude-haiku-5-5")
     await ctx.personas.reload()
-    assert ctx.personas.get("mali").model == "anthropic/claude-sonnet-5-5"
+    assert ctx.personas.get("mali").model == "anthropic/claude-sonnet-5-6"
     assert {"id": "mali", "field": "model", "reason": "model_unpriced"} in log.ev("persona.override_dropped")
 
 

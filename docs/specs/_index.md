@@ -1210,6 +1210,7 @@ Up: [docs index](../_index.md)
   - [19 Assumed claims and probes](2026-12-27-docs-rag-spec.md#19-assumed-claims-and-probes)
   - [20 Open questions, Book, learnings](2026-12-27-docs-rag-spec.md#20-open-questions-book-learnings)
   - [21 Gate 1 conditions (binding)](2026-12-27-docs-rag-spec.md#21-gate-1-conditions-binding)
+  - [22 Meetings, project rounds and reviews (TASK-101)](2026-12-27-docs-rag-spec.md#22-meetings-project-rounds-and-reviews-task-101)
 - [Fixes from the logs: design (TASK-099)](2026-12-27-fix-from-logs-design.md) — Status: draft, waits for the owner's approval. Owner request 2026-12-27 (translated): the IT team of Labworkspace fixes the code base when w
   - [Facts (2026-12-27)](2026-12-27-fix-from-logs-design.md#facts-2026-12-27)
   - [Intent](2026-12-27-fix-from-logs-design.md#intent)

@@ -79,7 +79,7 @@ def test_log_stdout_off(tmp_path, capsys):
 
 
 def test_prices_cover_all_models():
-    for m in ("claude-haiku-5-5", "claude-opus-5-5", "claude-sonnet-5-5", "gemini-3.8-flash"):
+    for m in ("claude-haiku-5-5", "claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-5", "claude-sonnet-5-5", "gemini-3.8-flash"):
         assert prices.token_price(m)[1]
     assert prices.unit_price("image", "gemini-3.1-flash-image")[1]
     assert prices.unit_price("tts", "gemini-3.8-flash-tts")[1]

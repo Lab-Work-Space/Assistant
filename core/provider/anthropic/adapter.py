@@ -8,7 +8,7 @@ import httpx2
 
 from core.interfaces import ChatMessage, Effort, ProviderError, StreamEvent, ToolCall, ToolSpec, Usage
 
-# Effort table: adaptive thinking is always on for the 5.5 models (cannot be disabled), so effort maps 1:1 to
+# Effort table: adaptive thinking is always on for Opus and Sonnet 5.5 and 5.6 (cannot be disabled), so effort maps 1:1 to
 # output_config.effort and no thinking param is sent.
 EFFORT = {"low": "low", "medium": "medium", "high": "high"}
 # Adaptive thinking runs before the first visible event and the SDK drops SSE pings, so a long think looks idle.

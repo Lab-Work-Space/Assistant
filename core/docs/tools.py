@@ -6,8 +6,9 @@ import sqlite3
 
 from core.db.sqlite import DbError
 from core.docs import search
+from core.docs.work import WORK_CAPS
 from core.interfaces import ToolResult, ToolSpec
-from core.tools_builtin.service import ToolErr
+from core.tools_builtin.service import ToolErr, clean_text
 
 SEARCH = (
     "Search the full text of the approved reference documents, for example the OWASP Cheat Sheets and the Claude "
@@ -52,8 +53,13 @@ def make_docs_tools(svc) -> list:
     def guarded(run):
         async def handler(tctx, a):
             try:
-                if not await svc.enabled():
+                cap = None if run is propose else WORK_CAPS.get(tctx.trigger)  # propose refuses such a run itself
+                if not await (svc.enabled() if cap is None else svc.work_enabled()):
                     raise ToolErr("docs_disabled")
+                if cap is not None:  # refusals count too
+                    tctx.docs_calls += 1
+                    if tctx.docs_calls > cap:
+                        raise ToolErr("docs_limit")
                 return ToolResult(ok=True, content=await run(tctx, a))
             except ToolErr as e:
                 return ToolResult(ok=False, error=e.token)
@@ -62,9 +68,11 @@ def make_docs_tools(svc) -> list:
     async def looked(tctx, call) -> search.Result:
         try:
             scopes = await search.scopes_for(svc.ctx.library, tctx)
-            if await svc.ctx.db.fetchval("SELECT 1 FROM brainstorm_threads WHERE kind = 'brainstorm' AND thread_id = ?1"
-                                         " UNION ALL SELECT 1 FROM projects WHERE thread_id = ?1",  # outlives the meeting's row
-                                         tctx.thread_id or tctx.channel_id):
+            # by trigger too: a private read would refuse project_step or brainstorm_end, and the run could not end
+            if tctx.trigger in WORK_CAPS or await svc.ctx.db.fetchval(
+                    "SELECT 1 FROM brainstorm_threads WHERE kind = 'brainstorm' AND thread_id = ?1"
+                    " UNION ALL SELECT 1 FROM projects WHERE thread_id = ?1",  # outlives the meeting's row
+                    tctx.thread_id or tctx.channel_id):
                 scopes = ("public",)  # a meeting's thread becomes a report, a Drive document and tasks (G2T100-10)
             r = await call(scopes)
         except (sqlite3.Error, DbError) as e:  # not damage: search.py turns damage into ToolErr
@@ -75,6 +83,10 @@ def make_docs_tools(svc) -> list:
         return r
 
     async def find(tctx, a):
+        if tctx.trigger in WORK_CAPS:  # no human wrote these: web_search's rule (G1T094-07) on the text that is sent (G2T101-01)
+            from core.mcp.gateway import Gateway  # lazy, as in web_search
+            if any(clean_text(q) != q or not Gateway._query_ok(q) for q in a["queries"]):
+                raise ToolErr("query_refused")
         r = await looked(tctx, lambda scopes: search.search(
             svc, scopes, a["queries"], tctx.agent.id, words_only_read=tctx.words_only_read, ref=tctx.run_id))
         svc._log("docs.search", agent=tctx.agent.id, run=tctx.run_id, queries=len(a["queries"]), hits=len(r.hits),

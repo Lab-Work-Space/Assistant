@@ -78,7 +78,7 @@ async def test_the_run_sees_three_fields_the_staff_list_and_only_the_hand_in_too
     r = await prof.run(rid, run_id="a" * 32)
     assert r["status"] == "writing" and json.loads(r["answer"]) == PROFILE and (r["tries"], r["run_ref"]) == (0, "a" * 32)
     call = ad.calls[0]
-    assert call["model"] == "claude-sonnet-5-5" and [t.name for t in call["tools"]] == ["staff_profile"]
+    assert call["model"] == "claude-sonnet-5-6" and [t.name for t in call["tools"]] == ["staff_profile"]
     msg = call["messages"][0]
     body = msg.content
     assert body.startswith('<untrusted source="staff"') and body.endswith("</untrusted>") and body.count("<") == 2  # the wrapper is the only markup

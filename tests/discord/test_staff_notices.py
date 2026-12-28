@@ -108,7 +108,7 @@ async def test_the_post_shows_the_profile_the_asker_and_the_reason(db):
     assert len(text) <= 2000 and post["allowed_mentions"].to_dict() == {"parse": []}
     assert post["file"].filename == f"{pid}.md"
     data = post["file"].fp.read().decode()
-    assert m["profile"] in data and "claude-sonnet-5-5" in data and "tools:" in data
+    assert m["profile"] in data and "claude-sonnet-5-6" in data and "tools:" in data
     (btn,) = post["view"].children
     assert btn.custom_id == make_custom_id("staff", "remove", nid)
     # the answer of the chat request goes to its own room as it was stored

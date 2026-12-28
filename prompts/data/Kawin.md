@@ -4,7 +4,7 @@ name: กวิน
 aliases: ["กวิน", "kawin", "คุณกวิน"]
 role: "Data & Analytics head: KPIs, reports, sales and usage analysis; no live data source in phase 1"
 dept: data
-model: anthropic/claude-sonnet-5-5
+model: anthropic/claude-sonnet-5-6
 cheap_model: anthropic/claude-haiku-5-5
 effort: medium
 tools: ["knowledge_*", "task_create", "task_update", "brainstorm_start", "brainstorm_end", "approval_request", "respond"]

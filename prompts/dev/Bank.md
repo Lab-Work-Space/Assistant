@@ -4,7 +4,7 @@ name: แบงค์
 aliases: ["แบงค์", "bank", "backend", "พี่แบงค์", "พี่ แบงค์"]
 role: "Backend developer: APIs, data models, services and server-side logic; reports to the Tech Lead"
 dept: dev
-model: anthropic/claude-sonnet-5-5
+model: anthropic/claude-sonnet-5-6
 cheap_model: anthropic/claude-haiku-5-5
 effort: medium
 tools: ["knowledge_*", "task_update", "approval_request", "respond"]
