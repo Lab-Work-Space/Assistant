@@ -111,6 +111,18 @@ class DocsService:
     async def enabled(self) -> bool:
         return await self.ctx.settings.get(SWITCH) == "on"
 
+    async def private_live(self, tctx) -> bool:
+        """G2T100-14: can a card or file that a persona posted here come from a private document? A DM can get one from
+        any room (`respond` to the asker). Also while the switch is off: the old cards stay."""
+        rows = await self.ctx.db.fetch("SELECT s.scope FROM docs_sources s JOIN docs_versions v ON v.source_id = s.id"
+                                       " WHERE v.status = 'live' AND s.scope != 'public'")
+        if not rows or tctx.guild_id is None:
+            return bool(rows)
+        if await search.meeting_thread(self.ctx.db, tctx):  # a mark there would refuse project_step and brainstorm_end
+            return False
+        scopes = await search.scopes_for(self.ctx.library, tctx)
+        return any(r["scope"] in scopes for r in rows)
+
     async def initial(self, persona, text: str) -> list[str]:
         """Tool names the engine adds to a run (spec 9)."""
         try:

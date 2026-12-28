@@ -1,4 +1,4 @@
-"""Security Gate 2 of TASK-100 (docs/security/2026-12-27-gate2-docs-rag.md): one section per finding G2T100-01 to 07."""
+"""Security Gate 2 of TASK-100 (docs/security/2026-12-27-gate2-docs-rag.md): one section per finding, G2T100-01 to 16."""
 import asyncio
 import concurrent.futures
 import dataclasses
@@ -15,7 +15,7 @@ import pytest_asyncio
 
 from core.agent_tools import registry as R
 from core.docs import embed, fetch as F, index as IX, service as SV, split
-from core.interfaces import ProviderError, ToolResult, ToolSpec
+from core.interfaces import Actor, ProviderError, ToolResult, ToolSpec
 from core.tools_builtin.service import ToolErr
 from tests.discord_fakes import HUMAN
 from tests.docs import test_tools as TT
@@ -24,7 +24,7 @@ from tests.docs.test_search import add, one, vec
 from tests.docs.test_search import svc as base_svc  # noqa: F401
 from tests.docs.test_tools import w as tools_world  # noqa: F401
 from tests.test_agent_engine import C, Sink, T, U, make, req
-from tests.test_reply_gate import M, make as gate_make
+from tests.test_reply_gate import PRAW_BOT, M, make as gate_make
 
 SECRET = "The salary table of the board says 100"
 
@@ -146,7 +146,7 @@ class Room:
         async def initial(persona, text):
             return list(TT.NAMES)
 
-        ectx.docs = types.SimpleNamespace(initial=initial)
+        ectx.docs = types.SimpleNamespace(initial=initial, private_live=lambda t: SV.DocsService.private_live(world.svc, t))
         self.gate, self.app, gctx, _, _ = gate_make(tmp_path / "g", world.svc.ctx.db)
         gctx.engine = self.eng
         self.eng.clock = self.gate.buffer.clock = self.gate.clock = lambda: self.now
@@ -528,6 +528,102 @@ async def test_the_review_of_an_approval_does_not_take_the_mark_of_the_room(tool
     await eng.run(req(Sink(), channel_id=5, trigger="approval_review", human_user_id=None, human_actor=None,
                       tools_override=("approval_decide",)))
     assert ran == [False]
+
+
+# ---- G2T100-14, 15, 16: a mark is not lost on a card or in a draft --------------------------------------------------------
+def reply_to(author=PRAW_BOT, embeds=(), attachments=()):
+    res = types.SimpleNamespace(author=types.SimpleNamespace(id=author), embeds=list(embeds), attachments=list(attachments))
+    return types.SimpleNamespace(resolved=res)
+
+
+CARD = types.SimpleNamespace(title="D1", description=SECRET)
+FILE = types.SimpleNamespace(url="https://cdn.discordapp.com/a/b.txt", filename="b.txt", content_type="text/plain", size=9)
+
+
+@pytest.mark.parametrize("ref", [reply_to(embeds=[CARD]), reply_to(attachments=[FILE])])
+async def test_reply_to_an_old_card_carries_the_mark(tools_world, tmp_path, ref):
+    await salary(tools_world)
+    room = Room(tools_world, tmp_path, [*round_of(REMEMBER), *round_of(REMEMBER)])  # a new engine: no mark in memory
+    assert await room.say("praw remember that", ref=ref) == [("knowledge_write", False, "private_source")]
+    assert await room.say("praw again") == [("knowledge_write", False, "private_source")]  # the answer is in the context
+    assert all(room.eng._marks.popitem()[1])  # words only too
+
+
+@pytest.mark.parametrize("ref,scope", [(reply_to(embeds=[CARD]), "public"), (reply_to(embeds=[CARD]), "ch-9"),
+                                       (reply_to(), "ch-5"), (reply_to(author=HUMAN, embeds=[CARD]), "ch-5")])
+async def test_reply_without_a_private_card_is_not_marked(tools_world, tmp_path, ref, scope):
+    await add(tools_world.svc, 1, one(SECRET), scope=scope)  # this room is ch-5
+    room = Room(tools_world, tmp_path, [*round_of(REMEMBER)])
+    assert await room.say("praw remember that", ref=ref) == [("knowledge_write", True, None)]
+
+
+async def test_a_card_in_a_dm_or_a_meeting_thread(tools_world):
+    """A DM sees public documents only, but `respond` can send a private answer there. A meeting never saw one."""
+    await add(tools_world.svc, 1, one("public words"), scope="public")
+    dm, thread = tools_world.tctx(guild_id=None), tools_world.tctx(channel_id=77, thread_id=77)
+    assert not await SV.DocsService.private_live(tools_world.svc, dm)
+    await add(tools_world.svc, 2, one(SECRET), scope="ch-5")
+    assert await SV.DocsService.private_live(tools_world.svc, dm) and await SV.DocsService.private_live(tools_world.svc, thread)
+    await tools_world.svc.ctx.db.execute(
+        "INSERT INTO brainstorm_threads (kind, guild_id, parent_channel_id, thread_id, topic, owner_agent, participants,"
+        " token_budget, initiated_by_kind, initiated_by_id) VALUES ('brainstorm', 1, 5, 77, 't', 'praw', '[\"praw\",\"tek\"]',"
+        " 1000, 'human', '1')")
+    assert not await SV.DocsService.private_live(tools_world.svc, thread)
+
+
+def draft(title, body=SECRET):
+    return C("knowledge_write", {"area": "drafts", "title": title, "hook": "x", "tags": [], "body": body})
+
+
+@pytest.mark.parametrize("how", ["knowledge_read", "knowledge_search"])
+async def test_a_draft_written_after_a_private_read_keeps_the_mark(tools_world, tmp_path, how):
+    ref = await salary(tools_world)
+    room = Room(tools_world, tmp_path, [[C("docs_read", {"ref": ref}), draft("D1 salary")], END])
+    assert await room.say() == [("docs_read", True, None), ("knowledge_write", True, None)]
+    (f,) = (p for p in (tmp_path / "knowledge" / "drafts").glob("*.md") if p.name != "_index.md")
+    args = {"area": "drafts", "file": f.name} if how == "knowledge_read" else {"query": "salary"}
+    room = Room(tools_world, tmp_path, [*round_of(C(how, args), REMEMBER)])  # restart
+    assert await room.say() == [(how, True, None), ("knowledge_write", False, "private_source")]
+    assert all(room.eng._marks.popitem()[1])
+
+
+async def test_a_marked_draft_is_not_read_in_a_meeting_thread(tools_world, tmp_path):
+    ref = await salary(tools_world)
+    room = Room(tools_world, tmp_path, [[C("docs_read", {"ref": ref}), draft("D1 salary")], END])
+    await room.say()
+    (f,) = (p for p in (tmp_path / "knowledge" / "drafts").glob("*.md") if p.name != "_index.md")
+    await tools_world.svc.ctx.db.execute(
+        "INSERT INTO brainstorm_threads (kind, guild_id, parent_channel_id, thread_id, topic, owner_agent, participants,"
+        " token_budget, initiated_by_kind, initiated_by_id) VALUES ('brainstorm', 1, 5, 77, 't', 'praw', '[\"praw\",\"tek\"]',"
+        " 1000, 'human', '1')")
+    eng, _, said = engine_of(tools_world, [[C("knowledge_read", {"area": "drafts", "file": f.name}),
+                                            C("knowledge_search", {"query": "salary"})], END])
+    seen = []
+    real = tools_world.reg.invoke
+
+    async def invoke(t, c, allowed):
+        r = await real(t, c, allowed)
+        seen.append(r.content)
+        return r
+
+    tools_world.reg.invoke = invoke
+    await eng.run(req(Sink(), channel_id=77, thread_id=77, human_user_id=HUMAN, human_actor=Actor("discord", str(HUMAN))))
+    assert said == [("knowledge_read", "not_found"), ("knowledge_search", None)]
+    assert "salary" not in seen[1].lower() and not eng._marks
+
+
+async def test_a_draft_without_a_private_read_stays_unmarked(tools_world, tmp_path):
+    room = Room(tools_world, tmp_path, [*round_of(draft("plan")),
+                                        *round_of(C("knowledge_search", {"query": "plan"}), REMEMBER)])
+    await room.say()
+    assert await room.say() == [("knowledge_search", True, None), ("knowledge_write", True, None)]
+
+
+async def test_the_file_name_of_a_draft_does_not_show_its_title(tools_world, tmp_path):
+    room = Room(tools_world, tmp_path, [*round_of(draft("Salary cut of Somchai in May"))])
+    await room.say()
+    index = (tmp_path / "knowledge" / "drafts" / "_index.md").read_text()
+    assert "salary" not in index.lower() and "](draft-" in index
 
 
 # ---- the bot stops while the index is being opened ---------------------------------------------------------------------

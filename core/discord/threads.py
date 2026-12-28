@@ -6,7 +6,7 @@ import asyncio
 import discord
 
 from core.discord import strings
-from core.discord.attachments import previews, refs
+from core.discord.attachments import carded, previews, refs
 from core.discord.approver import actor_from_interaction
 from core.discord.buttons import build_view, make_custom_id
 from core.discord.embeds import mask_embed
@@ -168,7 +168,8 @@ async def task_followup(app, message) -> bool:
                 human_actor=Actor("discord", str(message.author.id), message.author.display_name),
                 author_name=message.author.display_name, sink=app.ctx.sinks.for_channel(ch, persona),
                 thread_record_id=str(row["id"]), attachments=(att := refs(message)), link_previews=await previews(message, images=(img := [])),
-                preview_refs=tuple(img), start_tainted=bool(att)))
+                preview_refs=tuple(img), start_tainted=bool(att),
+                reply_to_card=carded(message, app.persona_by_user_id)))
             used = res.usage.input_tokens + res.usage.output_tokens
             why = None if res.ok or res.error == "max_tool_rounds" else res.error or "run_failed"
         except Exception as e:

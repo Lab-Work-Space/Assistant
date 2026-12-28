@@ -43,6 +43,13 @@ def refs(m) -> tuple[AttachmentRef, ...]:
     return tuple(out)
 
 
+def carded(m, personas) -> bool:
+    """G2T100-14: m replies to a persona's embed or file, which `refs` and `previews` read into the run."""
+    res = getattr(getattr(m, "reference", None), "resolved", None)
+    return (getattr(getattr(res, "author", None), "id", None) in personas
+            and bool(getattr(res, "embeds", None) or getattr(res, "attachments", None)))
+
+
 def _line(v, n: int) -> str:
     t = " ".join(str(v or "").split())
     return "".join(c for c in t if unicodedata.category(c) not in ("Cc", "Cf"))[:n]

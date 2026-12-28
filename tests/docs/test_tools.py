@@ -52,7 +52,7 @@ async def w(base_svc, tmp_path):
     reg = Registry(log)
     for spec in make_docs_tools(svc):
         reg.register(spec)
-    kapp = types.SimpleNamespace(log=log, approver_policy=None)
+    kapp = types.SimpleNamespace(log=log, approver_policy=None, db=svc.ctx.db)
     for area in ("memory", "notes", "drafts", "assistant"):
         (tmp_path / "knowledge" / area).mkdir(parents=True)
     for spec in make_knowledge(kapp, KnowledgeStore(tmp_path / "knowledge")):
