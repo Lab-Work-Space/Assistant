@@ -116,7 +116,9 @@ class DocsService:
         any room (`respond` to the asker), an approval channel from the room that asked (G2T100-17). Also while the
         switch is off, and while a copy is failed or being indexed: the old cards stay."""
         db = self.ctx.db
-        private = {r["scope"] for r in await db.fetch("SELECT scope FROM docs_sources WHERE scope != 'public'")}
+        # checked_at: set when a source first goes live. A mere proposal, which any member can make, limits nobody
+        private = {r["scope"] for r in await db.fetch("SELECT scope FROM docs_sources WHERE scope != 'public'"
+                                                      " AND checked_at IS NOT NULL")}
         if not private or tctx.guild_id is None:
             return bool(private)
         if await search.meeting_thread(db, tctx):  # a mark there would refuse project_step and brainstorm_end

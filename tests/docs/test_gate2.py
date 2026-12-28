@@ -615,6 +615,13 @@ async def test_a_card_is_marked_while_the_copy_is_not_live(tools_world, tmp_path
     assert await room.say("praw remember that", ref=reply_to(embeds=[CARD])) == [("knowledge_write", False, "private_source")]
 
 
+async def test_a_proposal_that_no_founder_approved_marks_nothing(tools_world):
+    """Any member can propose; that must not limit the cards of every DM and approval channel."""
+    await add(tools_world.svc, 1, one(SECRET), scope="ch-5", checked=None)
+    assert not await SV.DocsService.private_live(tools_world.svc, tools_world.tctx())
+    assert not await SV.DocsService.private_live(tools_world.svc, tools_world.tctx(guild_id=None))
+
+
 async def test_a_card_of_a_persona_that_is_not_logged_in_is_marked(tools_world, tmp_path):
     """G2T100-19: its bot is not in `persona_by_user_id`."""
     await salary(tools_world)
