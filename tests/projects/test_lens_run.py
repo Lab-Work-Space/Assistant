@@ -192,6 +192,18 @@ async def test_offered_tools_for_each_switch_combination(env, db, on):
             await flow(db, builtin=on).request(p, t, "facts", RID)
 
 
+async def test_lens_run_gets_the_library_readers_and_the_hint(env, db):
+    async def readers(p):
+        return ("docs_search", "docs_read")
+    p, t, q = await built(db, env[1])
+    assert "Document library" not in q.system_extra
+    f = flow(db)
+    f.px.ctx.docs = NS(readers=readers)
+    q = await f.request(p, t, "facts", RID)
+    assert q.tools_override == (*ALL_ON, "docs_search", "docs_read", "project_findings")
+    assert "At most 5 library calls" in q.system_extra and q.system_extra.index("Document library") < q.system_extra.index("## Approved task")
+
+
 async def test_cannot_run(env, db, tmp_path):
     p, t, _ = await built(db, env[1])
     for kw, reason in (({"disabled": ("praw",)}, "praw_unavailable"), ({"praw": False}, "praw_unavailable"),

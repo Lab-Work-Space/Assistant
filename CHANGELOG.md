@@ -19,6 +19,7 @@ All notable changes. Versions are git tags; full release notes are on the GitHub
 - [0.1.0](#010) — core engine
 
 ## Unreleased
+- **The document library in meetings and projects (TASK-101; switch `docs.in_projects`, off by default).** Meeting turns, project rounds and QA lens runs can search and read public documents, with a cap on calls in each run. Approval reviews still get none.
 - **Fix: a company tool stopped while it starts is closed properly.** Stopping the bot or removing a tool at that moment left four open streams behind, which also made a test fail now and then.
 - **Heads ask HR for staff (TASK-098, part 2; switch `staff.auto_hire`, off by default).** After a meeting or in chat, a head asks HR for a specialist. HR writes a profile; the host checks it and makes a member, then posts a notice with a Remove button for a Founder. Limits: 3 members per department, 12 in the company, 3 new a day. Members with no work for 30 days are listed once a month. Owner guide: `docs/helper/setup.md` 13.s.
 - **The IT team can merge its own small fix (TASK-099, part 2; off).** A second switch on GitHub (`FIX_AUTO`) must be on too, a fix may not reach new things, a fix test may not touch files or the network, and a stopped pull request that stays armed is closed. Every file still has a Founder as owner, so nothing merges by itself yet.

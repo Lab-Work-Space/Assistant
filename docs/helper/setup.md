@@ -1360,6 +1360,10 @@ The switch `docs.enabled` is **off** after the install. Spec: `docs/specs/2026-1
 3. Wait until `/docs list` shows all vectors. Both together cost about 1.25 USD once and take about two hours. A build stops at 80 percent of the daily ceiling and goes on the next day.
 4. Run `/docs test mode:full`. Turn the switch on only when it says `PASS`: `/setting set key:docs.enabled value:on` in the settings channel.
 
+### In meetings and projects (TASK-101)
+
+A second switch, `docs.in_projects`, is **off** after the install. With both switches on, meeting turns, project rounds and QA lens runs can search and read public documents (at most 2 library calls in a meeting turn, 5 in a round or a lens run). They never see private documents and cannot propose one. Approval reviews never get the library. Only a Founder turns it on: `/setting set key:docs.in_projects value:on`. Measure the cost of a few real rounds first.
+
 Licences: the OWASP cheat sheets are CC BY-SA 4.0, so a text that copies parts of them must name the source and keep the licence. No licence is recorded for the Claude documentation: use short quotes with the address.
 
 ### What a search sends to Google

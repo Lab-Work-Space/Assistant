@@ -4,6 +4,7 @@ import uuid
 from pathlib import Path
 
 from core.agents.untrusted import wrap_untrusted
+from core.docs.work import work_hint
 from core.interfaces import AgentRequest
 from core.projects.lenses import LENSES, choose, task_block
 from core.projects.repo import NOW
@@ -208,8 +209,10 @@ class LensFlow:
         tools = await self._offered(praw)
         if lens == "facts" and "web_search" not in tools:
             raise LensUnavailable("search_off")
+        docs = await ctx.docs.readers(praw) if getattr(ctx, "docs", None) else ()
         # checklist first: the title is filled last, so a placeholder inside it stays as written
         system = prompt.replace("{checklist}", checklist).replace("{title}", t["title"])
+        system = f"{system}\n\n{hint}" if (hint := work_hint(docs, "project_task")) else system
         block = task_block(t)
         link = f"\nLinks: {t['result_link']}" if t["result_link"] else ""
         text = wrap_untrusted(f"{t['result_title'] or ''}\n{(t['result_text'] or '')[:20000]}{link}", "project")
@@ -220,7 +223,7 @@ class LensFlow:
         return AgentRequest(
             agent_id="praw", model=MODEL, trigger="project_task", guild_id=p["guild_id"], channel_id=p["thread_id"],
             thread_id=p["thread_id"], human_user_id=None, text=text, origin=ctx.surface, human_actor=None, context=[],
-            sink=ctx.sinks.null(), human_context=(), tools_override=(*tools, "project_findings"),
+            sink=ctx.sinks.null(), human_context=(), tools_override=(*tools, *docs, "project_findings"),
             open_urls=await self._open_urls(t) if lens == "facts" else (), system_extra=f"{system}\n\n{block}",
             start_tainted=True, max_output_tokens=8192, run_id=run_id, timeout_s=420, last_tool="project_findings")
 

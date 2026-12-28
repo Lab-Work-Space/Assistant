@@ -382,7 +382,7 @@ Closest parts. They may not answer the question.
 An upload shows `uploaded file` instead of an address. Last lines, only when true: `Meaning search was not available; words only.` and `<n> documents are still being prepared.`
 
 ## 9 Tools for personas
-`core/docs/tools.py`, `make_docs_tools(svc)`. All four are registered with a literal `override_only=True` and offered by `ctx.docs.initial(persona, text)` when the switch is on. Every persona gets them in normal chat; the `deny` list still removes them. Runs with a fixed tool list (project rounds, brainstorms, approval reviews) do not get them in this version.
+`core/docs/tools.py`, `make_docs_tools(svc)`. All four are registered with a literal `override_only=True` and offered by `ctx.docs.initial(persona, text)` when the switch is on. Every persona gets them in normal chat; the `deny` list still removes them. Runs with a fixed tool list get none of them, except as section 22 says (TASK-101).
 
 `core/agents/engine.py`, after the `gaps` block and before the `deny` filter:
 
@@ -722,7 +722,7 @@ AuthN and AuthZ: `actor_from_interaction`, then `is_owner` at the time of the cl
 
 ## 20 Open questions, Book, learnings
 **Open questions** (none blocks the build; the default is used)
-1. Owner: should project rounds and brainstorms also get the read tools? Default no.
+1. Owner: should project rounds and brainstorms also get the read tools? Answered 2026-12-28: yes, see section 22.
 2. Owner: the Claude documentation has no licence recorded in the design. The bot stores a private copy, sends the text to Google for vectors and quotes short parts with the address. Default: go on as approved.
 3. Gate 1: may the questions of a private room be sent for query vectors? Default yes, as chat text already goes to the model providers. The other choice is words only in private rooms.
 4. Gate 1: add the two entries to `PROTECTED` (section 16)?
@@ -739,7 +739,7 @@ AuthN and AuthZ: `actor_from_interaction`, then `is_owner` at the time of the cl
 **BOOK_UPDATES**
 - data and core chapters: add the module after the merge. No stale statement was found.
 
-Skipped on purpose: a file swap, a new backup kind, a new usage purpose, a separate job process, project and brainstorm access.
+Skipped on purpose: a file swap, a new backup kind, a new usage purpose, a separate job process.
 Main risks: recall is exactly at the mark (section 21), and the 100,000-part numbers are an estimate until P-3.
 
 ## 21 Gate 1 conditions (binding)
@@ -781,3 +781,13 @@ Measured on the server, 2026-12-28 (P-2, L-3 before the release: a scratch index
 - Time per search: 408 ms in the middle, 603 ms at most, the query calls included. Word search alone: 34 ms, 76 ms at most (P-3, 17,361 parts).
 - Build: 17,351 calls in 11 min 21 s with 12 calls at once, no error. Cost by the counted tokens: about 1.24 USD.
 - The question set holds the phrasings. How well a persona writes them is measured only in the live test.
+
+## 22 Meetings, project rounds and reviews (TASK-101)
+Approved by the owner on 2026-12-28. Code: `core/docs/work.py`, `DocsService.readers`, `core/docs/tools.py`.
+
+- **Switch.** `docs.in_projects`, default `off`; only a Founder turns it on. It works only while `docs.enabled` is on too. It goes on after the cost of real runs is measured.
+- **Who gets it.** Project rounds, QA lens runs (`project_task`) and meeting turns (`brainstorm_turn`) get `docs_search`, `docs_contents` and `docs_read`. Never `docs_propose`. The `deny` list still removes them. The plain check of a round, the project report, summaries, closings and approval reviews get none.
+- **Public documents only,** by the trigger of the run as well as by its thread. This also keeps a run able to end: a private read would refuse `project_step`, `project_findings` and `brainstorm_end`.
+- **Cap.** 5 library calls in a round or a lens run, 2 in a meeting turn. Refused calls count. The next call gives `docs_limit`.
+- **What goes to Google.** A phrasing with an e-mail address, a phone number, an ID number, a secret or hidden characters is refused with `query_refused`, and nothing is sent. This is the rule of `web_search` in a round (G1T094-07).
+- **Prompt.** `work_hint` is added to the system text only when the tools are offered. The text of a run is unchanged while the switch is off.

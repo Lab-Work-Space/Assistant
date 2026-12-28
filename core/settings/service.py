@@ -24,7 +24,7 @@ _CODE_SEEDS = {"code.enabled": "off",
 _SELF_SEEDS = {"code.self_enabled": "off", "tools.self.enabled": "off"}  # TASK-088: owner turns on after probes + Gate 2
 _GROW_SEEDS = {"growth.self_grow.enabled": "off", "growth.self_grow.hour": "3"}  # TASK-089: only a Founder turns it on (command layer)
 _FIX_SEEDS = {"fixes.enabled": "off", "fixes.auto_merge": "off"}  # TASK-099: only a Founder turns these on (command layer)
-_DOCS_SEEDS = {"docs.enabled": "off"}  # TASK-100: only a Founder turns it on (command layer)
+_DOCS_SEEDS = {"docs.enabled": "off", "docs.in_projects": "off"}  # TASK-100, 101: only a Founder turns these on (command layer)
 _TOOL_SEEDS = {k: "off" for k in ("tools.link.enabled", "tools.pdf.enabled", "tools.docs.enabled", "tools.image.enabled",
                                         "tools.code.enabled", "tools.cmd.enabled",
                                         "tools.browser.enabled", "tools.compression.enabled", "tools.music.enabled", "tools.security.enabled",

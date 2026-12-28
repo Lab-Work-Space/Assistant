@@ -163,6 +163,8 @@ async def round_tools(ctx, persona, text) -> tuple[str, ...]:
         out += [t.name for t in await ctx.tools_builtin.initial(persona, text) if t.name in READ_BUILTIN]
     if getattr(ctx, "selftools", None):
         out += [s.name for s in await ctx.selftools.for_project(persona)]
+    if getattr(ctx, "docs", None):  # TASK-101: three readers, public documents only
+        out += await ctx.docs.readers(persona)
     if ctx.mcp:
         got = {t.name for t in await ctx.mcp.initial(persona, text)}
         for svc in SERVICES:

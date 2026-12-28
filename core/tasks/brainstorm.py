@@ -4,6 +4,7 @@ import asyncio
 from pathlib import Path
 
 from core.agents.untrusted import wrap_untrusted
+from core.docs.work import work_hint
 from core.functions.logs.masking import mask_secrets
 from core.provider.registry import parse_model
 
@@ -337,6 +338,7 @@ class Orchestrator:
                 persona = self.ctx.personas.get(speaker)
                 self._passed.discard(str(row_id))
                 try:  # a failed history read is one failed turn, not the end of the meeting
+                    docs = await self.ctx.docs.readers(persona) if getattr(self.ctx, "docs", None) else ()  # TASK-101
                     req = AgentRequest(
                         agent_id=speaker, trigger="brainstorm_turn", guild_id=row["guild_id"], channel_id=thread_id,
                         thread_id=thread_id, human_user_id=None, origin=self.ctx.surface,
@@ -344,7 +346,8 @@ class Orchestrator:
                         context=await port.history(thread_id, HISTORY),
                         sink=_PassSink(port.sink_for(thread_id, persona), lambda: str(row_id) in self._passed),
                         thread_record_id=str(row_id), max_output_tokens=c.brainstorm_turn_max_output_tokens,
-                        start_tainted=True, tools_override=self._tools_for(persona, speaker == row["owner_agent"]))
+                        start_tainted=True, tools_override=self._tools_for(persona, speaker == row["owner_agent"]) + docs,
+                        system_extra=work_hint(docs, "brainstorm_turn"))
                     res = await self.ctx.engine.run(req)
                     used, ok, text = res.usage.input_tokens + res.usage.output_tokens, res.ok, res.text
                     if res.error == "loop_paused":  # not an error, no turn taken: back to wait() (G067-02)
