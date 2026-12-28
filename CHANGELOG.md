@@ -19,7 +19,7 @@ All notable changes. Versions are git tags; full release notes are on the GitHub
 - [0.1.0](#010) — core engine
 
 ## Unreleased
-- **Newest Claude models.** Personas on Opus 5.5 and Sonnet 5.5 now use Opus 5.6 and Sonnet 5.6 at the same price, also as their cheap model. New staff, quality lenses and the image fallback use Sonnet 5.6. Haiku 5.5 and Gemini 3.8 Flash stay: they are the newest of their line. The code worker stays on Opus 5.5.
+- **Newest Claude models.** Personas on Opus 5.5 and Sonnet 5.5 now use Opus 5.6 and Sonnet 5.6 at the same price, also as their cheap model. New staff, quality lenses and the image fallback use Sonnet 5.6. Haiku 5.5 and Gemini 3.8 Flash stay: they are the newest of their line. The code worker moves to Opus 5.6 too.
 - **The document library in meetings and projects (TASK-101; switch `docs.in_projects`, off by default).** Meeting turns, project rounds and QA lens runs can search and read public documents, with a cap on calls in each run. Approval reviews still get none.
 - **Fix: a company tool stopped while it starts is closed properly.** Stopping the bot or removing a tool at that moment left four open streams behind, which also made a test fail now and then.
 - **Heads ask HR for staff (TASK-098, part 2; switch `staff.auto_hire`, off by default).** After a meeting or in chat, a head asks HR for a specialist. HR writes a profile; the host checks it and makes a member, then posts a notice with a Remove button for a Founder. Limits: 3 members per department, 12 in the company, 3 new a day. Members with no work for 30 days are listed once a month. Owner guide: `docs/helper/setup.md` 13.s.

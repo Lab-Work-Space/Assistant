@@ -519,7 +519,7 @@ scripts/artifact-worker-install.sh
 | Name | Default | Note |
 | :--- | :--- | :--- |
 | `ARTIFACT_WORKER_ANTHROPIC_KEY` | falls back to `ANTHROPIC_API_KEY` | Use a separate workspace key for builds, so build spend stays apart (OWN-01) |
-| `ARTIFACT_WORKER_MODEL` | `claude-opus-5-5` | Model id for the worker. Its price comes from the budget table |
+| `ARTIFACT_WORKER_MODEL` | `claude-opus-5-6` | Model id for the worker. Its price comes from the budget table |
 | `ARTIFACT_WORKER_VENV` | `<repo>/.venv-artifact-worker` | Path of the worker venv |
 
 - An artifact that needs a secret reads it through a name of the form `ART_<NAME>_<KEY>` in `.env.local`. The card shows the name only. A value equal to a core secret (`MCP_*`, `DISCORD_BOT_TOKEN*`, `ANTHROPIC_API_KEY`, `ARTIFACT_WORKER_ANTHROPIC_KEY`) is refused (`secret_reuse`).

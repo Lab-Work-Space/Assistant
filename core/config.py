@@ -23,7 +23,7 @@ _OPT = None      # optional, default None
 _SPEC: dict[str, tuple[type, object]] = {
     "DISCORD_BOT_TOKEN": (str, _OPT), "DATABASE_PATH": (str, _REQ),
     "ANTHROPIC_API_KEY": (str, _OPT), "GOOGLE_API_TOKEN": (str, _OPT), "GOOGLE_STT_API_KEY": (str, _OPT),
-    "ARTIFACT_WORKER_ANTHROPIC_KEY": (str, _OPT), "ARTIFACT_WORKER_MODEL": (str, "claude-opus-5-5"),  # bare Anthropic id in budget prices
+    "ARTIFACT_WORKER_ANTHROPIC_KEY": (str, _OPT), "ARTIFACT_WORKER_MODEL": (str, "claude-opus-5-6"),  # bare Anthropic id in budget prices
     "SELF_FORK_TOKEN": (str, _OPT), "SELF_PR_TOKEN": (str, _OPT), "SELF_APP_SLUG": (str, _OPT), "SELF_APP_BOT_ID": (int, _OPT),  # TASK-088; neither is a secret (bot id = `id` of users/<slug>[bot], G1R2-09)
     "CODE_COMMIT_EMAIL": (str, _OPT),  # not a secret; empty -> code_refused:not_configured
     "ARTIFACT_WORKER_VENV": (str, str(PROJECT_ROOT / ".venv-artifact-worker")),
