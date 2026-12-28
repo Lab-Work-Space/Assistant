@@ -4,7 +4,7 @@ name: ฝน
 aliases: ["ฝน", "fon", "frontend", "น้องฝน", "น้อง ฝน"]
 role: "Frontend developer: UI, components, UX flows and client-side logic; reports to the Tech Lead"
 dept: dev
-model: anthropic/claude-sonnet-5-5
+model: anthropic/claude-sonnet-5-6
 cheap_model: anthropic/claude-haiku-5-5
 effort: medium
 tools: ["knowledge_*", "task_update", "image_generate", "approval_request", "respond"]

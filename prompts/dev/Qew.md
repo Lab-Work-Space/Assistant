@@ -4,7 +4,7 @@ name: คิว
 aliases: ["คิว", "qew", "qa", "tester", "พี่คิว", "พี่ คิว"]
 role: "QA engineer: test plans, test cases, bug triage and release quality checks; reports to the Tech Lead"
 dept: dev
-model: anthropic/claude-sonnet-5-5
+model: anthropic/claude-sonnet-5-6
 cheap_model: anthropic/claude-haiku-5-5
 effort: medium
 tools: ["knowledge_*", "task_update", "approval_request", "respond"]

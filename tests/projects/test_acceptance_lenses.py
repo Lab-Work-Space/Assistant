@@ -148,7 +148,7 @@ async def test_full_pass_to_done_with_all_four_reviewers(w):
     reqs = [r for r in w.reqs if r.last_tool == "project_findings"]
     assert len(reqs) == 4
     for r in reqs:
-        assert (r.model, r.trigger, r.start_tainted, r.human_context) == ("anthropic/claude-sonnet-5-5", "project_task", True, ())
+        assert (r.model, r.trigger, r.start_tainted, r.human_context) == ("anthropic/claude-sonnet-5-6", "project_task", True, ())
         assert set(r.tools_override) <= {"web_search", "calc", "project_findings"}
     heads = {r.system_extra.split("\n# ")[1].split(" /")[0] for r in reqs}
     assert heads == {LENSES[k][0] for k in ALL}  # four different checklists

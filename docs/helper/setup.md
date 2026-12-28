@@ -1303,7 +1303,7 @@ A member cannot:
 - become a head of a department;
 - get a tool through `/persona set tools`. Adding a name there has no effect. It can only remove tools.
 
-New members use the model `anthropic/claude-sonnet-5-5`. An owner can change it with `/persona set`.
+New members use the model `anthropic/claude-sonnet-5-6`. An owner can change it with `/persona set`.
 
 ### What is kept, and for how long
 

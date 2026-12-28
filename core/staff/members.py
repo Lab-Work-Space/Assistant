@@ -1,6 +1,6 @@
 """TASK-098 (spec 6.5): what a member made by HR may do, and when it counts as able to work."""
 
-STAFF_MODEL = "anthropic/claude-sonnet-5-5"  # member rows and profile runs; no tool or command sets AgentRequest.model
+STAFF_MODEL = "anthropic/claude-sonnet-5-6"  # member rows and profile runs; no tool or command sets AgentRequest.model
 
 MEMBER_LISTED = ("respond", "knowledge_read_index", "knowledge_read", "knowledge_search", "knowledge_write", "task_update")
 MEMBER_BUILTIN = ("web_search", "analysis_link", "analysis_pdf", "analysis_docs", "analysis_image", "data_analyze", "calc")

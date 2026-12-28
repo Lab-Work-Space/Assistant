@@ -53,7 +53,7 @@ def test_interface_fields_and_model_is_host_only():
     assert p["member"] is False and p["skill"] == ""
     assert "hr" in {f.name for f in dataclasses.fields(AppContext)}
     assert {f.name: f.default for f in dataclasses.fields(AgentRequest)}["model"] is None
-    assert STAFF_MODEL == "anthropic/claude-sonnet-5-5"
+    assert STAFF_MODEL == "anthropic/claude-sonnet-5-6"
 
 
 async def test_call_names_and_can_work(db):

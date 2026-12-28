@@ -98,9 +98,9 @@ async def test_unconfirmed_gemini_falls_back_to_anthropic():
     t = tctx()
     r = await vision.describe(e, t, PNG)
     assert r.ok and "claude text" in r.content and not g.calls and t.tainted
-    assert an.calls[0]["model"] == "claude-sonnet-5-5"
+    assert an.calls[0]["model"] == "claude-sonnet-5-6"
     (a, k), = e.budget.rec
-    assert a[:3] == ("p1", "anthropic", "claude-sonnet-5-5") and a[4] == "vision"
+    assert a[:3] == ("p1", "anthropic", "claude-sonnet-5-6") and a[4] == "vision"
     e = env(g, paid=True)
     e.providers["anthropic"] = an
     await vision.describe(e, tctx(), PNG)
@@ -153,7 +153,7 @@ async def test_confirmed_gemini_quota_falls_back_to_claude(code, fell_back):
     if fell_back:
         assert r.ok and "claude text" in r.content
         (a, k), = e.budget.rec
-        assert a[1:3] == ("anthropic", "claude-sonnet-5-5")
+        assert a[1:3] == ("anthropic", "claude-sonnet-5-6")
     else:
         assert (r.ok, r.error) == (False, "vision_failed") and not e.budget.rec
 

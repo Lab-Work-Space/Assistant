@@ -5,6 +5,8 @@ shortcut: STT price and the TTS per-char conversion are estimates, verify after 
 TOKEN = {
     "gemini-3.8-flash": (1_500_000, 7_500_000),       # $0.75 / $3.75 until 2026-12-31
     "gemini-3.1-flash-lite": (250_000, 1_500_000),
+    "claude-opus-5-6": (4_000_000, 20_000_000),
+    "claude-sonnet-5-6": (2_000_000, 10_000_000),
     "claude-opus-5-5": (4_000_000, 20_000_000),
     "claude-sonnet-5-5": (2_000_000, 10_000_000),
     "claude-haiku-5-5": (100_000, 500_000),            # prompts <= 100K tokens ($0.50 / $2.50 beyond)
@@ -13,6 +15,8 @@ TOKEN = {
 # TASK-078 (G1T078-06): (read, write) micro-USD per 1M cache tokens, keys equal TOKEN keys. Anthropic: platform.claude.com prompt-caching,
 # 2026-12-02. Gemini implicit cache has no write fee; flash-lite has no listed discount. Unknown or missing model: never under-count.
 CACHE = {
+    "claude-opus-5-6": (200_000, 5_000_000),
+    "claude-sonnet-5-6": (100_000, 2_500_000),
     "claude-opus-5-5": (200_000, 5_000_000),
     "claude-sonnet-5-5": (100_000, 2_500_000),
     "claude-haiku-5-5": (10_000, 125_000),

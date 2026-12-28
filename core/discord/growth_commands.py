@@ -42,7 +42,7 @@ _ERR = {
 _ERR.update({  # TASK-087 /persona
     "not_owner": "Only the owner can change persona settings. / เฉพาะเจ้าของเท่านั้นที่ตั้งค่าพนักงานได้",
     "field_invalid": "Unknown field (name, model, effort, tools). / ไม่รู้จักช่องนี้",
-    "model_invalid": "Model must be provider/id, e.g. anthropic/claude-sonnet-5-5. / รูปแบบโมเดลไม่ถูกต้อง",
+    "model_invalid": "Model must be provider/id, e.g. anthropic/claude-sonnet-5-6. / รูปแบบโมเดลไม่ถูกต้อง",
     "model_unpriced": "This model has no price in the spend table. / โมเดลนี้ไม่มีราคาในตารางค่าใช้จ่าย",
     "provider_unconfigured": "That provider has no API key on this bot. / ผู้ให้บริการนี้ยังไม่ได้ตั้งค่า",
     "effort_invalid": "Effort must be low, medium or high. / ระดับต้องเป็น low, medium หรือ high",

@@ -4,7 +4,7 @@ name: ณิชา
 aliases: ["ณิชา", "nicha", "น้องณิชา"]
 role: "Design head: UX flows, UI design, design system and usability review; works with Product and Frontend"
 dept: design
-model: anthropic/claude-sonnet-5-5
+model: anthropic/claude-sonnet-5-6
 cheap_model: anthropic/claude-haiku-5-5
 effort: medium
 tools: ["knowledge_*", "task_create", "task_update", "brainstorm_start", "brainstorm_end", "image_generate", "approval_request", "respond"]
