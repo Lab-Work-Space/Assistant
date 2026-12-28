@@ -169,6 +169,7 @@ class ToolContext:
     tainted_creates: int = 0  # G066-01b: successful reminder creates made while the run was tainted
     private_read: bool = False  # G1T100-01: this run read a document of a source that is not public
     words_only_read: bool = False  # G1T100-03: this run read a part of a document that Google never gets
+    docs_calls: int = 0  # TASK-101: library calls of this run, counted where a cap applies
 
 
 

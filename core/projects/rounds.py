@@ -7,6 +7,7 @@ from pathlib import Path
 
 from core.agent_tools.project import round_tools
 from core.agents.untrusted import wrap_untrusted
+from core.docs.work import work_hint
 from core.functions.logs.masking import mask_secrets
 from core.interfaces import AgentRequest
 from core.projects import notes
@@ -149,6 +150,7 @@ class Rounds:
             text = await self._round_text(p, t)
             human = (t["title"], t["what"], t["done_when"], t["owner_words"] or "")
             tools = await round_tools(ctx, ctx.personas.get(who), f"{t['title']}\n{t['what']}\n{t['done_when']}")
+            prompt = f"{prompt}\n\n{hint}" if (hint := work_hint(tools, "project_task")) else prompt
         else:
             link = f"\nLinks: {t['result_link']}" if t["result_link"] else ""
             text = wrap_untrusted(f"{t['result_title'] or ''}\n{(t['result_text'] or '')[:20000]}{link}", "project")

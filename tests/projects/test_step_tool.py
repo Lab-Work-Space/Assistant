@@ -207,6 +207,14 @@ async def test_round_tools_equals_the_allowlist_never_a_writer():
     assert "calc" not in await PT.round_tools(rt_ctx(), persona(tools=("*",)).__class__(**{**persona().__dict__, "deny": ("calc",)}), "x")
 
 
+async def test_round_tools_add_the_library_readers():
+    async def readers(p):
+        return ("docs_search", "docs_read")
+    ctx = rt_ctx(mcp=False)
+    ctx.docs = NS(readers=readers)
+    assert await PT.round_tools(ctx, persona(tools=("respond",)), "x") == ("web_search", "calc", "docs_search", "docs_read", "project_step")
+
+
 def test_allowlist_source_pins():
     assert set(PT.READ_BUILTIN).isdisjoint(WRITERS)
     src = inspect.getsource(PT.round_tools)

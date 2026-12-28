@@ -20,6 +20,7 @@ from core.docs import embed, search, split
 from core.docs.fetch import SOURCES, DocsFiles, check_address
 from core.docs.index import ADD_BATCH, Index, is_damage
 from core.docs.split import clean, split_page
+from core.docs.work import READERS, WORK_SWITCH
 from core.library.service import FREE_FLOOR, clean_name
 from core.projects.render import esc_card
 from core.tools_builtin.service import ToolErr
@@ -116,6 +117,16 @@ class DocsService:
             return list(TOOL_NAMES) if await self.enabled() else []
         except Exception:
             return []
+
+    async def work_enabled(self) -> bool:
+        return await self.enabled() and await self.ctx.settings.get(WORK_SWITCH) == "on"
+
+    async def readers(self, persona) -> tuple[str, ...]:
+        """TASK-101: the names a project round, a review or a meeting turn adds to its fixed list. Never docs_propose."""
+        try:
+            return tuple(n for n in READERS if n not in getattr(persona, "deny", ())) if await self.work_enabled() else ()
+        except Exception:
+            return ()
 
     async def _founder(self, actor) -> bool:
         return await is_owner(self.ctx.config, self.ctx.approver_policy, actor)

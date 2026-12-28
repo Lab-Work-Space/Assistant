@@ -62,7 +62,7 @@ referenced_plan: "docs/plans/2026-11-23-phase1-plan.md"
   - 13.v Autonomous projects (TASK-094) — L879
   - 13.u QA lenses (TASK-098) — L1010
   - 13.s Head staff: HR makes members (TASK-098, part 2) — L1188
-- 14. Related documents — L1398
+- 14. Related documents — L1402
 
 > Status (v0.2.0 release candidate): the owner pivoted to SQLite and a native systemd service on the Hostinger VPS (spec §11, `docs/specs/2026-11-23-phase1-spec-s11-sqlite-vps.md`). There is no Docker, Compose or Postgres. Deploy files live in `deploy/`. The Discord layer (one client per persona, System log bot, approvals routing) is built in code. It is not live on the VPS; the service is enabled only at B1-ENABLE.
 
@@ -1359,6 +1359,10 @@ The switch `docs.enabled` is **off** after the install. Spec: `docs/specs/2026-1
 2. With the switch still off, a Founder runs `/docs add collection:owasp` and `/docs add collection:claude`, and approves both cards.
 3. Wait until `/docs list` shows all vectors. Both together cost about 1.25 USD once and take about two hours. A build stops at 80 percent of the daily ceiling and goes on the next day.
 4. Run `/docs test mode:full`. Turn the switch on only when it says `PASS`: `/setting set key:docs.enabled value:on` in the settings channel.
+
+### In meetings and projects (TASK-101)
+
+A second switch, `docs.in_projects`, is **off** after the install. With both switches on, meeting turns, project rounds and QA lens runs can search and read public documents (at most 2 library calls in a meeting turn, 5 in a round or a lens run). They never see private documents and cannot propose one. Their search phrasings go to Google, also from a meeting in a private room and without a person asking. The host refuses e-mail addresses, phone numbers, ID numbers and secrets, but not names, amounts, card numbers, dotted or foreign phone numbers or Thai digits. Approval reviews never get the library. Only a Founder turns it on: `/setting set key:docs.in_projects value:on`. Measure the cost of a few real rounds first.
 
 Licences: the OWASP cheat sheets are CC BY-SA 4.0, so a text that copies parts of them must name the source and keep the licence. No licence is recorded for the Claude documentation: use short quotes with the address.
 
