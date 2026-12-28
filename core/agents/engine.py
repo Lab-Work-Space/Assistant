@@ -232,6 +232,9 @@ class Engine:
                            attachments=req.attachments, previews=req.preview_refs, tainted=req.start_tainted or bool(req.link_previews))
         since = req.context_at if req.context_at is not None else self.clock()
         self._recall(tctx, since)
+        # G2T100-14: the card may hold a private answer whose mark has ended or was lost in a restart
+        if req.reply_to_card and getattr(self.ctx, "docs", None) and await self.ctx.docs.private_live(tctx):
+            tctx.private_read = tctx.words_only_read = True
         # G061-04 / G2T061-01: human-authored text only. Other triggers carry persona or MCP text (approval title, task, replay output)
         tctx.urls = (urls_in(req.text, *req.human_context) if req.trigger == "human_message"
                      else urls_in(*req.human_context) if req.trigger == "project_task" else set())  # TASK-094 6.3

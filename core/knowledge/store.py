@@ -187,15 +187,15 @@ class KnowledgeStore:
             raise KnowledgeError("not_found")
         return Path(p).read_text(encoding="utf-8", errors="replace")
 
-    def search(self, query: str, areas: list[str] | None = None) -> list[tuple[str, str]]:
-        """Substring match over index lines. Returns (visibility, "area: line"); restricted entries are matched and shown
-        with their real title/tags from frontmatter, so the caller MUST filter on visibility (G2S11-01)."""
+    def search(self, query: str, areas: list[str] | None = None) -> list[tuple[str, str, dict]]:
+        """Substring match over index lines. Returns (visibility, "area: line", frontmatter of a restricted entry).
+        Restricted entries are matched and shown with their real title/tags from frontmatter, so the caller MUST filter on visibility (G2S11-01)."""
         q, out = query.lower(), []
         for a in (areas or self.areas()):
             for ln in self.read_index(a).splitlines():
                 if not ln.startswith("- ["):
                     continue
-                vis = "public"
+                vis, fm = "public", {}
                 if "— (restricted) |" in ln:
                     m = re.search(r"\]\(([^)]+)\)", ln)
                     try:
@@ -205,12 +205,12 @@ class KnowledgeStore:
                     vis = fm.get("visibility", "members:")
                     ln = f"- [{_clean(str(fm.get('title', '')))}]({m[1]}) — (restricted) | {', '.join(fm.get('tags') or [])}"
                 if q in ln.lower():
-                    out.append((vis, f"{a}: {ln}"))
+                    out.append((vis, f"{a}: {ln}", fm))
         return out
 
     async def write_entry(self, area: str, *, title: str, hook: str, tags: list[str], body: str, author_agent: str,
                           run_id: str, trigger: str, human_user_id: int | None, visibility: str = "public",
-                          slug: str | None = None) -> str:
+                          slug: str | None = None, private: bool = False) -> str:
         """Returns the new file name. Provenance frontmatter on every entry (10.8)."""
         d = self._area_dir(area)
         vis = norm_visibility(visibility)
@@ -224,7 +224,8 @@ class KnowledgeStore:
             fm = "---\n" + "\n".join(f"{k}: {json.dumps(v, ensure_ascii=False)}" for k, v in [
                 ("title", _clean(title)), ("tags", tags), ("created", date.today().isoformat()),
                 ("author_agent", author_agent), ("run_id", run_id), ("trigger", trigger),
-                ("human_user_id", human_user_id), ("visibility", vis)]) + "\n---"
+                ("human_user_id", human_user_id), ("visibility", vis),
+                *([("private", True)] if private else [])]) + "\n---"
             tpl = os.path.join(self.root, "_template", area + ".md")
             t = Path(tpl).read_text(encoding="utf-8") if os.path.isfile(tpl) else ""
             text = string.Template(t if t.strip() else _DEFAULT_TPL).safe_substitute(frontmatter=fm, body=add_contents(body))

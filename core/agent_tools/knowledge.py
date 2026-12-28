@@ -2,6 +2,8 @@
 from pathlib import Path
 
 from core.agents.untrusted import wrap_untrusted
+from core.docs.search import meeting_thread
+from core.docs.work import WORK_CAPS
 from core.interfaces import ToolContext, ToolResult, ToolSpec
 from core.knowledge.store import FILE_RE, AREA_RE, KnowledgeError, KnowledgeStore, members_of, parse_frontmatter, view
 
@@ -40,12 +42,23 @@ def make_tools(app, store: KnowledgeStore) -> list[ToolSpec]:
             return True
         return ctx.human_actor is not None and await app.approver_policy.is_approver(ctx.human_actor)
 
+    async def inherit(ctx, fm: dict) -> bool:
+        """G2T100-15: a draft written after a private read, so reading it is one. False: not readable here."""
+        if not fm.get("private"):
+            return True
+        # as the library: public only in a meeting or project, and a mark there would refuse project_step and brainstorm_end
+        if ctx.trigger in WORK_CAPS or await meeting_thread(app.db, ctx):
+            return False
+        ctx.private_read = ctx.words_only_read = True
+        return True
+
     async def read(ctx, a):
         try:
             text = store.read_entry(a["area"], a["file"])
         except KnowledgeError as e:
             return ToolResult(ok=False, error=e.code)
-        if not await can_see(ctx, parse_frontmatter(text).get("visibility", "members:")):
+        fm = parse_frontmatter(text)
+        if not (await can_see(ctx, fm.get("visibility", "members:")) and await inherit(ctx, fm)):
             log("knowledge.denied", ctx, area=a["area"], file=a["file"])
             return ToolResult(ok=False, error="not_found")  # never leak existence
         sec = a.get("section")
@@ -60,7 +73,10 @@ def make_tools(app, store: KnowledgeStore) -> list[ToolSpec]:
             found = store.search(a["query"], a.get("areas"))
         except KnowledgeError as e:
             return ToolResult(ok=False, error=e.code)
-        hits = [ln for vis, ln in found if await can_see(ctx, vis)]
+        hits = []
+        for vis, ln, fm in found:
+            if await can_see(ctx, vis) and await inherit(ctx, fm):  # the line of a restricted entry shows title and tags
+                hits.append(ln)
         log("knowledge.search", ctx, hits=len(hits))
         return ToolResult(ok=True, content=wrap("\n".join(hits)), data={"hits": len(hits)})
 
@@ -73,12 +89,15 @@ def make_tools(app, store: KnowledgeStore) -> list[ToolSpec]:
             except KnowledgeError as e:
                 return ToolResult(ok=False, error=e.code)
             return ToolResult(ok=False, error="area_read_only")
+        draft = a["area"] == "drafts"
         try:
             f = await store.write_entry(a["area"], title=a["title"], hook=a["hook"], tags=a["tags"], body=a["body"],
                                         author_agent=ctx.agent.id, run_id=ctx.run_id, trigger=ctx.trigger,
                                         human_user_id=ctx.human_user_id,
                                         # drafts are private: requester + approvers (approvers pass can_see at read time)
-                                        visibility=f"members:{ctx.human_user_id}" if a["area"] == "drafts" else "public")
+                                        visibility=f"members:{ctx.human_user_id}" if draft else "public",
+                                        # G2T100-16: everybody sees the file name in the index
+                                        slug=f"draft-{ctx.run_id[:8]}" if draft else None, private=ctx.private_read)
         except KnowledgeError as e:
             return ToolResult(ok=False, error=e.code)
         log("knowledge.write", ctx, area=a["area"], file=f)

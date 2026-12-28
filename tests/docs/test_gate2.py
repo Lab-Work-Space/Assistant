@@ -1,4 +1,4 @@
-"""Security Gate 2 of TASK-100 (docs/security/2026-12-27-gate2-docs-rag.md): one section per finding G2T100-01 to 07."""
+"""Security Gate 2 of TASK-100 (docs/security/2026-12-27-gate2-docs-rag.md): one section per finding, G2T100-01 to 16."""
 import asyncio
 import concurrent.futures
 import dataclasses
@@ -15,7 +15,7 @@ import pytest_asyncio
 
 from core.agent_tools import registry as R
 from core.docs import embed, fetch as F, index as IX, service as SV, split
-from core.interfaces import ProviderError, ToolResult, ToolSpec
+from core.interfaces import Actor, ProviderError, ToolResult, ToolSpec
 from core.tools_builtin.service import ToolErr
 from tests.discord_fakes import HUMAN
 from tests.docs import test_tools as TT
@@ -24,7 +24,7 @@ from tests.docs.test_search import add, one, vec
 from tests.docs.test_search import svc as base_svc  # noqa: F401
 from tests.docs.test_tools import w as tools_world  # noqa: F401
 from tests.test_agent_engine import C, Sink, T, U, make, req
-from tests.test_reply_gate import M, make as gate_make
+from tests.test_reply_gate import PRAW_BOT, M, make as gate_make
 
 SECRET = "The salary table of the board says 100"
 
@@ -146,7 +146,7 @@ class Room:
         async def initial(persona, text):
             return list(TT.NAMES)
 
-        ectx.docs = types.SimpleNamespace(initial=initial)
+        ectx.docs = types.SimpleNamespace(initial=initial, private_live=lambda t: SV.DocsService.private_live(world.svc, t))
         self.gate, self.app, gctx, _, _ = gate_make(tmp_path / "g", world.svc.ctx.db)
         gctx.engine = self.eng
         self.eng.clock = self.gate.buffer.clock = self.gate.clock = lambda: self.now
@@ -528,6 +528,208 @@ async def test_the_review_of_an_approval_does_not_take_the_mark_of_the_room(tool
     await eng.run(req(Sink(), channel_id=5, trigger="approval_review", human_user_id=None, human_actor=None,
                       tools_override=("approval_decide",)))
     assert ran == [False]
+
+
+# ---- G2T100-14, 15, 16: a mark is not lost on a card or in a draft --------------------------------------------------------
+def reply_to(author=PRAW_BOT, embeds=(), attachments=()):
+    res = types.SimpleNamespace(author=types.SimpleNamespace(id=author), embeds=list(embeds), attachments=list(attachments))
+    return types.SimpleNamespace(resolved=res)
+
+
+CARD = types.SimpleNamespace(title="D1", description=SECRET)
+FILE = types.SimpleNamespace(url="https://cdn.discordapp.com/a/b.txt", filename="b.txt", content_type="text/plain", size=9)
+
+
+@pytest.mark.parametrize("ref", [reply_to(embeds=[CARD]), reply_to(attachments=[FILE])])
+async def test_reply_to_an_old_card_carries_the_mark(tools_world, tmp_path, ref):
+    await salary(tools_world)
+    room = Room(tools_world, tmp_path, [*round_of(REMEMBER), *round_of(REMEMBER)])  # a new engine: no mark in memory
+    assert await room.say("praw remember that", ref=ref) == [("knowledge_write", False, "private_source")]
+    assert await room.say("praw again") == [("knowledge_write", False, "private_source")]  # the answer is in the context
+    assert all(room.eng._marks.popitem()[1])  # words only too
+
+
+@pytest.mark.parametrize("ref,scope", [(reply_to(embeds=[CARD]), "public"), (reply_to(embeds=[CARD]), "ch-9"),
+                                       (reply_to(), "ch-5"), (reply_to(author=HUMAN, embeds=[CARD]), "ch-5")])
+async def test_reply_without_a_private_card_is_not_marked(tools_world, tmp_path, ref, scope):
+    await add(tools_world.svc, 1, one(SECRET), scope=scope)  # this room is ch-5
+    room = Room(tools_world, tmp_path, [*round_of(REMEMBER)])
+    assert await room.say("praw remember that", ref=ref) == [("knowledge_write", True, None)]
+
+
+async def test_a_card_in_a_dm_or_a_meeting_thread(tools_world):
+    """A DM sees public documents only, but `respond` can send a private answer there. A meeting never saw one."""
+    await add(tools_world.svc, 1, one("public words"), scope="public")
+    dm, thread = tools_world.tctx(guild_id=None), tools_world.tctx(channel_id=77, thread_id=77)
+    assert not await SV.DocsService.private_live(tools_world.svc, dm)
+    await add(tools_world.svc, 2, one(SECRET), scope="ch-5")
+    assert await SV.DocsService.private_live(tools_world.svc, dm) and await SV.DocsService.private_live(tools_world.svc, thread)
+    await tools_world.svc.ctx.db.execute(
+        "INSERT INTO brainstorm_threads (kind, guild_id, parent_channel_id, thread_id, topic, owner_agent, participants,"
+        " token_budget, initiated_by_kind, initiated_by_id) VALUES ('brainstorm', 1, 5, 77, 't', 'praw', '[\"praw\",\"tek\"]',"
+        " 1000, 'human', '1')")
+    assert not await SV.DocsService.private_live(tools_world.svc, thread)
+
+
+class Rooms:
+    """room_scope as in core/library/service.py: it raises for a room that cannot be judged."""
+
+    def __init__(self, scope):
+        self.scope = scope
+
+    async def room_scope(self, tctx):
+        if self.scope is None:
+            raise ToolErr("room_not_allowed")
+        return self.scope, None, "private"
+
+
+async def approval_card(db, room):
+    await db.execute("INSERT INTO approvals (code, level, dept, route_reason, kind, title, summary, requested_by, origin, origin_channel_id, channel_id,"
+                     " expires_at) VALUES ('APR-HQ-0001', 'hq', 'HQ', 'no_dept', 'generic', 't', ?1, 'praw', 'discord', 5, ?2, '2030-01-01T00:00:00.000Z')", SECRET, room)
+
+
+async def test_a_reply_to_an_approval_card_in_another_room_is_marked(tools_world, tmp_path):
+    """G2T100-17: `approval_request` runs after a private read; its card stands in the approval channel."""
+    await salary(tools_world)
+    tools_world.svc.ctx.library = Rooms("ch-777")
+    room = Room(tools_world, tmp_path, [*round_of(REMEMBER), *round_of(REMEMBER)])
+    card = M("x").channel.id
+    await approval_card(tools_world.svc.ctx.db, card + 1)  # it stands in another channel: nothing changes here
+    assert await room.say("praw remember that", ref=reply_to(embeds=[CARD])) == [("knowledge_write", True, None)]
+    await tools_world.svc.ctx.db.execute("UPDATE approvals SET channel_id = ?1", card)
+    assert await room.say("praw remember that", ref=reply_to(embeds=[CARD])) == [("knowledge_write", False, "private_source")]
+
+
+async def test_a_card_in_a_room_that_cannot_be_judged_is_marked(tools_world, tmp_path):
+    """G2T100-18: for a read an unknown room means public documents only; for a card it must not mean "no mark"."""
+    await salary(tools_world)
+    tools_world.svc.ctx.library = Rooms(None)
+    room = Room(tools_world, tmp_path, [*round_of(REMEMBER)])
+    assert await room.say("praw remember that", ref=reply_to(embeds=[CARD])) == [("knowledge_write", False, "private_source")]
+
+
+async def test_a_card_is_marked_while_the_copy_is_not_live(tools_world, tmp_path):
+    await salary(tools_world)
+    await tools_world.svc.ctx.db.execute("UPDATE docs_versions SET status = 'failed', live_at = NULL, error = 'x' WHERE source_id = 1")
+    room = Room(tools_world, tmp_path, [*round_of(REMEMBER)])
+    assert await room.say("praw remember that", ref=reply_to(embeds=[CARD])) == [("knowledge_write", False, "private_source")]
+
+
+async def test_a_proposal_that_no_founder_approved_marks_nothing(tools_world):
+    """Any member can propose; that must not limit the cards of every DM and approval channel."""
+    await add(tools_world.svc, 1, one(SECRET), scope="ch-5", checked=None)
+    assert not await SV.DocsService.private_live(tools_world.svc, tools_world.tctx())
+    assert not await SV.DocsService.private_live(tools_world.svc, tools_world.tctx(guild_id=None))
+
+
+async def test_a_card_of_a_persona_that_is_not_logged_in_is_marked(tools_world, tmp_path):
+    """G2T100-19: its bot is not in `persona_by_user_id`."""
+    await salary(tools_world)
+    ref = reply_to(author=555, embeds=[CARD])
+    ref.resolved.author.bot = True
+    room = Room(tools_world, tmp_path, [*round_of(REMEMBER)])
+    assert await room.say("praw remember that", ref=ref) == [("knowledge_write", False, "private_source")]
+
+
+@pytest.mark.parametrize("handler", ["default", "task"])
+async def test_the_other_two_handlers_pass_the_card_on(db, tmp_path, handler):  # noqa: F811
+    from core.discord import client, threads
+    from tests.test_discord_layer import persona, world
+    w, runs = world(tmp_path), []
+
+    class Stop(Exception):
+        pass
+
+    class Eng:
+        async def run(self, r):
+            runs.append(r.reply_to_card)
+            raise Stop
+
+    w.ctx.engine, w.ctx.db = Eng(), db
+    w.ctx.personas = types.SimpleNamespace(get=lambda i: persona(i, i), all=lambda: [])
+    w.ctx.sinks = types.SimpleNamespace(for_channel=lambda ch, p: None)
+    w.app.persona_by_user_id[PRAW_BOT] = "praw"
+
+    async def nothing(*a):
+        pass
+
+    if handler == "task":
+        await db.execute("INSERT INTO brainstorm_threads (kind, guild_id, parent_channel_id, thread_id, topic, owner_agent,"
+                         " participants, token_budget, initiated_by_kind, initiated_by_id) VALUES ('task', 1, 5, 77, 't', 'praw',"
+                         " '[\"praw\"]', 1000, 'human', '1')")
+        w.ctx.task_service = types.SimpleNamespace(orch=types.SimpleNamespace(after_task_turn=nothing))
+        w.app.client_for = lambda pid: types.SimpleNamespace(user=types.SimpleNamespace(id=PRAW_BOT))
+    ch = types.SimpleNamespace(id=77, parent_id=5)
+    for embeds in ([CARD], []):
+        m = M("go", ch=ch, ref=reply_to(embeds=embeds))
+        if handler == "task":
+            assert await threads.task_followup(w.app, m)
+        else:
+            with pytest.raises(Stop):
+                await client.default_message_handler(w.app, m)
+    assert runs == [True, False]
+
+
+async def test_two_drafts_of_one_run_get_two_names(tools_world, tmp_path):
+    room = Room(tools_world, tmp_path, [[draft("one"), draft("two")], END])
+    assert [ok for _, ok, _ in await room.say()] == [True, True]
+    names = sorted(p.stem for p in (tmp_path / "knowledge" / "drafts").glob("draft-*.md"))
+    assert len(names) == 2 and names[1] == names[0] + "-2"
+
+
+def draft(title, body=SECRET):
+    return C("knowledge_write", {"area": "drafts", "title": title, "hook": "x", "tags": [], "body": body})
+
+
+@pytest.mark.parametrize("how", ["knowledge_read", "knowledge_search"])
+async def test_a_draft_written_after_a_private_read_keeps_the_mark(tools_world, tmp_path, how):
+    ref = await salary(tools_world)
+    room = Room(tools_world, tmp_path, [[C("docs_read", {"ref": ref}), draft("D1 salary")], END])
+    assert await room.say() == [("docs_read", True, None), ("knowledge_write", True, None)]
+    (f,) = (p for p in (tmp_path / "knowledge" / "drafts").glob("*.md") if p.name != "_index.md")
+    args = {"area": "drafts", "file": f.name} if how == "knowledge_read" else {"query": "salary"}
+    room = Room(tools_world, tmp_path, [*round_of(C(how, args), REMEMBER)])  # restart
+    assert await room.say() == [(how, True, None), ("knowledge_write", False, "private_source")]
+    assert all(room.eng._marks.popitem()[1])
+
+
+async def test_a_marked_draft_is_not_read_in_a_meeting_thread(tools_world, tmp_path):
+    ref = await salary(tools_world)
+    room = Room(tools_world, tmp_path, [[C("docs_read", {"ref": ref}), draft("D1 salary")], END])
+    await room.say()
+    (f,) = (p for p in (tmp_path / "knowledge" / "drafts").glob("*.md") if p.name != "_index.md")
+    await tools_world.svc.ctx.db.execute(
+        "INSERT INTO brainstorm_threads (kind, guild_id, parent_channel_id, thread_id, topic, owner_agent, participants,"
+        " token_budget, initiated_by_kind, initiated_by_id) VALUES ('brainstorm', 1, 5, 77, 't', 'praw', '[\"praw\",\"tek\"]',"
+        " 1000, 'human', '1')")
+    eng, _, said = engine_of(tools_world, [[C("knowledge_read", {"area": "drafts", "file": f.name}),
+                                            C("knowledge_search", {"query": "salary"})], END])
+    seen = []
+    real = tools_world.reg.invoke
+
+    async def invoke(t, c, allowed):
+        r = await real(t, c, allowed)
+        seen.append(r.content)
+        return r
+
+    tools_world.reg.invoke = invoke
+    await eng.run(req(Sink(), channel_id=77, thread_id=77, human_user_id=HUMAN, human_actor=Actor("discord", str(HUMAN))))
+    assert said == [("knowledge_read", "not_found"), ("knowledge_search", None)]
+    assert "salary" not in seen[1].lower() and not eng._marks
+
+
+async def test_a_draft_without_a_private_read_stays_unmarked(tools_world, tmp_path):
+    room = Room(tools_world, tmp_path, [*round_of(draft("plan")),
+                                        *round_of(C("knowledge_search", {"query": "plan"}), REMEMBER)])
+    await room.say()
+    assert await room.say() == [("knowledge_search", True, None), ("knowledge_write", True, None)]
+
+
+async def test_the_file_name_of_a_draft_does_not_show_its_title(tools_world, tmp_path):
+    room = Room(tools_world, tmp_path, [*round_of(draft("Salary cut of Somchai in May"))])
+    await room.say()
+    index = (tmp_path / "knowledge" / "drafts" / "_index.md").read_text()
+    assert "salary" not in index.lower() and "](draft-" in index
 
 
 # ---- the bot stops while the index is being opened ---------------------------------------------------------------------

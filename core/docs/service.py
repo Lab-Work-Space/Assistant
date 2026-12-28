@@ -111,6 +111,24 @@ class DocsService:
     async def enabled(self) -> bool:
         return await self.ctx.settings.get(SWITCH) == "on"
 
+    async def private_live(self, tctx) -> bool:
+        """G2T100-14: can a card or file that a bot posted here come from a private document? A DM can get one from
+        any room (`respond` to the asker), an approval channel from the room that asked (G2T100-17). Also while the
+        switch is off, and while a copy is failed or being indexed: the old cards stay."""
+        db = self.ctx.db
+        # checked_at: set when a source first goes live. A mere proposal, which any member can make, limits nobody
+        private = {r["scope"] for r in await db.fetch("SELECT scope FROM docs_sources WHERE scope != 'public'"
+                                                      " AND checked_at IS NOT NULL")}
+        if not private or tctx.guild_id is None:
+            return bool(private)
+        if await search.meeting_thread(db, tctx):  # a mark there would refuse project_step and brainstorm_end
+            return False
+        try:
+            scope = (await self.ctx.library.room_scope(tctx))[0]
+        except Exception:  # not scopes_for: there an unknown room reads less, here it must be marked (G2T100-18)
+            return True
+        return scope in private or bool(await db.fetchval("SELECT 1 FROM approvals WHERE channel_id = ?1", tctx.channel_id))
+
     async def initial(self, persona, text: str) -> list[str]:
         """Tool names the engine adds to a run (spec 9)."""
         try:

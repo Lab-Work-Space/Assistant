@@ -11,7 +11,7 @@ import subprocess
 import discord
 
 from core.config import PROJECT_ROOT
-from core.discord.attachments import previews, refs
+from core.discord.attachments import carded, previews, refs
 from core.discord import strings
 from core.discord.allowlist import Gate, refuse
 from core.discord.approver import DiscordRoleApproverPolicy, make_approval_button_handler
@@ -368,7 +368,7 @@ async def default_message_handler(app: DiscordApp, message) -> None:
         origin="discord", human_actor=Actor("discord", str(message.author.id), message.author.display_name),
         author_name=message.author.display_name, sink=app.ctx.sinks.for_channel(ch, persona),
         attachments=(att := refs(message)), link_previews=await previews(message, images=(img := [])), preview_refs=tuple(img),
-        start_tainted=bool(att)))
+        start_tainted=bool(att), reply_to_card=carded(message, app.persona_by_user_id)))
 
 
 def setup_discord(ctx, bots: dict[str, object], system=None) -> DiscordApp:

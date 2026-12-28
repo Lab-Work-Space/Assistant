@@ -85,6 +85,14 @@ class VectorCache:
         return got[1], got[2]
 
 
+async def meeting_thread(db, tctx) -> bool:
+    """A meeting's or a project's thread becomes a report, a Drive document and tasks: public documents only (G2T100-10)."""
+    return bool(await db.fetchval(
+        "SELECT 1 FROM brainstorm_threads WHERE kind = 'brainstorm' AND thread_id = ?1"
+        " UNION ALL SELECT 1 FROM projects WHERE thread_id = ?1",  # outlives the meeting's row
+        tctx.thread_id or tctx.channel_id))
+
+
 async def scopes_for(library, tctx) -> tuple:
     """The scopes a room may READ. A room that cannot be judged sees public documents only.
     Never for a proposal: there an unknown room refuses (G1T100-04)."""

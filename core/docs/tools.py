@@ -69,11 +69,8 @@ def make_docs_tools(svc) -> list:
         try:
             scopes = await search.scopes_for(svc.ctx.library, tctx)
             # by trigger too: a private read would refuse project_step or brainstorm_end, and the run could not end
-            if tctx.trigger in WORK_CAPS or await svc.ctx.db.fetchval(
-                    "SELECT 1 FROM brainstorm_threads WHERE kind = 'brainstorm' AND thread_id = ?1"
-                    " UNION ALL SELECT 1 FROM projects WHERE thread_id = ?1",  # outlives the meeting's row
-                    tctx.thread_id or tctx.channel_id):
-                scopes = ("public",)  # a meeting's thread becomes a report, a Drive document and tasks (G2T100-10)
+            if tctx.trigger in WORK_CAPS or await search.meeting_thread(svc.ctx.db, tctx):
+                scopes = ("public",)
             r = await call(scopes)
         except (sqlite3.Error, DbError) as e:  # not damage: search.py turns damage into ToolErr
             svc._log("docs.index_failed", "ERROR", id="read", error=type(e).__name__)

@@ -8,7 +8,7 @@ from collections import deque
 from pathlib import Path
 
 from core.agents.persona import normalise
-from core.discord.attachments import previews, refs
+from core.discord.attachments import carded, previews, refs
 from core.agents.untrusted import wrap_untrusted
 from core.config import PROJECT_ROOT
 from core.gate.context_buffer import ContextBuffer
@@ -269,7 +269,7 @@ class ReplyGate:
                     text=m.content, origin="discord", human_actor=Actor("discord", str(m.author.id), m.author.display_name),
                     author_name=m.author.display_name, context=context, sink=sink,
                     attachments=att, link_previews=pv, preview_refs=tuple(img), human_context=tuple(t for a, _, t, _ in full if a != 0 and a not in app.persona_by_user_id),
-                    voice=voice, context_at=taken, start_tainted=bool(att) or any(t or (a != 0 and a != m.author.id) for a, _, _, t in full)))
+                    voice=voice, context_at=taken, reply_to_card=carded(m, app.persona_by_user_id), start_tainted=bool(att) or any(t or (a != 0 and a != m.author.id) for a, _, _, t in full)))
         finally:
             if queued:  # cancelled while waiting for the lock
                 self.waiting[key] -= 1
