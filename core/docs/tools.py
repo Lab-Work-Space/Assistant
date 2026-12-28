@@ -7,9 +7,8 @@ import sqlite3
 from core.db.sqlite import DbError
 from core.docs import search
 from core.docs.work import WORK_CAPS
-from core.functions.logs.masking import mask_secrets
 from core.interfaces import ToolResult, ToolSpec
-from core.tools_builtin.service import ToolErr
+from core.tools_builtin.service import ToolErr, clean_text
 
 SEARCH = (
     "Search the full text of the approved reference documents, for example the OWASP Cheat Sheets and the Claude "
@@ -84,9 +83,9 @@ def make_docs_tools(svc) -> list:
         return r
 
     async def find(tctx, a):
-        if tctx.trigger in WORK_CAPS:  # no human wrote these: the rule of web_search in a round (G1T094-07)
+        if tctx.trigger in WORK_CAPS:  # no human wrote these: web_search's rule (G1T094-07) on the text that is sent (G2T101-01)
             from core.mcp.gateway import Gateway  # lazy, as in web_search
-            if any(mask_secrets(q) != q or not Gateway._query_ok(q) for q in a["queries"]):
+            if any(clean_text(q) != q or not Gateway._query_ok(q) for q in a["queries"]):
                 raise ToolErr("query_refused")
         r = await looked(tctx, lambda scopes: search.search(
             svc, scopes, a["queries"], tctx.agent.id, words_only_read=tctx.words_only_read, ref=tctx.run_id))

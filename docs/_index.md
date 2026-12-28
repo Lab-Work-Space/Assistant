@@ -1606,6 +1606,18 @@ Folder index: [security/_index.md](security/_index.md)
     - [11.5 New findings](security/2026-12-27-gate2-task099-pr2.md#115-new-findings)
     - [11.6 The last change and the setup guide](security/2026-12-27-gate2-task099-pr2.md#116-the-last-change-and-the-setup-guide)
     - [11.7 What was run, and what was not](security/2026-12-27-gate2-task099-pr2.md#117-what-was-run-and-what-was-not)
+- [Security Gate 2 — TASK-101 document library in meetings, project rounds and reviews](security/2026-12-28-gate2-docs-in-projects.md) — No Critical, High or Medium finding. Four Low. The room rule, the cap, the switch and the end of a run held in every probe.
+  - [1. Verdict](security/2026-12-28-gate2-docs-in-projects.md#1-verdict)
+  - [2. Findings](security/2026-12-28-gate2-docs-in-projects.md#2-findings)
+    - [G2T101-01 (Low) The query is checked before it is cleaned, and the cleaned text is sent](security/2026-12-28-gate2-docs-in-projects.md#g2t101-01-low-the-query-is-checked-before-it-is-cleaned-and-the-cleaned-text-is-sent)
+    - [G2T101-02 (Low, older, shared with `web_search`) Characters that nobody sees pass the check](security/2026-12-28-gate2-docs-in-projects.md#g2t101-02-low-older-shared-with-web_search-characters-that-nobody-sees-pass-the-check)
+    - [G2T101-03 (Low) The new system text gives documents authority and does not say that they are only information](security/2026-12-28-gate2-docs-in-projects.md#g2t101-03-low-the-new-system-text-gives-documents-authority-and-does-not-say-that-they-are-only-information)
+    - [G2T101-04 (Low) The owner's texts leave out what meetings now send](security/2026-12-28-gate2-docs-in-projects.md#g2t101-04-low-the-owners-texts-leave-out-what-meetings-now-send)
+  - [3. Answers to the questions](security/2026-12-28-gate2-docs-in-projects.md#3-answers-to-the-questions)
+  - [4. What was run](security/2026-12-28-gate2-docs-in-projects.md#4-what-was-run)
+  - [5. Not checked](security/2026-12-28-gate2-docs-in-projects.md#5-not-checked)
+  - [6. Residual risks](security/2026-12-28-gate2-docs-in-projects.md#6-residual-risks)
+  - [7. Audited files](security/2026-12-28-gate2-docs-in-projects.md#7-audited-files)
 
 ## specs
 
