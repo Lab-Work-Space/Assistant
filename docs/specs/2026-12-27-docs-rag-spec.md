@@ -401,10 +401,10 @@ Also while it is set, the one tool dispatch (`Registry._invoke`) runs only the n
 
 Two things outlive the memory and carry their own sign:
 
-- **A reply to a persona's embed or file** (G2T100-14). The gate reads them into the run, so the run starts with both marks when the room sees a live source that is not public (`DocsService.private_live`). In a DM any such source counts, because `respond` can send a private answer there. Also while `docs.enabled` is off.
+- **A reply to a bot's embed or file** (G2T100-14; any bot, because a persona that is not logged in is not known as one, G2T100-19). The gate reads them into the run, so the run starts with both marks when the room may read a source that is not public and that was live once (`DocsService.private_live`; a proposal that nobody approved does not count). In a DM and in a channel that holds approval cards any such source counts, because `respond` and an approval card can carry a private answer there (G2T100-17). A room whose scope cannot be read is marked (G2T100-18). Also while `docs.enabled` is off.
 - **A draft written after a private read** (G2T100-15) has `private: true` in its frontmatter. `knowledge_read`, and a `knowledge_search` hit (its line shows title and tags), set both marks, also in a room that sees public documents only. In a meeting or project thread and in a work run such a draft is `not_found` instead, as private documents are, and a card reply there is not marked. The file name of every new draft is `draft-<run id>`, not the title, because everybody sees it in the index (G2T100-16).
 
-Not covered: a card whose private source was removed since, a card of a persona that has no bot any more, and drafts written before this change (no `private` field, title in the file name).
+Not covered: a card whose private source was removed since (G2T100-20), the approval title that an `approval_decided` run brings back (G2T100-21), and drafts written before this change (no `private` field, title in the file name).
 
 **After a words-only read** (also a marked room) `web_search`, `analysis_image`, `analysis_video`, `browser_chrome`, `image_generate` and `analysis_docs` with `media` are refused too: they take a question to a provider. With a private read that is not words-only they stay as above.
 

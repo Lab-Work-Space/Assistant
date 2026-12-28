@@ -19,7 +19,7 @@ All notable changes. Versions are git tags; full release notes are on the GitHub
 - [0.1.0](#010) — core engine
 
 ## Unreleased
-- **Fix: private text keeps its mark on cards and drafts (G2T100-14 to 16).** A reply to a persona's card or file, and a draft written after a private read, keep the limits of a private read; new drafts no longer show their title in the file name.
+- **Fix: private text keeps its mark on cards and drafts (G2T100-14 to 19).** A reply to a bot's card or file (also in an approval channel), and a draft written after a private read, keep the limits of a private read; new drafts no longer show their title in the file name.
 - **Newest Claude models.** Personas on Opus 5.5 and Sonnet 5.5 now use Opus 5.6 and Sonnet 5.6 at the same price, also as their cheap model. New staff, quality lenses and the image fallback use Sonnet 5.6. Haiku 5.5 and Gemini 3.8 Flash stay: they are the newest of their line. The code worker moves to Opus 5.6 too.
 - **The document library in meetings and projects (TASK-101; switch `docs.in_projects`, off by default).** Meeting turns, project rounds and QA lens runs can search and read public documents, with a cap on calls in each run. Approval reviews still get none.
 - **Fix: a company tool stopped while it starts is closed properly.** Stopping the bot or removing a tool at that moment left four open streams behind, which also made a test fail now and then.
