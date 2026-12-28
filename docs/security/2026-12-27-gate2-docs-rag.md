@@ -565,17 +565,17 @@ One check before the first private approval: `/docs list` in the approval channe
 | 16 file name | **Closed** for new drafts | `draft-<run id>`; the index line shows no title |
 
 ### 13.3 New findings, fixed by this gate
-Each one was shown with a failing test first (real gate, engine, registry and store; scripted model; the reply "praw remember that" wrote the secret to `memory`). No second reader has reviewed these fixes.
+Each one was shown with a failing test first: from `ReplyGate.dispatch` on, the reply "praw remember that" wrote the secret to `memory` (real engine, registry and store; scripted model, fake library, hand-made approval row). By reading: replies in an approval channel do reach the gate, because only the admin log channel is excluded. No second reader has reviewed these fixes.
 
 - **G2T100-17 (Medium) An approval card carries private text into another room.** `approval_request` runs after a private read (accepted at Gate 1: the approvers see the text). Its card, with title and summary, stands in the HQ or department channel, and that room does not see the source, so `private_live` said no. Gate 1 accepted that approvers read the text, not that it goes on into public memory. **Fix:** `private_live` also says yes in a channel that holds an approval card. Test: `test_a_reply_to_an_approval_card_in_another_room_is_marked`.
-- **G2T100-18 (Low) An unknown room, or a copy that is not live, gave no mark.** `scopes_for` answers "public only" when the room cannot be judged. That is safe for a read, but here it removed the mark, for example when Discord does not return the channel. The same happened while the private copy was `failed` or `indexing`. **Fix:** an error means marked, and every private source counts, whatever its state. Tests: `test_a_card_in_a_room_that_cannot_be_judged_is_marked`, `test_a_card_is_marked_while_the_copy_is_not_live`.
+- **G2T100-18 (Low) An unknown room, or a copy that is not live, gave no mark.** `scopes_for` answers "public only" when the room cannot be judged. That is safe for a read, but here it removed the mark, for example when Discord does not return the channel. The same happened while the private copy was `failed` or `indexing`. **Fix:** an error means marked, and every private source that was live once (`checked_at` is set) counts, whatever its state now. Tests: `test_a_card_in_a_room_that_cannot_be_judged_is_marked`, `test_a_card_is_marked_while_the_copy_is_not_live`.
 - **G2T100-19 (Low) A persona that is not logged in.** Its bot is missing in `persona_by_user_id`, but `refs` and `previews` read its card all the same. **Fix:** the message of any bot counts. Test: `test_a_card_of_a_persona_that_is_not_logged_in_is_marked`.
 
-**Price of the fixes.** While the library holds a private source (a proposal counts too), a reply to any bot's embed or file in an approval channel sets the limits there for about 30 minutes, also when the card has nothing to do with the document. Where a department uses its approval channel for daily work, that can be felt.
+**Price of the fixes.** While the library holds a private source, a reply to any bot's embed or file in an approval channel sets the limits there for about 30 minutes, also when the card has nothing to do with the document. Where a department uses its approval channel for daily work, that can be felt. A proposal that no Founder approved does not count: any member can make one, so it would let a member limit DMs and approval channels. Test: `test_a_proposal_that_no_founder_approved_marks_nothing`.
 
 ### 13.4 Open, accepted
 - **G2T100-20 (Low) `/docs remove` ends the protection of old cards and files.** The source row is deleted, so nothing says that the room had a private document. Text in drafts keeps its sign. It needs a removal, then a reply to an old card. `setup.md` 13.r now says to delete the old answers. **Smallest fix:** keep the scope of a removed private source (for example in its `audit_log` row) and count it in `private_live`. Owner: backend.
-- **G2T100-21 (Low, by reading) The title of a decided approval comes back without a mark.** The `approval_decided` run gets the title (up to 256 characters) in the room that asked, perhaps hours later. No person starts that run, so `knowledge_write` is refused there, and its answer does not enter the gate's context. **Smallest fix:** set both marks for this trigger when `private_live` says yes. Owner: backend.
+- **G2T100-21 (Low, by reading) The title of a decided approval comes back without a mark.** The `approval_decided` run gets the title (up to 256 characters) in the room that asked, perhaps hours later. No person starts that run, so tools that need one (`knowledge_write`, `reminder`) are refused, and its answer does not enter the gate's context. `task_create` and `web_search` do not need one and could carry the title on. **Smallest fix:** set both marks for this trigger when `private_live` says yes. Owner: backend.
 
 ### 13.5 The points the builder left open
 | Point | Judgement |
@@ -597,8 +597,8 @@ Each one was shown with a failing test first (real gate, engine, registry and st
 | A search by an approver | Approvers may see all drafts, so a hit on a private draft of another person marks the room they are in. It only refuses more |
 
 ### 13.7 What was run
-- `tests/docs`, the reply gate, attachment, engine, thread and Discord layer tests and `acceptance_tools/test_policy.py`, with the fixes: `555 passed in 107.69s`.
-- 19 guards removed one at a time in a scratch copy (baseline `58 passed`): 18 caught. The one that was not, the DM branch of `private_live`, changes nothing any more: the real `room_scope` raises in a DM, and an error now means marked.
+- `tests/docs`, the reply gate, attachment, engine, thread and Discord layer tests and `acceptance_tools/test_policy.py`, with the fixes: `556 passed in 86.16s`.
+- 20 guards removed one at a time in a scratch copy (baseline green): 19 caught. The one that was not, the DM branch of `private_live`, changes nothing any more: the real `room_scope` raises in a DM, and an error now means marked.
 - The full suite of the coordinator at `8efabb1`, before the fixes of 13.3: 8 parts, all passed.
 
 ### 13.8 Not checked
@@ -610,7 +610,7 @@ Each one was shown with a failing test first (real gate, engine, registry and st
 MD5 with the fixes of 13.3.
 
 ```text
-4ae505f643dda9860c7882fb6d653b21 core/docs/service.py
+001aef0630d5b868db704440cb48d62c core/docs/service.py
 f93cb34529b7120cab47210ad441dac0 core/docs/search.py
 e0897c73fe5cad56bcaa8b87b70afd07 core/docs/tools.py
 00b300183e323e497c3dc36986b09c5a core/discord/attachments.py
@@ -621,6 +621,6 @@ f9f6e4fb61567560ec2238f5ff574f4b core/agents/engine.py
 4ca22d70fc7f0c62d5fcd6867638e320 core/agent_tools/knowledge.py
 5abf98e80c0c5722205d6e5d36c247cc core/knowledge/store.py
 5db9daa309796a8c3ac5ebdbe2e7722b core/interfaces.py
-226885db510125f51389913307274be4 tests/docs/test_gate2.py
+71ae62818b862f5d2d996f61035bdbe0 tests/docs/test_gate2.py
 2872a3fac0d8d72e0c65a5475368b876 tests/docs/test_tools.py
 ```
