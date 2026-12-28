@@ -571,6 +571,105 @@ async def test_a_card_in_a_dm_or_a_meeting_thread(tools_world):
     assert not await SV.DocsService.private_live(tools_world.svc, thread)
 
 
+class Rooms:
+    """room_scope as in core/library/service.py: it raises for a room that cannot be judged."""
+
+    def __init__(self, scope):
+        self.scope = scope
+
+    async def room_scope(self, tctx):
+        if self.scope is None:
+            raise ToolErr("room_not_allowed")
+        return self.scope, None, "private"
+
+
+async def approval_card(db, room):
+    await db.execute("INSERT INTO approvals (code, level, dept, route_reason, kind, title, summary, requested_by, origin, origin_channel_id, channel_id,"
+                     " expires_at) VALUES ('APR-HQ-0001', 'hq', 'HQ', 'no_dept', 'generic', 't', ?1, 'praw', 'discord', 5, ?2, '2030-01-01T00:00:00.000Z')", SECRET, room)
+
+
+async def test_a_reply_to_an_approval_card_in_another_room_is_marked(tools_world, tmp_path):
+    """G2T100-17: `approval_request` runs after a private read; its card stands in the approval channel."""
+    await salary(tools_world)
+    tools_world.svc.ctx.library = Rooms("ch-777")
+    room = Room(tools_world, tmp_path, [*round_of(REMEMBER), *round_of(REMEMBER)])
+    card = M("x").channel.id
+    await approval_card(tools_world.svc.ctx.db, card + 1)  # it stands in another channel: nothing changes here
+    assert await room.say("praw remember that", ref=reply_to(embeds=[CARD])) == [("knowledge_write", True, None)]
+    await tools_world.svc.ctx.db.execute("UPDATE approvals SET channel_id = ?1", card)
+    assert await room.say("praw remember that", ref=reply_to(embeds=[CARD])) == [("knowledge_write", False, "private_source")]
+
+
+async def test_a_card_in_a_room_that_cannot_be_judged_is_marked(tools_world, tmp_path):
+    """G2T100-18: for a read an unknown room means public documents only; for a card it must not mean "no mark"."""
+    await salary(tools_world)
+    tools_world.svc.ctx.library = Rooms(None)
+    room = Room(tools_world, tmp_path, [*round_of(REMEMBER)])
+    assert await room.say("praw remember that", ref=reply_to(embeds=[CARD])) == [("knowledge_write", False, "private_source")]
+
+
+async def test_a_card_is_marked_while_the_copy_is_not_live(tools_world, tmp_path):
+    await salary(tools_world)
+    await tools_world.svc.ctx.db.execute("UPDATE docs_versions SET status = 'failed', live_at = NULL, error = 'x' WHERE source_id = 1")
+    room = Room(tools_world, tmp_path, [*round_of(REMEMBER)])
+    assert await room.say("praw remember that", ref=reply_to(embeds=[CARD])) == [("knowledge_write", False, "private_source")]
+
+
+async def test_a_card_of_a_persona_that_is_not_logged_in_is_marked(tools_world, tmp_path):
+    """G2T100-19: its bot is not in `persona_by_user_id`."""
+    await salary(tools_world)
+    ref = reply_to(author=555, embeds=[CARD])
+    ref.resolved.author.bot = True
+    room = Room(tools_world, tmp_path, [*round_of(REMEMBER)])
+    assert await room.say("praw remember that", ref=ref) == [("knowledge_write", False, "private_source")]
+
+
+@pytest.mark.parametrize("handler", ["default", "task"])
+async def test_the_other_two_handlers_pass_the_card_on(db, tmp_path, handler):  # noqa: F811
+    from core.discord import client, threads
+    from tests.test_discord_layer import persona, world
+    w, runs = world(tmp_path), []
+
+    class Stop(Exception):
+        pass
+
+    class Eng:
+        async def run(self, r):
+            runs.append(r.reply_to_card)
+            raise Stop
+
+    w.ctx.engine, w.ctx.db = Eng(), db
+    w.ctx.personas = types.SimpleNamespace(get=lambda i: persona(i, i), all=lambda: [])
+    w.ctx.sinks = types.SimpleNamespace(for_channel=lambda ch, p: None)
+    w.app.persona_by_user_id[PRAW_BOT] = "praw"
+
+    async def nothing(*a):
+        pass
+
+    if handler == "task":
+        await db.execute("INSERT INTO brainstorm_threads (kind, guild_id, parent_channel_id, thread_id, topic, owner_agent,"
+                         " participants, token_budget, initiated_by_kind, initiated_by_id) VALUES ('task', 1, 5, 77, 't', 'praw',"
+                         " '[\"praw\"]', 1000, 'human', '1')")
+        w.ctx.task_service = types.SimpleNamespace(orch=types.SimpleNamespace(after_task_turn=nothing))
+        w.app.client_for = lambda pid: types.SimpleNamespace(user=types.SimpleNamespace(id=PRAW_BOT))
+    ch = types.SimpleNamespace(id=77, parent_id=5)
+    for embeds in ([CARD], []):
+        m = M("go", ch=ch, ref=reply_to(embeds=embeds))
+        if handler == "task":
+            assert await threads.task_followup(w.app, m)
+        else:
+            with pytest.raises(Stop):
+                await client.default_message_handler(w.app, m)
+    assert runs == [True, False]
+
+
+async def test_two_drafts_of_one_run_get_two_names(tools_world, tmp_path):
+    room = Room(tools_world, tmp_path, [[draft("one"), draft("two")], END])
+    assert [ok for _, ok, _ in await room.say()] == [True, True]
+    names = sorted(p.stem for p in (tmp_path / "knowledge" / "drafts").glob("draft-*.md"))
+    assert len(names) == 2 and names[1] == names[0] + "-2"
+
+
 def draft(title, body=SECRET):
     return C("knowledge_write", {"area": "drafts", "title": title, "hook": "x", "tags": [], "body": body})
 

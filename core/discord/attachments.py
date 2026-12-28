@@ -44,9 +44,11 @@ def refs(m) -> tuple[AttachmentRef, ...]:
 
 
 def carded(m, personas) -> bool:
-    """G2T100-14: m replies to a persona's embed or file, which `refs` and `previews` read into the run."""
+    """G2T100-14: m replies to a bot's embed or file, which `refs` and `previews` read into the run. Any bot: a persona
+    that is not logged in is missing in `personas` (G2T100-19)."""
     res = getattr(getattr(m, "reference", None), "resolved", None)
-    return (getattr(getattr(res, "author", None), "id", None) in personas
+    author = getattr(res, "author", None)
+    return ((getattr(author, "bot", False) or getattr(author, "id", None) in personas)
             and bool(getattr(res, "embeds", None) or getattr(res, "attachments", None)))
 
 
