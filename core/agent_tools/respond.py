@@ -45,6 +45,9 @@ def make_respond(app) -> ToolSpec:
         kind = t["kind"]
         sink, here = ctx.sink, True
         if kind != "here":
+            # G1T100-01: after a private document, only this conversation and a DM to the asker
+            if ctx.private_read and not (kind == "dm" and t["id"] == str(ctx.human_user_id)):
+                return ToolResult(ok=False, error="target_not_allowed")
             if ctx.human_user_id is None:  # agent-only run: only its own thread (10.11.1)
                 if not (kind == "thread" and t["id"] == str(ctx.thread_id or ctx.channel_id)):
                     return ToolResult(ok=False, error="target_not_allowed")

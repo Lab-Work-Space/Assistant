@@ -47,6 +47,27 @@ class _Refused(Exception):
     pass
 
 
+# G2T099B-09: the only values `artifact.build_failed` logs as a reason. The log feeds the fix pipeline, and a build result can
+# hold text that model-written code chose; the full text stays in the database row.
+_BUILD_REASONS = frozenset("""job:failed job:timed_out job:cancelled build_failed check_failed hash_mismatch approval_failed
+internal_error worker_failed worker_timeout workspace_too_large sandbox_unavailable kind_not_allowed no_output copy_failed
+too_large:file too_large:files too_large:total too_large:manifest too_large:deps too_large:parts too_large:card forbidden_file
+symlink_escape special_file layout_invalid deps_source_forbidden deps_unpinned deps_unverified deps_vulnerable deps_install_failed
+core_secret_ref secret_found worker_key_found forbidden_call manifest_invalid name_invalid name_mismatch name_reserved name_taken
+tests_missing tests_failed tests_timeout node_missing mcp_start_failed mcp_tools_mismatch skill_unreviewable too_many_hosts host_invalid
+secret_name_invalid class_forbidden schema_invalid language_invalid""".split())
+
+
+def _build_reason(err) -> str:
+    t = str(err)
+    if t.startswith("part_failed:"):
+        t = t.split(":", 2)[-1]  # the part's name is the model's
+    if t in _BUILD_REASONS:
+        return t
+    head = t.split(":", 1)[0]  # what follows these is a package, a field or an exception name
+    return head if head in ("approval_failed", "deps_vulnerable", "forbidden_call", "manifest_invalid") else "other"
+
+
 def usage_from(res, path) -> tuple[Usage, int]:
     """Worker usage from the job result, else from the ApiForward meter file at `path`. Shared with the code service."""
     u = (res or {}).get("usage")
@@ -397,7 +418,7 @@ class ArtifactService:
 
     async def _build_failed(self, ver, err, status="build_failed"):
         await self._fail(ver["id"], err, status)
-        self._log("artifact.build_failed", "WARNING", code=ver["code"], status=status, reason=str(err)[:80])
+        self._log("artifact.build_failed", "WARNING", code=ver["code"], status=status, reason=_build_reason(err))
 
     # ---- declared grant (what the build asks for), card, dependency list
     def _part(self, m, typ, th):

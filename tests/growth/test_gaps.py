@@ -15,7 +15,7 @@ def test_constants():
 def test_counted_events_not_excluded():
     for e in G.COUNTED_EVENTS:
         assert e not in G.EXCLUDED_EVENTS and not e.startswith(G.EXCLUDED_PREFIXES) and not e.endswith(G.EXCLUDED_SUFFIXES), e
-    assert not set(G.COUNTED_EVENTS) & set(G.EXCLUDED_SYSTEMS) and len(G.COUNTED_EVENTS) == 34
+    assert not set(G.COUNTED_EVENTS) & set(G.EXCLUDED_SYSTEMS) and len(G.COUNTED_EVENTS) == 41
 
 
 def test_no_stop_word_filter_short_tokens_kept():

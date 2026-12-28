@@ -10,7 +10,7 @@ if TYPE_CHECKING:
 Effort = Literal["low", "medium", "high"]
 Trigger = Literal["human_message", "task_assigned", "brainstorm_turn", "brainstorm_summary",
                   "approval_decided", "voice_note", "approval_review", "self_grow", "project_report", "project_task",
-                  "log_fix"]
+                  "log_fix", "staff"]
 GateRule = Literal["dm", "mention", "reply_to_agent", "active_conversation", "name_tier1",
                    "name_tier2", "silent", "ignored"]
 
@@ -59,6 +59,13 @@ class Persona:
     path: str
     voice: str | None = None  # Gemini TTS prebuilt voice name; None = TTS_VOICE
     deny: tuple[str, ...] = ()  # TASK-087: tools this persona is blocked from (owner /persona set tools -x); narrows only
+    member: bool = False  # TASK-098: staff made by HR; works without an own bot (core.staff.members)
+    skill: str = ""       # TASK-098: the asked skill of a member
+
+    @property
+    def call_names(self) -> tuple[str, ...]:
+        """What chat and voice text is matched against. A member's name is an everyday job word: id only."""
+        return (self.id,) if self.member else (self.name, *self.aliases)
 
 
 class PersonaRegistry(Protocol):
@@ -160,6 +167,8 @@ class ToolContext:
     mention_ids: frozenset = frozenset()  # TASK-066: <@id> tokens in the human's own text (engine-set, human_message only)
     human_text: str = ""  # G1T076-01b: the triggering human's own message (engine-set, human_message only)
     tainted_creates: int = 0  # G066-01b: successful reminder creates made while the run was tainted
+    private_read: bool = False  # G1T100-01: this run read a document of a source that is not public
+    words_only_read: bool = False  # G1T100-03: this run read a part of a document that Google never gets
 
 
 
@@ -218,6 +227,7 @@ class AgentRequest:
     link_previews: tuple = ()  # Discord's previews of links in the message (site text: untrusted, taints the run)
     human_context: tuple = ()  # texts of context entries written by humans (G061-04); persona lines never
     start_tainted: bool = False  # G061-06: attachments, other humans' lines or a tainted persona reply
+    context_at: float | None = None  # G2T100-02: time.monotonic() when `context` was taken (the reply gate sets it)
     system_extra: str = ""
     approval_id: str | None = None
     voice: bool = False  # TASK-070: a transcribed voice turn, counted by the loop breaker like an agent turn
@@ -378,6 +388,8 @@ class AppContext:
     projects: Any | None = None       # ProjectService, set by core.projects.ext (TASK-094)
     gaps: Any | None = None           # GapService, set by core.growth.selfgrow (TASK-089)
     fixes: Any | None = None          # FixService, set by core.growth.gaps_ext (TASK-099)
+    hr: Any | None = None             # staff made by HR, set by core.staff.ext (TASK-098)
+    docs: Any | None = None           # DocsService, set by core.docs.ext (TASK-100)
 
 
 def require_real_budget(ctx: AppContext) -> None:

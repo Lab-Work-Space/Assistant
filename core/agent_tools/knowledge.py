@@ -65,6 +65,8 @@ def make_tools(app, store: KnowledgeStore) -> list[ToolSpec]:
         return ToolResult(ok=True, content=wrap("\n".join(hits)), data={"hits": len(hits)})
 
     async def write(ctx, a):
+        if ctx.private_read and a["area"] != "drafts":  # G1T100-01: other areas are readable from every room
+            return ToolResult(ok=False, error="private_source")
         if a["area"] in READ_ONLY_AREAS or (a["area"] not in WRITABLE_AREAS and a["area"] != ctx.agent.dept):
             try:
                 store.read_index(a["area"])

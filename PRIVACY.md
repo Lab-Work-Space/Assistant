@@ -12,6 +12,7 @@ The app asks for access to Google Calendar, Drive, Docs and Sheets, plus the acc
 
 ## Where data goes
 - **AI providers.** To answer a request, the bot sends the text it needs, which can include content read from Google, to the AI model providers it runs on (Anthropic and Google).
+- **Document library.** Search questions in the library, also those asked in private Discord rooms, are sent to Google to make search vectors (embedding calls). So is the text of a public document, and of a private one that a founder approved with vectors.
 - **Hosting.** The bot and its database run on a private server in Mumbai, India.
 - **Discord.** Answers are posted in the company's Discord server.
 
@@ -21,7 +22,7 @@ The app's use of information received from Google APIs follows the [Google API S
 
 ## How long data is kept
 - Backups: up to 14 days on the server, and the newest 14 daily copies, encrypted, in the company's Google Drive.
-- Meeting notes: 90 days by default. Task records: 180 days by default.
+- Meeting notes: 90 days by default. Task records: 180 days by default. A request to add a specialist: the asker's account id and words are cleared from the request after the same time as task records. The audit log keeps the account id, and a specialist that was added keeps the skill that was asked for.
 - Access can be removed at any time at [myaccount.google.com/permissions](https://myaccount.google.com/permissions). The app then stops reading Google data.
 
 ## Security

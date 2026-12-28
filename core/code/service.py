@@ -671,7 +671,7 @@ class CodeService:
         if t:
             # what GitHub already has: _prepare has just fetched the branch of a pushed row
             onto = await G.rev_parse(code, "FETCH_HEAD") if row["pushed_sha"] else t["base_sha"]
-            payload["fix"] = {**self._fix_payload(t), "onto": onto}
+            payload["fix"] = {**self._fix_payload(t), "onto": onto, "auto_open": await st.self_enabled("fixes.auto_merge")}
         jid = await self.ctx.jobs.enqueue("code_task", payload, f"agent:{row['last_requested_by']}", payload["timeout_s"])
         await self.ctx.db.execute("UPDATE code_tasks SET status='running', job_id=?2, updated_at=" + _NOW + " WHERE code=?1 AND status='cloning'",
                                   code, jid)
@@ -684,7 +684,7 @@ class CodeService:
         # the stored lines roll while the clone runs: the worker reads those of the goal (only its tail, the cause is model text)
         lines = json.loads(t["lines"]) + t["goal"].rsplit("log lines:\n", 1)[-1].split("\n")
         return {"group": t["group_id"], "attempt": t["attempt"], "seq": t["seq"], "test_path": t["test_path"], "base_sha": t["base_sha"],
-                "note": note, "auto_open": False, "values": log_values(lines)}  # auto_open: PR 2
+                "note": note, "values": log_values(lines)}
 
     async def _grow_info(self, code):
         """(group_id, kind, gap_ids) of a grow row, or None (spec 3.4.10; PR text, C-12)."""
@@ -768,17 +768,60 @@ class CodeService:
             body = SP.mask_ids(mask_secrets(body))
         return (SP.mask_pii(title), SP.body_with_marker(SP.mask_pii(body), row["code"], row["runs"], row["tainted"], row["head_sha"]))
 
-    def _fix_text(self, row, fix):
-        """(title, body) of a fix PR (spec 9.1): `_self_text` would publish the goal, the worker's summary and the test tail."""
+    def _fix_text(self, row, fix, auto):
+        """(title, body) of a fix PR (spec 9.1): `_self_text` would publish the goal, the worker's summary and the test tail.
+        `auto` (`_v2_allowed`) gives the v2 marker, but never for a tainted row or one a Founder already has (`founder`)."""
         title, body = f"Fix FG-{fix['group_id']}", prompts.fix_body(row["code"], fix["group_id"], fix["attempt"])
         if fix["kind"] == "revert":  # ids only, and none of the claims of fix_body: a revert has no test and no reviews
             title, body = f"Revert {title}", (
                 f"## Summary\nUndoes the fix of group FG-{fix['group_id']} (commit {fix['reverts'][:7]}), which went bad after it was merged."
                 "\n\n## Checks by the host\n- Every file of that commit gets back its earlier content and mode; no other file changes."
-                f"\n\n---\nRevert task {row['code']}, made by the host. It waits for a Founder.")
+                f"\n\n---\nRevert task {row['code']}, made by the host. Without the fix tier this pull request waits for a Founder.")
         if self._hit(title, body):
             raise G.GitError("secret_found")
-        return title, SP.body_with_marker(body, row["code"], row["runs"], row["tainted"], row["head_sha"])
+        if not auto or row["tainted"] or fix["founder"]:
+            return title, SP.body_with_marker(body, row["code"], row["runs"], row["tainted"], row["head_sha"])
+        line = (SP.marker2_revert(row["code"], row["head_sha"], fix["reverts"]) if fix["kind"] == "revert" else
+                SP.marker2_fix(row["code"], row["runs"], row["head_sha"], fix["test_path"]))
+        return title, SP.body_with_line(body, line)
+
+    # ---- TASK-099 (spec 9.3, 13): where a v2 marker may stand
+    async def _v2_allowed(self, kind) -> bool:
+        """A revert is held only by `fixes.auto_merge`: a stop and `fixes.enabled` off do not keep a bad fix in."""
+        st = self.ctx.settings
+        return await st.self_enabled("fixes.auto_merge") and (
+            kind == "revert" or (await st.self_enabled("fixes.enabled") and not await fix_stopped(self.ctx.db)))
+
+    async def _strip_marker(self, sp, code, n, body=None) -> bool:
+        """The classifier's `edited` run then answers `founder`. The marker never comes back (`founder=1`, set before the PATCH).
+        A failed call is tried again by the next watcher tick."""
+        try:
+            if body is None:
+                pr = await sp.read(n)
+                if pr.get("state") != "open" or pr.get("merged") is True:
+                    return False
+                body = pr.get("body")
+            if not isinstance(body, str) or "employee-self v2" not in body:
+                return False
+            await self.ctx.db.execute("UPDATE fix_tasks SET founder=1 WHERE code=?1", code)
+            await sp.update_body(n, "\n".join(ln for ln in body.split("\n") if "employee-self" not in ln.lower()))
+        except SP.SelfPrError as e:
+            self._log("code.self_watch_failed", "WARNING", code=code, status=e.code)
+            return False
+        self._log("code.self_marker_stripped", "NOTICE", code=code)
+        return True
+
+    async def strip_fix_markers(self, busy=False) -> int:
+        """Every open fix PR whose marker may not stand now. `busy`: only the rows the watcher does not read (a rework or a ship
+        in progress). shortcut: one GET per unmerged fix row, closed ones too; add a state filter once they reach ~100."""
+        rows = await self.ctx.db.fetch(
+            "SELECT t.code, t.kind, c.pr_number FROM fix_tasks t JOIN code_tasks c ON c.code=t.code "
+            "WHERE c.pr_number IS NOT NULL AND c.merge_sha IS NULL AND (?1=0 OR c.status IN ('cloning','running','shipping'))", int(busy))
+        done = 0
+        for r in rows:
+            if not await self._v2_allowed(r["kind"]):
+                done += await self._strip_marker(self._selfpr(), r["code"], r["pr_number"])
+        return done
 
     # ---- TASK-099 (spec 8.1): a fix is pushed only with both accepts for its exact head
     async def _fix_refusal(self, row, fix) -> str | None:
@@ -798,7 +841,7 @@ class CodeService:
                 or await fix_stopped(self.ctx.db)):
             return "review_wait"  # it waits again; no attempt is used
         entries = await G.range_raw(row["code"], fix["base_sha"], row["head_sha"])
-        return FC.path_check(entries, fix["test_path"], False)
+        return FC.path_check(entries, fix["test_path"], await st.self_enabled("fixes.auto_merge"))
 
     async def ship_fix(self, code) -> str:
         """Host only, called by the fix runner when both reviews accept. -> ok | fixes_off | self_disabled | fix_group_state."""
@@ -957,7 +1000,9 @@ class CodeService:
                 return await self._fail(code, "protected_path")
             try:
                 if fix is not None:
-                    text = self._fix_text(row, fix)
+                    text = self._fix_text(row, fix, await self._v2_allowed(fix["kind"]))
+                    if "employee-self v2 " not in text[1]:  # a Founder merges this one, also after a later rework
+                        await self.ctx.db.execute("UPDATE fix_tasks SET founder=1 WHERE code=?1", code)
                 elif selfy:
                     text = self._self_text(row, res or {}, await self._grow_info(code))
                 if await self._scan(row, text):
@@ -979,6 +1024,11 @@ class CodeService:
                 await self._selfpr().update_body(pr, text[1])
             if not pr:
                 return await self._fail(code, "pr_failed")
+            if fix is not None and "employee-self v2 " in text[1]:
+                # G1T099-15: a stop cannot see a PR that is being opened. The number is stored first, so a later stop sees it.
+                await self.ctx.db.execute("UPDATE code_tasks SET pr_number=?2, pr_url=?3 WHERE code=?1", code, pr, url)
+                if not await self._v2_allowed(fix["kind"]):
+                    await self._strip_marker(self._selfpr(), code, pr)
             row = await self.ctx.db.fetchrow(
                 "UPDATE code_tasks SET status='open', pr_number=?2, pr_url=?3, error=NULL, activity_at=" + _NOW + ", updated_at=" + _NOW +
                 " WHERE code=?1 AND status='shipping' RETURNING *", code, pr, url)
@@ -1126,6 +1176,7 @@ class CodeService:
         """One tick. An error on one row is logged as WARNING and retried next tick."""
         if not all(self.environ.get(k) for k in ("SELF_FORK_TOKEN", "SELF_PR_TOKEN")):
             return
+        await self.strip_fix_markers(busy=True)
         now = self._now()
         due = self._check_at is None or (now - self._check_at).total_seconds() >= CHECK_S
         # shortcut: reopen polling has no age bound (one GET per unmerged closed row per 10 min); add a window once rows reach ~100
@@ -1175,6 +1226,19 @@ class CodeService:
         if (not on or row["status"] == "cancelled" or row["code"] in grow_off) and pr.get("state") == "open" and not merged and "employee-self" in body.lower():  # G1T088-05c, G2T088-09 (a cancelled row whose PR close failed): once, the marker is gone after
             await sp.update_body(n, "\n".join(ln for ln in body.split("\n") if "employee-self" not in ln.lower()))
             self._log("code.self_marker_stripped", "WARNING", code=row["code"])
+            await self.ctx.db.execute("UPDATE fix_tasks SET founder=1 WHERE code=?1", row["code"])
+        elif pr.get("state") == "open" and not merged and "employee-self v2" in body:  # TASK-099 spec 9.3
+            # G2T099B-04: a v2 marker may stand only on a fix row that no Founder has
+            t = await self.ctx.db.fetchrow("SELECT kind, founder FROM fix_tasks WHERE code=?1", row["code"])
+            if t is None or t["founder"] or not await self._v2_allowed(t["kind"]):
+                await self._strip_marker(sp, row["code"], n, body)
+        elif (pr.get("state") == "open" and not merged and "employee-self" not in body.lower()
+              and ((pr.get("auto_merge") or {}).get("enabled_by") or {}).get("login") == f"{self._app()[0]}[bot]"
+              and await self._is_fix(row["code"])):
+            # G2T099B-05: stripped a tick ago and still armed by the App, so the classifier did not run. A Founder's arm stays.
+            await sp.close(n)
+            self._log("code.self_armed_pr_closed", "WARNING", code=row["code"])
+            return
         if row["status"] in ("closed", "cancelled"):  # deploy check or reopen check (read above already refused a foreign author)
             return await (self._deploy(sp, row) if row["deploy"] == "waiting" else self._reopen(row, pr, n))
         if merged:

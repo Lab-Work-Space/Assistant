@@ -22,6 +22,39 @@ GRANTABLE = frozenset({"respond", "knowledge_read_index", "knowledge_read", "kno
 NOT_GRANTABLE = frozenset({"approval_request", "screen_capture"})
 NEVER_DENY = frozenset({"respond"})  # the reply path
 
+# G1T100-01 (widened in build): after a run read a private document, only the tools judged safe here still run. Every
+# other name is refused, also one nobody listed. A test fails when a tool is in neither set.
+_READS = "reads or computes; posts nothing that others can read"
+_HERE = "posts only in this room; a question it takes goes to the vision provider only"
+PRIVATE_SAFE = {
+    "respond": "finer check in its handler: here, or a DM to the asker",
+    "knowledge_write": "finer check in its handler: drafts only",
+    "approval_request": "accepted at Gate 1: the approvers of the department see the text",
+    "web_search": "accepted at Gate 1: today's rule for any tainted run",
+    "docs_propose": "its handler refuses after any tool result",
+    "tool_use": "only loads tools; each call is checked here", "mcp_use": "only loads tools; each call is checked here",
+    **dict.fromkeys(("docs_search", "docs_contents", "docs_read", "knowledge_read_index", "knowledge_read",
+                     "knowledge_search", "skill_use", "gap_list", "calc", "analysis_pdf", "analysis_docs",
+                     "analysis_audio", "analysis_link", "analysis_code", "data_analyze", "analysis_security",
+                     "security_code", "security_site"), _READS),
+    "brainstorm_pass": "posts nothing",
+    **dict.fromkeys(("analysis_image", "analysis_video", "browser_chrome", "compression", "doc_create", "file_send"), _HERE),
+    "file_library": "posts only in this room; saving, also by template_fill, is refused after any tool result",
+}
+# self_*: sandboxed, no network. mcp_*: company services, the gateway refuses their writes in a tainted run.
+PRIVATE_SAFE_PREFIXES = ("self_", "mcp_")
+PRIVATE_BLOCKED = frozenset({  # model-written text to a task or brainstorm thread, another person, HQ, GitHub or Google
+    "task_create", "task_update", "task_edit", "task_cancel", "brainstorm_start", "brainstorm_end", "reminder",
+    "pull_user", "image_generate", "artifact_request", "code_task", "gap_report", "gap_group", "approval_decide",
+    "approval_escalate", "project_step", "project_findings", "project_plan", "staff_need",
+    "staff_request", "staff_profile", "cmd", "screen_capture", "discord_music"})
+# G2T100-02: after a words-only read the card's "not sent to Google" also covers a question that a tool takes to a
+# provider. The company web search does too (G2T100-08), and two tools only with one argument.
+WORDS_ONLY_BLOCKED = frozenset({"web_search", "analysis_image", "analysis_video", "browser_chrome", "image_generate"})
+WORDS_ONLY_ARGS = {"analysis_docs": "media", "analysis_audio": "hint"}
+PRIVATE_HINT = ("This run, or a recent one in this room, read a private document, so this tool is off here. Answer here; "
+                "a person can ask for this in another room, or here after a while with no persona answer here.")
+
 
 def _allows(entry: str, name: str) -> bool:
     return entry == "*" or entry == name or (entry.endswith("_*") and name.startswith(entry[:-1]))
@@ -94,6 +127,12 @@ class Registry:
             return ToolResult(ok=False, error="tool_denied")
         if spec is None or self._tools.get(spec.name) is not spec:
             return ToolResult(ok=False, error="tool_not_allowed")
+        private = ctx.private_read and spec.name not in PRIVATE_SAFE and not spec.name.startswith(PRIVATE_SAFE_PREFIXES)
+        words = ctx.words_only_read and (spec.name in WORDS_ONLY_BLOCKED or spec.name.startswith("mcp_search_")
+                                         or WORDS_ONLY_ARGS.get(spec.name) in call.arguments)
+        if private or words:
+            self._log.write_log("tools", "agent.tool_denied", "WARNING", id=ctx.agent.id, tool=spec.name)
+            return ToolResult(ok=False, error="private_source", content=PRIVATE_HINT)
         if call.cut:
             return ToolResult(ok=False, error="input_cut_off: the tool input was incomplete and nothing ran. Call again with a shorter input.")
         err = best_match(self._validators[spec.name].iter_errors(call.arguments))

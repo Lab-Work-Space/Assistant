@@ -9,6 +9,7 @@ from core.budget import prices, repo
 from core.interfaces import Usage
 
 GATE = "_gate"
+DOCS = "_docs"  # TASK-100 build spend: counts to the daily ceiling, not to the 10-minute loop rule
 WINDOW_S = 600  # R3 window (TASK-067)
 
 
@@ -55,16 +56,17 @@ class Guard:
         self._prune(now)
         return sum(c for t, c in self._recent if now - t <= window_s)
 
-    async def over_ceiling(self) -> bool:
-        """RT-B-06: today's estimated spend has reached spend.daily_ceiling_cents (0 = no ceiling). One DB read per day."""
+    async def over_ceiling(self, share: float = 1.0) -> bool:
+        """RT-B-06: today's estimated spend has reached spend.daily_ceiling_cents (0 = no ceiling). One DB read per day.
+        share < 1 asks about a part of the ceiling and logs nothing (G1T100-11)."""
         limit = await self.ctx.settings._int("spend.daily_ceiling_cents")
         if limit <= 0:
             return False
         day = self._day()
         if self._today[0] != day:
             self._today = (day, await repo.day_total(self.ctx.db, day))
-        hit = self._today[1] >= limit * 10_000
-        if hit and self._tripped != day:
+        hit = self._today[1] >= limit * 10_000 * share
+        if hit and share >= 1 and self._tripped != day:
             self._tripped = day
             self._log("spend.ceiling_hit", "WARNING", day=day.isoformat(), limit_cents=limit, total_micro=self._today[1])
         return hit
@@ -99,7 +101,8 @@ class Guard:
         rd, wr = getattr(usage, "cache_read_tokens", 0), getattr(usage, "cache_write_tokens", 0)  # callers may pass a bare namespace
         if self._today[0] == day:  # shortcut: a concurrent first load may double count one row, until midnight
             self._today = (day, self._today[1] + cost)
-        self.add_recent(max(0, cost - self._live.pop(ref, 0)) if ref else cost)  # also on the failed-insert path below
+        if agent_id != DOCS:
+            self.add_recent(max(0, cost - self._live.pop(ref, 0)) if ref else cost)  # also on the failed-insert path below
         try:
             await repo.insert_usage(self.ctx.db, agent_id, day, provider, model, purpose,
                                     usage.input_tokens, usage.output_tokens, units, cost, ref,

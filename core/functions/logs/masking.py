@@ -49,7 +49,7 @@ _REGEXES = (
     (re.compile(r"discord(?:app)?\.com/api/webhooks/\d+/[A-Za-z0-9_-]+"), "***"),
     (re.compile(r"(postgres(?:ql)?(?:\+\w+)?://[^:/\s]+:)[^@\s]+@"), r"\1***@"),
     (re.compile(r"(?i)\bBearer\s+[^\s*][^\s]*"), "Bearer ***"),
-    (re.compile(r"(?im)^(\s*(?:x-api-key|x-goog-api-key|authorization)\s*[:=]\s*)\S.*$"), r"\1***"),
+    (re.compile(r"(?im)^([^\S\n]*(?:x-api-key|x-goog-api-key|authorization)\s*[:=]\s*)\S.*$"), r"\1***"),  # not \s: "\n"*n was quadratic
     (re.compile(r"ya29\.[\w-]+"), "***"),
     (re.compile(r"/webhooks/\d+/[\w-]{60,}"), "/webhooks/***"),
     # TASK-040 MCP tokens (spec 3.8); Hostinger has no known shape, so exact-value only

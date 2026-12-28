@@ -62,11 +62,17 @@ USE_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["nam
     "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$"}}}}
 
 
+def printable(s: str) -> str:
+    """Drop Cc except \\n \\t (so \\r goes), Cs, U+FFFE/FFFF, Cf except ZWSP/ZWNJ/ZWJ (bidi, BOM)."""
+    drop = {ord(c): None for c in set(s)  # per distinct character, not per character: whole documents pass through here
+            if (unicodedata.category(c) == "Cc" and c not in "\n\t") or unicodedata.category(c) == "Cs" or c in "\ufffe\uffff"
+            or (unicodedata.category(c) == "Cf" and c not in "\u200b\u200c\u200d")}
+    return s.translate(drop)
+
+
 def clean_text(s: str) -> str:
-    """Drop Cc except \\n \\t (so \\r goes), Cs, U+FFFE/FFFF, Cf except ZWSP/ZWNJ/ZWJ (bidi, BOM); then mask_secrets."""
-    keep = [c for c in s if not ((unicodedata.category(c) == "Cc" and c not in "\n\t") or unicodedata.category(c) == "Cs"
-            or c in "\ufffe\uffff" or (unicodedata.category(c) == "Cf" and c not in "\u200b\u200c\u200d"))]
-    return mask_secrets("".join(keep))
+    """`printable`, then mask_secrets."""
+    return mask_secrets(printable(s))
 
 
 # what to do next, for refusals the model gave up on (live 2026-12-27: a source was dropped because it was a PDF)
@@ -110,7 +116,7 @@ class BuiltinTools:
 
     # ---- offer and access
     def allowed(self, persona, name: str) -> bool:
-        if self.access is None or name not in self._specs or self.ctx.settings.is_disabled(persona.id):
+        if self.access is None or name not in self._specs or (not getattr(persona, "member", False) and self.ctx.settings.is_disabled(persona.id)):
             return False
         if persona.id == "praw":
             return True
@@ -307,7 +313,7 @@ class BuiltinTools:
         return wt
 
     async def parse(self, rd, tool_dir, kind: str, inp: str, extra: dict | None = None, read=None, timeout: float = 30,
-                    cpu_s: int = 25, fsize_mb: int | None = None, nofile: int | None = None) -> dict:
+                    cpu_s: int = 25, fsize_mb: int | None = None, nofile: int | None = None, rss_mb: int | None = None) -> dict:
         from core.artifacts.toolhost import base_python
         from core.sandbox import runtime_reads
         be, t0, tool_dir = get_backend(), time.monotonic(), str(tool_dir)
@@ -319,7 +325,7 @@ class BuiltinTools:
             st = await run.child(be, rd, "tool.parse", py, ["-I", "-S", "-B", os.path.join(tool_dir, "child.py")], env,
                                  read=runtime_reads(py) + (tool_dir,) + tuple(read if read is not None else (rd.dl,)),
                                  timeout=timeout, cpu_s=cpu_s, cwd=rd.tmp, cap=1 << 20,
-                                 **{k: v for k, v in (("fsize_mb", fsize_mb), ("nofile", nofile)) if v is not None},
+                                 **{k: v for k, v in (("fsize_mb", fsize_mb), ("nofile", nofile), ("rss_mb", rss_mb)) if v is not None},
                                  stdin=(json.dumps({"kind": kind, "input": inp, "extra": extra or {}}) + "\n").encode())
         except ToolErr:
             raise

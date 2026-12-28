@@ -1,9 +1,9 @@
 ---
 title: "Setup — environment names, local CLI and native VPS deploy"
 doc_id: "DOC-HLP-001"
-version: 2.3.0
+version: 2.4.0
 status: "Draft"
-last_updated: 2026-12-24
+last_updated: 2026-12-28
 author: DevOps Agent
 referenced_plan: "docs/plans/2026-11-23-phase1-plan.md"
 ---
@@ -12,56 +12,57 @@ referenced_plan: "docs/plans/2026-11-23-phase1-plan.md"
 
 ## Contents
 
-- 1. Before you start — L70
-- 2. Secrets (environment only) — L76
-- 3. Process-only flag (CLI dev mode) — L88
-- 4. Required configuration (spec §5.7) — L101
-- 4.1 Runtime settings (TASK-031) — L136
-- 4.2 Reply streaming (STREAM_MODE) — L157
-- 5. Retention settings (spec §10.0) — L160
-- 6. Startup checks you will hit — L167
-  - 6.1 Live-test fixes you may hit (TASK-033 era) — L178
-- 7. Local run (CLI) — L181
-- 8. Native VPS deploy (spec §11.11, §11.18) — L197
-  - 8.1 Accounts (owner checklist, spec §11.18.2) — L201
-  - 8.2 Deploy or upgrade — L223
-  - 8.2.2 Auto-deploy from GitHub (TASK-085) — L260
-  - 8.3 Editing the env file — L295
-  - 8.4 Weekly dependency scan (dev account) — L311
-  - 8.5 Restore a backup (spec §11.18.3) — L323
-  - 8.6 Restore the knowledge directory (spec §11.19.9) — L368
-  - 8.7 Restoring a Hostinger backup (spec §11.19.10) — L384
-- 9. Checks for a new environment — L394
-- 10. Company tools (Phase 2A, MCP) — L400
-  - 10.1 Install the pinned servers — L404
-  - 10.2 Env names (names only) — L418
-  - 10.3 Least privilege per service — L431
-  - 10.4 Google login (one time) — L438
-  - 10.5 Fill tool hashes into policy.toml — L449
-  - 10.6 Department scopes (`mcp/access.toml`, OWN-05) — L460
-  - 10.7 Status and kill switch — L469
-  - 10.8 Rate limits — L474
-  - 10.9 Web search (SearXNG, TASK-074) — L487
-- 11. Self-built artifacts (Phase 2B, v0.5.0) — L499
-  - 11.1 Install the worker — L503
-  - 11.2 Env names (names only) — L516
-  - 11.3 Settings — L527
-  - 11.4 Approve and manage artifacts — L538
-  - 11.5 Known limits — L548
-- 12. Code tasks (Phase 3) — L554
-  - 12.1 Pre-enable checklist — L558
-  - 12.2 Env names (names only) — L589
-  - 12.3 Settings and limits — L600
-  - 12.4 Usage: who starts a task, the pull request and merge — L613
-  - 12.5 Turn it off — L626
-  - 12.6 Accepted residuals — L632
-  - 12.7 Self-change prerequisites and probes (TASK-088) — L645
-- 13. Round 2-3 tools (Phase 3B) — L774
-  - 13.y Reminders and appointments (TASK-066) — L800
-  - 13.z Loop breaker (TASK-067) — L816
-  - 13.v Autonomous projects (TASK-094) — L854
-  - 13.u QA lenses (TASK-098) — L985
-- 14. Related documents — L1163
+- 1. Before you start — L71
+- 2. Secrets (environment only) — L77
+- 3. Process-only flag (CLI dev mode) — L89
+- 4. Required configuration (spec §5.7) — L102
+- 4.1 Runtime settings (TASK-031) — L137
+- 4.2 Reply streaming (STREAM_MODE) — L158
+- 5. Retention settings (spec §10.0) — L161
+- 6. Startup checks you will hit — L168
+  - 6.1 Live-test fixes you may hit (TASK-033 era) — L179
+- 7. Local run (CLI) — L182
+- 8. Native VPS deploy (spec §11.11, §11.18) — L198
+  - 8.1 Accounts (owner checklist, spec §11.18.2) — L202
+  - 8.2 Deploy or upgrade — L224
+  - 8.2.2 Auto-deploy from GitHub (TASK-085) — L261
+  - 8.3 Editing the env file — L296
+  - 8.4 Weekly dependency scan (dev account) — L312
+  - 8.5 Restore a backup (spec §11.18.3) — L324
+  - 8.6 Restore the knowledge directory (spec §11.19.9) — L369
+  - 8.7 Restoring a Hostinger backup (spec §11.19.10) — L385
+- 9. Checks for a new environment — L395
+- 10. Company tools (Phase 2A, MCP) — L401
+  - 10.1 Install the pinned servers — L405
+  - 10.2 Env names (names only) — L419
+  - 10.3 Least privilege per service — L432
+  - 10.4 Google login (one time) — L439
+  - 10.5 Fill tool hashes into policy.toml — L450
+  - 10.6 Department scopes (`mcp/access.toml`, OWN-05) — L461
+  - 10.7 Status and kill switch — L470
+  - 10.8 Rate limits — L475
+  - 10.9 Web search (SearXNG, TASK-074) — L488
+- 11. Self-built artifacts (Phase 2B, v0.5.0) — L500
+  - 11.1 Install the worker — L504
+  - 11.2 Env names (names only) — L517
+  - 11.3 Settings — L528
+  - 11.4 Approve and manage artifacts — L539
+  - 11.5 Known limits — L549
+- 12. Code tasks (Phase 3) — L555
+  - 12.1 Pre-enable checklist — L559
+  - 12.2 Env names (names only) — L590
+  - 12.3 Settings and limits — L601
+  - 12.4 Usage: who starts a task, the pull request and merge — L614
+  - 12.5 Turn it off — L627
+  - 12.6 Accepted residuals — L633
+  - 12.7 Self-change prerequisites and probes (TASK-088) — L646
+- 13. Round 2-3 tools (Phase 3B) — L799
+  - 13.y Reminders and appointments (TASK-066) — L825
+  - 13.z Loop breaker (TASK-067) — L841
+  - 13.v Autonomous projects (TASK-094) — L879
+  - 13.u QA lenses (TASK-098) — L1010
+  - 13.s Head staff: HR makes members (TASK-098, part 2) — L1188
+- 14. Related documents — L1398
 
 > Status (v0.2.0 release candidate): the owner pivoted to SQLite and a native systemd service on the Hostinger VPS (spec §11, `docs/specs/2026-11-23-phase1-spec-s11-sqlite-vps.md`). There is no Docker, Compose or Postgres. Deploy files live in `deploy/`. The Discord layer (one client per persona, System log bot, approvals routing) is built in code. It is not live on the VPS; the service is enabled only at B1-ENABLE.
 
@@ -665,10 +666,34 @@ The bot can change its own code (`target:"self"`): a fork `Labworkspace309/Assis
 
 #### O-3 Account role and ruleset
 
-9. `Labworkspace309` is a repo collaborator with **write**, not admin or maintain; org role `member`; no team grants maintain or admin (P-SC3 proves this).
+9. `Labworkspace309` is a repo collaborator with **triage**, not write; org role `member`; the organisation's base permission is Read; no team grants it write, maintain or admin (P-SC3 proves this). GitHub uses the highest permission an account has. Until the steps of "Before automatic merge of fixes" below are done, the account may still have write; no file may lose its CODEOWNERS owner while it does.
 10. `.github/CODEOWNERS` (T88-32, a Founder PR) is on `master` (G1T088-04).
 11. Ruleset `master-protection`: 1 required approval; dismiss stale approvals on new push; require approval of the last push; `require_code_owner_review: true`; required status check `test` **pinned to the GitHub Actions integration**, not "any source" (G1T088-13; P-SC11 proves it). Keep the job name `test` in `ci.yml`.
 12. Bypass actor with `bypass_mode: pull_request`, added **only after P-SC3 passes**. Admins then cannot push to master, force-push or delete it (G1T088-14).
+
+#### Before automatic merge of fixes (TASK-099)
+
+`fixes.auto_merge` is `off` and the repository variable `FIX_AUTO` is unset or `off`. The classifier answers `auto` for a fix only while `FIX_AUTO` is exactly `on`, and no fix merges by itself while its files still have a Founder owner. Do these in order (spec `docs/specs/2026-12-27-fix-from-logs-spec.md` 12.4).
+
+Before the last change (the CODEOWNERS lines without owner) is merged:
+
+0. The main branch of TASK-099 part 2 is merged and installed by hand: without it neither `FIX_AUTO` nor the rules exist. Then create `FIX_AUTO` as a repository variable with the value `off` (Settings, Secrets and variables, Actions, Variables). While it is unset, an organisation variable of the same name would count. Whoever has write can probably change it, so it is a real switch only after step 1.
+1. Organisation: set the base permission from Write to **Read**. First give explicit write to people who need it on other repositories.
+2. Set the bot account to **Triage** on this repository. It is a member, not an owner, and in no team with write. Then probe A-11: token C opens a PR from the fork, edits its body and closes it. If it fails, stop.
+3. Remove every App with write on contents or pull requests here except the classifier App: uninstall it and delete its private keys in the App's settings. Deleting a key file alone is not enough.
+4. Read back and record all accounts and teams with their effective role, and all installed Apps with their permissions. Only the two Founders and the classifier App have write.
+5. Read back the ruleset: 1 approval, code-owner review, stale approvals dismissed, approval of the last push, check `test` pinned to GitHub Actions, no App in the bypass list.
+
+Then merge the last change and deploy it by hand (`.github/` is a held path). Before `FIX_AUTO` and `fixes.auto_merge` go on:
+
+6. `codeowners/errors` is empty; P-SC3b steps 1, 2, 5 and 6 pass with the new file.
+7. One real fix has gone through a Founder's merge and is live. Probes A-2 and A-4 are recorded.
+8. Probe A-7 with a throwaway PR: arm it, remove the marker while CI runs, note how long GitHub needs to disarm it, and check that `auto_merge.enabled_by` names the App while it is armed (the bot closes a stripped PR by that field). Repeat with a push after the approval. Neither may merge.
+9. Check that findings G2T099B-10 and 11 (`docs/security/2026-12-27-gate2-task099-pr2.md`) are closed in the installed code. Set `FIX_AUTO` to `on`, then `/setting set fixes.auto_merge on`.
+
+To stop: set `FIX_AUTO` to anything else (it does not reach a PR that is already armed) and `fixes.auto_merge` off (the bot strips the marker, and closes a PR that stays armed).
+
+A test of an automatic fix is written by a model and read by nobody. On a Mac, run the suite with `--ignore=tests/fixes`.
 
 #### O-4 Repo settings and labels
 
@@ -699,9 +724,9 @@ Also: `/setting set code.self_enabled off` strips the marker from every open sel
 
 | Probe | What it proves |
 | :--- | :--- |
-| P-SC1 (run first) | Token C opens a PR with head `Labworkspace309:<branch>` at the final write role. Fine-grained PATs may fail here; a failure stops the feature (no fallback approved). |
+| P-SC1 (run first) | Token C opens a PR with head `Labworkspace309:<branch>` at the triage role. Fine-grained PATs may fail here; a failure stops the feature (no fallback approved). |
 | P-SC2 | End to end on a throwaway self tool: an App approval counts, auto-merge fires after `test`, the push run on master passes, auto-deploy ships it. Re-run after P-SC3b. |
-| P-SC3 | `collaborators/Labworkspace309/permission` is `write`; role `member`; ruleset read-back shows `bypass_mode: pull_request` and no App in the bypass list; tokens A, B, C cannot merge, approve, push master or edit the ruleset. |
+| P-SC3 | `collaborators/Labworkspace309/permission` has `role_name` `triage` (documented, not probed); role `member`; ruleset read-back shows `bypass_mode: pull_request` and no App in the bypass list; tokens A, B, C cannot merge, approve, push master or edit the ruleset. |
 | P-SC3b | CODEOWNERS works (six steps): `codeowners/errors` is empty; a `core/` fork PR approved by the account stays BLOCKED until a Founder approves; a zone-only PR is mergeable (documented residual); App approval still satisfies the rule on a bot PR; a rename `core/a.py` to `tools/self/x/tool.py` stays BLOCKED; a PR editing `.github/CODEOWNERS` needs a Founder. If step 1, 2, 4, 5 or 6 fails the control is absent and the feature stays off. |
 | P-SC3c | Token C gets 403 on merge and cannot enable auto-merge. |
 | P-SC4 | A PR that edits `self-classify.yml` is judged by master's copy and gets `self:founder`. |
@@ -717,7 +742,7 @@ Also: `/setting set code.self_enabled off` strips the marker from every open sel
 #### Open security notes (Gate 1 Re-check 2)
 
 - Re-running only `act` is not a way to approve: it runs the undo when `GITHUB_RUN_ATTEMPT` is not `1`. Recovery is a new PR event, never a re-run (G1R2-02).
-- A write holder, including the `Labworkspace309` web session, can still merge PRs whose rules pass, enable auto-merge, edit foreign PR bodies and push non-master branches (residual, not detected; spec §3.9). An approval by that account counts only on zone-only PRs (`tools/self/*/{manifest.toml,tool.py,cases.json}`).
+- A write holder (the `Labworkspace309` web session too, for as long as it has write) can still merge PRs whose rules pass, enable auto-merge, edit foreign PR bodies and push non-master branches (residual, not detected; spec §3.9). An approval by that account counts only on zone-only PRs (`tools/self/*/{manifest.toml,tool.py,cases.json}`).
 - GitHub behaviour on `pull_request_target` in public repos, the event policy and environment rules comes from changelog pages read by a summariser. Treat it as unproven until P-SC8 (a)-(c) and P-SC10 pass.
 - Without the event policy the classifier never runs; with it removed, an already approved PR with auto-merge on still merges. Use the three stops.
 
@@ -1039,7 +1064,7 @@ Migration 0019 is a held path. Auto-deploy does not run it. Install it by hand, 
    ```
    If it is not, leave the switches off and read `journalctl -u employee`.
 4. **Switches.** Leave `qa.lenses` off until the live test starts. Then turn on the two settings as in "The switch".
-5. **After the deploy.** Migration 0019 also adds the tables for staff made by HR. The lenses do not use them, and this section does not cover them. The Gate 2 security note has a one-time read-only query for the lesson keyword fix. Read its section 9 and run the query once.
+5. **After the deploy.** Migration 0019 also adds the tables for staff made by HR. The lenses do not use them. Section 13.s covers them. The Gate 2 security note has a one-time read-only query for the lesson keyword fix. Read its section 9 and run the query once.
 
 ### Cards and what to press
 
@@ -1159,6 +1184,216 @@ Use this only if the feature must go. Turning the switch off is enough to stop i
 1. Run `systemctl stop employee.service`, then `systemctl start employee-backup.service`. Check the new backup.
 2. Run the SQL of the spec, section 2.2, on a copy of the database first, then on the live one.
 3. In the same step, deploy a commit whose head migration is 0019. Otherwise the bot refuses to start (`schema_not_head`).
+
+## 13.s Head staff: HR makes members (TASK-098, part 2)
+
+A head can ask HR for a new specialist. HR writes a profile. The host checks it, then makes the member. The approvals channel gets a notice, with a Remove button for a Founder. Spec: `docs/specs/2026-12-26-head-staff-and-qa-spec.md`, section 6 and section 7.
+
+Install: the staff tables come with migration 0019, as in 13.u. The switch `staff.auto_hire` stays off until a Founder turns it on.
+
+### What it does
+
+- A member is a persona that HR made. It has no bot of its own. Its posts show its name in front.
+- A request starts in one of two ways:
+  - **After a meeting.** The heads who took part in the meeting are asked when a project version is made. That is the first report of a closed meeting, Make report, `/project revise`, or a second meeting in the thread. Ask for changes does not ask.
+  - **In chat.** Anybody can ask a head, HR (`fahsai`) or Praw in chat. The persona answers at once that HR is working on it. The answer comes in the same chat.
+- A head asks only for its own department. HR and Praw must name the department.
+- If somebody already has the skill, HR says so and nobody new is made.
+
+### The switches
+
+| Setting | Default | Meaning |
+| :--- | :--- | :--- |
+| `staff.auto_hire` | `off` | Turns asking and HR on. Only a Founder can turn it on. An approver can turn it off. |
+| `projects.enabled` | `off` | The meeting path also needs this on. The project switch is in 13.v. |
+
+Turn on, in the settings channel (a Founder):
+
+```text
+/setting set key:staff.auto_hire value:on
+```
+
+Turn off:
+
+```text
+/setting set key:staff.auto_hire value:off
+```
+
+What turning it off does:
+
+- No new asks. No HR work starts. Open requests end.
+- Existing members keep working. Their notices are still sent. Remove works.
+- So the switch does **not** stop members. To stop one member, press Remove or use `/fire`.
+
+### What HR writes and what the host decides
+
+HR writes the member's name, role, expertise, how it works, what good work looks like, mistakes to look for, and what it hands back. HR does not see the meeting, the chat, the web, files or knowledge.
+
+The host decides. It checks, in this order, and the first failure is the answer:
+
+1. The switch is on.
+2. The department exists. It is not HQ and not Praw's.
+3. The department has a head that can work. The asker is that head, or HR or Praw.
+4. Each text has its length.
+5. The text check (below).
+6. The skill is not already covered by a member or persona in the department.
+7. The name is valid and not in use. The name has 3 to 40 characters.
+8. The limits (below).
+
+The text check refuses:
+
+- links, email addresses, @mentions and markup such as code or headings;
+- secrets and hidden characters;
+- personal numbers: 9 or more digits, with or without spaces or dashes, also Thai digits;
+- words about approval, permissions, spending limits, admin rights, tools, or ignoring rules.
+
+Each refusal names the field. HR tries again, up to 3 tries in all. If the model service fails, the request waits 60 seconds, then 300 seconds, and three failures end it.
+
+### Limits
+
+| Limit | Value | Refusal code |
+| :--- | :--- | :--- |
+| Members per department | 3 | `dept_full` |
+| Members in the company | 12 | `company_full` |
+| New members per day (app timezone) | 3. A removed member still counts for its day. | `day_full` |
+| Open chat requests in the company | 3 | `busy` |
+| Chat: same department and skill, request still open | refused | `already_asked` |
+| Tries for one profile | 3 | `profile_refused` |
+| Time for one request | 24 hours, then it ends | `dropped` |
+
+Field lengths, in characters: skill 3 to 80; why and first job 10 to 300; role 5 to 100; expertise 20 to 500; how it works 50 to 900; good work 20 to 450; mistakes 20 to 450; hand back 10 to 300. The whole profile is at most 3000.
+
+### The notice and Remove
+
+The notice in the approvals channel shows the name, the id, the department, who asked, the source (`chat` or the project id), the skill, the reason and the first job. It shows a mark when the request came after reading outside text such as web pages, files or a meeting. The full profile is attached as `{id}.md`.
+
+The member already exists when the notice comes. Nobody approves it first. Read the profile. Press **Remove / นำออก** to take the member away.
+
+- **Who may press it:** only a Founder. Anybody else gets "Only founders can do this."
+- **Form:** a reason is optional, up to 200 characters. The submit removes the member.
+- **A second press** says "This member is already gone."
+- **What Remove does:** the member stops answering and taking work. Its open work goes to the head of its department, if that head can work. Otherwise it goes to Praw. Finished results stay. A run that is already running ends normally.
+- **Remove works with the switch off.**
+
+`/fire` does the same. It is allowed to an approver who uses the settings channel. Remove needs a Founder.
+
+### Members without work
+
+- Once each calendar month, the bot posts the members with no work for 30 days or more. The last work is the newest run of the member. If it has no run, the day it was made counts.
+- The post has a Remove button for each listed member. Nothing is removed by itself.
+- The post comes also when the switch is off.
+
+### What a member cannot do
+
+A member can:
+
+- answer in chat, and take part in project rounds;
+- read and write the knowledge area;
+- update its own tasks;
+- search the web, read links, PDF, Office and image files, analyse data, and calculate.
+
+A member cannot:
+
+- ask for approvals, make tasks, or start brainstorms;
+- use company tools (MCP), code tasks, or make its own tools;
+- make documents or images;
+- ask HR for staff, or write profiles;
+- add a lesson;
+- propose a project step or ask for a new tool, or give an outside call step in a plan;
+- become a head of a department;
+- get a tool through `/persona set tools`. Adding a name there has no effect. It can only remove tools.
+
+New members use the model `anthropic/claude-sonnet-5-5`. An owner can change it with `/persona set`.
+
+### What is kept, and for how long
+
+The retention time is `TASKS_RETENTION_DAYS`. The default is 180 days (see section 5).
+
+- An open request keeps its skill, its reason, its first job and the id of the asker. When it ends, its row is deleted after the retention time.
+- A member keeps its name, role, department, profile and tools. After the retention time, the asker's id and the texts "why" and "first job" are replaced with `(cleared after retention)`.
+- Idle and answer notices that are sent or closed are deleted after the retention time. Hired notices stay, because the Remove button needs them.
+- The audit log keeps the HR rows: request, refusal, hire and removal. This sweep does not delete them. A chat request is logged with the Discord id of the person who asked.
+- Logs hold ids, codes and counts only.
+
+### Go back to the version before (PR 1)
+
+Use this only to go back from the code of PR 2 (staff) to the code of PR 1 (lenses). Stop the bot first.
+
+1. Run `systemctl stop employee.service`, then `systemctl start employee-backup.service`. Check the new backup.
+2. Copy the database. Run this line on the copy first, then on the live database:
+
+   ```sql
+   UPDATE personas_runtime SET status='fired', updated_by='cli:rollback' WHERE id IN (SELECT persona FROM staff_members);
+   ```
+
+   This marks every member made by HR as `fired`. The older code then does not load them. Without it, the older code builds them from the wrong template, which has the approval tool.
+3. Deploy the PR 1 commit and start the bot, as in 13.u step 3.
+
+This line does not move open work. Check the open tasks of the members before you go back. To remove the staff tables too, use the full rollback SQL in 13.u. Use it only to remove the whole feature.
+
+### Live test
+
+Plan section 12.2 has the live test steps. Write the results in the test report. Do not fill in the table here.
+
+## 13.r Document library (TASK-100)
+
+The switch `docs.enabled` is **off** after the install. Spec: `docs/specs/2026-12-27-docs-rag-spec.md`. Gates: `docs/security/2026-12-27-gate1-task100.md` and `docs/security/2026-12-27-gate2-docs-rag.md` (section 2 lists what must be done before the switch goes on).
+
+### Use it
+
+| Command | Who | What it does |
+| :--- | :--- | :--- |
+| `/docs add` | anybody | Proposes **one** of: `link` (one https page), `file`, `library` (a saved file, F00042) or `collection` (`owasp`, `claude`). A persona can propose one too when it is asked. |
+| `/docs list` | anybody | The documents that this room may see. |
+| `/docs remove`, `/docs refresh` | Founder | Removes a document; checks it again now. |
+| `/docs test` | Founder | Runs the fixed question set. `full` needs 40 of 44 in the first five results. |
+
+- A proposal makes a card in the approval channel. Only a Founder can press it. The card pings nobody.
+- At most 5 proposals for a person each day, and 20 open cards.
+- A web source is checked again each week. When more than half of it changed, the old copy stays in use and a new card asks.
+- A document that was proposed in a private room is found only there. After a persona read it, that room cannot make tasks, reminders, pictures or public notes for a while (about 30 minutes after the last answer). Other rooms are not affected. In the thread of a meeting or a project the personas find public documents only, because its text goes on into reports and tasks.
+
+### First use
+
+1. Check that `spend.daily_ceiling_cents` is above 0 and that the paid Google tier is confirmed.
+2. With the switch still off, a Founder runs `/docs add collection:owasp` and `/docs add collection:claude`, and approves both cards.
+3. Wait until `/docs list` shows all vectors. Both together cost about 1.25 USD once and take about two hours. A build stops at 80 percent of the daily ceiling and goes on the next day.
+4. Run `/docs test mode:full`. Turn the switch on only when it says `PASS`: `/setting set key:docs.enabled value:on` in the settings channel.
+
+Licences: the OWASP cheat sheets are CC BY-SA 4.0, so a text that copies parts of them must name the source and keep the licence. No licence is recorded for the Claude documentation: use short quotes with the address.
+
+### What a search sends to Google
+
+- When a persona searches the library, or a Founder runs `/docs test full`, its search questions go to Google to make vectors, **also the questions asked in private rooms**. Secrets are masked first.
+- No question is sent when the room sees no document with vectors, after a words-only document was read in that room, or without the paid tier (`gemini_paid_tier_confirmed`).
+- A document approved with "Approve with vectors", and every public document, is sent to Google as a whole.
+
+### After a restore of the database
+
+A backup can bring back a document that was removed or refused since; a web page would then be fetched and searched again.
+
+1. Before you start the bot, turn the switch off in the restored database: `sqlite3 /var/lib/employee/employee.db "DELETE FROM settings WHERE key = 'docs.enabled';"`
+2. Start the bot. In the approval channel run `/docs list` and compare it with what should be there.
+3. `/docs remove id:<n>` for each document that should be gone.
+4. Turn the switch on again.
+
+### Going back to the version before
+
+The version before **does not start** on a database at schema 21 (`schema_ahead`), so the SQL runs first.
+
+1. Run `systemctl stop employee.service`, then `systemctl start employee-backup.service`. Check the new backup.
+2. Run this SQL (spec 2.2) on a copy of the database first, then on the live one:
+   ```sql
+   BEGIN IMMEDIATE;
+   DROP TABLE docs_posts;
+   DROP TABLE docs_versions;
+   DROP TABLE docs_sources;
+   DELETE FROM settings WHERE key = 'docs.enabled';
+   DELETE FROM schema_version WHERE version = 21;
+   COMMIT;
+   ```
+3. Delete `/var/lib/employee/docs/`. Keep `<KNOWLEDGE_DIR>/.docs/` until the owner agrees to lose the uploads.
+4. Deploy a commit whose head migration is 0020.
 
 ## 14. Related documents
 

@@ -49,9 +49,10 @@ def caught(rel="core/tasks/zz_fake.py"):
 def test_signal_shape(log):
     log.write_log("tasks", "task.failed", "warning", error="KeyError")
     (s,) = log.got
-    assert Signal._fields == ("at", "system", "event", "level", "fields", "frames") and Frame._fields == ("file", "func", "line")
+    assert Signal._fields == ("at", "system", "event", "level", "fields", "frames", "outside") and Frame._fields == ("file", "func", "line")
     assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z", s.at)
     assert (s.system, s.event, s.level, s.fields, s.frames) == ("tasks", "task.failed", "WARNING", {"error": "KeyError"}, ())
+    assert s.outside is False
 
 
 def test_levels_and_old_hooks_unchanged(log):

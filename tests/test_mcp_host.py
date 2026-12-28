@@ -1,5 +1,6 @@
 """MCP-03 host tests against tests/fixtures/fake_mcp_server.py (no network). Gate 1: G040-04, 08, 09, 13."""
 import asyncio
+import gc
 import hashlib
 import json
 import os
@@ -505,3 +506,34 @@ async def test_oversized_stdio_line_ends_the_child_and_logs(tmp_path):  # RT-B-1
     ev = log.ev("mcp.line_too_long")
     assert ev and ev[0][1] == "WARNING" and ev[0][2] == {"service": "big", "cap": H.LINE_MAX}
     assert max(seen) <= H.LINE_MAX + 65536 * 4 and h.state("big") != "running"
+
+
+@pytest.mark.parametrize("fails", [False, True])
+async def test_stop_during_spawn_closes_sdk_streams_and_child(tmp_path, monkeypatch, fails):
+    """The SDK closes its streams on a failed spawn only for OSError: a cancel raised inside the spawn leaked them."""
+    real, entered, procs = H._spawn, asyncio.Event(), []
+
+    async def slow(*a, **k):
+        entered.set()
+        await asyncio.sleep(0.2)
+        if fails:  # the stop must survive a spawn that fails after the cancel
+            raise OSError("spawn failed")
+        procs.append(await real(*a, **k))
+        return procs[-1]
+
+    monkeypatch.setattr(H, "_spawn", slow)
+    leaked = []
+    monkeypatch.setattr(sys, "unraisablehook", lambda u: leaked.append(str(u.exc_value)))
+    gc.collect()  # earlier garbage is not this test's
+    leaked.clear()
+    write_cfg(tmp_path / "mcp_root")
+    h = host(tmp_path)
+    await h.start()
+    await asyncio.wait_for(entered.wait(), 10)
+    await asyncio.wait_for(h.stop(), 10)
+    assert h.state("fake") == "stopped"
+    del h  # the finished task keeps the traceback, and with it the streams, alive
+    await asyncio.sleep(0.05)  # let the loop drop its last handles on that task
+    gc.collect()
+    assert not [m for m in leaked if "MemoryObject" in m]
+    assert len(procs) == (0 if fails else 1) and all(p.returncode is not None for p in procs)

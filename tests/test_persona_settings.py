@@ -364,9 +364,8 @@ async def test_audit_exact_masked_and_tools_json(db):
     t0 = set(json.loads(a2["old_value"])["tools"])
     assert json.loads(a2["old_value"])["deny"] == [] and json.loads(a2["new_value"]) == {"tools": sorted(t0), "deny": ["web_search"]}
     masking.set_exact(["Hush-Name-77"])  # a name that is a known secret never reaches the audit table
-    await sv.persona_set("mali", "name", "Hush-Name-77", OWNER)
-    a3 = (await audits(db))[-1]
-    assert (a3["field"], a3["new_value"]) != ("name", "Hush-Name-77") and "Hush-Name-77" not in (a3["new_value"] + a3["old_value"])
+    assert await code(sv.persona_set("mali", "name", "Hush-Name-77", OWNER)) == "name_invalid"
+    assert "Hush-Name-77" not in str(await audits(db))
     # a value that cannot fit is never stored cut off
     sv2 = sv._tools_audit({f"t{i}" for i in range(1000)}, set(), "+x")
     assert len(sv2) <= 4000 and not sv2.startswith("{") and "tools=1000" in sv2
@@ -542,3 +541,14 @@ async def test_common_word_old_name_is_not_kept_and_says_so(db):
     r = await sv.persona_set("fon", "name", "Zed Fon", OWNER)  # ฝน is an everyday word
     assert r.notes == ("alias_common",) and not ctx.personas.overrides("fon").get("aliases")
     assert (await row(db, "fon"))["ov_aliases"] is None
+
+
+async def test_a_name_that_masking_would_change_never_reaches_a_prompt(db):  # G2T098A-07: file personas too
+    sv, ctx, log = await mk(db)
+    assert await code(sv.persona_set("bank", "name", "Pay to bearer", OWNER)) == "name_invalid"
+    await sv.persona_set("bank", "effort", "low", OWNER)
+    old = ctx.personas.get("bank").name
+    await db.execute("UPDATE personas_runtime SET ov_name='Pay to bearer', ov_aliases='[\"Pay to bearer\"]' WHERE id='bank'")
+    await ctx.personas.reload()
+    assert ctx.personas.get("bank").name == old
+    assert {"id": "bank", "field": "name", "reason": "name_masked"} in log.ev("persona.override_dropped")

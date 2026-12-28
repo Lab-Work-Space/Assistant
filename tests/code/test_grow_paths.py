@@ -132,3 +132,16 @@ def test_grow_refuses_native_and_pth_files():  # G2T089-06
         assert path_rule(p, self_row=True, grow=True) == "protected_path", p
         assert path_rule(p) != "protected_path" or p.startswith("tools/"), p
     assert path_rule("tools/self/t/tool.py", self_row=True, grow=True) is None
+
+
+def test_open_files_of_a_fix_change_nothing_for_grow_rows():  # T99-22: PROTECTED stays as it was for self-grow
+    from core.code.fix_checks import OPEN
+    assert {p: rule(p, self_row=True, grow=True) for p in OPEN} == {p: "protected_path" if p == "core/agents/messages.py" else None
+                                                                   for p in OPEN}
+    st = lambda p: None  # noqa: E731
+    with pytest.raises(c.Refused) as e:
+        c.prefilter(["core/agents/messages.py"], st, st, self_row=True, grow=True)
+    assert e.value.args[0] == "protected_path"
+    with pytest.raises(c.Refused) as e:
+        c.check_index([("100644", "100644", "s", "M", "core/agents/messages.py")], lambda s: b"", {"s": 1}, self_row=True, grow=True)
+    assert e.value.args[0] == "protected_path"

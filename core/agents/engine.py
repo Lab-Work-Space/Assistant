@@ -1,6 +1,7 @@
 """Agent engine (spec 3.2 as amended by 10.1, 10.2.5, 10.4, 10.5, 10.11). Writes only to a ReplySink.
 Logs ids, lengths and codes only; never message text, tool arguments or exception text."""
 import asyncio
+import dataclasses
 import json
 import math
 import re
@@ -15,11 +16,13 @@ from core.functions.logs.masking import mask_secrets
 from core.interfaces import (CLI_HUMAN_IDS, AgentRequest, AgentResult, AppContext, ChatMessage, ProviderError,
                              ToolContext, Usage)
 from core.provider.registry import parse_model
+from core.staff.members import MEMBER_TURN, DenyAllBut
 from core.tools_builtin.net import urls_in
 
 _SOURCE = {"task_assigned": "task", "brainstorm_turn": "brainstorm", "brainstorm_summary": "brainstorm",
            "approval_decided": "approval", "voice_note": "voice", "approval_review": "approval", "self_grow": "self_grow",
-           "project_report": "project", "project_task": "project", "log_fix": "log_fix"}
+           "project_report": "project", "project_task": "project", "log_fix": "log_fix",
+           "staff": "staff"}
 _CUT = {"run_timeout", "provider_timeout", "provider_unavailable", "rate_limited", "auth", "model_not_found",
         "safety", "bad_request"}
 # G061-06 (D9): every tool result taints the run EXCEPT these. Default is tainted, so a new tool taints until listed here.
@@ -40,9 +43,10 @@ def untainted(name: str, args: dict | None = None) -> bool:
     return name in UNTAINTED or name.startswith(UNTAINTED_PREFIX)
 
 
-PROJECT_TRIGGERS = frozenset({"project_report", "project_task", "log_fix"})  # TASK-094, TASK-099
+PROJECT_TRIGGERS = frozenset({"project_report", "project_task", "log_fix", "staff"})  # TASK-094, TASK-099, TASK-098
 FIRST_EVENT_X = 5  # the first event may take this many idle timeouts: headers and silent thinking come before it
 REFUSED = frozenset({"rate_limited", "auth", "bad_request", "model_not_found"})  # with no event before it: nothing was read, nothing is billed
+MARK_SLACK_S = 60  # the gate stores the answer a little after the run ends
 RETRY_S = 2.0  # wait before the one retry of a model round that failed on a transient provider error
 LAST_TOOL = ("Your tool turns are used up. Call {} now, with everything you found so far and its sources. "
              "No other tool works any more.")
@@ -95,6 +99,26 @@ class Engine:
         self._warned_lg = False
         self._active, self._draining = 0, False
         self._idle = asyncio.Event()
+        # G2T100-02: room -> (private until, words-only until). In memory, as the gate's context: a restart drops both.
+        self._marks: dict[int, tuple[float, float]] = {}
+        self.clock = time.monotonic
+
+    def _recall(self, tctx: ToolContext, since: float) -> None:
+        """An answer of this room that used a private document may be in this run's context, or may be about to be.
+        `since`: when that context was taken; a mark that has ended since then still counts."""
+        if tctx.trigger == "approval_review":  # its text is the approval, not the room (G2T100-09)
+            return
+        private, words = self._marks.get(tctx.thread_id or tctx.channel_id, (0, 0))
+        tctx.private_read |= since < private
+        tctx.words_only_read |= since < words
+
+    def _mark(self, tctx: ToolContext) -> None:
+        """Counted from now, also for an inherited mark: the answer of this run enters the context again."""
+        if tctx.private_read or tctx.words_only_read:
+            room = tctx.thread_id or tctx.channel_id
+            until = self.clock() + getattr(self.ctx.config, "context_buffer_ttl_s", math.inf) + MARK_SLACK_S
+            private, words = self._marks.get(room, (0, 0))
+            self._marks[room] = (until if tctx.private_read else private, until if tctx.words_only_read else words)
 
     def _log(self, event: str, level: str = "INFO", **f) -> None:
         self.ctx.log.write_log("agents", event, level, **f)
@@ -106,6 +130,8 @@ class Engine:
         sink = req.sink or (self.ctx.sinks.null() if self.ctx.sinks else None)
         if persona is None or sink is None:
             return AgentResult(False, "", [], Usage(), [], run_id, "unknown_agent" if persona is None else "no_sink")
+        if getattr(persona, "member", False):
+            persona = await self._cut(persona)
         if self._draining and req.trigger == "human_message":
             await sink.fail(strings.RESTARTING)
             self._log("agent.refused", agent=persona.id, reason="restarting")
@@ -136,6 +162,14 @@ class Engine:
             self._active -= 1
             if not self._active:
                 self._idle.set()
+
+    async def _cut(self, persona):
+        """TASK-098 6.5: a member is narrowed to its head at each run. Without a working ctx.hr it only answers (G1T098-07)."""
+        try:
+            return await self.ctx.hr.cut(persona)
+        except Exception as e:
+            self._log("agent.member_cut_failed", "ERROR", agent=persona.id, error=type(e).__name__)
+            return dataclasses.replace(persona, deny=DenyAllBut(tuple(persona.deny), ("respond", *MEMBER_TURN)))
 
     async def drain(self, timeout_s: float) -> None:
         """Process shutdown: refuse new questions and let the runs in progress finish, for at most timeout_s."""
@@ -196,6 +230,8 @@ class Engine:
                            sink=sink, origin=req.origin, human_actor=req.human_actor,
                            thread_record_id=req.thread_record_id, approval_id=req.approval_id,
                            attachments=req.attachments, previews=req.preview_refs, tainted=req.start_tainted or bool(req.link_previews))
+        since = req.context_at if req.context_at is not None else self.clock()
+        self._recall(tctx, since)
         # G061-04 / G2T061-01: human-authored text only. Other triggers carry persona or MCP text (approval title, task, replay output)
         tctx.urls = (urls_in(req.text, *req.human_context) if req.trigger == "human_message"
                      else urls_in(*req.human_context) if req.trigger == "project_task" else set())  # TASK-094 6.3
@@ -245,6 +281,11 @@ class Engine:
                 allowed += await self.ctx.selftools.initial(persona, req.text)
             if getattr(self.ctx, "gaps", None):  # TASK-089: gap_report (override_only; every persona; deny filter below)
                 allowed += await self.ctx.gaps.initial(persona, req.text)
+            if req.trigger == "human_message" and getattr(self.ctx, "hr", None) is not None:  # TASK-098: staff_request
+                from core.staff.request import offer  # lazy: the staff modules import the project ones
+                allowed += await offer(self.ctx, persona)
+            if getattr(self.ctx, "docs", None):  # TASK-100: docs_* tools, only while docs.enabled is on
+                allowed += self.ctx.tools.for_agent(persona, tuple(await self.ctx.docs.initial(persona, req.text)))
         if deny:  # G1T087-01b: in place (tctx.offered aliases `allowed`); covers module initial() and message-matched tools
             allowed[:] = [t for t in allowed if t.name not in deny]
             rctx = [t for t in rctx if t.name not in deny]
@@ -270,7 +311,9 @@ class Engine:
                         break
                     msgs.append(ChatMessage("assistant", text, calls))
                     for call in calls:
+                        self._recall(tctx, since)  # another persona of the room may have read since this run began
                         r = await self.ctx.tools.invoke(tctx, call, allowed)
+                        self._mark(tctx)
                         res.tool_calls.append(call.name)
                         if not untainted(call.name, call.arguments):
                             tctx.tainted = tctx.tool_tainted = True
@@ -287,6 +330,7 @@ class Engine:
                     calls, text = await self._round(req, persona, model, system, msgs, last, sink, res, run_id,
                                                     c.agent_max_tool_rounds, stable_chars, 0)
                     for call in calls if last else ():
+                        self._recall(tctx, since)
                         await self.ctx.tools.invoke(tctx, call, last)
                         res.tool_calls.append(call.name)
                     model_chars += len(text)
@@ -309,6 +353,7 @@ class Engine:
         elif sink.stop == "max_tokens" and sink.chars and not req.voice:
             await sink.write(strings.TOO_LONG)  # a cut answer must not look complete
         res.message_ids = await sink.finish()  # empty text: the sink deletes the placeholder (TASK-008 contract)
+        self._mark(tctx)
         if model_chars:
             self._log("tool.respond", agent=persona.id, run=run_id, type="chat", implicit=True,
                       msgs=len(res.message_ids))

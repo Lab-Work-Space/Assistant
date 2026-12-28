@@ -112,6 +112,8 @@ def run(cfg):
     url, hops = cfg["url"], 0
     while True:
         scheme, host = hop_check(url, cfg.get("allow_hosts"))
+        if "https_only" in want and scheme != "https":
+            raise Fail("bad_redirect")  # before the connection: no hop leaves over http
         conn = (http.client.HTTPSConnection("127.0.0.1", pp, timeout=10, context=ctx) if scheme == "https"
                 else http.client.HTTPConnection("127.0.0.1", pp, timeout=10))
         conn.set_tunnel(host, PORTS[scheme], headers=tun)

@@ -43,7 +43,8 @@ def build_system(persona: Persona, roster: list[Persona], config, req: AgentRequ
             raise PromptError("fragment_missing")
         pre.append(p.read_text(encoding="utf-8"))
     now = now or datetime.now(ZoneInfo(config.app_timezone))
-    lines = [f"{p.id} | {p.name} | {p.dept} | {p.role}" for p in roster]
+    lines = [f"{p.id} | {p.name} | {p.dept} | {'specialist in ' + p.dept if p.member else p.role}"  # G1T098-04
+             for p in roster]
     pre.append("## Runtime\nAgents (id | name | dept | role):\n" + "\n".join(lines))
     if req.system_extra:
         pre.append(req.system_extra)

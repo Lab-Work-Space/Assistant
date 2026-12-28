@@ -9,7 +9,8 @@ cause: <one sentence in plain Thai, at most 300 characters>
 This repository is the bot itself. Fix the one fault described in the goal, with the smallest change that stops it.
 - First find the cause in the code. Then change as little as possible: at most 5 files and 200 changed lines, the test included.
 - Write exactly one new test file, {test_path}. Use only Python's unittest: classes based on unittest.TestCase or unittest.IsolatedAsyncioTestCase. At least one test_ method must itself call self.assert... It must fail on the code without your changes and pass with them. Import only from unittest, asyncio, datetime, json, sqlite3, types, core and tools, and only names that exist before your change. unittest.mock is allowed.
-- The test is refused if it holds: os, sys, subprocess, getattr, setattr, eval, exec, compile, skips, the word pytest in any string, a coding comment, setUpModule, a decorator on a class or a top-level function, or anything outside functions except imports, plain constants and test classes.
+- The test is refused if it holds: os, sys, subprocess, open, io, pathlib, Path, shutil, tempfile, socket, urllib, http, environ, builtins, importlib, globals, locals, vars, getattr, setattr, eval, exec, compile, skips, the word pytest in any string, a coding comment, setUpModule, a decorator on a class or a top-level function, or anything outside functions except imports, plain constants and test classes.
+- Unless the goal needs it, add no import, database table, query built from strings, or new use of ctx: such a change is not merged automatically and may be refused.
 - When the goal carries review findings, {test_path} already exists and you may edit it.
 - Run it from the repository root with: {python} -m unittest {test_path}
 - There is no network and pytest may be missing. Run only that command.

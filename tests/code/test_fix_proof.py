@@ -12,7 +12,7 @@ from core.code import git as G, proof_main as P, workspace as W
 from test_fix_checks import CODE, FIXED, GOOD_TEST, OLD, TEST, Repo
 
 ROOT = Path(__file__).resolve().parents[2]
-BASE = {"core/__init__.py": "", "core/tasks/__init__.py": "", "core/tasks/repo.py": OLD}
+BASE = {"core/__init__.py": "", "core/tasks/__init__.py": "", "core/tasks/ports.py": OLD}
 
 
 @pytest.fixture
@@ -37,11 +37,11 @@ def export(repo, look):
 
 
 def test_proof_trees_hold_base_and_index(repo):
-    repo.change({"core/tasks/repo.py": FIXED, TEST: GOOD_TEST})
-    repo.write({"core/tasks/repo.py": "unstaged = 1\n", TEST: "unstaged = 1\n"})
+    repo.change({"core/tasks/ports.py": FIXED, TEST: GOOD_TEST})
+    repo.write({"core/tasks/ports.py": "unstaged = 1\n", TEST: "unstaged = 1\n"})
 
     def look(new, old):
-        assert (new / "core/tasks/repo.py").read_text() == FIXED and (old / "core/tasks/repo.py").read_text() == OLD
+        assert (new / "core/tasks/ports.py").read_text() == FIXED and (old / "core/tasks/ports.py").read_text() == OLD
         assert (new / TEST).read_text() == GOOD_TEST == (old / TEST).read_text()
     export(repo, look)
     assert trees(repo) == []
@@ -54,7 +54,7 @@ def test_proof_ignores_untracked_and_ignored_files(repo):
     def look(new, old):
         for t in (new, old):
             assert not files(t) & {"core/note.db", "core/untracked.py", "core/tasks/.gitattributes"}
-            assert b"\r" not in (t / "core/tasks/repo.py").read_bytes()  # an ignored attributes file rewrites nothing
+            assert b"\r" not in (t / "core/tasks/ports.py").read_bytes()  # an ignored attributes file rewrites nothing
     export(repo, look)
 
 
@@ -113,7 +113,7 @@ def test_workspace_rm_deletes_the_proof_trees(repo):
 
 # ---- the script itself, without a sandbox
 def script(tmp_path, test, product=FIXED):
-    for rel, text in {**BASE, "core/tasks/repo.py": product, TEST: test}.items():
+    for rel, text in {**BASE, "core/tasks/ports.py": product, TEST: test}.items():
         (tmp_path / "t" / rel).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / "t" / rel).write_text(text)
     r = subprocess.run([sys.executable, "-I", "-B", str(ROOT / "core/code/proof_main.py"), str(tmp_path / "t"), TEST],
@@ -123,7 +123,7 @@ def script(tmp_path, test, product=FIXED):
 
 
 def t(body, head=""):
-    return f"import unittest\n{head}\nfrom core.tasks import repo\n\n\nclass T(unittest.TestCase):\n    def test_a(self):\n        {body}\n"
+    return f"import unittest\n{head}\nfrom core.tasks import ports as repo\n\n\nclass T(unittest.TestCase):\n    def test_a(self):\n        {body}\n"
 
 
 @pytest.mark.parametrize("test,product,want", [
@@ -131,7 +131,7 @@ def t(body, head=""):
     (GOOD_TEST, OLD, {"ran": 1, "skipped": 0, "bad": ["assert"]}),
     (t("repo.add(1, 2)"), "def add(a, b):\n    return nope\n", {"ran": 1, "skipped": 0, "bad": ["repo"]}),
     (t("nope"), FIXED, {"ran": 1, "skipped": 0, "bad": ["broken"]}),
-    (t("self.assertTrue(1)", "from core.tasks.repo import nope"), FIXED, {"ran": 0, "skipped": 0, "bad": ["broken"]}),
+    (t("self.assertTrue(1)", "from core.tasks.ports import nope"), FIXED, {"ran": 0, "skipped": 0, "bad": ["broken"]}),
     (t("self.assertTrue(1)", "import core.nope"), FIXED, {"ran": 0, "skipped": 0, "bad": ["broken"]}),
     (t("self.assertTrue(1)"), "raise KeyError('x')\n", {"ran": 0, "skipped": 0, "bad": ["repo"]}),
     (t("with self.subTest(1):\n            self.fail()"), FIXED, {"ran": 1, "skipped": 0, "bad": ["assert"]}),
@@ -174,19 +174,19 @@ def prove(tmp_path, repo, **kw):
     (FIXED, GOOD_TEST.replace("repo.add(1, 2), 3", "1, 1"), "proof_passes_before"),
 ])
 def test_real_proof(tmp_path, repo, product, test, want):
-    repo.change({"core/tasks/repo.py": product, TEST: test})
+    repo.change({"core/tasks/ports.py": product, TEST: test})
     assert prove(tmp_path, repo) == want
     assert trees(repo) == []
 
 
 def test_real_proof_broken_when_the_test_needs_the_fix_to_import(tmp_path, repo):
-    repo.change({"core/tasks/repo.py": FIXED + "NEW = 1\n", TEST: GOOD_TEST.replace("import repo", "import repo\nfrom core.tasks.repo import NEW")})
+    repo.change({"core/tasks/ports.py": FIXED + "NEW = 1\n", TEST: GOOD_TEST.replace("ports as repo", "ports as repo\nfrom core.tasks.ports import NEW")})
     assert prove(tmp_path, repo) == "proof_broken"
 
 
 def test_real_proof_runs_cannot_see_each_other(tmp_path, repo):
     # a mark left by the first run (new tree) must not make the old tree fail
-    body = ("import json, unittest\n\nfrom core.tasks import repo\n\n\nclass T(unittest.TestCase):\n    def test_a(self):\n"
+    body = ("import json, unittest\n\nfrom core.tasks import ports as repo\n\n\nclass T(unittest.TestCase):\n    def test_a(self):\n"
             "        with open('mark', 'x'):\n            pass\n        self.assertTrue(True)\n")
     repo.change({TEST: body})
     assert prove(tmp_path, repo) == "proof_passes_before"
@@ -200,8 +200,8 @@ def test_real_proof_timeout(tmp_path, repo):
 
 def test_real_proof_disk_limit(tmp_path, repo):
     """G2T099-04: a test that fills the disk is stopped, and its files are gone afterwards."""
-    body = ("import unittest\n\nfrom core.tasks import repo\n\n\nclass T(unittest.TestCase):\n    def test_a(self):\n        for i in range(12):\n"
+    body = ("import unittest\n\nfrom core.tasks import ports as repo\n\n\nclass T(unittest.TestCase):\n    def test_a(self):\n        for i in range(12):\n"
             "            with open(f'f{i}', 'wb') as f:\n                f.truncate(100 << 20)\n        while True:\n            pass\n")
-    repo.change({"core/tasks/repo.py": FIXED, TEST: body})
+    repo.change({"core/tasks/ports.py": FIXED, TEST: body})
     assert prove(tmp_path, repo, timeout=30) == "proof_broken"
     assert os.listdir(repo.p.tmp) == [] and os.listdir(repo.p.home) == [] and trees(repo) == []

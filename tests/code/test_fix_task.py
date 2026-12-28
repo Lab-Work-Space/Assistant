@@ -21,7 +21,7 @@ from tests.code.test_self_request import founder, s  # noqa: F401  (fixtures)
 REAL_PLATFORM = sys.platform
 SENTINEL = "PrivateCustomerName"  # a value of the log lines that is not in the public tree
 FIXED = OLD.replace("a - b", "a + b")
-CAUSE = "files: core/tasks/repo.py\ncause: ฟังก์ชัน add ลบแทนที่จะบวก"
+CAUSE = "files: core/tasks/ports.py\ncause: ฟังก์ชัน add ลบแทนที่จะบวก"
 CODE = "CT-DEV-0001"
 
 
@@ -122,7 +122,7 @@ class Env:
 
     def worker(self, extra=None, product=FIXED, test=GOOD_TEST):
         """The fix and its test; `test` None writes no test."""
-        files = {"core/tasks/repo.py": product, **({self.payload()["fix"]["test_path"]: test} if test else {}), **(extra or {})}
+        files = {"core/tasks/ports.py": product, **({self.payload()["fix"]["test_path"]: test} if test else {}), **(extra or {})}
         return writes({k: v for k, v in files.items() if v is not None})
 
     async def group(self, gid=1):
@@ -149,7 +149,7 @@ class Env:
 def seed_tree(remote, tmp_path):
     work = str(tmp_path / "seedfix")
     sh("clone", "-q", "-b", "master", remote, work)
-    for rel, text in {"core/__init__.py": "", "core/tasks/__init__.py": "", "core/tasks/repo.py": OLD,
+    for rel, text in {"core/__init__.py": "", "core/tasks/__init__.py": "", "core/tasks/ports.py": OLD,
                       "core/tasks/a.py": "A = 1\n", "core/tasks/b.py": "B = 1\n", "core/tasks/c.py": "C = 1\n",
                       "core/tasks/d.py": "D = 1\n", "core/tasks/e.py": "E = 1\n"}.items():
         Path(work, rel).parent.mkdir(parents=True, exist_ok=True)
@@ -290,7 +290,7 @@ async def test_200_and_201_lines(env, lines, want):
     ({"test": None}, "fix_test_missing"),
     ({"test": GOOD_TEST.replace("repo.add(1, 2), 3", "1, 1")}, "proof_passes_before"),
     ({"product": OLD.replace("a - b", "a * b")}, "proof_fails_after"),
-    ({"product": FIXED + "NEW = 1\n", "test": "from core.tasks.repo import NEW\n" + GOOD_TEST}, "proof_broken"),  # broken on the old tree
+    ({"product": FIXED + "NEW = 1\n", "test": "from core.tasks.ports import NEW\n" + GOOD_TEST}, "proof_broken"),  # broken on the old tree
     ({"extra": {"core/tasks/a.py": f"# {SENTINEL}\nA = 1\n"}}, "fix_private_text"),
     ({"extra": {"README.md": "x\n"}}, "fix_path_refused"),
     ({"extra": {"tests/test_other.py": "x = 1\n"}}, "fix_test_touched")])
@@ -349,7 +349,7 @@ async def test_cancel_during_review_parks(env, sql):
 
 
 # ---- the cause run's reply (spec 6.1)
-@pytest.mark.parametrize("files", ["core/code/service.py", "core/tasks/repo.py, tests/conftest.py", "README.md"])
+@pytest.mark.parametrize("files", ["core/code/service.py", "core/tasks/ports.py, tests/conftest.py", "README.md"])
 async def test_guarded_cause_parks_without_a_task(env, files):
     env.engine.script = [f"files: {files}\ncause: ฟังก์ชันนี้คืนค่าผิดเสมอ"]
     await env.fault()
@@ -367,8 +367,8 @@ async def test_no_cause(env):
     assert (await env.group())["park_reason"] == "no_cause" and await env.jobs() == 0
 
 
-@pytest.mark.parametrize("reply", ["files: core/nope.py\ncause: ฟังก์ชันนี้คืนค่าผิดเสมอ", "files: core/tasks/repo.py\ncause: สั้น",
-                                   "files: core/tasks/repo.py", "cause: ฟังก์ชันนี้คืนค่าผิดเสมอ\nfiles: core/tasks/repo.py",
+@pytest.mark.parametrize("reply", ["files: core/nope.py\ncause: ฟังก์ชันนี้คืนค่าผิดเสมอ", "files: core/tasks/ports.py\ncause: สั้น",
+                                   "files: core/tasks/ports.py", "cause: ฟังก์ชันนี้คืนค่าผิดเสมอ\nfiles: core/tasks/ports.py",
                                    "files: a.py, b.py, c.py, d.py, e.py\ncause: ฟังก์ชันนี้คืนค่าผิดเสมอ"])
 async def test_bad_cause_reply_twice_parks(env, reply):
     env.engine.script = [reply, reply]
@@ -477,7 +477,7 @@ async def test_rework_keeps_attempts_test_path_and_base(env):
     g = await env.group()
     assert (g["status"], g["attempts"], t["seq"], t["base_sha"]) == ("building", 1, 1, base)
     assert (t["review_head"], t["qa"], t["sec"]) == (None, None, None) and env.payload()["followup"] is True
-    second = await env.job(writes({"core/tasks/repo.py": FIXED + "# both sides\n"}))
+    second = await env.job(writes({"core/tasks/ports.py": FIXED + "# both sides\n"}))
     assert second["status"] == "committed" and second["head_sha"] != first["head_sha"]
     assert (await env.row())["error"] == "review_wait"
     env.untouched()

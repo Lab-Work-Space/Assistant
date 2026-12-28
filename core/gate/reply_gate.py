@@ -133,7 +133,7 @@ class ReplyGate:
             text = text.replace(suf, "")
         out = []
         for p in self.ctx.personas.all():
-            names = {normalise(n).replace(suf, "").strip() if suf else normalise(n) for n in (p.name, *p.aliases)}
+            names = {normalise(n).replace(suf, "").strip() if suf else normalise(n) for n in p.call_names}
             clear, hit = False, False
             for n in filter(None, names):
                 for i, j in _pos(text, n):
@@ -227,10 +227,10 @@ class ReplyGate:
     async def dispatch(self, app, m, pid: str, rule: str, voice: bool = False):
         """Returns the AgentResult when the run was ok, else None. Runs persona pid on m. voice=True (TASK-070): a transcribed utterance, so no attachment refs or link previews."""
         ch = m.channel
-        full = self.buffer.read_full(ch.id)
+        full, taken = self.buffer.read_full(ch.id), self.buffer.clock()
         context = [(n, t) for _, n, t, _ in full]
         self.buffer.push(ch.id, m.author.id, m.author.display_name, m.content)
-        if app.client_for(pid) is None:  # S1210-07: disabled persona's work goes to Praw
+        if app.client_for(pid) is None and not getattr(self.ctx.personas.get(pid), "member", False):  # S1210-07: disabled persona's work goes to Praw; a member has no bot
             pid = app.intake_persona
         persona = self.ctx.personas.get(pid)
         if persona is None:
@@ -269,7 +269,7 @@ class ReplyGate:
                     text=m.content, origin="discord", human_actor=Actor("discord", str(m.author.id), m.author.display_name),
                     author_name=m.author.display_name, context=context, sink=sink,
                     attachments=att, link_previews=pv, preview_refs=tuple(img), human_context=tuple(t for a, _, t, _ in full if a != 0 and a not in app.persona_by_user_id),
-                    voice=voice, start_tainted=bool(att) or any(t or (a != 0 and a != m.author.id) for a, _, _, t in full)))
+                    voice=voice, context_at=taken, start_tainted=bool(att) or any(t or (a != 0 and a != m.author.id) for a, _, _, t in full)))
         finally:
             if queued:  # cancelled while waiting for the lock
                 self.waiting[key] -= 1

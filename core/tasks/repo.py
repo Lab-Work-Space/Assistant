@@ -43,6 +43,16 @@ class Repo:
             " WHERE id=?1 AND status IN (SELECT value FROM json_each(?4)) RETURNING *",
             task_id, status, report, json.dumps(list(only_from)))
 
+    async def reassign(self, tx, old: str, new: str) -> list[dict]:
+        """TASK-098 6.7: the open chat tasks of `old` and their open threads, in the caller's transaction -> the tasks."""
+        rows = await tx.fetch("UPDATE tasks SET assignee_agent=?2, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')"
+                              " WHERE assignee_agent=?1 AND status IN ('open','in_progress') RETURNING *", old, new)
+        for t in rows:
+            await tx.execute("UPDATE brainstorm_threads SET owner_agent=?2, participants=(SELECT json_group_array(v) FROM"
+                             " (SELECT DISTINCT CASE value WHEN ?3 THEN ?2 ELSE value END AS v FROM json_each(participants)))"
+                             " WHERE task_id=?1 AND kind='task' AND status='open'", t["id"], new, old)
+        return rows
+
     async def task_by_thread(self, thread_id):
         return await self.db.fetchrow("SELECT * FROM tasks WHERE thread_id=?1", thread_id)
 

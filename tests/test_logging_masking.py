@@ -197,3 +197,12 @@ def test_g2t090_06_linear_on_200kb(unit):
     t = time.process_time()
     mask_log(unit * (200_000 // len(unit)))
     assert time.process_time() - t < 2
+
+
+def test_header_mask_is_linear_on_blank_lines_and_still_masks():
+    import time
+    from core.functions.logs.masking import mask_secrets
+    assert mask_secrets("\n\n  Authorization: abc\n\tx-api-key = def") == "\n\n  Authorization: ***\n\tx-api-key = ***"
+    t0 = time.monotonic()
+    mask_secrets("\n" * 65536)  # took 51 s
+    assert time.monotonic() - t0 < 5

@@ -32,6 +32,8 @@ _THREAD = itertools.count(500)
 class Pers:
     def all(self): return [NS(id="praw"), NS(id="mali"), NS(id="ton")]
 
+    def get(self, i): return next((p for p in self.all() if p.id == i), None)
+
 
 @pytest.fixture
 def env(db):

@@ -17,6 +17,8 @@ from core.functions.logs.masking import mask_secrets
 from core.growth import GrowthError
 from core.interfaces import Persona
 from core.settings.service import SettingsError, register_dept
+from core.staff.members import MEMBER_LISTED, MEMBER_TOOLS, DenyAllBut
+from core.staff.repo import StaffRepo
 
 HIRED_TOOLS = ("respond", "knowledge_read_index", "knowledge_read", "knowledge_search", "knowledge_write",
                "task_update", "approval_request")
@@ -104,6 +106,14 @@ def _list(raw, item_ok) -> list | None:
     return v if isinstance(v, list) and all(item_ok(x) for x in v) else None
 
 
+def _masked(p: Persona) -> bool:
+    """G1T098-05: a line or body that masking would change when text follows it. Such a persona in the staff list
+    makes build_system refuse the prompt of every persona."""
+    lines = (f"{p.id} | {p.name} | {p.dept} | {p.role}",
+             f"{p.id} | {p.name} | {p.role} | {p.dept}" + (f" | field: {p.skill}" if p.member else ""), p.body)
+    return any(mask_secrets(t + "\nx") != t + "\nx" for t in lines)
+
+
 async def load_departments(db) -> None:
     for r in await db.fetch("SELECT code, slug FROM departments ORDER BY created_at, code"):
         register_dept(r["slug"], r["code"])
@@ -114,8 +124,10 @@ class RuntimePersonaRegistry:
 
     def __init__(self, db, file_registry, prompts_dir, default_cheap_model: str, log):
         self.db, self.files, self.root, self.cheap, self.log = db, file_registry, Path(prompts_dir), default_cheap_model, log
-        self.template_ok = False
+        self.template_ok = self.member_template_ok = False
         self._tpl: dict = {}
+        self._member_tpl: dict = {}
+        self._members: dict[str, dict] = {}
         self._by_id: dict[str, Persona] = {}
         self._by_name: dict[str, Persona] = {}
         self._known: set[str] = set()
@@ -132,38 +144,68 @@ class RuntimePersonaRegistry:
         return r
 
     # -- template ----------------------------------------------------------------------------------------
+    def _read_template(self, name: str, allowed) -> dict:
+        text = (self.root / "_system" / name).read_text(encoding="utf-8")
+        m = re.match(r"\A---\r?\n(.*?)\r?\n---\r?\n?(.*)\Z", text, re.S)
+        fm = yaml.safe_load(m.group(1))
+        tools, frags, traits = fm["tools"], fm["fragments"], fm["traits"]
+        ok = (fm["effort"] in ("low", "medium", "high") and _COLOR.fullmatch(fm["color"])
+              and isinstance(tools, list) and all(isinstance(t, str) and "*" not in t and t in allowed for t in tools)
+              and isinstance(frags, list) and all(isinstance(f, str) and _FRAG.fullmatch(f)
+                                                  and (self.root / "_fragments" / f"{f}.md").is_file() for f in frags)
+              and isinstance(traits, list) and all(isinstance(t, str) for t in traits) and m.group(2).strip())
+        if not ok:
+            raise ValueError("template")
+        return {"effort": fm["effort"], "tools": tuple(tools), "traits": tuple(traits),
+                "color": int(fm["color"][1:], 16), "fragments": tuple(frags), "body": m.group(2)}
+
     def _load_template(self) -> None:
         try:
-            text = (self.root / "_system" / "hired-persona.md").read_text(encoding="utf-8")
-            m = re.match(r"\A---\r?\n(.*?)\r?\n---\r?\n?(.*)\Z", text, re.S)
-            fm = yaml.safe_load(m.group(1))
-            tools, frags, traits = fm["tools"], fm["fragments"], fm["traits"]
-            ok = (fm["effort"] in ("low", "medium", "high") and _COLOR.fullmatch(fm["color"])
-                  and isinstance(tools, list) and all(isinstance(t, str) and "*" not in t and t in HIRED_TOOLS for t in tools)
-                  and isinstance(frags, list) and all(isinstance(f, str) and _FRAG.fullmatch(f)
-                                                      and (self.root / "_fragments" / f"{f}.md").is_file() for f in frags)
-                  and isinstance(traits, list) and all(isinstance(t, str) for t in traits) and m.group(2).strip())
-            if not ok:
-                raise ValueError("template")
-            self._tpl = {"effort": fm["effort"], "tools": tuple(tools), "traits": tuple(traits),
-                         "color": int(fm["color"][1:], 16), "fragments": tuple(frags), "body": m.group(2)}
+            self._tpl = self._read_template("hired-persona.md", HIRED_TOOLS)
             self.template_ok = True
         except Exception as e:  # any failure disables hiring only; startup continues
             self.template_ok = False
             self.log.write_log("growth", "persona.template_invalid", "ERROR", reason=type(e).__name__)
+        try:  # reported in reload, only when a member needs it
+            self._member_tpl = self._read_template("hired-member.md", MEMBER_LISTED)
+            self.member_template_ok = True
+        except Exception:
+            self.member_template_ok = False
+
+    def _persona_of(self, row: dict, t: dict, name: str | None, extra: dict, **kw) -> Persona:
+        vals = {"name": name or row["name"], "role": row["role"], "dept": row["dept"], **extra}
+        body = re.sub("\\{(%s)\\}" % "|".join(vals), lambda m: vals[m.group(1)], t["body"])  # one pass (G033-10)
+        return Persona(id=row["id"], name=vals["name"], aliases=tuple(json.loads(row["aliases"])), role=row["role"],
+                       dept=row["dept"], model=row["model"], effort=t["effort"], tools=t["tools"],
+                       traits=t["traits"], color=t["color"], avatar_url=None, fragments=t["fragments"], body=body,
+                       path=f"db:personas_runtime/{row['id']}", **kw)
 
     def _build(self, row: dict, name: str | None = None) -> Persona:
-        vals = {"name": name or row["name"], "role": row["role"], "dept": row["dept"]}
-        body = re.sub(r"\{(name|role|dept)\}", lambda m: vals[m.group(1)], self._tpl["body"])  # one pass (G033-10)
-        t = self._tpl
-        return Persona(id=row["id"], name=vals["name"], aliases=tuple(json.loads(row["aliases"])), role=row["role"],
-                       dept=row["dept"], model=row["model"], cheap_model=self.cheap, effort=t["effort"], tools=t["tools"],
-                       traits=t["traits"], color=t["color"], avatar_url=None, fragments=t["fragments"], body=body,
-                       path=f"db:personas_runtime/{row['id']}")
+        """A member (a staff_members row) is built from hired-member.md only, never from the hired template."""
+        if (m := self._members.get(row["id"])) is not None:
+            return self._member(row, m, name)
+        return self._persona_of(row, self._tpl, name, {}, cheap_model=self.cheap)
+
+    def _member(self, row: dict, m: dict, name: str | None = None) -> Persona:
+        return self._persona_of(row, self._member_tpl, name, {"profile": m["profile"]}, cheap_model=row["model"],
+                                deny=DenyAllBut((), MEMBER_TOOLS), member=True, skill=m["skill"])
+
+    def member_fits(self, pid: str, name: str, role: str, dept: str, skill: str, profile: str) -> bool:
+        """G1T098-05, before the commit: the member could be loaded and would not break any prompt."""
+        if not self.member_template_ok:
+            return False
+        row = {"id": pid, "name": name, "role": role, "dept": dept, "aliases": json.dumps([pid]), "model": self.cheap}
+        return not _masked(self._member(row, {"skill": skill, "profile": profile}))
 
     # -- reload ------------------------------------------------------------------------------------------
     async def reload(self) -> None:
         rows = await self.db.fetch("SELECT * FROM personas_runtime ORDER BY created_at, id")
+        try:
+            members = {m["persona"]: m for m in await self.db.fetch("SELECT persona, skill, profile FROM staff_members")}
+        except Exception as e:  # nobody knows who is a member: load no hired persona at all
+            members = None
+            self.log.write_log("growth", "persona.refused", "ERROR", id="*", reason=type(e).__name__)
+        self._members = members or {}
         files = {p.id: p for p in self.files.all()}
         known, fired = set(files), set()
         names: dict[str, str] = {}
@@ -196,10 +238,19 @@ class RuntimePersonaRegistry:
                 names[k] = pid
             if r["status"] == "fired":
                 fired.add(pid)
-            elif self.template_ok:
-                p = self._build(r)
+            elif members is not None and (self.member_template_ok if pid in members else self.template_ok):
+                try:
+                    p = self._build(r)
+                    why = "masked" if _masked(p) else None
+                except Exception:
+                    why = "unreadable"
+                if why:
+                    self.log.write_log("growth", "persona.refused", "ERROR", id=pid, reason=why)
+                    continue
                 hired.append(p)
                 hired_rows[pid] = r
+            elif members is not None and pid in members:
+                self.log.write_log("growth", "persona.refused", "ERROR", id=pid, reason="template_invalid")
         for p in hired:
             active[p.id] = p
         base = dict(active)
@@ -237,7 +288,8 @@ class RuntimePersonaRegistry:
             if lst is None:
                 self._drop(pid, "tools", "tools_invalid")
             else:  # a frozen render: a later file narrowing or a new NEVER_GRANT entry wins
-                keep = [t for t in dict.fromkeys(lst) if t in GRANTABLE or any(_allows(x, t) for x in base.tools)]
+                keep = [t for t in dict.fromkeys(lst)  # a member can only be narrowed
+                        if (t in GRANTABLE and not base.member) or any(_allows(x, t) for x in base.tools)]
                 if len(keep) != len(lst):
                     self._drop(pid, "tools", "tools_not_allowed")
                 ch["tools"] = tuple(keep)
@@ -250,7 +302,7 @@ class RuntimePersonaRegistry:
                 keep = [t for t in dict.fromkeys(lst) if isinstance(t, str) and _TOOLNAME.fullmatch(t) and t not in NEVER_DENY]
                 if len(keep) != len(lst):
                     self._drop(pid, "deny", "deny_invalid")
-                ch["deny"] = tuple(keep)
+                ch["deny"] = DenyAllBut(keep, MEMBER_TOOLS) if base.member else tuple(keep)
                 ov["deny"] = keep
         keys, new_name, ov_aliases = set(), None, []
         if (n := r.get("ov_name")) is not None:
@@ -264,6 +316,8 @@ class RuntimePersonaRegistry:
                 keys = {_nk(n), *(_nk(a) for a in ov_aliases)}
                 if any(names.get(k, pid) != pid for k in keys):
                     self._drop(pid, "name", "name_collision")
+                elif _masked(dataclasses.replace(base, name=n)):
+                    self._drop(pid, "name", "name_masked")
                 else:
                     new_name = n
         elif r.get("ov_aliases") is not None:
@@ -331,6 +385,11 @@ class StaffService:
         self.ctx, self._lock = ctx, asyncio.Lock()
 
     @property
+    def lock(self) -> asyncio.Lock:
+        """Held by the hire of a member too, so that no other change of staff runs between its check and write."""
+        return self._lock
+
+    @property
     def reg(self) -> RuntimePersonaRegistry:
         return self.ctx.personas
 
@@ -374,6 +433,9 @@ class StaffService:
             if not 1 <= len(role) <= 300 or not role.isprintable() or _ROLE_BAD.search(role) or mask_secrets(role) != role:
                 raise GrowthError("role_invalid")
             slug = resolve_dept(dept)
+            line = f"{pid} | {name} | {slug} | {role}\nx"
+            if mask_secrets(line) != line:  # G1T098-05
+                raise GrowthError("role_invalid")
             if model not in reg.file_models():
                 raise GrowthError("model_not_allowed")
             aliases_json = json.dumps(items, ensure_ascii=False)
@@ -412,9 +474,14 @@ class StaffService:
                                  "ON CONFLICT(id) DO UPDATE SET status='fired', updated_by=excluded.updated_by, "
                                  "updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')", pid, actor.ref)
                 await self._audit(tx, "persona", pid, "fire", "status", "active", note, actor)
+                if p.member:  # TASK-098 6.6: a removal is marked HR-made, by /fire as by the button
+                    await StaffRepo(self.ctx.db).audit(pid, "fire", mask_secrets(note), actor.ref, tx=tx)
             await self.reg.reload()
             await self._clear_head(DEPT_CODES.get(p.dept, "HQ"), pid, actor)
             self.ctx.log.write_log("growth", "persona.fired", "NOTICE", id=pid, by=actor.ref)
+            if p.member:
+                self.ctx.log.write_log("staff", "staff.removed", "NOTICE", persona=pid,
+                                       request=(await StaffRepo(self.ctx.db).member(pid))["request_id"])
 
     async def move(self, pid, dept, head: bool, actor) -> tuple[str, str]:
         async with self._lock:
@@ -425,13 +492,15 @@ class StaffService:
         new = resolve_dept(dept)
         if new == p.dept:
             raise GrowthError("same_dept")
-        if head and self.ctx.settings.is_disabled(pid):
+        if head and (p.member or self.ctx.settings.is_disabled(pid)):
             raise GrowthError("head_invalid")
         old = p.dept
         async with self.ctx.db.transaction() as tx:
             await tx.execute("INSERT INTO personas_runtime (id, kind, dept, updated_by) VALUES (?1,'override',?2,?3) "
                              "ON CONFLICT(id) DO UPDATE SET dept=excluded.dept, updated_by=excluded.updated_by, "
                              "updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')", pid, new, actor.ref)
+            if p.member:
+                await StaffRepo(self.ctx.db).set_member_dept(pid, new, tx=tx)
             await self._audit(tx, "persona", pid, "move", "dept", old, new, actor)
         await self.reg.reload()
         await self._clear_head(DEPT_CODES.get(old, "HQ"), pid, actor)
@@ -467,8 +536,7 @@ class StaffService:
                 except SettingsError:
                     raise GrowthError("channel_invalid") from None
             if head:
-                self._target(head)
-                if st.is_disabled(head):
+                if self._target(head).member or st.is_disabled(head):
                     raise GrowthError("head_invalid")
             async with self.ctx.db.transaction() as tx:
                 await tx.execute("INSERT INTO departments (code, slug, name, created_by) VALUES (?1,?2,?3,?4)",
@@ -539,6 +607,8 @@ class StaffService:
         vocab = set(others) | (reg.known_ids() - {pid})
         if k in others or any(t in vocab for t in k.split()) or any(bare == _bare(o, suffix) for o in others):
             raise GrowthError("name_taken")
+        if _masked(dataclasses.replace(p, name=value)):
+            raise GrowthError("name_invalid")
         old = p.name
         fits = 2 <= len(old) <= 32 and _name_ok(old, 2, 32)
         keep = fits and not _common(_bare(old, suffix))
