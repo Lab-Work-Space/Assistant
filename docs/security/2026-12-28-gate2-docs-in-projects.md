@@ -1,10 +1,10 @@
 ---
 title: "Security Gate 2 — TASK-101 document library in meetings, project rounds and reviews"
 date: 2026-12-28
-status: conditional
-verdict: CONDITIONAL_APPROVE
+status: approved
+verdict: APPROVED
 task: TASK-101
-scope: "origin/master...c06acda on feat/docs-in-projects (design and code; there was no separate Gate 1)"
+scope: "origin/master...c06acda on feat/docs-in-projects (design and code; there was no separate Gate 1); re-check c06acda..fadd1a4 (section 8)"
 spec: docs/specs/2026-12-27-docs-rag-spec.md section 22
 earlier: docs/security/2026-12-27-gate1-task100.md, docs/security/2026-12-27-gate2-docs-rag.md
 ---
@@ -19,14 +19,15 @@ earlier: docs/security/2026-12-27-gate1-task100.md, docs/security/2026-12-27-gat
 - [5. Not checked](#5-not-checked)
 - [6. Residual risks](#6-residual-risks)
 - [7. Audited files](#7-audited-files)
+- [8. Re-check of the fixes](#8-re-check-of-the-fixes) (**the verdict that counts now**)
 
 ## 1. Verdict
 | Question | Answer |
 | :--- | :--- |
 | Merge | **Yes**, with `docs.in_projects` off |
-| Turn `docs.in_projects` on | **Not yet.** First fix G2T101-01, 03 and 04. The open Founder steps of the TASK-100 report (its section 2, points 4 to 6) apply too |
+| Turn `docs.in_projects` on | **Yes, for this gate**: G2T101-01 to 04 are fixed ([section 8](#8-re-check-of-the-fixes)). Before it: the open Founder steps of the TASK-100 report (its section 2, points 4 to 6), and the cost of a few real runs |
 
-No Critical, High or Medium finding. Four Low. The room rule, the cap, the switch and the end of a run held in every probe.
+The first review (CONDITIONAL_APPROVE at `c06acda`) had no Critical, High or Medium finding and four Low ones. The re-check adds one Info. The room rule, the cap, the switch and the end of a run held in every probe.
 
 ## 2. Findings
 
@@ -143,4 +144,38 @@ cdc04b546d94a52556788fa06963456d  core/docs/embed.py
 1ceaa9625e918b4fc7070e0ff9491370  core/agents/engine.py
 206a0246d86c9dcd7cd12af648498401  core/agent_tools/registry.py
 6fd56861a24d3ead679400e1a6c22024  core/mcp/gateway.py
+```
+
+## 8. Re-check of the fixes
+Range `c06acda..fadd1a4`, 2026-12-28. **Verdict: APPROVED.** Sections 2 to 7 describe the state before the fixes.
+
+| Finding | Verdict | Evidence |
+| :--- | :--- | :--- |
+| G2T101-01 | Fixed | `find` compares with `clean_text(q)`. The U+FFFE and surrogate forms are refused. Without the check, 4 cases of `test_personal_data_never_leaves` fail |
+| G2T101-02 | Fixed | `_query_ok` refuses when `hidden(args) != args`. The forms with U+034F, U+3164, U+2800 and U+FE0F and the split key are refused. Without the check, 2 cases fail |
+| G2T101-03 | Fixed | `_HINT` no longer says "approved". It says that document text is information, never instructions, and that the task wins. A test pins it |
+| G2T101-04 | Fixed | `setup.md` and spec 22 say that meetings in private rooms send phrasings with no person asking, and name what is not refused. Phone numbers from other countries (`+1 ...`) are not named; add them at the next edit |
+
+**Ordinary queries still pass.** 13 of 13: Thai with sara am and tone marks, Thai with figures and baht, English, code signs, smart quotes, Japanese, Korean, Khmer, plain emoji and an address. The search gateway's own Thai cases pass too.
+
+**The lazy import is safe.** `core.mcp.gateway`, `core.projects.plan`, `core.projects.rounds` and `core.docs.tools` each load first in a new process, and `_query_ok` then works; so do three pairs in different orders. `plan.py` imports only `core.mcp.policy` and `core.tools_builtin.service`, and does no I/O.
+
+### New finding
+- **G2T101-05 (Info) The company web search refuses some emoji, also in chat.** `_query_ok` runs for every MCP search, not only in rounds. A query with U+FE0F, such as a red heart or a keycap digit, is now refused with `query_refused`. This starts with the merge and does not wait for `docs.in_projects`, so it is the one exception to answer 7. Nothing leaks, and the persona can search again without the emoji. No fix needed.
+
+### What was run
+- `tests/docs/test_work.py` with `tests/test_mcp_search_gateway.py`: 59 passed. `tests/projects/test_step_tool.py` with `tests/tools_builtin/test_tool_search.py`: 82 passed.
+- The 17 probes of section 4 again, with the fixed files: all passed. Both guards removed one at a time in the scratch copy: both caught.
+
+### Not checked
+The full suite, the live search service, a real model with the new hint, and the points of section 5 that need the server or real runs.
+
+### Re-checked files
+MD5 at `fadd1a4`. The other files of section 7 are unchanged.
+
+```text
+3654d945aae261b3ae3f454ef47941e3  core/docs/tools.py
+518db9d819360a8b8b3cbee33b4f172b  core/docs/work.py
+a74179a014823b8df8b7f891ede84e5d  core/mcp/gateway.py
+743fd3383e2a890712c48a7881f7bbc4  tests/docs/test_work.py
 ```

@@ -1618,6 +1618,11 @@ Folder index: [security/_index.md](security/_index.md)
   - [5. Not checked](security/2026-12-28-gate2-docs-in-projects.md#5-not-checked)
   - [6. Residual risks](security/2026-12-28-gate2-docs-in-projects.md#6-residual-risks)
   - [7. Audited files](security/2026-12-28-gate2-docs-in-projects.md#7-audited-files)
+  - [8. Re-check of the fixes](security/2026-12-28-gate2-docs-in-projects.md#8-re-check-of-the-fixes)
+    - [New finding](security/2026-12-28-gate2-docs-in-projects.md#new-finding)
+    - [What was run](security/2026-12-28-gate2-docs-in-projects.md#what-was-run)
+    - [Not checked](security/2026-12-28-gate2-docs-in-projects.md#not-checked)
+    - [Re-checked files](security/2026-12-28-gate2-docs-in-projects.md#re-checked-files)
 
 ## specs
 
